@@ -6,7 +6,7 @@ mod common;
 use common::{h, run};
 use gcode_sim::interp::MoveKind;
 
-const HEAD: &str = "G21 G90 G17\nT4 M6\nS3000 M3\nG0 X0 Y0 Z5\n";
+const HEAD: &str = "G21 G90 G17\nT4 M6\nS3000 M3\nG0 X0 Y0 Z5.\n";
 
 /// The cone of the 118-degree drill, 5 mm, at distance `d` from the axis, bottom at `z`.
 fn cone(z: f64, d: f64) -> f64 {
@@ -72,8 +72,8 @@ fn g83_peck_reaches_the_bottom() {
 #[test]
 fn incremental_repeats_fanuc_k_and_haas_l() {
     // From Z5: R is 4 below the start (Z1), the bottom 5 below R (Z-4); three holes 10 apart.
-    let fanuc = format!("{HEAD}G91 G99 G81 X-10 R-4 Z-5 K3 F100\nG80 G90\n");
-    let haas = format!("{HEAD}G91 G99 G81 X-10 R-4 Z-5 L3 F100\nG80 G90\n");
+    let fanuc = format!("{HEAD}G91 G99 G81 X-10. R-4. Z-5. K3 F100\nG80 G90\n");
+    let haas = format!("{HEAD}G91 G99 G81 X-10. R-4. Z-5. L3 F100\nG80 G90\n");
     for (control, p) in [("fanuc", fanuc), ("haas", haas)] {
         let o = run(control, &p, None);
         assert_eq!(o.report.errors, 0, "{control}: {:?}", o.report.issues);

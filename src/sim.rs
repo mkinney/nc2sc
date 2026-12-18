@@ -118,6 +118,14 @@ pub fn run(
             add(&mut issues, "unknown-xy", Severity::Error, line, text);
         }
     }
+    for &(line, z) in &prog.low_home {
+        if z < dex.top - TOUCH_MM {
+            let text = format!(
+                "X or Y goes to a machine position (G28, G30 or G53) with Z at {z:.3}, below the stock top: the tool may go through the part; raise Z in a block before it"
+            );
+            add(&mut issues, "low-home-move", Severity::Error, line, text);
+        }
+    }
     for (t, n) in missing {
         let text = match t {
             Some(t) => format!(

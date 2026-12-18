@@ -6,8 +6,10 @@ use std::f64::consts::TAU;
 
 use nc_lint::token::Block;
 
+use crate::dialect::Control;
 use crate::interp::{CycleState, Interp, Move, MoveKind};
 use crate::issue::Severity;
+use crate::words::has_axis;
 
 impl Interp<'_> {
     /// Adds a straight move from the current position; an end that is not known ends unknown.
@@ -70,17 +72,28 @@ impl Interp<'_> {
     }
 
     /// G53, G28 and G30: the named axes (all of them for a bare G28/G30) end at a machine
-    /// position that the simulation does not know; Z is taken to be above the stock.
+    /// position that the simulation does not know; Z is taken to be above the stock. A move of X
+    /// or Y there with Z at a known level is kept for the check against the stock top.
     pub(crate) fn home_or_machine(&mut self, b: &Block, g: i64) {
         self.st.cycle = CycleState::default();
-        if g != 530 && crate::interp::has_axis(b) {
+        let all = g != 530 && !has_axis(b);
+        if g != 530 && !all {
             // G28/G30 first go to the intermediate point, at rapid.
-            match self.target(b) {
+            match self.home_target(b) {
                 Ok(t) => self.emit(b.line, MoveKind::Rapid, t, false),
                 Err(e) => self.issue(b.line, Severity::Error, "position", e),
             }
         }
-        if g != 530 && !crate::interp::has_axis(b) {
+        // A bare G28 moves all axes together (Haas NGC manual p.371). Centroid's G28 raises Z
+        // before it moves X and Y (CNC12 mill manual p.246).
+        let z_first = self.d.control == Control::Centroid && g == 280 && (all || b.has('Z'));
+        if (all || b.has('X') || b.has('Y'))
+            && !z_first
+            && let Some(z) = self.st.pos[2]
+        {
+            self.out.low_home.push((b.line, z));
+        }
+        if all {
             self.st.pos = [None; 3];
         } else {
             self.unknown_axes(b);

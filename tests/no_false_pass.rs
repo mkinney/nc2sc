@@ -57,7 +57,7 @@ fn a_skipped_macro_move_fails_the_run() {
 
 #[test]
 fn other_blocks_that_are_not_followed_fail_the_run() {
-    let head = "G21 G90 G17\nT1 M6\nM3\nG0 X0 Y0 Z5\n";
+    let head = "G21 G90 G17\nT1 M6\nM3\nG0 X0 Y0 Z5.\n";
     for (control, line, rule) in [
         ("haas", "G12 I5 Z-2 F100", "code-not-interpreted"),
         ("fanuc", "G65 P9000 Z-2", "code-not-interpreted"),
@@ -81,7 +81,7 @@ fn other_blocks_that_are_not_followed_fail_the_run() {
         assert!(!o.report.pass, "{line}");
     }
     // Codes with no effect on the path stay clean.
-    let p = format!("{head}G64\nG97 S1000\nG94\nG54\nG43 H1 Z5\nM8\nG0 Z5\nM30\n");
+    let p = format!("{head}G64\nG97 S1000\nG94\nG54\nG43 H1 Z5.\nM8\nG0 Z5.\nM30\n");
     let o = run("haas", &p, None);
     assert!(o.report.pass, "{:?}", o.report.issues);
     for (control, line) in [("fanuc", "G5.1 Q1"), ("linuxcnc", "G92.1")] {

@@ -16,6 +16,7 @@ pub mod model;
 pub mod motion;
 pub mod sim;
 pub mod tools;
+pub mod words;
 pub mod write;
 pub mod zip;
 
@@ -97,7 +98,8 @@ pub const LIMITS: &[&str] = &[
     "walls are placed to within half a cell: use a resolution at most the tolerance",
     "cutter compensation (G41/G42), G10, G52, G68, G92, scaling, polar, macros, probing and subprograms are not applied; each is an error",
     "all work offsets are taken as one zero (the program's work coordinates)",
-    "the tool is taken to be above the stock after G53, G28, G30 and a tool change",
+    "the tool is taken to be above the stock after G53, G28, G30 and a tool change; a move of X or Y to a machine position with Z below the stock top is an error",
+    "FANUC and Haas may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",
     "tool holder, shank and flute length are not checked; feeds, speeds and machine limits are not checked",
     "the stock bottom and the sides below the cut are not compared with the model",
 ];
@@ -127,6 +129,25 @@ fn cap(issues: Vec<Issue>) -> Vec<Issue> {
         }
     }
     out
+}
+
+/// The sides where the model reaches out of the stock by more than `tol`. Only the columns of the
+/// stock are compared, so a part that the stock cannot hold would pass without this.
+fn outside_stock(m: &Model, s: &Stock, tol: f64) -> Option<String> {
+    let mut out = Vec::new();
+    for (k, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
+        for (sign, by) in [("-", s.min[k] - m.min[k]), ("+", m.max[k] - s.max[k])] {
+            if by > tol {
+                out.push(format!("{axis}{sign} by {by:.3} mm"));
+            }
+        }
+    }
+    (!out.is_empty()).then(|| {
+        format!(
+            "the model is outside the stock on {}: check --stock and --model-offset",
+            out.join(", ")
+        )
+    })
 }
 
 /// Runs the program on the stock and, when a model is given, compares the result with it.
@@ -165,6 +186,14 @@ pub fn run(
     let (summary, sim_issues) = sim::run(&prog, &cfg.tools, &mut dexel);
     let mut issues = prog.issues;
     issues.extend(sim_issues);
+    if let Some(text) = model.and_then(|m| outside_stock(m, &stock, cfg.tolerance)) {
+        issues.push(Issue {
+            line: 0,
+            severity: Severity::Error,
+            rule: "model-outside-stock",
+            text,
+        });
+    }
     issues.sort_by_key(|i| (i.severity, i.line));
     let deviation = model.map(|m| deviation::compare(&dexel, m, cfg.tolerance, &cfg.other_setup));
     let errors = issues

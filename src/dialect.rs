@@ -31,6 +31,8 @@ pub struct Dialect {
     pub g98_higher_of_initial_and_r: bool,
     /// The control refuses an arc whose start and end radii differ by more than this rule.
     pub arc_radius_rule: Option<RadiusRule>,
+    /// A number without a decimal point is in the smallest unit, or may be by a parameter.
+    pub whole_number_is_smallest_unit: bool,
     /// Where each of the facts above comes from (document and page), for the report.
     pub sources: Vec<String>,
 }
@@ -57,6 +59,9 @@ const TORMACH_KB: &str = "Tormach Knowledge Base: Programming - 1100MX";
 const TORMACH_24R: &str = "Tormach UM10564 24R Operator's Manual";
 const CENTROID_DOC: &str = "Centroid CNC12 Milling Machine Operators Manual";
 const HAAS_DOC: &str = "Haas Mill Operator's Manual, Next Generation Control, 96-8210";
+const HAAS_WORKBOOK: &str = "Haas Mill Programming Workbook (2015)";
+const FANUC_HANDBOOK: &str =
+    "FANUC Series 0i-MODEL F Plus Operation and Maintenance Handbook, B-64697EN/01";
 const FANUC_DOC: &str = "FANUC America Setup, Programming and Machining D74F-0210-PB11/02.1";
 const FANUC_0IF: &str =
     "FANUC Series 0i-MODEL F Plus For Machining Center System Operator's Manual, B-64694EN-2/01";
@@ -85,6 +90,7 @@ impl Dialect {
                 arc_centre_modes: true,
                 g98_higher_of_initial_and_r: true,
                 arc_radius_rule: Some(lcnc_radius),
+                whole_number_is_smallest_unit: false,
                 sources: vec![
                     format!(
                         "{LCNC_DOC} p.934: arc start and end radii may differ by at most 0.5 mm, or by 0.005 mm and 0.1 % of the radius"
@@ -107,6 +113,7 @@ impl Dialect {
                     abs_mm: 0.002,
                     rel: 0.0,
                 }),
+                whole_number_is_smallest_unit: false,
                 sources: vec![
                     format!(
                         "{TORMACH_KB} p.7: I/J/K follow G90.1 (absolute) or G91.1 (incremental)"
@@ -126,6 +133,7 @@ impl Dialect {
                 arc_centre_modes: false,
                 g98_higher_of_initial_and_r: false,
                 arc_radius_rule: None,
+                whole_number_is_smallest_unit: true,
                 sources: vec![
                     format!(
                         "{FANUC_DOC} p.133: I, J and K are always incremental from the arc start"
@@ -134,6 +142,9 @@ impl Dialect {
                         "{FANUC_0IF} p.42: in a canned cycle, R is measured from the initial level in G91"
                     ),
                     format!("{FANUC_0IF} p.40: G98 returns to the initial level after the hole"),
+                    format!(
+                        "{FANUC_HANDBOOK} p.256: parameter 3401 bit 0 sets if a number without a decimal point is in mm or in the least input increment"
+                    ),
                 ],
             },
             "centroid" | "cnc12" => Dialect {
@@ -143,6 +154,7 @@ impl Dialect {
                 arc_centre_modes: false,
                 g98_higher_of_initial_and_r: false,
                 arc_radius_rule: None,
+                whole_number_is_smallest_unit: false,
                 sources: vec![
                     format!(
                         "{CENTROID_DOC} p.242: I/J/K are incremental from the start; a negative R is the larger arc; a full circle needs I/J/K"
@@ -150,6 +162,7 @@ impl Dialect {
                     format!(
                         "{CENTROID_DOC} p.274: G98 returns to the initial level, G99 to R; G98 is the power-on default"
                     ),
+                    format!("{CENTROID_DOC} p.246: G28 raises Z before it moves X and Y"),
                 ],
             },
             "haas" => Dialect {
@@ -159,11 +172,16 @@ impl Dialect {
                 arc_centre_modes: false,
                 g98_higher_of_initial_and_r: false,
                 arc_radius_rule: None,
+                whole_number_is_smallest_unit: true,
                 sources: vec![
                     format!(
                         "{HAAS_DOC} p.359: I/J/K are signed incremental distances from the start; R cannot cut a full circle"
                     ),
                     format!("{HAAS_DOC} p.259: G98 returns Z to the level before the cycle"),
+                    format!("{HAAS_DOC} p.371: G28 with no axis word moves all axes together"),
+                    format!(
+                        "{HAAS_WORKBOOK} p.34: the last digit of X, Y or Z without a decimal point is 0.001 mm or 0.0001 inch (gcode-sim takes I, J, K and R the same way; no fact confirms that yet)"
+                    ),
                 ],
             },
             other => return Err(format!("unknown control `{other}`; use one of: {NAMES}")),

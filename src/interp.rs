@@ -10,6 +10,7 @@ use nc_lint::token::{Block, Code, tokenize};
 use crate::dialect::Dialect;
 use crate::issue::{Issue, Severity, Units};
 use crate::tools::Tool;
+use crate::words::{has_axis, has_centre};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MoveKind {
@@ -54,6 +55,9 @@ pub struct Program {
     pub work_offsets: BTreeSet<String>,
     /// Z moves at an XY that is not known (after G28, G30 or G53): line and Z (mm).
     pub blind_z: Vec<(usize, f64)>,
+    /// Moves of X or Y to a machine position (G28, G30, G53) with Z at a known level: line and
+    /// that Z (mm).
+    pub low_home: Vec<(usize, f64)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -306,7 +310,13 @@ impl Interp<'_> {
                 g => self.once(b.line, Severity::Error, "code-not-interpreted", format!("G{} is not interpreted by gcode-sim: it may move the tool", fmt_code(g))),
             }
         }
-        if let Some(g) = non_modal {
+        let dwell = self.dwell_with_x(b);
+        if !dwell {
+            self.check_whole_numbers(b);
+        }
+        if dwell {
+            // Its X is a time, not a move.
+        } else if let Some(g) = non_modal {
             self.home_or_machine(b, g);
         } else if has_axis(b) || (matches!(self.st.motion, Some(20 | 30)) && has_centre(b)) {
             match self.st.motion {
@@ -342,42 +352,6 @@ impl Interp<'_> {
             self.once(b.line, Severity::Warning, "code-not-in-facts", text);
         }
     }
-
-    pub(crate) fn unknown_axes(&mut self, b: &Block) {
-        for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
-            if b.has(l) {
-                self.st.pos[i] = None;
-            }
-        }
-    }
-
-    /// The end point of a move: the given words in the distance mode, the others unchanged.
-    pub(crate) fn target(&mut self, b: &Block) -> Result<[Option<f64>; 3], String> {
-        let scale = self.scale(b.line);
-        let mut t = self.st.pos;
-        for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
-            let Some(v) = b.word(l).and_then(|w| w.value) else {
-                continue;
-            };
-            t[i] = if self.st.absolute {
-                Some(v * scale)
-            } else {
-                match self.st.pos[i] {
-                    Some(p) => Some(p + v * scale),
-                    None => return Err(format!("incremental {l} from an unknown position")),
-                }
-            };
-        }
-        Ok(t)
-    }
-}
-
-pub(crate) fn has_axis(b: &Block) -> bool {
-    b.has('X') || b.has('Y') || b.has('Z')
-}
-
-fn has_centre(b: &Block) -> bool {
-    b.has('I') || b.has('J') || b.has('K')
 }
 
 /// `G43.4` from 434, `G1` from 10.

@@ -1,0 +1,99 @@
+//! The axis words of a block: the end point of a move, numbers without a decimal point, and the
+//! X word of a dwell. Provenance: RS-274/NGC distance modes (NIST RS274NGC v3, public) and the
+//! ncfacts claims named below, in our own words.
+
+use nc_lint::token::Block;
+
+use crate::dialect::Control;
+use crate::interp::Interp;
+use crate::issue::Severity;
+
+impl Interp<'_> {
+    /// The end point of a move: the given words in the distance mode, the others unchanged.
+    pub(crate) fn target(&mut self, b: &Block) -> Result<[Option<f64>; 3], String> {
+        self.end_point(b, false)
+    }
+
+    /// The intermediate point of G28 and G30. An incremental zero moves nothing, so there it is
+    /// also good for an axis whose position is not known (`G91 G28 Z0.` as a safe start).
+    pub(crate) fn home_target(&mut self, b: &Block) -> Result<[Option<f64>; 3], String> {
+        self.end_point(b, true)
+    }
+
+    fn end_point(&mut self, b: &Block, zero_stays: bool) -> Result<[Option<f64>; 3], String> {
+        let scale = self.scale(b.line);
+        let mut t = self.st.pos;
+        for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
+            let Some(v) = b.word(l).and_then(|w| w.value) else {
+                continue;
+            };
+            t[i] = if self.st.absolute {
+                Some(v * scale)
+            } else {
+                match self.st.pos[i] {
+                    Some(p) => Some(p + v * scale),
+                    None if zero_stays && v == 0.0 => None,
+                    None => return Err(format!("incremental {l} from an unknown position")),
+                }
+            };
+        }
+        Ok(t)
+    }
+
+    pub(crate) fn unknown_axes(&mut self, b: &Block) {
+        for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
+            if b.has(l) {
+                self.st.pos[i] = None;
+            }
+        }
+    }
+
+    /// FANUC and Haas may read `Z-5` as 5 of the smallest unit (0.005 mm), not as 5 mm. The
+    /// simulation takes whole units, so its path may not be the path of the machine: an error.
+    pub(crate) fn check_whole_numbers(&mut self, b: &Block) {
+        if !self.d.whole_number_is_smallest_unit {
+            return;
+        }
+        // K is a repeat count or a peck depth in a cycle; I, J and K are lengths on an arc only.
+        let arc = matches!(self.st.motion, Some(20 | 30));
+        let bad: Vec<&str> = b
+            .words
+            .iter()
+            .filter(|w| {
+                matches!(w.letter, 'X' | 'Y' | 'Z' | 'R')
+                    || (arc && matches!(w.letter, 'I' | 'J' | 'K'))
+            })
+            .filter(|w| !w.has_decimal && w.value.is_some_and(|v| v != 0.0))
+            .map(|w| w.raw.as_str())
+            .collect();
+        if !bad.is_empty() {
+            let text = format!(
+                "no decimal point in {}: {} may read it in the smallest unit (0.001 mm or 0.0001 inch), gcode-sim took whole units; write the decimal point",
+                bad.join(" "),
+                self.d.name
+            );
+            self.issue(b.line, Severity::Error, "no-decimal-point", text);
+        }
+    }
+
+    /// G4 on a control where its X is the dwell time, not a move: FANUC (ncfacts `fanuc-0id` and
+    /// `fanuc-0if-mc`, G04) and Centroid (ncfacts `centroid-cnc12`, G04).
+    pub(crate) fn dwell_with_x(&mut self, b: &Block) -> bool {
+        let dwell = b.codes('G').any(|c| c.1 == 40)
+            && matches!(self.d.control, Control::Fanuc | Control::Centroid);
+        if dwell && (b.has('Y') || b.has('Z')) {
+            let text = "Y or Z in a dwell block (G4): not simulated, it may move the tool".into();
+            self.issue(b.line, Severity::Error, "not-simulated", text);
+            self.unknown_axes(b);
+        }
+        dwell
+    }
+}
+
+pub(crate) fn has_axis(b: &Block) -> bool {
+    b.has('X') || b.has('Y') || b.has('Z')
+}
+
+pub(crate) fn has_centre(b: &Block) -> bool {
+    b.has('I') || b.has('J') || b.has('K')
+}

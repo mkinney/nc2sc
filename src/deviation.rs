@@ -1,7 +1,8 @@
 //! Deviation of the simulated part from the model: for each dexel column, the signed distance
 //! from the top of its material to the model surface (negative: over-cut, the point is inside the
 //! model; positive: material left), the worst values, and pass or fail at a tolerance.
-//! Walls are found to within half a cell. Provenance: our own method.
+//! Model material gone above that top counts too, so a gouge is found when its floor is near
+//! another model surface. Walls are found to within half a cell. Provenance: our own method.
 
 use std::collections::BTreeMap;
 
@@ -106,26 +107,20 @@ pub fn compare(dex: &Dexel, model: &Model, tol: f64, other_setup: &[Region]) -> 
             let (x, y) = dex.centre(i, j);
             let zs = grid.crossings(x, y);
             let h = dex.h[k];
-            let (p, inside) = if h <= dex.bottom + 1e-9 {
-                // An empty column: an over-cut where the model has material here.
-                if zs.len() < 2 {
-                    continue;
-                }
-                ([x, y, 0.5 * (zs[0] + zs[1])], true)
-            } else {
+            let gone = removed(&grid, &zs, [x, y, h], cap);
+            let top = (h > dex.bottom + 1e-9).then(|| {
                 let above = zs.iter().filter(|&&z| z > h).count();
-                ([x, y, h], above % 2 == 1)
+                (surface(&grid, &zs, [x, y, h], cap), above % 2 == 1)
+            });
+            // The top of the column, unless the model material gone above it is the worse error.
+            let (point, inside) = match (top, gone) {
+                (Some((t, true)), Some(g)) if g.d > t.d => (g, true),
+                (Some((_, false)), Some(g)) if g.d > tol => (g, true),
+                (Some((t, inside)), _) => (t, inside),
+                (None, Some(g)) => (g, true),
+                (None, None) => continue,
             };
-            let dv = zs
-                .iter()
-                .map(|z| (z - p[2]).abs())
-                .fold(f64::INFINITY, f64::min);
-            let radius = dv.min(cap);
-            let (d, at_least) = match grid.nearest(p, radius) {
-                Some(d) => (d.min(dv), false),
-                None if dv.is_finite() => (dv, dv > cap),
-                None => (cap, true),
-            };
+            let Probe { p, d, at_least } = point;
             dev.columns += 1;
             let signed = if inside { -d } else { d };
             dev.field[k] = signed as f32;
@@ -178,6 +173,53 @@ pub fn compare(dex: &Dexel, model: &Model, tol: f64, other_setup: &[Region]) -> 
     dev.pass =
         dev.overcut_columns == 0 && dev.undercut_columns == 0 && dev.uncut_columns_over_tol == 0;
     dev
+}
+
+/// A point and its distance to the model surface.
+struct Probe {
+    p: [f64; 3],
+    d: f64,
+    at_least: bool,
+}
+
+/// The distance from `p` to the nearest model surface; `zs` are the surfaces on its vertical.
+fn surface(grid: &Grid, zs: &[f64], p: [f64; 3], cap: f64) -> Probe {
+    let dv = zs
+        .iter()
+        .map(|z| (z - p[2]).abs())
+        .fold(f64::INFINITY, f64::min);
+    let (d, at_least) = match grid.nearest(p, dv.min(cap)) {
+        Some(d) => (d.min(dv), false),
+        None if dv.is_finite() => (dv, dv > cap),
+        None => (cap, true),
+    };
+    Probe { p, d, at_least }
+}
+
+/// The model material gone above the column top `[x, y, h]`: the worst of its vertical pieces,
+/// each measured at its middle. Beside a correct wall that point is still within half a cell of
+/// the wall. A whole layer of the model that is gone counts with its thickness, because its middle
+/// is only half of that from the surface.
+fn removed(grid: &Grid, zs: &[f64], [x, y, h]: [f64; 3], cap: f64) -> Option<Probe> {
+    let mut worst: Option<Probe> = None;
+    // Pairs from the highest surface down: the model is solid between the two of a pair.
+    let down: Vec<f64> = zs.iter().rev().copied().collect();
+    for pair in down.as_chunks::<2>().0 {
+        let (hi, lo) = (pair[0], pair[1].max(h));
+        let len = hi - lo;
+        if len < 1e-9 {
+            continue;
+        }
+        let mut q = surface(grid, zs, [x, y, 0.5 * (hi + lo)], cap);
+        let whole = pair[1] >= h - 1e-9;
+        if whole && !q.at_least && q.d >= 0.5 * len * (1.0 - 1e-6) {
+            q.d = len;
+        }
+        if worst.as_ref().is_none_or(|w| q.d > w.d) {
+            worst = Some(q);
+        }
+    }
+    worst
 }
 
 fn worst_lines(m: BTreeMap<u32, ByLine>) -> Vec<ByLine> {
