@@ -1,0 +1,383 @@
+//! The interpreter: reads a 3-axis milling program block by block, keeps the modal state and
+//! turns the motion into straight tool moves in millimetres, work coordinates.
+//! Provenance: the RS-274/NGC block order and modal groups (NIST RS274NGC v3, public) and the
+//! control facts of `dialect.rs`; our own code.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use nc_lint::token::{Block, Code, tokenize};
+
+use crate::dialect::Dialect;
+use crate::issue::{Issue, Severity, Units};
+use crate::tools::{self, Tool};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveKind {
+    Rapid,
+    Feed,
+}
+
+/// One straight tool move. Arcs arrive here as short chords.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Move {
+    pub line: usize,
+    pub kind: MoveKind,
+    /// Start X, Y, Z (mm). `None` is not known; a `None` Z is above the stock (after G53, G28,
+    /// G30 or a tool change, assumed).
+    pub from: [Option<f64>; 3],
+    pub to: [f64; 3],
+    pub tool: Option<u32>,
+    /// The move is part of a canned drilling cycle.
+    pub cycle: bool,
+    pub spindle_on: bool,
+}
+
+/// What the caller decides about the run.
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    /// The unit before the program sets one (a control setting); `None` refuses to guess.
+    pub default_units: Option<Units>,
+    /// Largest distance between an arc and its chords (mm).
+    pub chord_mm: f64,
+    /// The codes that the control's facts name; a code outside it is reported.
+    pub known_codes: Option<BTreeSet<Code>>,
+}
+
+/// The program, interpreted.
+#[derive(Debug, Clone, Default)]
+pub struct Program {
+    pub moves: Vec<Move>,
+    pub issues: Vec<Issue>,
+    /// Tools described by the program's own comments (CamCraft posts write them).
+    pub comment_tools: BTreeMap<u32, Tool>,
+    pub units: Option<Units>,
+    pub work_offsets: BTreeSet<String>,
+    /// Z moves at an XY that is not known (after G28, G30 or G53): line and Z (mm).
+    pub blind_z: Vec<(usize, f64)>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CycleState {
+    /// Z before the first hole of the cycle (`Some(None)`: above the stock, not known).
+    pub initial: Option<Option<f64>>,
+    pub z: Option<f64>,
+    pub r: Option<f64>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct State {
+    pub units: Option<Units>,
+    pub absolute: bool,
+    pub arc_absolute: bool,
+    pub plane: u8,
+    pub motion: Option<i64>,
+    pub pos: [Option<f64>; 3],
+    pub spindle_on: bool,
+    pub tool_sel: Option<u32>,
+    pub tool: Option<u32>,
+    pub retract_r: bool,
+    pub cycle: CycleState,
+}
+
+pub(crate) struct Interp<'a> {
+    pub d: &'a Dialect,
+    pub o: &'a Options,
+    pub st: State,
+    pub out: Program,
+    said: BTreeSet<String>,
+}
+
+/// Codes that change nothing that gcode-sim models (dwell, exact stop, path mode, tool length,
+/// feed mode, smoothing). Codes outside this list and the interpreted ones are reported.
+/// The numbers are the code times ten (`G61.1` is 611).
+const NO_GEOMETRY: &[i64] = &[
+    40, 51, 80, 90, 150, 400, 430, 431, 490, 500, 501, 610, 611, 640, 690, 930, 940, 950, 1030,
+    1870,
+];
+
+/// Reads a program for the dialect.
+pub fn interpret(text: &str, d: &Dialect, o: &Options) -> Program {
+    let mut it = Interp {
+        d,
+        o,
+        st: State {
+            units: None,
+            absolute: true,
+            arc_absolute: false,
+            plane: 17,
+            motion: None,
+            pos: [None; 3],
+            spindle_on: false,
+            tool_sel: None,
+            tool: None,
+            retract_r: false,
+            cycle: CycleState::default(),
+        },
+        out: Program::default(),
+        said: BTreeSet::new(),
+    };
+    it.note_once(
+        0,
+        "assume-high",
+        "the tool is taken to be above the stock at the start and after G53, G28, G30 and a tool change"
+            .into(),
+    );
+    for b in tokenize(text) {
+        if !it.block(&b) {
+            break;
+        }
+    }
+    it.out.units = it.st.units;
+    it.out
+}
+
+impl Interp<'_> {
+    pub(crate) fn issue(
+        &mut self,
+        line: usize,
+        severity: Severity,
+        rule: &'static str,
+        text: String,
+    ) {
+        self.out.issues.push(Issue {
+            line,
+            severity,
+            rule,
+            text,
+        });
+    }
+
+    /// Reports `rule` once per run (keyed by rule and text).
+    pub(crate) fn note_once(&mut self, line: usize, rule: &'static str, text: String) {
+        self.once(line, Severity::Note, rule, text);
+    }
+
+    pub(crate) fn once(&mut self, line: usize, sev: Severity, rule: &'static str, text: String) {
+        if self.said.insert(format!("{rule}:{text}")) {
+            self.issue(line, sev, rule, text);
+        }
+    }
+
+    /// Millimetres per program unit; a program that moves before G20/G21 takes the default.
+    pub(crate) fn scale(&mut self, line: usize) -> f64 {
+        if let Some(u) = self.st.units {
+            return u.scale();
+        }
+        let (u, sev, text) = match self.o.default_units {
+            Some(u) => (
+                u,
+                Severity::Note,
+                format!("no G20/G21 before the first move: {u:?} assumed (--units)"),
+            ),
+            None => (
+                Units::Mm,
+                Severity::Error,
+                "no G20/G21 before the first move and no --units: mm assumed".to_string(),
+            ),
+        };
+        self.st.units = Some(u);
+        self.once(line, sev, "units-unset", text);
+        u.scale()
+    }
+
+    fn read_comments(&mut self, b: &Block) {
+        let mut rest = b.text.as_str();
+        while let Some(open) = rest.find('(') {
+            let Some(close) = rest[open..].find(')') else {
+                break;
+            };
+            let comment = &rest[open..open + close + 1];
+            let scale = self
+                .st
+                .units
+                .or(self.o.default_units)
+                .map_or(1.0, Units::scale);
+            if let Some(t) = tools::from_comment(comment, b.line, scale) {
+                self.out.comment_tools.entry(t.number).or_insert(t);
+            }
+            rest = &rest[open + close + 1..];
+        }
+    }
+
+    /// One block; false ends the run (M2, M30).
+    fn block(&mut self, b: &Block) -> bool {
+        self.read_comments(b);
+        if b.is_macro {
+            self.issue(
+                b.line,
+                Severity::Warning,
+                "macro",
+                format!("macro statement not simulated: `{}`", b.text),
+            );
+            return true;
+        }
+        if b.is_percent || b.words.is_empty() {
+            return true;
+        }
+        for (what, raw) in &b.format_issues {
+            self.issue(
+                b.line,
+                Severity::Warning,
+                "word-format",
+                format!("{what:?} in `{raw}`"),
+            );
+        }
+        for w in &b.words {
+            if matches!(w.letter, 'A' | 'B' | 'C' | 'U' | 'V' | 'W') {
+                self.issue(
+                    b.line,
+                    Severity::Error,
+                    "axis-not-simulated",
+                    format!(
+                        "{} axis word `{}` is not simulated (3 axes only)",
+                        w.letter, w.raw
+                    ),
+                );
+            }
+        }
+        self.check_known(b);
+        if let Some(t) = b.word('T').and_then(|w| w.value) {
+            self.st.tool_sel = Some(t as u32);
+        }
+        let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
+        if ms.contains(&60) {
+            self.st.tool = self.st.tool_sel;
+            self.st.pos[2] = None;
+        }
+        if ms.iter().any(|m| matches!(m, 30 | 40)) {
+            self.st.spindle_on = true;
+        }
+        if ms.contains(&50) {
+            self.st.spindle_on = false;
+        }
+        if ms.iter().any(|m| matches!(m, 980 | 990)) {
+            self.issue(
+                b.line,
+                Severity::Error,
+                "subprogram",
+                "subprogram call or return (M98/M99) not simulated".into(),
+            );
+        }
+        let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
+        let mut non_modal = None;
+        for &g in &gs {
+            match g {
+                170 => self.st.plane = 17,
+                180 => self.st.plane = 18,
+                190 => self.st.plane = 19,
+                200 => self.st.units = Some(Units::Inch),
+                210 => self.st.units = Some(Units::Mm),
+                900 => self.st.absolute = true,
+                910 => self.st.absolute = false,
+                901 | 911 if self.d.arc_centre_modes => self.st.arc_absolute = g == 901,
+                980 => self.st.retract_r = false,
+                990 => self.st.retract_r = true,
+                410 | 420 => self.issue(b.line, Severity::Error, "cutter-comp", "cutter compensation (G41/G42) is not applied: the path is simulated as programmed".into()),
+                540..=599 => {
+                    let p = if g == 541 {
+                        b.word('P').and_then(|w| w.value).map(|p| format!(" P{p}")).unwrap_or_default()
+                    } else {
+                        String::new()
+                    };
+                    self.out.work_offsets.insert(format!("G{}{p}", fmt_code(g)));
+                }
+                100 | 160 | 510 | 511 | 520 | 680 | 920 | 921 => {
+                    self.issue(b.line, Severity::Error, "not-simulated", format!("G{} (offsets, rotation, scaling, mirror or polar) not simulated: later moves may be shifted", fmt_code(g)));
+                }
+                530 | 280 | 300 => non_modal = Some(g),
+                0 | 10 | 20 | 30 | 730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
+                800 => {
+                    self.st.motion = None;
+                    self.st.cycle = CycleState::default();
+                }
+                382..=385 => {
+                    self.issue(b.line, Severity::Warning, "probe", "probing move not simulated: the axes it names are unknown afterwards".into());
+                    self.unknown_axes(b);
+                    return true;
+                }
+                g if NO_GEOMETRY.contains(&g) => {}
+                g => self.once(b.line, Severity::Warning, "code-not-interpreted", format!("G{} is not interpreted by gcode-sim", fmt_code(g))),
+            }
+        }
+        if let Some(g) = non_modal {
+            self.home_or_machine(b, g);
+        } else if has_axis(b) || (matches!(self.st.motion, Some(20 | 30)) && has_centre(b)) {
+            match self.st.motion {
+                Some(m @ (0 | 10)) => self.linear(b, m),
+                Some(m @ (20 | 30)) => self.arc(b, m == 30),
+                Some(m) => self.cycle(b, m),
+                None => self.issue(
+                    b.line,
+                    Severity::Warning,
+                    "no-motion-mode",
+                    "axis words with no motion mode in force".into(),
+                ),
+            }
+        }
+        !ms.iter().any(|m| matches!(m, 20 | 300))
+    }
+
+    fn check_known(&mut self, b: &Block) {
+        let Some(known) = &self.o.known_codes else {
+            return;
+        };
+        let missing: Vec<Code> = b
+            .codes('G')
+            .chain(b.codes('M'))
+            .filter(|c| !known.contains(c))
+            .collect();
+        for (l, n) in missing {
+            let text = format!(
+                "{l}{} is not in the ncfacts of {}",
+                fmt_code(n),
+                self.d.facts_id
+            );
+            self.once(b.line, Severity::Warning, "code-not-in-facts", text);
+        }
+    }
+
+    pub(crate) fn unknown_axes(&mut self, b: &Block) {
+        for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
+            if b.has(l) {
+                self.st.pos[i] = None;
+            }
+        }
+    }
+
+    /// The end point of a move: the given words in the distance mode, the others unchanged.
+    pub(crate) fn target(&mut self, b: &Block) -> Result<[Option<f64>; 3], String> {
+        let scale = self.scale(b.line);
+        let mut t = self.st.pos;
+        for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
+            let Some(v) = b.word(l).and_then(|w| w.value) else {
+                continue;
+            };
+            t[i] = if self.st.absolute {
+                Some(v * scale)
+            } else {
+                match self.st.pos[i] {
+                    Some(p) => Some(p + v * scale),
+                    None => return Err(format!("incremental {l} from an unknown position")),
+                }
+            };
+        }
+        Ok(t)
+    }
+}
+
+pub(crate) fn has_axis(b: &Block) -> bool {
+    b.has('X') || b.has('Y') || b.has('Z')
+}
+
+fn has_centre(b: &Block) -> bool {
+    b.has('I') || b.has('J') || b.has('K')
+}
+
+/// `G43.4` from 434, `G1` from 10.
+pub(crate) fn fmt_code(n: i64) -> String {
+    if n % 10 == 0 {
+        format!("{}", n / 10)
+    } else {
+        format!("{}.{}", n / 10, n % 10)
+    }
+}

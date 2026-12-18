@@ -1,0 +1,211 @@
+//! The control dialects of gcode-sim: the few control differences that change what a program
+//! cuts, each with the manual page that gives it, and the codes a control knows from ncfacts.
+//! Provenance: ncfacts claims (data/ncfacts/*.jsonl, page-checked), in our own words.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use nc_lint::token::{Code, parse_code};
+
+/// A control that gcode-sim reads programs for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    LinuxCnc,
+    Tormach,
+    Fanuc,
+    Centroid,
+    Haas,
+}
+
+/// What one control does with the words that change the cut.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dialect {
+    pub control: Control,
+    /// The name on the command line.
+    pub name: &'static str,
+    /// The ncfacts control id (file stem in data/ncfacts).
+    pub facts_id: &'static str,
+    /// The control has G90.1 / G91.1 (absolute or incremental arc centres).
+    pub arc_centre_modes: bool,
+    /// G98 returns to the higher of the start level and R (not to the start level alone).
+    pub g98_higher_of_initial_and_r: bool,
+    /// The control refuses an arc whose start and end radii differ by more than this rule.
+    pub arc_radius_rule: Option<RadiusRule>,
+    /// Where each of the facts above comes from (document and page), for the report.
+    pub sources: Vec<String>,
+}
+
+/// LinuxCNC's arc radius check: an error above `max_mm`, or above both `abs_mm` and `rel`
+/// times the radius.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RadiusRule {
+    pub max_mm: f64,
+    pub abs_mm: f64,
+    pub rel: f64,
+}
+
+impl RadiusRule {
+    /// The difference of the two radii is an error on the control.
+    pub fn refuses(&self, r_start: f64, r_end: f64) -> bool {
+        let diff = (r_start - r_end).abs();
+        diff > self.max_mm || (diff > self.abs_mm && diff > self.rel * r_start.max(r_end))
+    }
+}
+
+const LCNC_DOC: &str = "LinuxCNC Documentation (PDF)";
+const TORMACH_KB: &str = "Tormach Knowledge Base: Programming - 1100MX";
+const TORMACH_24R: &str = "Tormach UM10564 24R Operator's Manual";
+const CENTROID_DOC: &str = "Centroid CNC12 Milling Machine Operators Manual";
+const HAAS_DOC: &str = "Haas Mill Operator's Manual, Next Generation Control, 96-8210";
+const FANUC_DOC: &str = "FANUC America Setup, Programming and Machining D74F-0210-PB11/02.1";
+const FANUC_0IF: &str =
+    "FANUC Series 0i-MODEL F Plus For Machining Center System Operator's Manual, B-64694EN-2/01";
+
+/// The names that `--control` accepts.
+pub const NAMES: &str = "linuxcnc, tormach, fanuc, centroid, haas";
+
+impl Dialect {
+    /// The dialect of a control by its command-line name.
+    pub fn by_name(name: &str) -> Result<Dialect, String> {
+        let lcnc_radius = RadiusRule {
+            max_mm: 0.5,
+            abs_mm: 0.005,
+            rel: 0.001,
+        };
+        let d = match name.to_ascii_lowercase().as_str() {
+            "linuxcnc" => Dialect {
+                control: Control::LinuxCnc,
+                name: "linuxcnc",
+                facts_id: "linuxcnc",
+                arc_centre_modes: true,
+                g98_higher_of_initial_and_r: true,
+                arc_radius_rule: Some(lcnc_radius),
+                sources: vec![
+                    format!(
+                        "{LCNC_DOC} p.934: arc start and end radii may differ by at most 0.5 mm, or by 0.005 mm and 0.1 % of the radius"
+                    ),
+                    format!(
+                        "{LCNC_DOC} p.933: I/J/K follow G90.1 (absolute) or G91.1 (incremental)"
+                    ),
+                    format!("{LCNC_DOC} p.976: G98 returns to the higher of the start level and R"),
+                    format!("{LCNC_DOC} p.937: an R arc cannot be a full circle"),
+                ],
+            },
+            "tormach" | "pathpilot" => Dialect {
+                control: Control::Tormach,
+                name: "tormach",
+                facts_id: "tormach-pathpilot",
+                arc_centre_modes: true,
+                g98_higher_of_initial_and_r: true,
+                arc_radius_rule: Some(RadiusRule {
+                    max_mm: 0.002,
+                    abs_mm: 0.002,
+                    rel: 0.0,
+                }),
+                sources: vec![
+                    format!(
+                        "{TORMACH_KB} p.7: I/J/K follow G90.1 (absolute) or G91.1 (incremental)"
+                    ),
+                    format!(
+                        "{TORMACH_24R} p.173: an error when the start and end radii differ by more than 0.002 mm (0.0002 in)"
+                    ),
+                    format!(
+                        "{TORMACH_24R} p.183: G98 returns to the start level if it is above R, else to R"
+                    ),
+                ],
+            },
+            "fanuc" => Dialect {
+                control: Control::Fanuc,
+                name: "fanuc",
+                facts_id: "fanuc-0if-mc",
+                arc_centre_modes: false,
+                g98_higher_of_initial_and_r: false,
+                arc_radius_rule: None,
+                sources: vec![
+                    format!(
+                        "{FANUC_DOC} p.133: I, J and K are always incremental from the arc start"
+                    ),
+                    format!(
+                        "{FANUC_0IF} p.42: in a canned cycle, R is measured from the initial level in G91"
+                    ),
+                    format!("{FANUC_0IF} p.40: G98 returns to the initial level after the hole"),
+                ],
+            },
+            "centroid" | "cnc12" => Dialect {
+                control: Control::Centroid,
+                name: "centroid",
+                facts_id: "centroid-cnc12",
+                arc_centre_modes: false,
+                g98_higher_of_initial_and_r: false,
+                arc_radius_rule: None,
+                sources: vec![
+                    format!(
+                        "{CENTROID_DOC} p.242: I/J/K are incremental from the start; a negative R is the larger arc; a full circle needs I/J/K"
+                    ),
+                    format!(
+                        "{CENTROID_DOC} p.274: G98 returns to the initial level, G99 to R; G98 is the power-on default"
+                    ),
+                ],
+            },
+            "haas" => Dialect {
+                control: Control::Haas,
+                name: "haas",
+                facts_id: "haas-ngc-mill",
+                arc_centre_modes: false,
+                g98_higher_of_initial_and_r: false,
+                arc_radius_rule: None,
+                sources: vec![
+                    format!(
+                        "{HAAS_DOC} p.359: I/J/K are signed incremental distances from the start; R cannot cut a full circle"
+                    ),
+                    format!("{HAAS_DOC} p.259: G98 returns Z to the level before the cycle"),
+                ],
+            },
+            other => return Err(format!("unknown control `{other}`; use one of: {NAMES}")),
+        };
+        Ok(d)
+    }
+}
+
+/// The G and M codes that the control's facts name, read from `<dir>/<facts_id>.jsonl`.
+pub fn known_codes(dir: &Path, dialect: &Dialect) -> Result<BTreeSet<Code>, String> {
+    let path = dir.join(format!("{}.jsonl", dialect.facts_id));
+    let facts = ncfacts::load_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut codes = BTreeSet::new();
+    for f in &facts {
+        let s = f.subject.trim();
+        let first = s.chars().next().map(|c| c.to_ascii_uppercase());
+        if matches!(first, Some('G' | 'M'))
+            && let Ok(code) = parse_code(s)
+        {
+            codes.insert(code);
+        }
+    }
+    Ok(codes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_resolve() {
+        for n in ["linuxcnc", "tormach", "fanuc", "centroid", "haas", "Haas"] {
+            assert!(Dialect::by_name(n).is_ok(), "{n}");
+        }
+        assert!(Dialect::by_name("sinumerik").is_err());
+    }
+
+    #[test]
+    fn linuxcnc_radius_rule() {
+        let r = RadiusRule {
+            max_mm: 0.5,
+            abs_mm: 0.005,
+            rel: 0.001,
+        };
+        assert!(!r.refuses(10.0, 10.004));
+        assert!(!r.refuses(10.0, 10.009)); // 0.009 < 0.1 % of 10 mm
+        assert!(r.refuses(10.0, 10.02));
+        assert!(r.refuses(1000.0, 1000.6));
+    }
+}

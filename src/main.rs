@@ -1,0 +1,271 @@
+//! gcode-sim command line: simulate one program, write the machined part, the deviation colour
+//! map and the JSON report. Provenance: our own code.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use gcode_sim::dexel::Stock;
+use gcode_sim::issue::Units;
+use gcode_sim::{Config, StockSpec, mesh, model, tools, write};
+
+const USAGE: &str = "usage:
+  gcode-sim <program.nc> --control <linuxcnc|tormach|fanuc|centroid|haas> --stock <spec>
+            [--tools <table>] [--model <part.stl|part.step>] [--model-units mm|inch]
+            [--model-offset X,Y,Z] [--tol <mm>] [--res <mm>] [--units mm|inch]
+            [--facts <ncfacts dir>] [--out <dir>] [--format json|brief] [--chord <mm>]
+            [--probe X,Y]...
+
+--stock: X,Y,Z (a size in mm, centred on X0 Y0, top at Z0), or xmin,ymin,zmin,xmax,ymax,zmax
+(mm), or model[,XY,TOP] (the model's box grown by XY mm on each side and TOP mm on top).
+--tools: one tool per line `<T> <flat|ball|bull|drill|chamfer> <diameter> [r=<corner>]
+[angle=<deg>]`, `units mm|inch` lines; tools not in the table come from CamCraft tool comments.
+--probe prints the top of the column at X,Y (mm) and the line that last cut it, on stderr.
+--tol and --res default to 0.05 mm and 0.1 mm. --units is the unit before G20/G21.
+Writes <out>/<name>.part.stl, .part.3mf, .deviation.ply, .deviation.3mf and .report.json.
+Exit 0: no error and within tolerance; 1: an error or out of tolerance; 2: usage.";
+
+struct Args {
+    program: PathBuf,
+    cfg: Config,
+    model: Option<PathBuf>,
+    model_scale: f64,
+    model_offset: [f64; 3],
+    out: PathBuf,
+    brief: bool,
+    probes: Vec<[f64; 2]>,
+}
+
+fn nums(s: &str) -> Result<Vec<f64>, String> {
+    s.split(',')
+        .map(|v| {
+            v.trim()
+                .parse::<f64>()
+                .map_err(|_| format!("bad number `{v}` in `{s}`"))
+        })
+        .collect()
+}
+
+fn units(s: &str) -> Result<Units, String> {
+    match s {
+        "mm" => Ok(Units::Mm),
+        "inch" | "in" => Ok(Units::Inch),
+        _ => Err(format!("unit `{s}`: use mm or inch")),
+    }
+}
+
+fn stock(s: &str) -> Result<StockSpec, String> {
+    if let Some(rest) = s.strip_prefix("model") {
+        let m = if rest.is_empty() {
+            vec![0.0, 0.0]
+        } else {
+            nums(rest.trim_start_matches(','))?
+        };
+        return match m[..] {
+            [xy, top] => Ok(StockSpec::Model { xy, top }),
+            _ => Err("--stock model takes two margins: model,XY,TOP".into()),
+        };
+    }
+    match nums(s)?[..] {
+        [x, y, z] => Ok(StockSpec::Size([x, y, z])),
+        [a, b, c, d, e, f] => Ok(StockSpec::Box(Stock {
+            min: [a, b, c],
+            max: [d, e, f],
+        })),
+        _ => Err("--stock takes 3 numbers (size) or 6 (min and max corners)".into()),
+    }
+}
+
+fn parse(args: &[String]) -> Result<Args, String> {
+    let mut program = None;
+    let (mut control, mut stock_spec) = (None, None);
+    let mut a = Args {
+        program: PathBuf::new(),
+        cfg: Config {
+            control: String::new(),
+            stock: StockSpec::Size([0.0; 3]),
+            resolution: 0.1,
+            tools: BTreeMap::new(),
+            units: None,
+            facts_dir: None,
+            tolerance: 0.05,
+            chord: 0.002,
+        },
+        model: None,
+        model_scale: 1.0,
+        model_offset: [0.0; 3],
+        out: PathBuf::from("."),
+        brief: false,
+        probes: Vec::new(),
+    };
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        let mut val = || it.next().cloned().ok_or(format!("{arg} needs a value"));
+        let num = |v: String| {
+            v.parse::<f64>()
+                .map_err(|_| format!("{arg}: bad number `{v}`"))
+        };
+        match arg.as_str() {
+            "--control" => control = Some(val()?),
+            "--stock" => stock_spec = Some(stock(&val()?)?),
+            "--tools" => {
+                let p = val()?;
+                let text = std::fs::read_to_string(&p).map_err(|e| format!("{p}: {e}"))?;
+                a.cfg.tools = tools::parse_table(&text)?;
+            }
+            "--model" => a.model = Some(PathBuf::from(val()?)),
+            "--model-units" => a.model_scale = units(&val()?)?.scale(),
+            "--model-offset" => match nums(&val()?)?[..] {
+                [x, y, z] => a.model_offset = [x, y, z],
+                _ => return Err("--model-offset takes X,Y,Z".into()),
+            },
+            "--tol" => a.cfg.tolerance = num(val()?)?,
+            "--res" => a.cfg.resolution = num(val()?)?,
+            "--chord" => a.cfg.chord = num(val()?)?,
+            "--units" => a.cfg.units = Some(units(&val()?)?),
+            "--facts" => a.cfg.facts_dir = Some(PathBuf::from(val()?)),
+            "--out" => a.out = PathBuf::from(val()?),
+            "--format" => a.brief = val()? == "brief",
+            "--probe" => match nums(&val()?)?[..] {
+                [x, y] => a.probes.push([x, y]),
+                _ => return Err("--probe takes X,Y (mm)".into()),
+            },
+            "-h" | "--help" => return Err(String::new()),
+            s if s.starts_with("--") => return Err(format!("unknown option {s}")),
+            s => program = Some(PathBuf::from(s)),
+        }
+    }
+    a.program = program.ok_or("no program given")?;
+    a.cfg.control = control.ok_or("--control is required")?;
+    a.cfg.stock = stock_spec.ok_or("--stock is required")?;
+    if !(a.cfg.tolerance > 0.0 && a.cfg.chord > 0.0) {
+        return Err("--tol and --chord must be above 0".into());
+    }
+    Ok(a)
+}
+
+fn load_model(a: &Args) -> Result<Option<model::Model>, String> {
+    let Some(path) = &a.model else {
+        return Ok(None);
+    };
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let mut m = if matches!(ext.as_str(), "step" | "stp") {
+        model::read_step(&String::from_utf8_lossy(&bytes))?
+    } else {
+        model::read_stl(&bytes)?
+    };
+    m.place(a.model_scale, a.model_offset);
+    Ok(Some(m))
+}
+
+fn save(dir: &Path, file: String, bytes: &[u8]) -> Result<(), String> {
+    let p = dir.join(file);
+    std::fs::write(&p, bytes).map_err(|e| format!("{}: {e}", p.display()))
+}
+
+fn go(a: &Args) -> Result<bool, String> {
+    let text =
+        std::fs::read_to_string(&a.program).map_err(|e| format!("{}: {e}", a.program.display()))?;
+    let name = a
+        .program
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("program")
+        .to_string();
+    let stem = a
+        .program
+        .file_stem()
+        .and_then(|n| n.to_str())
+        .unwrap_or("program")
+        .to_string();
+    let model = load_model(a)?;
+    let out = gcode_sim::run(&text, &name, model.as_ref(), &a.cfg)?;
+    std::fs::create_dir_all(&a.out).map_err(|e| format!("{}: {e}", a.out.display()))?;
+    let part = mesh::part(&out.dexel, 0.001);
+    save(&a.out, format!("{stem}.part.stl"), &write::stl(&part))?;
+    save(&a.out, format!("{stem}.part.3mf"), &write::three_mf(&part)?)?;
+    if let Some(dev) = &out.deviation {
+        let cells = out.dexel.nx * out.dexel.ny;
+        let step = ((cells as f64 / 250_000.0).sqrt().ceil() as usize).max(1);
+        let cmap = mesh::colour_map(&out.dexel, &dev.field, dev.tolerance_mm, step);
+        save(&a.out, format!("{stem}.deviation.ply"), &write::ply(&cmap))?;
+        save(
+            &a.out,
+            format!("{stem}.deviation.3mf"),
+            &write::three_mf(&cmap)?,
+        )?;
+    }
+    let json = serde_json::to_string_pretty(&out.report).map_err(|e| e.to_string())?;
+    save(&a.out, format!("{stem}.report.json"), json.as_bytes())?;
+    for [x, y] in &a.probes {
+        let d = &out.dexel;
+        let (i, j) = (((x - d.x0) / d.cell).floor(), ((y - d.y0) / d.cell).floor());
+        if i < 0.0 || j < 0.0 || i as usize >= d.nx || j as usize >= d.ny {
+            eprintln!("probe X{x} Y{y}: outside the stock");
+            continue;
+        }
+        let k = j as usize * d.nx + i as usize;
+        let dev = out
+            .deviation
+            .as_ref()
+            .and_then(|v| v.field.get(k))
+            .map_or(String::new(), |v| format!(", deviation {v:.4} mm"));
+        eprintln!(
+            "probe X{x} Y{y}: top Z{:.4} mm, last cut by line {}{dev}",
+            d.h[k], d.line[k]
+        );
+    }
+    let r = &out.report;
+    if a.brief {
+        println!(
+            "{}: {} errors, {} warnings, {} rapids into stock, {} feed plunges",
+            r.program, r.errors, r.warnings, r.run.rapid_into_stock, r.run.feed_plunges
+        );
+        if let Some(d) = &r.deviation {
+            println!(
+                "deviation at tol {} mm, res {} mm: max over-cut {:.4} mm (line {}), max under-cut {:.4} mm (line {}), uncut stock left {:.4} mm: {}",
+                d.tolerance_mm,
+                d.resolution_mm,
+                d.max_overcut.amount_mm,
+                d.max_overcut.line,
+                d.max_undercut.amount_mm,
+                d.max_undercut.line,
+                d.max_stock_left_uncut.amount_mm,
+                if d.pass { "PASS" } else { "FAIL" }
+            );
+        }
+        for i in r.issues.iter().take(20) {
+            println!("  line {} {:?} {}: {}", i.line, i.severity, i.rule, i.text);
+        }
+    } else {
+        println!("{json}");
+    }
+    Ok(r.pass)
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let a = match parse(&args) {
+        Ok(a) => a,
+        Err(e) => {
+            if !e.is_empty() {
+                eprintln!("gcode-sim: {e}");
+            }
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    match go(&a) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(1),
+        Err(e) => {
+            eprintln!("gcode-sim: {e}");
+            ExitCode::from(2)
+        }
+    }
+}

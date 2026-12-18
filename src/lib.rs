@@ -1,0 +1,201 @@
+//! gcode-sim: reads a 3-axis milling G-code program for a named control, removes material from a
+//! stock block with the program's tools (Z-dexel), reports rapids and plunges into stock, writes the
+//! machined part as a mesh and compares it with the model (CamCraftLabs#668, level 1).
+//! Provenance: our own code; control facts from ncfacts (manual and page in dialect.rs).
+
+pub mod cycles;
+pub mod deviation;
+pub mod dexel;
+pub mod dialect;
+pub mod grid;
+pub mod interp;
+pub mod issue;
+pub mod mesh;
+pub mod model;
+pub mod motion;
+pub mod sim;
+pub mod tools;
+pub mod write;
+pub mod zip;
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use serde::Serialize;
+
+use crate::deviation::Deviation;
+use crate::dexel::{Dexel, Stock};
+use crate::dialect::Dialect;
+use crate::interp::Options;
+use crate::issue::{Issue, Severity, Units};
+use crate::model::Model;
+use crate::sim::RunSummary;
+use crate::tools::Tool;
+
+/// How the stock is given.
+#[derive(Debug, Clone, PartialEq)]
+pub enum StockSpec {
+    /// A box, min and max corners (mm).
+    Box(Stock),
+    /// A size (mm), centred on X0 Y0 with its top at Z0.
+    Size([f64; 3]),
+    /// The model's box, grown by a margin in X and Y and on top (mm).
+    Model { xy: f64, top: f64 },
+}
+
+/// Everything the run needs besides the program and the model.
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub control: String,
+    pub stock: StockSpec,
+    pub resolution: f64,
+    pub tools: BTreeMap<u32, Tool>,
+    pub units: Option<Units>,
+    pub facts_dir: Option<PathBuf>,
+    pub tolerance: f64,
+    pub chord: f64,
+}
+
+/// What the run gives back.
+pub struct Outcome {
+    pub report: Report,
+    pub dexel: Dexel,
+    pub deviation: Option<Deviation>,
+}
+
+/// The JSON report.
+#[derive(Debug, Clone, Serialize)]
+pub struct Report {
+    pub tool: &'static str,
+    pub version: &'static str,
+    pub program: String,
+    pub control: String,
+    /// The manual pages behind the control's rules.
+    pub control_sources: Vec<String>,
+    pub units: Option<Units>,
+    pub stock_mm: Stock,
+    pub resolution_mm: f64,
+    pub work_offsets: Vec<String>,
+    pub run: RunSummary,
+    pub errors: usize,
+    pub warnings: usize,
+    pub issues: Vec<Issue>,
+    /// The model's box after placing (min and max corners, mm).
+    pub model_box_mm: Option<[[f64; 3]; 2]>,
+    pub deviation: Option<Deviation>,
+    /// No error, and the deviation (when a model was given) within tolerance.
+    pub pass: bool,
+    pub limits: Vec<&'static str>,
+}
+
+/// What the simulation does not model (also in the decision file).
+pub const LIMITS: &[&str] = &[
+    "3 axes with a vertical tool; one material column per XY cell (Z-dexel): no undercut, T-slot or side cutter",
+    "walls are placed to within half a cell: use a resolution at most the tolerance",
+    "cutter compensation (G41/G42), G10, G52, G68, G92, scaling, polar and subprograms are not applied",
+    "all work offsets are taken as one zero (the program's work coordinates)",
+    "the tool is taken to be above the stock after G53, G28, G30 and a tool change",
+    "tool holder, shank and flute length are not checked; feeds, speeds and machine limits are not checked",
+    "the stock bottom and the sides below the cut are not compared with the model",
+];
+
+/// At most this many issues of one rule are listed; the counts have them all.
+pub const LIST_MAX: usize = 50;
+
+/// Keeps the first [`LIST_MAX`] issues of each rule and adds a note with the full count.
+fn cap(issues: Vec<Issue>) -> Vec<Issue> {
+    let mut seen: BTreeMap<&'static str, usize> = BTreeMap::new();
+    let mut out = Vec::new();
+    for i in issues {
+        let n = seen.entry(i.rule).or_insert(0);
+        *n += 1;
+        if *n <= LIST_MAX {
+            out.push(i);
+        }
+    }
+    for (rule, n) in seen {
+        if n > LIST_MAX {
+            out.push(Issue {
+                line: 0,
+                severity: Severity::Note,
+                rule,
+                text: format!("{n} issues of this rule; the first {LIST_MAX} are listed"),
+            });
+        }
+    }
+    out
+}
+
+/// Runs the program on the stock and, when a model is given, compares the result with it.
+pub fn run(
+    program: &str,
+    name: &str,
+    model: Option<&Model>,
+    cfg: &Config,
+) -> Result<Outcome, String> {
+    let dialect = Dialect::by_name(&cfg.control)?;
+    let known_codes = match &cfg.facts_dir {
+        Some(dir) => Some(dialect::known_codes(dir, &dialect)?),
+        None => None,
+    };
+    let opts = Options {
+        default_units: cfg.units,
+        chord_mm: cfg.chord,
+        known_codes,
+    };
+    let prog = interp::interpret(program, &dialect, &opts);
+    let stock = match &cfg.stock {
+        StockSpec::Box(s) => *s,
+        StockSpec::Size(s) => Stock {
+            min: [-s[0] / 2.0, -s[1] / 2.0, -s[2]],
+            max: [s[0] / 2.0, s[1] / 2.0, 0.0],
+        },
+        StockSpec::Model { xy, top } => {
+            let m = model.ok_or("--stock model needs --model")?;
+            Stock {
+                min: [m.min[0] - xy, m.min[1] - xy, m.min[2]],
+                max: [m.max[0] + xy, m.max[1] + xy, m.max[2] + top],
+            }
+        }
+    };
+    let mut dexel = Dexel::new(&stock, cfg.resolution)?;
+    let (summary, sim_issues) = sim::run(&prog, &cfg.tools, &mut dexel);
+    let mut issues = prog.issues;
+    issues.extend(sim_issues);
+    issues.sort_by_key(|i| (i.severity, i.line));
+    let deviation = model.map(|m| deviation::compare(&dexel, m, cfg.tolerance));
+    let errors = issues
+        .iter()
+        .filter(|i| i.severity == Severity::Error)
+        .count();
+    let warnings = issues
+        .iter()
+        .filter(|i| i.severity == Severity::Warning)
+        .count();
+    let issues = cap(issues);
+    let pass = errors == 0 && deviation.as_ref().is_none_or(|d| d.pass);
+    let report = Report {
+        tool: "gcode-sim",
+        version: env!("CARGO_PKG_VERSION"),
+        program: name.to_string(),
+        control: dialect.name.to_string(),
+        control_sources: dialect.sources.clone(),
+        units: prog.units,
+        stock_mm: stock,
+        resolution_mm: cfg.resolution,
+        work_offsets: prog.work_offsets.into_iter().collect(),
+        run: summary,
+        errors,
+        warnings,
+        issues,
+        model_box_mm: model.map(|m| [m.min, m.max]),
+        deviation: deviation.clone(),
+        pass,
+        limits: LIMITS.to_vec(),
+    };
+    Ok(Outcome {
+        report,
+        dexel,
+        deviation,
+    })
+}

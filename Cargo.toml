@@ -1,0 +1,29 @@
+[package]
+name = "gcode-sim"
+version = "0.1.0"
+description = "Simulate a 3-axis milling G-code program on a dexel stock and compare the result with the model (CamCraftLabs#668)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# No new external crate (docs/decisions/668-gcode-sim.md):
+# - nc-lint (this workspace): its word-address tokenizer reads the blocks.
+# - ncfacts (this workspace): the control's facts name the codes that the control knows.
+# - serde, serde_json (already workspace dependencies): the JSON report.
+# - machinability-web (this workspace, optional `step` feature only): its STEP reader and face
+#   mesher read a STEP model. Off by default because it brings monstertruck and spade.
+[features]
+default = []
+step = ["dep:machinability-web"]
+
+[dependencies]
+nc-lint = { path = "../nc-lint" }
+ncfacts = { path = "../ncfacts" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+machinability-web = { path = "../machinability-web", default-features = false, optional = true }
+
+[[bin]]
+name = "gcode-sim"
+path = "src/main.rs"

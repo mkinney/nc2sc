@@ -1,0 +1,160 @@
+//! Canned drilling cycles (G73, G74, G76, G81 to G89) in the XY plane: the hole positions, the
+//! R level and the bottom in absolute or incremental mode, sticky Z and R, G98/G99 return.
+//! The pecks and dwells change no material, so each hole is cut as one feed to the bottom.
+//! Provenance: RS-274/NGC canned cycles (NIST RS274NGC v3, public) and the dialect facts.
+
+use nc_lint::token::Block;
+
+use crate::dialect::Control;
+use crate::interp::{Interp, MoveKind, fmt_code};
+use crate::issue::Severity;
+
+/// Most holes one cycle block may repeat (a bound on the run time, not a control limit).
+const MAX_REPEATS: usize = 10_000;
+
+impl Interp<'_> {
+    pub(crate) fn cycle(&mut self, b: &Block, m: i64) {
+        if self.st.plane != 17 {
+            self.issue(
+                b.line,
+                Severity::Error,
+                "cycle",
+                format!("G{} outside the XY plane not simulated", fmt_code(m)),
+            );
+            return;
+        }
+        let scale = self.scale(b.line);
+        let word = |l: char| b.word(l).and_then(|w| w.value);
+        if let Some(z) = word('Z') {
+            self.st.cycle.z = Some(z * scale);
+        }
+        if let Some(r) = word('R') {
+            self.st.cycle.r = Some(r * scale);
+        }
+        let (Some(zw), Some(rw)) = (self.st.cycle.z, self.st.cycle.r) else {
+            self.issue(
+                b.line,
+                Severity::Error,
+                "cycle",
+                format!("G{} without Z or R (none in force)", fmt_code(m)),
+            );
+            return;
+        };
+        if self.st.cycle.initial.is_none() {
+            self.st.cycle.initial = Some(self.st.pos[2]);
+        }
+        let initial = self.st.cycle.initial.flatten();
+        // The repeat count is K on FANUC (0i-F Plus MC manual p.48), L on the others
+        // (LinuxCNC p.966, Haas NGC p.412; no fact yet for Tormach and Centroid); Haas K on G83
+        // is a peck depth.
+        let rep = if self.d.control == Control::Fanuc {
+            word('K').or(word('L'))
+        } else {
+            word('L')
+        };
+        let repeats = match rep {
+            Some(l) if l >= 0.0 => l.round() as usize,
+            Some(_) => 0,
+            None => 1,
+        };
+        if repeats > MAX_REPEATS {
+            self.issue(
+                b.line,
+                Severity::Error,
+                "cycle",
+                format!("a repeat count of {repeats} is more than gcode-sim runs ({MAX_REPEATS})"),
+            );
+            return;
+        }
+        if repeats > 1 && self.st.absolute {
+            self.issue(
+                b.line,
+                Severity::Warning,
+                "cycle",
+                "a repeat count in absolute mode drills the same hole again".into(),
+            );
+        }
+        // R and the bottom: absolute levels, or R from the start level and Z from R (G91).
+        let (r, bottom) = if self.st.absolute {
+            (rw, zw)
+        } else {
+            let Some(init) = initial else {
+                self.issue(
+                    b.line,
+                    Severity::Error,
+                    "cycle",
+                    "incremental cycle from a Z that is not known".into(),
+                );
+                return;
+            };
+            (init + rw, init + rw + zw)
+        };
+        if bottom > r {
+            self.issue(
+                b.line,
+                Severity::Error,
+                "cycle",
+                format!("the bottom ({bottom:.4} mm) is above R ({r:.4} mm)"),
+            );
+            return;
+        }
+        let feed_out = matches!(m, 740 | 840 | 850 | 890);
+        for _ in 0..repeats {
+            let mut xy = [self.st.pos[0], self.st.pos[1]];
+            for (i, l) in ['X', 'Y'].into_iter().enumerate() {
+                if let Some(v) = word(l) {
+                    xy[i] = if self.st.absolute {
+                        Some(v * scale)
+                    } else {
+                        xy[i].map(|p| p + v * scale)
+                    };
+                }
+            }
+            let (Some(x), Some(y)) = (xy[0], xy[1]) else {
+                self.issue(
+                    b.line,
+                    Severity::Error,
+                    "cycle",
+                    "hole at an XY that is not known".into(),
+                );
+                return;
+            };
+            // Below R: first up to R (RS-274/NGC preliminary move).
+            if let Some(z) = self.st.pos[2]
+                && z < r
+            {
+                self.emit(
+                    b.line,
+                    MoveKind::Rapid,
+                    [self.st.pos[0], self.st.pos[1], Some(r)],
+                    true,
+                );
+            }
+            let z_now = self.st.pos[2];
+            self.emit(b.line, MoveKind::Rapid, [Some(x), Some(y), z_now], true);
+            self.emit(b.line, MoveKind::Rapid, [Some(x), Some(y), Some(r)], true);
+            self.emit(
+                b.line,
+                MoveKind::Feed,
+                [Some(x), Some(y), Some(bottom)],
+                true,
+            );
+            let back = if self.st.retract_r {
+                Some(r)
+            } else if self.d.g98_higher_of_initial_and_r {
+                initial.map(|i| i.max(r))
+            } else {
+                initial
+            };
+            let kind = if feed_out {
+                MoveKind::Feed
+            } else {
+                MoveKind::Rapid
+            };
+            self.emit(b.line, kind, [Some(x), Some(y), Some(r)], true);
+            if back != Some(r) {
+                self.emit(b.line, MoveKind::Rapid, [Some(x), Some(y), back], true);
+            }
+        }
+    }
+}

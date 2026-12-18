@@ -1,0 +1,200 @@
+//! The stock as a Z-dexel grid (one material column per XY cell, from the stock bottom up to its
+//! top) and the sweep of a tool along a straight move, which lowers each column to the tool's
+//! lower envelope. Exact for flat tools and level moves; a convex minimisation along the move for
+//! the others. Provenance: our own code; the Z-map / dexel idea is public textbook knowledge.
+
+use serde::Serialize;
+
+use crate::tools::Tool;
+
+/// A box of stock in work coordinates (mm).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Stock {
+    pub min: [f64; 3],
+    pub max: [f64; 3],
+}
+
+/// Most cells a grid may have (memory: 16 bytes a cell).
+pub const MAX_CELLS: usize = 40_000_000;
+
+#[derive(Debug, Clone)]
+pub struct Dexel {
+    pub x0: f64,
+    pub y0: f64,
+    pub cell: f64,
+    pub nx: usize,
+    pub ny: usize,
+    pub bottom: f64,
+    pub top: f64,
+    /// Top of the material of each column (row-major, `j * nx + i`).
+    pub h: Vec<f64>,
+    /// The program line that last cut the column (0: never cut).
+    pub line: Vec<u32>,
+}
+
+/// What one sweep removed.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Cut {
+    pub volume: f64,
+    pub depth: f64,
+    /// Where the deepest cut of the sweep is (cell centre, new top).
+    pub at: [f64; 3],
+}
+
+impl Dexel {
+    pub fn new(stock: &Stock, cell: f64) -> Result<Dexel, String> {
+        if !(cell.is_finite() && cell > 0.0) {
+            return Err("the resolution must be above 0".into());
+        }
+        let size = [0, 1, 2].map(|i| stock.max[i] - stock.min[i]);
+        if size.iter().any(|s| !(s.is_finite() && *s > 0.0)) {
+            return Err("the stock must have a size above 0 in X, Y and Z".into());
+        }
+        let nx = (size[0] / cell).ceil() as usize;
+        let ny = (size[1] / cell).ceil() as usize;
+        if nx.saturating_mul(ny) > MAX_CELLS {
+            return Err(format!(
+                "{nx} x {ny} cells is more than {MAX_CELLS}: use a coarser --res"
+            ));
+        }
+        Ok(Dexel {
+            x0: stock.min[0],
+            y0: stock.min[1],
+            cell,
+            nx,
+            ny,
+            bottom: stock.min[2],
+            top: stock.max[2],
+            h: vec![stock.max[2]; nx * ny],
+            line: vec![0; nx * ny],
+        })
+    }
+
+    pub fn centre(&self, i: usize, j: usize) -> (f64, f64) {
+        (
+            self.x0 + (i as f64 + 0.5) * self.cell,
+            self.y0 + (j as f64 + 0.5) * self.cell,
+        )
+    }
+
+    /// The cell index range whose centres lie within [lo, hi] along X (`axis` 0) or Y (1).
+    fn span(&self, lo: f64, hi: f64, axis: usize) -> Option<(usize, usize)> {
+        let (origin, n) = if axis == 0 {
+            (self.x0, self.nx)
+        } else {
+            (self.y0, self.ny)
+        };
+        let a = ((lo - origin) / self.cell - 0.5).ceil().max(0.0);
+        let b = ((hi - origin) / self.cell - 0.5).floor();
+        if b < 0.0 || a > b || a >= n as f64 {
+            return None;
+        }
+        Some((a as usize, (b as usize).min(n - 1)))
+    }
+
+    /// Sweeps `tool` (tip at the points) from `p0` to `p1` and removes what it passes through.
+    pub fn sweep(&mut self, tool: &Tool, p0: [f64; 3], p1: [f64; 3], line: u32) -> Cut {
+        let mut cut = Cut::default();
+        if p0[2].min(p1[2]) >= self.top {
+            return cut;
+        }
+        let r = tool.radius();
+        let len = (p1[0] - p0[0]).hypot(p1[1] - p0[1]);
+        let chunk = r.max(4.0 * self.cell);
+        let n = ((len / chunk).ceil() as usize).max(1);
+        let at = |s: f64| [0, 1, 2].map(|k| p0[k] + (p1[k] - p0[k]) * s);
+        for c in 0..n {
+            let (sa, sb) = (c as f64 / n as f64, (c + 1) as f64 / n as f64);
+            let (q0, q1) = (at(sa), at(sb));
+            if q0[2].min(q1[2]) >= self.top {
+                continue;
+            }
+            let Some((i0, i1)) = self.span(q0[0].min(q1[0]) - r, q0[0].max(q1[0]) + r, 0) else {
+                continue;
+            };
+            let Some((j0, j1)) = self.span(q0[1].min(q1[1]) - r, q0[1].max(q1[1]) + r, 1) else {
+                continue;
+            };
+            for j in j0..=j1 {
+                for i in i0..=i1 {
+                    let (x, y) = self.centre(i, j);
+                    let Some(f) = lowest(tool, q0, q1, x, y) else {
+                        continue;
+                    };
+                    let k = j * self.nx + i;
+                    let new = f.max(self.bottom);
+                    let old = self.h[k];
+                    if new < old - 1e-9 {
+                        self.h[k] = new;
+                        self.line[k] = line;
+                        cut.volume += (old - new) * self.cell * self.cell;
+                        if old - new > cut.depth {
+                            cut.depth = old - new;
+                            cut.at = [x, y, new];
+                        }
+                    }
+                }
+            }
+        }
+        cut
+    }
+}
+
+/// The lowest point of the tool's lower envelope over the column (x, y) while the tip moves from
+/// `q0` to `q1`, or `None` when the tool does not pass over the column.
+pub fn lowest(tool: &Tool, q0: [f64; 3], q1: [f64; 3], x: f64, y: f64) -> Option<f64> {
+    let r = tool.radius();
+    let (ux, uy, dz) = (q1[0] - q0[0], q1[1] - q0[1], q1[2] - q0[2]);
+    let (wx, wy) = (x - q0[0], y - q0[1]);
+    let uu = ux * ux + uy * uy;
+    let ww = wx * wx + wy * wy;
+    if uu < 1e-18 {
+        let h = tool.profile(ww.sqrt())?;
+        return Some(q0[2].min(q1[2]) + h);
+    }
+    let wu = wx * ux + wy * uy;
+    let disc = wu * wu - uu * (ww - r * r);
+    if disc < 0.0 {
+        return None;
+    }
+    let root = disc.sqrt();
+    let lo = ((wu - root) / uu).max(0.0);
+    let hi = ((wu + root) / uu).min(1.0);
+    if lo > hi {
+        return None;
+    }
+    let g = |s: f64| {
+        let d = ((wx - s * ux).powi(2) + (wy - s * uy).powi(2))
+            .sqrt()
+            .min(r);
+        q0[2] + s * dz + tool.profile(d).unwrap_or(0.0)
+    };
+    if matches!(tool.shape, crate::tools::Shape::Flat) {
+        return Some(g(lo).min(g(hi)));
+    }
+    if dz.abs() < 1e-12 {
+        return Some(g((wu / uu).clamp(lo, hi)));
+    }
+    // g is convex on [lo, hi]: golden-section search.
+    let phi = 0.5 * (5f64.sqrt() - 1.0);
+    let (mut a, mut b) = (lo, hi);
+    let mut c = b - phi * (b - a);
+    let mut d = a + phi * (b - a);
+    let (mut gc, mut gd) = (g(c), g(d));
+    for _ in 0..48 {
+        if gc < gd {
+            b = d;
+            d = c;
+            gd = gc;
+            c = b - phi * (b - a);
+            gc = g(c);
+        } else {
+            a = c;
+            c = d;
+            gc = gd;
+            d = a + phi * (b - a);
+            gd = g(d);
+        }
+    }
+    Some(gc.min(gd).min(g(lo)).min(g(hi)))
+}

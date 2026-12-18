@@ -1,0 +1,156 @@
+//! An XY bucket grid over the model's triangles: the crossings of a vertical ray (inside or
+//! outside the model at a height) and the nearest model surface to a point within a radius.
+//! Provenance: our own code (uniform grid, public textbook method).
+
+use crate::model::{Model, V, ray_z, tri_dist2};
+
+pub struct Grid<'a> {
+    model: &'a Model,
+    x0: f64,
+    y0: f64,
+    size: f64,
+    nx: usize,
+    ny: usize,
+    buckets: Vec<Vec<u32>>,
+}
+
+impl<'a> Grid<'a> {
+    /// Buckets of about `size` mm (made larger when the grid would be too big).
+    pub fn new(model: &'a Model, size: f64) -> Grid<'a> {
+        let w = (model.max[0] - model.min[0]).max(1e-9);
+        let h = (model.max[1] - model.min[1]).max(1e-9);
+        let mut size = size.max(1e-6);
+        while (w / size) * (h / size) > 4.0e6 {
+            size *= 2.0;
+        }
+        let nx = (w / size).ceil() as usize + 1;
+        let ny = (h / size).ceil() as usize + 1;
+        let mut g = Grid {
+            model,
+            x0: model.min[0],
+            y0: model.min[1],
+            size,
+            nx,
+            ny,
+            buckets: vec![Vec::new(); nx * ny],
+        };
+        for (n, t) in model.tris.iter().enumerate() {
+            let lo = [0, 1].map(|k| t[0][k].min(t[1][k]).min(t[2][k]));
+            let hi = [0, 1].map(|k| t[0][k].max(t[1][k]).max(t[2][k]));
+            let (i0, j0) = g.cell_of(lo[0], lo[1]);
+            let (i1, j1) = g.cell_of(hi[0], hi[1]);
+            for j in j0..=j1 {
+                for i in i0..=i1 {
+                    g.buckets[j * nx + i].push(n as u32);
+                }
+            }
+        }
+        g
+    }
+
+    fn cell_of(&self, x: f64, y: f64) -> (usize, usize) {
+        let i = ((x - self.x0) / self.size)
+            .floor()
+            .clamp(0.0, (self.nx - 1) as f64);
+        let j = ((y - self.y0) / self.size)
+            .floor()
+            .clamp(0.0, (self.ny - 1) as f64);
+        (i as usize, j as usize)
+    }
+
+    fn outside(&self, x: f64, y: f64, r: f64) -> bool {
+        let m = self.model;
+        x + r < m.min[0] || x - r > m.max[0] || y + r < m.min[1] || y - r > m.max[1]
+    }
+
+    /// The Z of each model surface over (x, y), sorted. The point is nudged by a tiny amount so a
+    /// ray does not run through a shared edge twice.
+    pub fn crossings(&self, x: f64, y: f64) -> Vec<f64> {
+        if self.outside(x, y, 0.0) {
+            return Vec::new();
+        }
+        let (x, y) = (x + 1.37e-7 * self.size, y + 2.71e-7 * self.size);
+        let (i, j) = self.cell_of(x, y);
+        let mut zs: Vec<f64> = self.buckets[j * self.nx + i]
+            .iter()
+            .filter_map(|&n| ray_z(&self.model.tris[n as usize], x, y))
+            .collect();
+        zs.sort_by(f64::total_cmp);
+        zs
+    }
+
+    /// The distance from `p` to the nearest model surface, if one is within `r`.
+    pub fn nearest(&self, p: V, r: f64) -> Option<f64> {
+        if self.outside(p[0], p[1], r) {
+            return None;
+        }
+        let (i0, j0) = self.cell_of(p[0] - r, p[1] - r);
+        let (i1, j1) = self.cell_of(p[0] + r, p[1] + r);
+        let mut best = r * r;
+        let mut found = false;
+        for j in j0..=j1 {
+            for i in i0..=i1 {
+                for &n in &self.buckets[j * self.nx + i] {
+                    let t = &self.model.tris[n as usize];
+                    let zlo = t[0][2].min(t[1][2]).min(t[2][2]);
+                    let zhi = t[0][2].max(t[1][2]).max(t[2][2]);
+                    if p[2] < zlo - r || p[2] > zhi + r {
+                        continue;
+                    }
+                    let d2 = tri_dist2(p, t);
+                    if d2 <= best {
+                        best = d2;
+                        found = true;
+                    }
+                }
+            }
+        }
+        found.then(|| best.sqrt())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Model;
+
+    /// A closed axis-aligned box as 12 triangles (outward normals).
+    pub fn cube(min: V, max: V) -> Model {
+        let c = |i: usize| {
+            [
+                if i & 1 == 0 { min[0] } else { max[0] },
+                if i & 2 == 0 { min[1] } else { max[1] },
+                if i & 4 == 0 { min[2] } else { max[2] },
+            ]
+        };
+        let quads = [
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+        ];
+        let mut tris = Vec::new();
+        for q in quads {
+            tris.push([c(q[0]), c(q[1]), c(q[2])]);
+            tris.push([c(q[0]), c(q[2]), c(q[3])]);
+        }
+        Model::new(tris).unwrap()
+    }
+
+    #[test]
+    fn rays_and_distance() {
+        let m = cube([0.0, 0.0, -10.0], [10.0, 10.0, 0.0]);
+        let g = Grid::new(&m, 1.0);
+        let zs = g.crossings(5.0, 5.0);
+        assert_eq!(zs.len(), 2);
+        assert!((zs[0] + 10.0).abs() < 1e-9 && zs[1].abs() < 1e-9);
+        assert!(g.crossings(11.0, 5.0).is_empty());
+        let d = g.nearest([5.0, 5.0, 0.3], 1.0).unwrap();
+        assert!((d - 0.3).abs() < 1e-9);
+        let d = g.nearest([10.2, 5.0, -5.0], 1.0).unwrap();
+        assert!((d - 0.2).abs() < 1e-9);
+        assert!(g.nearest([5.0, 5.0, 3.0], 1.0).is_none());
+    }
+}

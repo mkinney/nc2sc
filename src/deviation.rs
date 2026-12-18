@@ -1,0 +1,213 @@
+//! Deviation of the simulated part from the model: for each dexel column, the signed distance
+//! from the top of its material to the model surface (negative: over-cut, the point is inside the
+//! model; positive: material left), the worst values, and pass or fail at a tolerance.
+//! Walls are found to within half a cell. Provenance: our own method.
+
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+
+use crate::dexel::Dexel;
+use crate::grid::Grid;
+use crate::model::Model;
+
+/// One worst point.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Worst {
+    /// mm; over-cut and under-cut are both written as positive amounts.
+    pub amount_mm: f64,
+    pub at_mm: [f64; 3],
+    /// The program line that last cut this column (0: never cut).
+    pub line: u32,
+    /// The true distance is at least `amount_mm` (no model surface within the search radius).
+    pub at_least: bool,
+}
+
+/// The columns out of tolerance that one program line cut last.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ByLine {
+    pub line: u32,
+    pub columns: usize,
+    pub max_mm: f64,
+}
+
+/// At most this many lines are listed in each `*_by_line` list (worst first).
+pub const BY_LINE_MAX: usize = 20;
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Deviation {
+    pub tolerance_mm: f64,
+    pub resolution_mm: f64,
+    pub columns: usize,
+    pub max_overcut: Worst,
+    /// Material left over the model where the program cut.
+    pub max_undercut: Worst,
+    /// Material left where the program never cut (raw stock: another setup may remove it).
+    pub max_stock_left_uncut: Worst,
+    pub overcut_columns: usize,
+    pub undercut_columns: usize,
+    pub uncut_columns_over_tol: usize,
+    /// The lines that over-cut, worst first.
+    pub overcut_by_line: Vec<ByLine>,
+    /// The lines that last cut a column where material is left, worst first.
+    pub undercut_by_line: Vec<ByLine>,
+    pub pass: bool,
+    /// The signed deviation of each column (mm), row-major as the dexel; NaN where both the part
+    /// and the model are empty.
+    #[serde(skip)]
+    pub field: Vec<f32>,
+}
+
+/// Compares `dex` with `model` at `tol` (mm).
+pub fn compare(dex: &Dexel, model: &Model, tol: f64) -> Deviation {
+    let grid = Grid::new(model, (dex.cell * 4.0).max(0.5));
+    let cap = (20.0 * tol).max(10.0 * dex.cell).max(1.0);
+    let mut dev = Deviation {
+        tolerance_mm: tol,
+        resolution_mm: dex.cell,
+        field: vec![f32::NAN; dex.h.len()],
+        ..Deviation::default()
+    };
+    let mut over: BTreeMap<u32, ByLine> = BTreeMap::new();
+    let mut under: BTreeMap<u32, ByLine> = BTreeMap::new();
+    for j in 0..dex.ny {
+        for i in 0..dex.nx {
+            let k = j * dex.nx + i;
+            let (x, y) = dex.centre(i, j);
+            let zs = grid.crossings(x, y);
+            let h = dex.h[k];
+            let (p, inside) = if h <= dex.bottom + 1e-9 {
+                // An empty column: an over-cut where the model has material here.
+                if zs.len() < 2 {
+                    continue;
+                }
+                ([x, y, 0.5 * (zs[0] + zs[1])], true)
+            } else {
+                let above = zs.iter().filter(|&&z| z > h).count();
+                ([x, y, h], above % 2 == 1)
+            };
+            let dv = zs
+                .iter()
+                .map(|z| (z - p[2]).abs())
+                .fold(f64::INFINITY, f64::min);
+            let radius = dv.min(cap);
+            let (d, at_least) = match grid.nearest(p, radius) {
+                Some(d) => (d.min(dv), false),
+                None if dv.is_finite() => (dv, dv > cap),
+                None => (cap, true),
+            };
+            dev.columns += 1;
+            let signed = if inside { -d } else { d };
+            dev.field[k] = signed as f32;
+            let line = dex.line[k];
+            let worst = Worst {
+                amount_mm: d,
+                at_mm: p,
+                line,
+                at_least,
+            };
+            if d > tol && line != 0 {
+                let e = if inside { &mut over } else { &mut under };
+                let b = e.entry(line).or_insert(ByLine {
+                    line,
+                    ..ByLine::default()
+                });
+                b.columns += 1;
+                b.max_mm = b.max_mm.max(d);
+            }
+            if inside {
+                if d > tol {
+                    dev.overcut_columns += 1;
+                }
+                if d > dev.max_overcut.amount_mm {
+                    dev.max_overcut = worst;
+                }
+            } else if line != 0 {
+                if d > tol {
+                    dev.undercut_columns += 1;
+                }
+                if d > dev.max_undercut.amount_mm {
+                    dev.max_undercut = worst;
+                }
+            } else {
+                if d > tol {
+                    dev.uncut_columns_over_tol += 1;
+                }
+                if d > dev.max_stock_left_uncut.amount_mm {
+                    dev.max_stock_left_uncut = worst;
+                }
+            }
+        }
+    }
+    dev.overcut_by_line = worst_lines(over);
+    dev.undercut_by_line = worst_lines(under);
+    dev.pass = dev.overcut_columns == 0 && dev.undercut_columns == 0;
+    dev
+}
+
+fn worst_lines(m: BTreeMap<u32, ByLine>) -> Vec<ByLine> {
+    let mut v: Vec<ByLine> = m.into_values().collect();
+    v.sort_by(|a, b| b.max_mm.total_cmp(&a.max_mm).then(a.line.cmp(&b.line)));
+    v.truncate(BY_LINE_MAX);
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dexel::Stock;
+
+    fn plate_model() -> Model {
+        // A 20 x 20 x 10 block; the same as the stock below.
+        let (min, max) = ([0.0, 0.0, -10.0], [20.0, 20.0, 0.0]);
+        let c = |i: usize| {
+            [
+                if i & 1 == 0 { min[0] } else { max[0] },
+                if i & 2 == 0 { min[1] } else { max[1] },
+                if i & 4 == 0 { min[2] } else { max[2] },
+            ]
+        };
+        let quads = [
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+        ];
+        let mut tris = Vec::new();
+        for q in quads {
+            tris.push([c(q[0]), c(q[1]), c(q[2])]);
+            tris.push([c(q[0]), c(q[2]), c(q[3])]);
+        }
+        Model::new(tris).unwrap()
+    }
+
+    #[test]
+    fn untouched_stock_equal_to_model_passes() {
+        let stock = Stock {
+            min: [0.0, 0.0, -10.0],
+            max: [20.0, 20.0, 0.0],
+        };
+        let dex = Dexel::new(&stock, 0.5).unwrap();
+        let d = compare(&dex, &plate_model(), 0.05);
+        assert!(d.pass);
+        assert!(d.max_overcut.amount_mm < 1e-9);
+        assert!(d.max_stock_left_uncut.amount_mm < 1e-9);
+    }
+
+    #[test]
+    fn a_dip_is_an_overcut() {
+        let stock = Stock {
+            min: [0.0, 0.0, -10.0],
+            max: [20.0, 20.0, 0.0],
+        };
+        let mut dex = Dexel::new(&stock, 0.5).unwrap();
+        dex.h[10 * dex.nx + 10] = -0.4;
+        dex.line[10 * dex.nx + 10] = 7;
+        let d = compare(&dex, &plate_model(), 0.05);
+        assert!(!d.pass);
+        assert!((d.max_overcut.amount_mm - 0.4).abs() < 1e-9);
+        assert_eq!(d.max_overcut.line, 7);
+    }
+}
