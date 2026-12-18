@@ -11,6 +11,29 @@ use crate::dexel::Dexel;
 use crate::grid::Grid;
 use crate::model::Model;
 
+/// A rectangle in X and Y (mm) that the caller gives to another setup: stock that this program
+/// never cuts there does not fail the comparison. An over-cut in it still does.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Region {
+    pub min: [f64; 2],
+    pub max: [f64; 2],
+}
+
+impl Region {
+    /// A region from its corners; both sides must be above 0.
+    pub fn new(min: [f64; 2], max: [f64; 2]) -> Result<Region, String> {
+        if min[0] < max[0] && min[1] < max[1] {
+            Ok(Region { min, max })
+        } else {
+            Err("a region needs xmin < xmax and ymin < ymax".into())
+        }
+    }
+
+    fn holds(&self, x: f64, y: f64) -> bool {
+        (self.min[0]..=self.max[0]).contains(&x) && (self.min[1]..=self.max[1]).contains(&y)
+    }
+}
+
 /// One worst point.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Worst {
@@ -42,11 +65,16 @@ pub struct Deviation {
     pub max_overcut: Worst,
     /// Material left over the model where the program cut.
     pub max_undercut: Worst,
-    /// Material left where the program never cut (raw stock: another setup may remove it).
+    /// Material left where the program never cut, the regions of another setup included.
     pub max_stock_left_uncut: Worst,
     pub overcut_columns: usize,
     pub undercut_columns: usize,
+    /// Never-cut columns over tolerance outside `other_setup` (a missing operation): they fail.
     pub uncut_columns_over_tol: usize,
+    /// Never-cut columns over tolerance inside `other_setup`: ignored at the caller's word.
+    pub uncut_columns_excluded: usize,
+    /// The regions that the caller gave to another setup.
+    pub other_setup: Vec<Region>,
     /// The lines that over-cut, worst first.
     pub overcut_by_line: Vec<ByLine>,
     /// The lines that last cut a column where material is left, worst first.
@@ -58,13 +86,15 @@ pub struct Deviation {
     pub field: Vec<f32>,
 }
 
-/// Compares `dex` with `model` at `tol` (mm).
-pub fn compare(dex: &Dexel, model: &Model, tol: f64) -> Deviation {
+/// Compares `dex` with `model` at `tol` (mm). Another setup removes the uncut stock of the
+/// regions in `other_setup`.
+pub fn compare(dex: &Dexel, model: &Model, tol: f64, other_setup: &[Region]) -> Deviation {
     let grid = Grid::new(model, (dex.cell * 4.0).max(0.5));
     let cap = (20.0 * tol).max(10.0 * dex.cell).max(1.0);
     let mut dev = Deviation {
         tolerance_mm: tol,
         resolution_mm: dex.cell,
+        other_setup: other_setup.to_vec(),
         field: vec![f32::NAN; dex.h.len()],
         ..Deviation::default()
     };
@@ -131,7 +161,11 @@ pub fn compare(dex: &Dexel, model: &Model, tol: f64) -> Deviation {
                 }
             } else {
                 if d > tol {
-                    dev.uncut_columns_over_tol += 1;
+                    if other_setup.iter().any(|r| r.holds(x, y)) {
+                        dev.uncut_columns_excluded += 1;
+                    } else {
+                        dev.uncut_columns_over_tol += 1;
+                    }
                 }
                 if d > dev.max_stock_left_uncut.amount_mm {
                     dev.max_stock_left_uncut = worst;
@@ -141,7 +175,8 @@ pub fn compare(dex: &Dexel, model: &Model, tol: f64) -> Deviation {
     }
     dev.overcut_by_line = worst_lines(over);
     dev.undercut_by_line = worst_lines(under);
-    dev.pass = dev.overcut_columns == 0 && dev.undercut_columns == 0;
+    dev.pass =
+        dev.overcut_columns == 0 && dev.undercut_columns == 0 && dev.uncut_columns_over_tol == 0;
     dev
 }
 
@@ -190,7 +225,7 @@ mod tests {
             max: [20.0, 20.0, 0.0],
         };
         let dex = Dexel::new(&stock, 0.5).unwrap();
-        let d = compare(&dex, &plate_model(), 0.05);
+        let d = compare(&dex, &plate_model(), 0.05, &[]);
         assert!(d.pass);
         assert!(d.max_overcut.amount_mm < 1e-9);
         assert!(d.max_stock_left_uncut.amount_mm < 1e-9);
@@ -205,7 +240,7 @@ mod tests {
         let mut dex = Dexel::new(&stock, 0.5).unwrap();
         dex.h[10 * dex.nx + 10] = -0.4;
         dex.line[10 * dex.nx + 10] = 7;
-        let d = compare(&dex, &plate_model(), 0.05);
+        let d = compare(&dex, &plate_model(), 0.05, &[]);
         assert!(!d.pass);
         assert!((d.max_overcut.amount_mm - 0.4).abs() < 1e-9);
         assert_eq!(d.max_overcut.line, 7);

@@ -180,7 +180,7 @@ impl Interp<'_> {
             } else {
                 self.issue(
                     b.line,
-                    Severity::Warning,
+                    Severity::Error,
                     "arc-turns",
                     "P on an arc not simulated for this control".into(),
                 );
@@ -189,7 +189,7 @@ impl Interp<'_> {
         if b.has('L') {
             self.issue(
                 b.line,
-                Severity::Warning,
+                Severity::Error,
                 "arc-turns",
                 "L (repeat) on an arc not simulated".into(),
             );

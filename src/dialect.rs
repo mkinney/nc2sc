@@ -65,6 +65,11 @@ const FANUC_0IF: &str =
 pub const NAMES: &str = "linuxcnc, tormach, fanuc, centroid, haas";
 
 impl Dialect {
+    /// LinuxCNC, and PathPilot, which is built on it.
+    pub fn linuxcnc_family(&self) -> bool {
+        matches!(self.control, Control::LinuxCnc | Control::Tormach)
+    }
+
     /// The dialect of a control by its command-line name.
     pub fn by_name(name: &str) -> Result<Dialect, String> {
         let lcnc_radius = RadiusRule {

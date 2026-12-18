@@ -115,7 +115,7 @@ pub fn run(
             let text = format!(
                 "Z{z:.3} (below the stock top) at an XY that is not known (after G28, G30 or G53): not simulated"
             );
-            add(&mut issues, "unknown-xy", Severity::Warning, line, text);
+            add(&mut issues, "unknown-xy", Severity::Error, line, text);
         }
     }
     for (t, n) in missing {

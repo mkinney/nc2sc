@@ -18,6 +18,7 @@ pub fn config(control: &str) -> Config {
         facts_dir: None,
         tolerance: 0.05,
         chord: 0.002,
+        other_setup: Vec::new(),
     }
 }
 

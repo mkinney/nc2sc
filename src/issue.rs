@@ -6,7 +6,8 @@ use serde::Serialize;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
-    /// The program would cut wrong or crash, or the control would refuse it.
+    /// The program would cut wrong or crash, the control would refuse it, or the simulation
+    /// skipped something that can change the cut (so a pass would prove nothing).
     Error,
     /// Worth a look: the program may be fine, or the simulation is less sure here.
     Warning,

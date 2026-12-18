@@ -3,6 +3,7 @@
 //! machined part as a mesh and compares it with the model (CamCraftLabs#668, level 1).
 //! Provenance: our own code; control facts from ncfacts (manual and page in dialect.rs).
 
+pub mod comments;
 pub mod cycles;
 pub mod deviation;
 pub mod dexel;
@@ -23,7 +24,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::deviation::Deviation;
+use crate::deviation::{Deviation, Region};
 use crate::dexel::{Dexel, Stock};
 use crate::dialect::Dialect;
 use crate::interp::Options;
@@ -54,6 +55,8 @@ pub struct Config {
     pub facts_dir: Option<PathBuf>,
     pub tolerance: f64,
     pub chord: f64,
+    /// Regions whose uncut stock another setup removes.
+    pub other_setup: Vec<Region>,
 }
 
 /// What the run gives back.
@@ -92,7 +95,7 @@ pub struct Report {
 pub const LIMITS: &[&str] = &[
     "3 axes with a vertical tool; one material column per XY cell (Z-dexel): no undercut, T-slot or side cutter",
     "walls are placed to within half a cell: use a resolution at most the tolerance",
-    "cutter compensation (G41/G42), G10, G52, G68, G92, scaling, polar and subprograms are not applied",
+    "cutter compensation (G41/G42), G10, G52, G68, G92, scaling, polar, macros, probing and subprograms are not applied; each is an error",
     "all work offsets are taken as one zero (the program's work coordinates)",
     "the tool is taken to be above the stock after G53, G28, G30 and a tool change",
     "tool holder, shank and flute length are not checked; feeds, speeds and machine limits are not checked",
@@ -163,7 +166,7 @@ pub fn run(
     let mut issues = prog.issues;
     issues.extend(sim_issues);
     issues.sort_by_key(|i| (i.severity, i.line));
-    let deviation = model.map(|m| deviation::compare(&dexel, m, cfg.tolerance));
+    let deviation = model.map(|m| deviation::compare(&dexel, m, cfg.tolerance, &cfg.other_setup));
     let errors = issues
         .iter()
         .filter(|i| i.severity == Severity::Error)

@@ -9,7 +9,7 @@ use nc_lint::token::{Block, Code, tokenize};
 
 use crate::dialect::Dialect;
 use crate::issue::{Issue, Severity, Units};
-use crate::tools::{self, Tool};
+use crate::tools::Tool;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MoveKind {
@@ -85,14 +85,17 @@ pub(crate) struct Interp<'a> {
     pub st: State,
     pub out: Program,
     said: BTreeSet<String>,
+    /// Comments (line, text) read before the unit was known.
+    pub waiting: Vec<(usize, String)>,
 }
 
 /// Codes that change nothing that gcode-sim models (dwell, exact stop, path mode, tool length,
-/// feed mode, smoothing). Codes outside this list and the interpreted ones are reported.
+/// feed mode, spindle speed mode, smoothing). Any other code that is not interpreted is an error:
+/// it may move the tool (a pocket cycle, a macro call), so the run would prove nothing.
 /// The numbers are the code times ten (`G61.1` is 611).
 const NO_GEOMETRY: &[i64] = &[
-    40, 51, 80, 90, 150, 400, 430, 431, 490, 500, 501, 610, 611, 640, 690, 930, 940, 950, 1030,
-    1870,
+    40, 80, 90, 150, 400, 430, 431, 490, 500, 501, 610, 611, 640, 690, 930, 940, 950, 960, 970,
+    1030, 1870,
 ];
 
 /// Reads a program for the dialect.
@@ -115,6 +118,7 @@ pub fn interpret(text: &str, d: &Dialect, o: &Options) -> Program {
         },
         out: Program::default(),
         said: BTreeSet::new(),
+        waiting: Vec::new(),
     };
     it.note_once(
         0,
@@ -175,39 +179,29 @@ impl Interp<'_> {
                 "no G20/G21 before the first move and no --units: mm assumed".to_string(),
             ),
         };
-        self.st.units = Some(u);
+        self.set_units(u);
         self.once(line, sev, "units-unset", text);
         u.scale()
     }
 
-    fn read_comments(&mut self, b: &Block) {
-        let mut rest = b.text.as_str();
-        while let Some(open) = rest.find('(') {
-            let Some(close) = rest[open..].find(')') else {
-                break;
-            };
-            let comment = &rest[open..open + close + 1];
-            let scale = self
-                .st
-                .units
-                .or(self.o.default_units)
-                .map_or(1.0, Units::scale);
-            if let Some(t) = tools::from_comment(comment, b.line, scale) {
-                self.out.comment_tools.entry(t.number).or_insert(t);
-            }
-            rest = &rest[open + close + 1..];
-        }
-    }
-
     /// One block; false ends the run (M2, M30).
     fn block(&mut self, b: &Block) -> bool {
+        // The unit of a block holds for the whole block, its comments included.
+        match b.codes('G').filter(|c| matches!(c.1, 200 | 210)).last() {
+            Some((_, 200)) => self.set_units(Units::Inch),
+            Some(_) => self.set_units(Units::Mm),
+            None => {}
+        }
         self.read_comments(b);
         if b.is_macro {
             self.issue(
                 b.line,
-                Severity::Warning,
+                Severity::Error,
                 "macro",
-                format!("macro statement not simulated: `{}`", b.text),
+                format!(
+                    "macro statement not simulated, it may move the tool: `{}`",
+                    b.text
+                ),
             );
             return true;
         }
@@ -217,9 +211,9 @@ impl Interp<'_> {
         for (what, raw) in &b.format_issues {
             self.issue(
                 b.line,
-                Severity::Warning,
+                Severity::Error,
                 "word-format",
-                format!("{what:?} in `{raw}`"),
+                format!("{what:?} in `{raw}`: not simulated"),
             );
         }
         for w in &b.words {
@@ -250,12 +244,22 @@ impl Interp<'_> {
         if ms.contains(&50) {
             self.st.spindle_on = false;
         }
-        if ms.iter().any(|m| matches!(m, 980 | 990)) {
+        // M97 is the local subprogram call of Haas, M198 an external one.
+        if ms.iter().any(|m| matches!(m, 970 | 980 | 990 | 1980)) {
             self.issue(
                 b.line,
                 Severity::Error,
                 "subprogram",
-                "subprogram call or return (M98/M99) not simulated".into(),
+                "subprogram call or return (M97/M98/M99/M198) not simulated".into(),
+            );
+        }
+        // M72 restores the units and modes that M70 saved (LinuxCNC p.985).
+        if self.d.linuxcnc_family() && ms.contains(&720) {
+            self.issue(
+                b.line,
+                Severity::Error,
+                "not-simulated",
+                "M72 (restore modal state) not simulated: later moves may be wrong".into(),
             );
         }
         let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
@@ -265,8 +269,7 @@ impl Interp<'_> {
                 170 => self.st.plane = 17,
                 180 => self.st.plane = 18,
                 190 => self.st.plane = 19,
-                200 => self.st.units = Some(Units::Inch),
-                210 => self.st.units = Some(Units::Mm),
+                200 | 210 => {} // set at the start of the block
                 900 => self.st.absolute = true,
                 910 => self.st.absolute = false,
                 901 | 911 if self.d.arc_centre_modes => self.st.arc_absolute = g == 901,
@@ -281,7 +284,7 @@ impl Interp<'_> {
                     };
                     self.out.work_offsets.insert(format!("G{}{p}", fmt_code(g)));
                 }
-                100 | 160 | 510 | 511 | 520 | 680 | 920 | 921 => {
+                100 | 160 | 510 | 511 | 520 | 680 | 920 => {
                     self.issue(b.line, Severity::Error, "not-simulated", format!("G{} (offsets, rotation, scaling, mirror or polar) not simulated: later moves may be shifted", fmt_code(g)));
                 }
                 530 | 280 | 300 => non_modal = Some(g),
@@ -291,12 +294,16 @@ impl Interp<'_> {
                     self.st.cycle = CycleState::default();
                 }
                 382..=385 => {
-                    self.issue(b.line, Severity::Warning, "probe", "probing move not simulated: the axes it names are unknown afterwards".into());
+                    self.issue(b.line, Severity::Error, "probe", "probing move not simulated: the axes it names are unknown afterwards".into());
                     self.unknown_axes(b);
                     return true;
                 }
+                // Cancels a G92 offset; the G92 itself is already an error.
+                921 => {}
+                // Smoothing on FANUC; a spline move on LinuxCNC (p.938) and PathPilot.
+                51 if !self.d.linuxcnc_family() => {}
                 g if NO_GEOMETRY.contains(&g) => {}
-                g => self.once(b.line, Severity::Warning, "code-not-interpreted", format!("G{} is not interpreted by gcode-sim", fmt_code(g))),
+                g => self.once(b.line, Severity::Error, "code-not-interpreted", format!("G{} is not interpreted by gcode-sim: it may move the tool", fmt_code(g))),
             }
         }
         if let Some(g) = non_modal {
@@ -308,9 +315,9 @@ impl Interp<'_> {
                 Some(m) => self.cycle(b, m),
                 None => self.issue(
                     b.line,
-                    Severity::Warning,
+                    Severity::Error,
                     "no-motion-mode",
-                    "axis words with no motion mode in force".into(),
+                    "axis words with no motion mode in force: the move is not simulated".into(),
                 ),
             }
         }

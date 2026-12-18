@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use gcode_sim::deviation::Region;
 use gcode_sim::dexel::Stock;
 use gcode_sim::issue::Units;
 use gcode_sim::{Config, StockSpec, mesh, model, tools, write};
@@ -14,12 +15,14 @@ const USAGE: &str = "usage:
             [--tools <table>] [--model <part.stl|part.step>] [--model-units mm|inch]
             [--model-offset X,Y,Z] [--tol <mm>] [--res <mm>] [--units mm|inch]
             [--facts <ncfacts dir>] [--out <dir>] [--format json|brief] [--chord <mm>]
-            [--probe X,Y]...
+            [--probe X,Y]... [--other-setup xmin,ymin,xmax,ymax]...
 
 --stock: X,Y,Z (a size in mm, centred on X0 Y0, top at Z0), or xmin,ymin,zmin,xmax,ymax,zmax
 (mm), or model[,XY,TOP] (the model's box grown by XY mm on each side and TOP mm on top).
 --tools: one tool per line `<T> <flat|ball|bull|drill|chamfer> <diameter> [r=<corner>]
 [angle=<deg>]`, `units mm|inch` lines; tools not in the table come from CamCraft tool comments.
+--other-setup: a rectangle (mm) whose uncut stock another setup removes; without it, stock over
+the model that the program never cut fails the run.
 --probe prints the top of the column at X,Y (mm) and the line that last cut it, on stderr.
 --tol and --res default to 0.05 mm and 0.1 mm. --units is the unit before G20/G21.
 Writes <out>/<name>.part.stl, .part.3mf, .deviation.ply, .deviation.3mf and .report.json.
@@ -90,6 +93,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             facts_dir: None,
             tolerance: 0.05,
             chord: 0.002,
+            other_setup: Vec::new(),
         },
         model: None,
         model_scale: 1.0,
@@ -129,6 +133,15 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--probe" => match nums(&val()?)?[..] {
                 [x, y] => a.probes.push([x, y]),
                 _ => return Err("--probe takes X,Y (mm)".into()),
+            },
+            "--other-setup" => match nums(&val()?)?[..] {
+                [x0, y0, x1, y1] => {
+                    let r = Region::new([x0, y0], [x1, y1]);
+                    a.cfg
+                        .other_setup
+                        .push(r.map_err(|e| format!("{arg}: {e}"))?);
+                }
+                _ => return Err("--other-setup takes xmin,ymin,xmax,ymax (mm)".into()),
             },
             "-h" | "--help" => return Err(String::new()),
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
@@ -228,7 +241,7 @@ fn go(a: &Args) -> Result<bool, String> {
         );
         if let Some(d) = &r.deviation {
             println!(
-                "deviation at tol {} mm, res {} mm: max over-cut {:.4} mm (line {}), max under-cut {:.4} mm (line {}), uncut stock left {:.4} mm: {}",
+                "deviation at tol {} mm, res {} mm: max over-cut {:.4} mm (line {}), max under-cut {:.4} mm (line {}), uncut stock left {:.4} mm ({} columns over tol, {} more given to another setup): {}",
                 d.tolerance_mm,
                 d.resolution_mm,
                 d.max_overcut.amount_mm,
@@ -236,6 +249,8 @@ fn go(a: &Args) -> Result<bool, String> {
                 d.max_undercut.amount_mm,
                 d.max_undercut.line,
                 d.max_stock_left_uncut.amount_mm,
+                d.uncut_columns_over_tol,
+                d.uncut_columns_excluded,
                 if d.pass { "PASS" } else { "FAIL" }
             );
         }
