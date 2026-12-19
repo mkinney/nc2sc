@@ -1,0 +1,180 @@
+//! The options of a conversion, read from JSON. Every option has a default; without a stock, the
+//! stock is a guess. Provenance: our own code.
+
+use std::collections::BTreeMap;
+
+use gcode_sim::dexel::Stock;
+use gcode_sim::issue::Units;
+use gcode_sim::tools::{self, Tool};
+use serde_json::Value;
+
+use crate::Refusal;
+
+/// The controls, first the default. FANUC's dialect is the common ISO one.
+pub const CONTROLS: [&str; 5] = ["fanuc", "haas", "linuxcnc", "tormach", "centroid"];
+/// The grid cell asked for by default (mm), the command line's default.
+pub const DEFAULT_CELL_MM: f64 = 0.1;
+const MIN_CELL_MM: f64 = 0.01;
+const MAX_CELL_MM: f64 = 10.0;
+
+/// The options of one conversion.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImportOptions {
+    pub control: String,
+    /// The unit before G20/G21; `None` refuses to guess (an error in the report).
+    pub units: Option<Units>,
+    /// `None`: a guess from the tool paths.
+    pub stock: Option<Stock>,
+    pub cell_mm: f64,
+    /// The tool table; tools it does not list come from the program's tool comments.
+    pub tools: BTreeMap<u32, Tool>,
+}
+
+impl Default for ImportOptions {
+    fn default() -> Self {
+        ImportOptions {
+            control: CONTROLS[0].into(),
+            units: None,
+            stock: None,
+            cell_mm: DEFAULT_CELL_MM,
+            tools: BTreeMap::new(),
+        }
+    }
+}
+
+fn text<'a>(v: &'a Value, key: &str) -> Result<Option<&'a str>, Refusal> {
+    match v.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.as_str())),
+        Some(_) => Err(Refusal::invalid(key, "must be text")),
+    }
+}
+
+/// Reads the options; what is left out has its default.
+pub fn parse(v: &Value) -> Result<ImportOptions, Refusal> {
+    let mut o = ImportOptions::default();
+    if !(v.is_object() || v.is_null()) {
+        return Err(Refusal::invalid("options", "must be an object"));
+    }
+    if let Some(c) = text(v, "control")? {
+        let c = c.to_ascii_lowercase();
+        if !CONTROLS.contains(&c.as_str()) {
+            let all = CONTROLS.join(", ");
+            return Err(Refusal::invalid(
+                "control",
+                format!("`{c}`: use one of {all}"),
+            ));
+        }
+        o.control = c;
+    }
+    o.units = match text(v, "units")? {
+        None | Some("program") => None,
+        Some("mm") => Some(Units::Mm),
+        Some("inch") => Some(Units::Inch),
+        Some(u) => {
+            return Err(Refusal::invalid(
+                "units",
+                format!("`{u}`: use program, mm or inch"),
+            ));
+        }
+    };
+    if let Some(s) = text(v, "stock")? {
+        o.stock = stock(s)?;
+    }
+    match v.get("cell_mm") {
+        None | Some(Value::Null) => {}
+        Some(n) => {
+            let c = n
+                .as_f64()
+                .ok_or_else(|| Refusal::invalid("cell_mm", "must be a number"))?;
+            if !(MIN_CELL_MM..=MAX_CELL_MM).contains(&c) {
+                let why = format!("must be from {MIN_CELL_MM} to {MAX_CELL_MM} mm");
+                return Err(Refusal::invalid("cell_mm", why));
+            }
+            o.cell_mm = c;
+        }
+    }
+    if let Some(t) = text(v, "tools")? {
+        o.tools =
+            tools::parse_table(&t.replace(';', "\n")).map_err(|e| Refusal::invalid("tools", e))?;
+    }
+    Ok(o)
+}
+
+/// The stock option: empty, a size (3 numbers) or two corners (6 numbers), in mm.
+fn stock(s: &str) -> Result<Option<Stock>, Refusal> {
+    if s.trim().is_empty() {
+        return Ok(None);
+    }
+    let nums: Vec<f64> = s
+        .split(',')
+        .map(|v| v.trim().parse::<f64>())
+        .collect::<Result<_, _>>()
+        .map_err(|_| Refusal::invalid("stock", format!("`{s}`: numbers separated by commas")))?;
+    let stock = match nums[..] {
+        [x, y, z] => Stock {
+            min: [-x / 2.0, -y / 2.0, -z],
+            max: [x / 2.0, y / 2.0, 0.0],
+        },
+        [a, b, c, d, e, f] => Stock {
+            min: [a, b, c],
+            max: [d, e, f],
+        },
+        _ => {
+            let why = "3 numbers (a size) or 6 (the corners), in mm";
+            return Err(Refusal::invalid("stock", why));
+        }
+    };
+    let ok = (0..3).all(|k| stock.min[k].is_finite() && stock.max[k] > stock.min[k]);
+    if !ok {
+        return Err(Refusal::invalid(
+            "stock",
+            "it must have a size above 0 in X, Y and Z",
+        ));
+    }
+    Ok(Some(stock))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn defaults_when_nothing_is_given() {
+        assert_eq!(parse(&json!({})).unwrap(), ImportOptions::default());
+        assert_eq!(parse(&Value::Null).unwrap(), ImportOptions::default());
+    }
+
+    #[test]
+    fn reads_every_option() {
+        let o = parse(
+            &json!({"control": "LinuxCNC", "units": "inch", "stock": "60,40,10",
+            "cell_mm": 0.2, "tools": "T2 flat 6; T1 drill 6 angle=118"}),
+        )
+        .unwrap();
+        assert_eq!(o.control, "linuxcnc");
+        assert_eq!(o.units, Some(Units::Inch));
+        assert_eq!(o.stock.unwrap().min, [-30.0, -20.0, -10.0]);
+        assert_eq!(o.cell_mm, 0.2);
+        assert_eq!(o.tools.len(), 2);
+    }
+
+    #[test]
+    fn refuses_bad_options_by_field() {
+        for (v, field) in [
+            (json!({"control": "sinumerik"}), "control"),
+            (json!({"units": "cm"}), "units"),
+            (json!({"stock": "1,2"}), "stock"),
+            (json!({"stock": "10,10,-1"}), "stock"),
+            (json!({"cell_mm": 0.0}), "cell_mm"),
+            (json!({"tools": "T1 spoon 3"}), "tools"),
+            (json!({"tools": 3}), "tools"),
+        ] {
+            match parse(&v) {
+                Err(Refusal::Invalid { field: f, .. }) => assert_eq!(f, field, "{v}"),
+                other => panic!("{v}: {other:?}"),
+            }
+        }
+    }
+}

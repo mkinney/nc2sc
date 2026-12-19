@@ -35,6 +35,14 @@ fn at(d: &Dexel, i: isize, j: isize) -> f64 {
 
 /// The machined part. Heights are rounded to `quant` mm so that near-equal tops merge.
 pub fn part(d: &Dexel, quant: f64) -> Mesh {
+    let mut m = Mesh::default();
+    part_quads(d, quant, |q| m.quad(q, None));
+    m
+}
+
+/// The quads of [`part`], in its order, each handed to `out` (corners counter-clockwise seen
+/// from outside), without keeping them, for a caller that writes them as it goes (#19, #23).
+pub fn part_quads(d: &Dexel, quant: f64, mut out: impl FnMut([[f64; 3]; 4])) {
     let q = |z: f64| {
         if quant > 0.0 {
             (z / quant).round() * quant
@@ -44,7 +52,6 @@ pub fn part(d: &Dexel, quant: f64) -> Mesh {
     };
     let (nx, ny, c) = (d.nx, d.ny, d.cell);
     let hq: Vec<f64> = d.h.iter().map(|&z| q(z)).collect();
-    let mut m = Mesh::default();
     let x = |i: usize| d.x0 + i as f64 * c;
     let y = |j: usize| d.y0 + j as f64 * c;
     let full = |k: usize| hq[k] > d.bottom + 1e-9;
@@ -74,10 +81,10 @@ pub fn part(d: &Dexel, quant: f64) -> Mesh {
                 let (xa, xb, ya, yb) = (x(i), x(i + w), y(j), y(j + h));
                 if bottom {
                     let z = d.bottom;
-                    m.quad([[xa, ya, z], [xa, yb, z], [xb, yb, z], [xb, ya, z]], None);
+                    out([[xa, ya, z], [xa, yb, z], [xb, yb, z], [xb, ya, z]]);
                 } else {
                     let z = hq[k];
-                    m.quad([[xa, ya, z], [xb, ya, z], [xb, yb, z], [xa, yb, z]], None);
+                    out([[xa, ya, z], [xb, ya, z], [xb, yb, z], [xa, yb, z]]);
                 }
             }
         }
@@ -97,9 +104,9 @@ pub fn part(d: &Dexel, quant: f64) -> Mesh {
         for (ja, jb, (l, r)) in runs(ny, pair) {
             let (xa, ya, yb) = (x((i + 1) as usize), y(ja), y(jb));
             if l > r {
-                m.quad([[xa, ya, r], [xa, yb, r], [xa, yb, l], [xa, ya, l]], None);
+                out([[xa, ya, r], [xa, yb, r], [xa, yb, l], [xa, ya, l]]);
             } else {
-                m.quad([[xa, ya, l], [xa, ya, r], [xa, yb, r], [xa, yb, l]], None);
+                out([[xa, ya, l], [xa, ya, r], [xa, yb, r], [xa, yb, l]]);
             }
         }
     }
@@ -109,19 +116,12 @@ pub fn part(d: &Dexel, quant: f64) -> Mesh {
         for (ia, ib, (lo, hi)) in runs(nx, pair) {
             let (ya, xa, xb) = (y((j + 1) as usize), x(ia), x(ib));
             if lo > hi {
-                m.quad(
-                    [[xa, ya, hi], [xa, ya, lo], [xb, ya, lo], [xb, ya, hi]],
-                    None,
-                );
+                out([[xa, ya, hi], [xa, ya, lo], [xb, ya, lo], [xb, ya, hi]]);
             } else {
-                m.quad(
-                    [[xa, ya, lo], [xb, ya, lo], [xb, ya, hi], [xa, ya, hi]],
-                    None,
-                );
+                out([[xa, ya, lo], [xb, ya, lo], [xb, ya, hi], [xa, ya, hi]]);
             }
         }
     }
-    m
 }
 
 /// Runs `[a, b)` of equal, unequal-sided height pairs along a wall line of `n` cells.

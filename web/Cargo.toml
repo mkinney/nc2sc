@@ -1,0 +1,18 @@
+[package]
+name = "nc2sc-web"
+description = "nc2sc in the browser: the converter as a WebAssembly module with a plain C interface, and its page (#23)"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# `cdylib` is the .wasm file; `rlib` lets the tests call the same code natively.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# No new dependency and no wasm-bindgen.
+[dependencies]
+gcode-sim = { path = ".." }
+nc2sc-convert = { path = "../convert" }
+serde_json = { workspace = true }

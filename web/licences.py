@@ -1,0 +1,55 @@
+"""Writes the licences of the crates built into nc2sc_web.wasm (#23): each crate that the page's
+WebAssembly build uses, with its licence texts. Build tools (proc macros, build scripts and what only
+they use) are not in the file. Usage: licences.py <out file>. Original code, standard library."""
+
+import json
+import pathlib
+import subprocess
+import sys
+
+TARGET = "wasm32-unknown-unknown"
+ALLOWED = ("MIT", "Apache-2.0")
+HERE = pathlib.Path(__file__).resolve().parent
+
+
+def cargo(*args):
+    cmd = ["cargo", *args, "--locked"]
+    return subprocess.run(cmd, check=True, capture_output=True, text=True, cwd=HERE).stdout
+
+
+def shipped():
+    """The crates in the module, as cargo resolves its features, each as (name, version)."""
+    tree = cargo("tree", "-p", "nc2sc-web", "--target", TARGET, "-e", "normal,no-proc-macro",
+                 "--prefix", "none", "--format", "{p}")
+    return {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
+
+
+def main(out):
+    crates = shipped()
+    meta = json.loads(cargo("metadata", "--format-version", "1"))
+    packages = [p for p in meta["packages"] if (p["name"], f"v{p['version']}") in crates]
+    if len(packages) != len(crates):
+        sys.exit(f"{len(crates)} crates in the tree, {len(packages)} found")
+    root = pathlib.Path(meta["workspace_root"])
+    parts = [
+        "nc2sc is under the Apache License 2.0 (its text is first below). Its WebAssembly module also",
+        "holds the Rust standard library (MIT OR Apache-2.0, The Rust Project) and the crates below.",
+        "", (root / "LICENSE").read_text(encoding="utf-8"),
+    ]
+    for p in sorted(packages, key=lambda p: (p["name"], p["version"])):
+        if p["source"] is None:
+            continue  # this repository's own
+        licence = p["license"] or ""
+        if not any(a in licence for a in ALLOWED):
+            sys.exit(f"{p['name']}: licence {licence!r} is neither MIT nor Apache-2.0: ask before you publish it")
+        parts += ["=" * 78, f"{p['name']} {p['version']}: {licence}", p["repository"] or "", ""]
+        folder = pathlib.Path(p["manifest_path"]).parent
+        names = ("LICENSE", "LICENCE", "NOTICE", "COPYING")
+        texts = sorted(f for f in folder.iterdir() if f.is_file() and f.name.upper().startswith(names))
+        # The full Apache text is above; the MIT texts hold the copyright lines.
+        texts = [f for f in texts if "APACHE" not in f.name.upper()] or texts
+        parts += [f.read_text(encoding="utf-8", errors="replace") for f in texts]
+    pathlib.Path(out).write_text("\n".join(parts), encoding="utf-8")
+
+
+main(sys.argv[1])

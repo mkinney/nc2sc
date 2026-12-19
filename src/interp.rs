@@ -114,7 +114,8 @@ pub fn interpret(text: &str, d: &Dialect, o: &Options) -> Program {
     interpret_up_to(text, d, o, MAX_MOVES)
 }
 
-pub(crate) fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -> Program {
+/// [`interpret`] with a lower cap on the moves, for a caller with less memory (the web page, #23).
+pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -> Program {
     let mut it = Interp {
         d,
         o,

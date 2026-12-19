@@ -17,15 +17,15 @@ jobs:
         with:
           components: clippy, rustfmt
       - run: cargo fmt --all --check
-      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Clippy with the optional STEP reader
-        run: cargo clippy --all-targets --all-features -- -D warnings
-      - run: cargo test
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - run: cargo test --workspace
       - name: Tests with the optional STEP reader
-        run: cargo test --all-features
+        run: cargo test --workspace --all-features
       - name: Files under 400 lines (AGENTS.md)
         run: |
-          long=$(find src tests -name '*.rs' -exec wc -l {} + | awk '$2 != "total" && $1 >= 400')
+          long=$(find src tests convert web \( -name '*.rs' -o -name '*.js' -o -name '*.mjs' \) -exec wc -l {} + | awk '$2 != "total" && $1 >= 400')
           if [ -n "$long" ]; then
             echo "files of 400 lines or more:" >&2
             echo "$long" >&2

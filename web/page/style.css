@@ -1,0 +1,103 @@
+/* The nc2sc page (#23). Original design; system fonts only, nothing from another site. */
+:root {
+  color-scheme: light dark;
+  --text: #1b1f24;
+  --soft: #57606a;
+  --back: #fafbfc;
+  --panel: #ffffff;
+  --line: #d0d7de;
+  --accent: #1f5fbf;
+  --feed: #1f78f5;
+  --rapid: #e6402e;
+  --bad: #b3261e;
+  --look: #8a5a00;
+  --good: #2f7d32;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #e6e9ed;
+    --soft: #a3adb8;
+    --back: #15181c;
+    --panel: #1e2329;
+    --line: #3a424c;
+    --accent: #8ab4ff;
+    --bad: #ff8a80;
+    --look: #f0b840;
+    --good: #7cc97f;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: var(--text); background: var(--back); }
+main { max-width: 62rem; margin: 0 auto; padding: 1rem; }
+h1 { margin: 0.5rem 0 0; }
+h2 { margin: 2rem 0 0.5rem; font-size: 1.25rem; }
+.lead { margin-top: 0.25rem; font-size: 1.1rem; }
+a { color: var(--accent); }
+code { font-family: ui-monospace, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
+.privacy { border-left: 4px solid var(--good); padding: 0.25rem 0.75rem; }
+.help { margin: 0.25rem 0 0.75rem; font-size: 0.9rem; color: var(--soft); }
+label { font-weight: 600; }
+input, select, textarea, button { font: inherit; }
+.drop { border: 2px dashed var(--line); border-radius: 8px; padding: 1.25rem; background: var(--panel); }
+.drop.over { border-color: var(--accent); }
+.file-name { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0 1rem; }
+.fields p { margin: 0.75rem 0 0; }
+.fields label, details label { display: block; }
+.fields input, .fields select, textarea {
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+textarea { font-family: ui-monospace, monospace; }
+summary { cursor: pointer; }
+.buttons, .toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; }
+button, .button {
+  padding: 0.4rem 0.9rem;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.button { display: inline-block; margin-right: 0.5rem; text-decoration: none; font-weight: 600; color: var(--accent); border-color: var(--accent); }
+button:hover:enabled { border-color: var(--accent); }
+button:disabled { opacity: 0.5; cursor: default; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+#status.bad { color: var(--bad); }
+.toolbar { margin: 1rem 0 0.5rem; }
+.toolbar .feed { border-bottom: 3px solid var(--feed); }
+.toolbar .rapid { border-bottom: 3px solid var(--rapid); }
+.looks { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-left: auto; }
+#view {
+  display: block;
+  width: 100%;
+  height: min(65vh, 36rem);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  touch-action: none;
+  cursor: grab;
+}
+#view:active { cursor: grabbing; }
+.verdict { border-left: 4px solid var(--good); padding: 0.25rem 0.75rem; font-weight: 600; }
+.verdict.look { border-color: var(--look); }
+.verdict.bad { border-color: var(--bad); }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }
+.facts dt { color: var(--soft); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.items { list-style: none; padding: 0; }
+.items li { margin: 0.5rem 0; padding: 0.5rem 0.75rem; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 6px; }
+.items li.error { border-left-color: var(--bad); }
+.items p { margin: 0; overflow-wrap: anywhere; }
+.items .head { display: flex; flex-wrap: wrap; gap: 0 0.75rem; font-size: 0.9rem; color: var(--soft); }
+.items .head strong { color: var(--text); }
+footer { margin-top: 2.5rem; border-top: 1px solid var(--line); font-size: 0.9rem; color: var(--soft); }
+@media (max-width: 32rem) {
+  .facts { grid-template-columns: 1fr; }
+  .facts dd { margin-bottom: 0.5rem; }
+}

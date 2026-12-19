@@ -1,0 +1,17 @@
+[package]
+name = "nc2sc-convert"
+description = "A 3-axis milling program as a SolidCraft design: the cut result, the toolpath and one timeline group per operation (nc2sc, #22 and #23)"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# No new dependency.
+[dependencies]
+gcode-sim = { path = ".." }
+serde_json = { workspace = true }
+
+# build.rs reads the control facts with gcode-sim's reader.
+[build-dependencies]
+gcode-sim = { path = ".." }

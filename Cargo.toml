@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["."]
+members = [".", "convert", "web"]
 
 # The same entries as CamCraft's [workspace.dependencies] (as in CamCraftLabs), so the crate keeps
 # one manifest when it folds into CamCraft.
