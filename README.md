@@ -35,6 +35,13 @@ This is level 1 (simulate, mesh, compare). Level 2, rebuilding an editable Solid
 
 nc2sc started as the crate `crates/gcode-sim` of [CamCraftLabs](https://github.com/mkinney/CamCraftLabs) (CamCraftLabs#668) and moved here with its history. Issue numbers in the first three commits, `#668`, are CamCraftLabs issue numbers. It is built to [CamCraft](https://github.com/NeoTech/Camcraft)'s rules so that it can fold into CamCraft later; the fold-in plan is in [docs/decisions/668-gcode-sim.md](docs/decisions/668-gcode-sim.md).
 
+## Built clean room
+
+Written from public G-code standards (RS-274; ISO 6983 is also an allowed source) and from control manuals read for behaviour only; control facts are in our own words, with the manual and page.
+No Autodesk (Fusion, HSMWorks, Inventor CAM) code, post files or G-code output was read or used, and there is no probing-macro code.
+No GPL or LGPL code is included or linked (such tools may only run outside, in tests). Licence: Apache-2.0.
+The full statement: [docs/CLEAN-ROOM.md](docs/CLEAN-ROOM.md).
+
 ## Build and run
 
 Rust 1.95 or newer.
@@ -75,7 +82,7 @@ These are known limits of this version (level 1).
 - **Units:** if a program moves before G20 or G21, the converter takes the unit from `--units` (a note). Without `--units` it takes mm and reports an error.
 - **Decimal points:** for FANUC and Haas, a length without a decimal point (`Z-5`) is an error, because the control may read it in the smallest unit.
 - **Resolution:** walls are placed to within half a grid cell (`--res`, 0.1 mm unless you change it), and smaller features may be lost.
-- **STEP models** (builds with `--features step`): curved faces are meshed coarsely, so a hole wall can show a false over-cut of about 1.1 % of the hole radius. Use a fine STL for tight tolerances.
+- **Models:** a STEP model (builds with `--features step`) is meshed to within a tenth of `--tol`, but a very large freeform, cone, sphere or torus face can be further off (the number of mesh steps each way is limited). An STL model is compared as it is: export it with a chord error well below `--tol`, or its facets show as a false deviation on round walls and can hide a real one.
 - **Comparison:** the stock bottom, and the sides below the cut, are not compared with the model.
 - **Not checked:** tool holder, shank and flute length, fixtures and vises, feeds and speeds, cycle time and machine travel limits.
 
