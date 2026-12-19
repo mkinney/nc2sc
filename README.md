@@ -83,7 +83,7 @@ These are known limits of this version (level 1).
 - **Decimal points:** for FANUC and Haas, a length without a decimal point (`Z-5`) is an error, because the control may read it in the smallest unit.
 - **Range:** a move or an arc that goes more than 1 km (1,000,000 mm) from zero is an error and is not simulated from there.
 - **Resolution:** walls are placed to within half a grid cell (`--res`, 0.1 mm unless you change it), and smaller features may be lost.
-- **Models:** a STEP model (builds with `--features step`) is meshed to within a tenth of `--tol`, but a very large freeform, cone, sphere or torus face can be further off (the number of mesh steps each way is limited). An STL model is compared as it is: export it with a chord error well below `--tol`, or its facets show as a false deviation on round walls and can hide a real one.
+- **Models:** a STEP model (builds with `--features step`) is meshed to within a tenth of `--tol`, but a very large freeform, cone, sphere or torus face can be further off (the number of mesh steps each way is limited). An STL model is compared as it is: export it with a chord error well below `--tol`, or its facets show as a false deviation on round walls and can hide a real one. A model with a corner more than 1 km (1,000,000 mm) from zero is refused.
 - **Comparison:** the stock bottom, and the sides below the cut, are not compared with the model.
 - **Not checked:** tool holder, shank and flute length, fixtures and vises, feeds and speeds, cycle time and machine travel limits.
 

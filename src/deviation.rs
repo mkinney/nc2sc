@@ -88,9 +88,14 @@ pub struct Deviation {
 }
 
 /// Compares `dex` with `model` at `tol` (mm). Another setup removes the uncut stock of the
-/// regions in `other_setup`.
-pub fn compare(dex: &Dexel, model: &Model, tol: f64, other_setup: &[Region]) -> Deviation {
-    let grid = Grid::new(model, (dex.cell * 4.0).max(0.5));
+/// regions in `other_setup`. A model too far from zero is an error.
+pub fn compare(
+    dex: &Dexel,
+    model: &Model,
+    tol: f64,
+    other_setup: &[Region],
+) -> Result<Deviation, String> {
+    let grid = Grid::new(model, (dex.cell * 4.0).max(0.5))?;
     let cap = (20.0 * tol).max(10.0 * dex.cell).max(1.0);
     let mut dev = Deviation {
         tolerance_mm: tol,
@@ -172,7 +177,7 @@ pub fn compare(dex: &Dexel, model: &Model, tol: f64, other_setup: &[Region]) -> 
     dev.undercut_by_line = worst_lines(under);
     dev.pass =
         dev.overcut_columns == 0 && dev.undercut_columns == 0 && dev.uncut_columns_over_tol == 0;
-    dev
+    Ok(dev)
 }
 
 /// A point and its distance to the model surface.
@@ -267,7 +272,7 @@ mod tests {
             max: [20.0, 20.0, 0.0],
         };
         let dex = Dexel::new(&stock, 0.5).unwrap();
-        let d = compare(&dex, &plate_model(), 0.05, &[]);
+        let d = compare(&dex, &plate_model(), 0.05, &[]).unwrap();
         assert!(d.pass);
         assert!(d.max_overcut.amount_mm < 1e-9);
         assert!(d.max_stock_left_uncut.amount_mm < 1e-9);
@@ -282,7 +287,7 @@ mod tests {
         let mut dex = Dexel::new(&stock, 0.5).unwrap();
         dex.h[10 * dex.nx + 10] = -0.4;
         dex.line[10 * dex.nx + 10] = 7;
-        let d = compare(&dex, &plate_model(), 0.05, &[]);
+        let d = compare(&dex, &plate_model(), 0.05, &[]).unwrap();
         assert!(!d.pass);
         assert!((d.max_overcut.amount_mm - 0.4).abs() < 1e-9);
         assert_eq!(d.max_overcut.line, 7);
