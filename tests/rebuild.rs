@@ -166,6 +166,27 @@ fn a_cut_over_the_side_of_the_stock_ends_at_the_side() {
     assert_eq!(extent(&r.floors[0].outline), [-20.0, -20.0, 20.0, 20.0]);
 }
 
+/// From the review of PR #706: where the circle crosses the slot, a sliver of a few cells stands at
+/// the tip of the cusp, with all its points on the arc beside it. It is not a whole circle.
+#[test]
+fn a_sliver_beside_an_arc_is_no_circle() {
+    let p = format!(
+        "{HEAD}G0 X-4.478 Y-5.601\nG1 Z-6.5 F100\nG1 X-13.472 Y0.539\nG3 X-13.472 Y0.539 I7.856 J-2.812\nG0 Z5\nM30\n"
+    );
+    for resolution in [0.05, 0.1, 0.2] {
+        let mut cfg = config("linuxcnc");
+        cfg.resolution = resolution;
+        let (r, _) = go(&p, &cfg);
+        assert!(r.matches, "{resolution}: {:?}", r.check);
+        let [f] = &r.floors[..] else {
+            panic!("{resolution}: {:?}", r.floors)
+        };
+        assert_eq!(f.islands.len(), 2, "{resolution}: {:?}", f.islands);
+        let whole = |i: &Vec<Piece>| matches!(i[..], [Piece::Circle { .. }]);
+        assert!(!f.islands.iter().any(whole), "{:?}", f.islands);
+    }
+}
+
 /// The case of the SolidCraft lane (tools/gcode-rebuild): one of each feature.
 #[test]
 fn the_plate_of_the_solidcraft_lane_matches() {

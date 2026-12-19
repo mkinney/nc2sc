@@ -100,6 +100,17 @@ fn angle(c: P, p: P) -> f64 {
     (p[1] - c[1]).atan2(p[0] - c[0])
 }
 
+/// True when the closed ring of points goes round `c`: its turn about `c` is a full one, not zero.
+fn surrounds(points: &[(P, Curve)], c: P) -> bool {
+    let next = points.iter().cycle().skip(1);
+    let turn: f64 = points
+        .iter()
+        .zip(next)
+        .map(|((p, _), (q, _))| wrap(angle(c, *q) - angle(c, *p)))
+        .sum();
+    turn.abs() > PI
+}
+
 /// The outline of one loop from its edge points in order, or `None` when no area is left.
 /// Curves within `fit` of each other are taken as one.
 pub fn outline(points: &[(P, Curve)], cell: f64, fit: f64) -> Option<Vec<Piece>> {
@@ -118,11 +129,12 @@ pub fn outline(points: &[(P, Curve)], cell: f64, fit: f64) -> Option<Vec<Piece>>
     let runs = absorb(absorb(runs, points, 1e-4), points, fit);
     if let [Run { curve, .. }] = runs[..] {
         return match curve {
-            Curve::Circle { c, r } => Some(vec![Piece::Circle {
+            Curve::Circle { c, r } if surrounds(points, c) => Some(vec![Piece::Circle {
                 centre: c,
                 radius: r,
             }]),
-            Curve::Line { .. } => None,
+            // A sliver beside one arc or one line: the tip of a cusp.
+            _ => None,
         };
     }
     let n = runs.len();
