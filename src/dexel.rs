@@ -92,6 +92,29 @@ impl Dexel {
         Some((a as usize, (b as usize).min(n - 1)))
     }
 
+    /// The part of the move from `p0` to `p1`, as fractions of it, where a tool of radius `r` can
+    /// reach the stock in X and Y.
+    fn over_stock(&self, p0: [f64; 3], p1: [f64; 3], r: f64) -> Option<(f64, f64)> {
+        let (mut s0, mut s1) = (0.0_f64, 1.0_f64);
+        for (k, (origin, n)) in [(self.x0, self.nx), (self.y0, self.ny)]
+            .into_iter()
+            .enumerate()
+        {
+            let (lo, hi) = (origin - r, origin + n as f64 * self.cell + r);
+            let d = p1[k] - p0[k];
+            if d == 0.0 {
+                if p0[k] < lo || p0[k] > hi {
+                    return None;
+                }
+                continue;
+            }
+            let (a, b) = ((lo - p0[k]) / d, (hi - p0[k]) / d);
+            s0 = s0.max(a.min(b));
+            s1 = s1.min(a.max(b));
+        }
+        (s0 <= s1).then_some((s0, s1))
+    }
+
     /// Sweeps `tool` (tip at the points) from `p0` to `p1` and removes what it passes through.
     pub fn sweep(&mut self, tool: &Tool, p0: [f64; 3], p1: [f64; 3], line: u32) -> Cut {
         let mut cut = Cut::default();
@@ -103,7 +126,14 @@ impl Dexel {
         let chunk = r.max(4.0 * self.cell);
         let n = ((len / chunk).ceil() as usize).max(1);
         let at = |s: f64| [0, 1, 2].map(|k| p0[k] + (p1[k] - p0[k]) * s);
-        for c in 0..n {
+        // Only the chunks over the stock, so a long move costs no more than the stock is wide. One
+        // more on each side covers the rounding.
+        let Some((s0, s1)) = self.over_stock(p0, p1, r) else {
+            return cut;
+        };
+        let first = ((s0 * n as f64).floor() as usize).saturating_sub(1);
+        let last = ((s1 * n as f64).ceil() as usize).saturating_add(1).min(n);
+        for c in first..last {
             let (sa, sb) = (c as f64 / n as f64, (c + 1) as f64 / n as f64);
             let (q0, q1) = (at(sa), at(sb));
             if q0[2].min(q1[2]) >= self.top {

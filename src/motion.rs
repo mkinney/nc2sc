@@ -11,9 +11,38 @@ use crate::interp::{CycleState, Interp, Move, MoveKind};
 use crate::issue::Severity;
 use crate::words::has_axis;
 
+/// Farthest coordinate that gcode-sim follows (mm, 1 km): far past any machine, so a number beyond
+/// it is a mistake. A bound of the simulation, not a limit of a control (#35).
+pub const MAX_COORD_MM: f64 = 1e6;
+
+/// The coordinate is a number, and within [`MAX_COORD_MM`].
+fn in_range(v: f64) -> bool {
+    v.abs() <= MAX_COORD_MM
+}
+
 impl Interp<'_> {
-    /// Adds a straight move from the current position; an end that is not known ends unknown.
-    pub(crate) fn emit(&mut self, line: usize, kind: MoveKind, to: [Option<f64>; 3], cycle: bool) {
+    /// Adds a straight move from the current position; an end that is not known ends unknown. An
+    /// end out of range is an error, and that axis is not known afterwards.
+    pub(crate) fn emit(
+        &mut self,
+        line: usize,
+        kind: MoveKind,
+        mut to: [Option<f64>; 3],
+        cycle: bool,
+    ) {
+        for (axis, v) in ['X', 'Y', 'Z'].into_iter().zip(&mut to) {
+            if v.is_some_and(|v| !in_range(v)) {
+                *v = None;
+                self.issue(
+                    line,
+                    Severity::Error,
+                    "out-of-range",
+                    format!(
+                        "{axis} is more than {MAX_COORD_MM} mm from zero: the move is not simulated"
+                    ),
+                );
+            }
+        }
         let from = self.st.pos;
         self.st.pos = to;
         let [Some(x), Some(y), Some(z)] = to else {
@@ -225,6 +254,11 @@ impl Interp<'_> {
             p[n] = start[n] + (e[n] - start[n]) * f;
             if k == count {
                 p = e;
+            }
+            if !p.into_iter().all(in_range) {
+                return Err(format!(
+                    "the arc goes more than {MAX_COORD_MM} mm from zero: not simulated from there"
+                ));
             }
             self.emit(b.line, MoveKind::Feed, p.map(Some), false);
         }
