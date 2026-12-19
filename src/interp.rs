@@ -91,7 +91,14 @@ pub(crate) struct Interp<'a> {
     said: BTreeSet<String>,
     /// Comments (line, text) read before the unit was known.
     pub waiting: Vec<(usize, String)>,
+    /// Most moves to keep, and whether one more was asked for (which ends the run).
+    pub max_moves: usize,
+    pub full: bool,
 }
+
+/// Most moves of a program: they are all kept until the sweep, about 100 bytes each (#38). A bound
+/// of the simulation, not a limit of a control.
+pub const MAX_MOVES: usize = 4_000_000;
 
 /// Codes that change nothing that gcode-sim models (dwell, exact stop, path mode, tool length,
 /// feed mode, spindle speed mode, smoothing). Any other code that is not interpreted is an error:
@@ -102,8 +109,12 @@ const NO_GEOMETRY: &[i64] = &[
     1030, 1870,
 ];
 
-/// Reads a program for the dialect.
+/// Reads a program for the dialect. More than [`MAX_MOVES`] moves is an error, and ends the run.
 pub fn interpret(text: &str, d: &Dialect, o: &Options) -> Program {
+    interpret_up_to(text, d, o, MAX_MOVES)
+}
+
+pub(crate) fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -> Program {
     let mut it = Interp {
         d,
         o,
@@ -123,6 +134,8 @@ pub fn interpret(text: &str, d: &Dialect, o: &Options) -> Program {
         out: Program::default(),
         said: BTreeSet::new(),
         waiting: Vec::new(),
+        max_moves,
+        full: false,
     };
     it.note_once(
         0,
@@ -131,7 +144,7 @@ pub fn interpret(text: &str, d: &Dialect, o: &Options) -> Program {
             .into(),
     );
     for b in tokenize(text) {
-        if !it.block(&b) {
+        if !it.block(&b) || it.full {
             break;
         }
     }
