@@ -22,7 +22,7 @@ cargo run --release --example job-card -- examples/compare-with-model/first-part
 It prints the result, and [the page](out/first-part.md) has the sizes:
 
 ```
-model: worst over-cut 0.000 mm (line 0), worst material left 5.000 mm (line 13), tolerance 0.1 mm: FAIL
+model: FAIL at 0.1 mm: worst over-cut 0.000 mm (line 0), worst material left 5.000 mm (line 13), worst stock never cut 0.000 mm, 0 errors in the program
 ```
 
 Line 13 is the facing pass, the last line that touched the corners. To see the map in 3D, run `gcode-sim` with `--model`: it writes the map as 3MF and PLY ([usage](../../docs/usage.md)).

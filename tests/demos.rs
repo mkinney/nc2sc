@@ -2,6 +2,9 @@
 //! its sizes and findings are compared with the numbers that we programmed.
 
 #[allow(dead_code)]
+#[path = "../examples/job-card/card.rs"]
+mod card;
+#[allow(dead_code)]
 #[path = "../examples/job-card/measure.rs"]
 mod measure;
 #[allow(dead_code)]
@@ -181,6 +184,41 @@ fn the_catalogue_part_leaves_its_corners() {
         let (x, y) = o.dexel.centre(c % o.dexel.nx, c / o.dexel.nx);
         assert!(x.abs() > 47.0 && y.abs() > 27.0, "{v} at X{x} Y{y}");
     }
+}
+
+#[test]
+fn the_verdict_names_each_thing_that_fails_it() {
+    let stl = std::fs::read(path("examples/compare-with-model/first-part.stl")).unwrap();
+    let model = read_stl(&stl).unwrap();
+    let mut d = demo(
+        "examples/compare-with-model/first-part.nc",
+        Some("examples/compare-with-model/tools.txt"),
+        "fanuc",
+        [-50.0, -30.0, 0.0, 50.0, 30.0, 20.0],
+    );
+    let verdict = |d: &Demo| {
+        let o = gcode_sim::run(&d.program, "demo.nc", Some(&model), &d.cfg).unwrap();
+        (card::verdict(&o.report).unwrap(), o.report)
+    };
+    // Within the tolerance: a pass, until the program has an error.
+    d.cfg.tolerance = 6.0;
+    let (text, r) = verdict(&d);
+    assert!(r.pass && text.starts_with("PASS at 6 mm"), "{text}");
+    d.program = d.program.replace("M30", "G68 X0. Y0. R10.\nM30");
+    let (text, r) = verdict(&d);
+    assert!(r.deviation.unwrap().pass && !r.pass);
+    assert!(
+        text.starts_with("FAIL") && !text.contains(" 0 errors"),
+        "{text}"
+    );
+    // A program that cuts nothing: only the stock that it never cut fails it.
+    d.program = "G21 G90\nM30\n".into();
+    d.cfg.tolerance = 0.1;
+    let (text, _) = verdict(&d);
+    assert!(
+        text.starts_with("FAIL") && text.contains("never cut 10.000 mm"),
+        "{text}"
+    );
 }
 
 #[test]

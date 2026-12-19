@@ -214,17 +214,8 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
         card.passes.air.len(),
         card.length_words.len()
     );
-    if let Some(dev) = &card.report.deviation {
-        println!(
-            "  model: worst over-cut {:.3} mm (line {}), worst material left {:.3} mm (line {}), tolerance {} mm: {}",
-            dev.max_overcut.amount_mm,
-            dev.max_overcut.line,
-            dev.max_undercut.amount_mm,
-            dev.max_undercut.line,
-            dev.tolerance_mm,
-            // The run's own verdict: an error in the program fails it, also within tolerance.
-            if card.report.pass { "PASS" } else { "FAIL" }
-        );
+    if let Some(v) = card::verdict(&card.report) {
+        println!("  model: {v}");
     }
     Ok(card)
 }
