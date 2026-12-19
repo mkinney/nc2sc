@@ -1,0 +1,85 @@
+//! The brief output of the command line: it says PASS only when the whole run passes (#43).
+
+use std::path::PathBuf;
+use std::process::Command;
+
+/// A closed box from `min` to `max` as ASCII STL.
+fn box_stl(min: [f64; 3], max: [f64; 3]) -> String {
+    let c = |i: usize| {
+        [
+            if i & 1 == 0 { min[0] } else { max[0] },
+            if i & 2 == 0 { min[1] } else { max[1] },
+            if i & 4 == 0 { min[2] } else { max[2] },
+        ]
+    };
+    let quads = [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ];
+    let mut s = String::from("solid box\n");
+    for q in quads {
+        for t in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] {
+            s.push_str("facet normal 0 0 0\nouter loop\n");
+            for v in t {
+                let [x, y, z] = c(v);
+                s.push_str(&format!("vertex {x} {y} {z}\n"));
+            }
+            s.push_str("endloop\nendfacet\n");
+        }
+    }
+    s.push_str("endsolid box\n");
+    s
+}
+
+/// Runs the command line on `program` against a 40 x 40 x 10 box that is also the stock.
+fn brief(name: &str, program: &str) -> (String, Option<i32>) {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gcode-sim-brief-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let nc = dir.join("p.nc");
+    let stl = dir.join("box.stl");
+    std::fs::write(&nc, program).unwrap();
+    std::fs::write(&stl, box_stl([0.0, 0.0, -10.0], [40.0, 40.0, 0.0])).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_gcode-sim"))
+        .arg(&nc)
+        .args([
+            "--control",
+            "linuxcnc",
+            "--stock",
+            "model",
+            "--format",
+            "brief",
+        ])
+        .arg("--model")
+        .arg(&stl)
+        .arg("--out")
+        .arg(&dir)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    (String::from_utf8(out.stdout).unwrap(), out.status.code())
+}
+
+#[test]
+fn a_run_with_errors_does_not_print_pass() {
+    // Nothing is cut, so the stock matches the model, but the out-of-range move is an error.
+    let (text, code) = brief("error", "G21 G90\nG0 Z2000000\nM30\n");
+    assert_eq!(code, Some(1), "{text}");
+    assert!(!text.contains("PASS"), "{text}");
+    let last = text.lines().find(|l| l.starts_with("verdict:")).unwrap();
+    assert_eq!(last, "verdict: FAIL (1 error)", "{text}");
+    let dev = text.lines().find(|l| l.starts_with("deviation")).unwrap();
+    assert!(dev.ends_with(": within tolerance"), "{text}");
+}
+
+#[test]
+fn a_clean_run_prints_pass() {
+    let (text, code) = brief("clean", "G21 G90\nG0 Z5\nM30\n");
+    assert_eq!(code, Some(0), "{text}");
+    let last = text.lines().find(|l| l.starts_with("verdict:")).unwrap();
+    assert_eq!(last, "verdict: PASS", "{text}");
+}
