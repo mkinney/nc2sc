@@ -24,6 +24,10 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 machinability-web = { path = "../machinability-web", default-features = false, optional = true }
 
+# For the tests only: this crate with its `step` feature, so that `cargo test` covers STEP models.
+[dev-dependencies]
+gcode-sim = { path = ".", features = ["step"] }
+
 [[bin]]
 name = "gcode-sim"
 path = "src/main.rs"
