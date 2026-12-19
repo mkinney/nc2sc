@@ -1,0 +1,5 @@
+# The tools of bracket.nc, from the setup sheet or the tool crib.
+units mm
+T1 drill 6 angle=118
+T2 flat 6
+T3 flat 10

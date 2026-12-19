@@ -1,0 +1,3 @@
+# first-part.nc names its end mills in comments; the comment of the drill has no point angle.
+units mm
+T1 drill 6 angle=118

@@ -1,0 +1,9 @@
+# One program on each line, with the options that job-card needs for it. Paths start here.
+# bracket.nc has no --stock: the stock is guessed from the tool paths, and the page says so.
+../lost-model/bracket.nc --control fanuc --tools ../lost-model/tools.txt
+../compare-with-model/first-part.nc --control fanuc --stock -50,-30,0,50,30,20 --tools ../compare-with-model/tools.txt
+../before-you-rerun/cover.nc --control tormach --stock -38.1,-25.4,0,38.1,25.4,12.7 --tools ../before-you-rerun/tools.txt
+programs/hole-work.nc --control fanuc --stock -45,-45,0,45,45,20 --tools hole-work.tools.txt
+programs/slots.nc --control fanuc --stock -50,-30,0,50,30,12
+../caught-it/before.nc --control fanuc --stock -50,-30,0,50,30,20 --tools ../caught-it/tools.txt --title island
+../../tests/fixtures/testpart/haas/haas.nc --control haas --stock 0,0,-9.525,50.8,38.1,0 --title LABS-TP1

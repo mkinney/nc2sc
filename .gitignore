@@ -2,3 +2,5 @@
 .DS_Store
 /scratch
 /sim
+/examples/*/out*/*.stl
+!/examples/lost-model/out/bracket.part.stl

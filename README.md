@@ -2,6 +2,35 @@
 
 See what a CNC program cuts before any metal is cut. `gcode-sim` reads a posted 3-axis milling program for a named control, removes material from a stock block with the program's tools, and writes the machined part as STL and 3MF, which SolidCraft imports. With a model of the part it measures the deviation: the worst over-cut and the worst material left, the program lines that cause them, pass or fail at a tolerance, and a colour map.
 
+## What can I do with my old G-code?
+
+You have programs from prior jobs, and the models are gone. With only the program you can:
+
+- **Get the part back.** Convert the program to a shape, open it in SolidCraft, and read the hole positions, diameters, pocket depths and outline, to draw the part again or to quote it. [lost-model](examples/lost-model/README.md)
+- **Find out which program made that bracket.** Turn a folder of programs into one page: a picture, the size, the stock, the tools and the warnings of each. [job-library](examples/job-library/README.md)
+- **Check it before you run it again.** Units, rapids into the stock, the stock that it needs, and what is different on another control. [before-you-rerun](examples/before-you-rerun/README.md)
+- **Compare two versions of a program.** Run both and compare the parts and the pages. (No demo yet.)
+- **Get the tool list before you load the machine.** Each page has it: shape, size, deepest cut, first line. (No demo yet.)
+- **See how much metal comes off, for a quote.** Each page has the stock, the chips and the part in cm3. (No demo yet.)
+
+## Gallery
+
+| | |
+|---|---|
+| [<img src="examples/lost-model/out/bracket.png" width="400" alt="A bracket with a pocket, a bore and four holes">](examples/lost-model/README.md) | **[The model is gone, the program is not](examples/lost-model/README.md)**<br>From a program of 130 lines to a part with sizes, step by step. |
+| [<img src="examples/job-library/out/hole-work.png" width="400" alt="A plate with seven holes">](examples/job-library/out/index.md) | **[Which program made that bracket?](examples/job-library/README.md)**<br>Seven programs, one command, [one page](examples/job-library/out/index.md). |
+| [<img src="examples/before-you-rerun/out/cover.png" width="400" alt="A cover with three grooves that the rapids cut">](examples/before-you-rerun/README.md) | **[Before you run an old program again](examples/before-you-rerun/README.md)**<br>Thicker stock and another control: the rapids cut three grooves, and `Z2` is not 2 inches on every machine. |
+| [<img src="examples/compare-with-model/out/first-part.deviation.png" width="400" alt="A green plate with four blue corners">](examples/compare-with-model/README.md) | **[Does the program cut the model?](examples/compare-with-model/README.md)**<br>A posted program against its model: four slivers are left on the corners. |
+| [<img src="examples/caught-it/out/before.png" width="400" alt="A plate with an island">](examples/caught-it/README.md) | **[A pass that cuts nothing](examples/caught-it/README.md)**<br>The part is right, and 208 mm of the program cut air. |
+| [<img src="examples/planted-mistakes/out-inch/planted.png" width="400" alt="Two slots joined by a gouge">](examples/planted-mistakes/README.md) | **[Three planted mistakes](examples/planted-mistakes/README.md)**<br>No G20, a rapid through the stock, the length of the wrong tool. |
+| [<img src="examples/two-controls/out/arc.png" width="400" alt="A plate with a hook-shaped slot">](examples/two-controls/README.md) | **[One arc, two controls](examples/two-controls/README.md)**<br>LinuxCNC refuses it. On a FANUC it depends on a parameter. |
+
+### Coming: old program to editable design
+
+*From an old G-code file to a design you can change, in minutes.* Not here yet; it needs the editable model ([#30](https://github.com/mkinney/nc2sc/issues/30)) and Make Parametric (CamCraftLabs#742). The plan: take only the program, get a SolidCraft model with real holes and pockets, give its sizes names (`hole_dia`, `pocket_depth`, `plate_length`), change one, and make a new program from it in CamCraft.
+
+## What is here now
+
 This is level 1 (simulate, mesh, compare). Level 2, rebuilding an editable SolidCraft model of a 2.5D part, is not here yet.
 
 nc2sc started as the crate `crates/gcode-sim` of [CamCraftLabs](https://github.com/mkinney/CamCraftLabs) (CamCraftLabs#668) and moved here with its history. Issue numbers in the first three commits, `#668`, are CamCraftLabs issue numbers. It is built to [CamCraft](https://github.com/NeoTech/Camcraft)'s rules so that it can fold into CamCraft later; the fold-in plan is in [docs/decisions/668-gcode-sim.md](docs/decisions/668-gcode-sim.md).
