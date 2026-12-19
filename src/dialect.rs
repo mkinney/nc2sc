@@ -38,19 +38,25 @@ pub struct Dialect {
 }
 
 /// LinuxCNC's arc radius check: an error above `max_mm`, or above both `abs_mm` and `rel`
-/// times the radius.
+/// times the radius. `inch_mm`, when given, replaces both limits in an inch (G20) program, for a
+/// control whose manual gives the limit in the program's unit.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RadiusRule {
     pub max_mm: f64,
     pub abs_mm: f64,
     pub rel: f64,
+    pub inch_mm: Option<f64>,
 }
 
 impl RadiusRule {
-    /// The difference of the two radii is an error on the control.
-    pub fn refuses(&self, r_start: f64, r_end: f64) -> bool {
+    /// The difference of the two radii (mm) is an error on the control; `inch` is G20.
+    pub fn refuses(&self, r_start: f64, r_end: f64, inch: bool) -> bool {
         let diff = (r_start - r_end).abs();
-        diff > self.max_mm || (diff > self.abs_mm && diff > self.rel * r_start.max(r_end))
+        let (max, abs) = match self.inch_mm {
+            Some(l) if inch => (l, l),
+            _ => (self.max_mm, self.abs_mm),
+        };
+        diff > max || (diff > abs && diff > self.rel * r_start.max(r_end))
     }
 }
 
@@ -81,6 +87,7 @@ impl Dialect {
             max_mm: 0.5,
             abs_mm: 0.005,
             rel: 0.001,
+            inch_mm: None,
         };
         let d = match name.to_ascii_lowercase().as_str() {
             "linuxcnc" => Dialect {
@@ -112,6 +119,8 @@ impl Dialect {
                     max_mm: 0.002,
                     abs_mm: 0.002,
                     rel: 0.0,
+                    // 0.0002 in.
+                    inch_mm: Some(0.00508),
                 }),
                 whole_number_is_smallest_unit: false,
                 sources: vec![
@@ -119,7 +128,7 @@ impl Dialect {
                         "{TORMACH_KB} p.7: I/J/K follow G90.1 (absolute) or G91.1 (incremental)"
                     ),
                     format!(
-                        "{TORMACH_24R} p.173: an error when the start and end radii differ by more than 0.002 mm (0.0002 in)"
+                        "{TORMACH_24R} p.173: an error when the start and end radii differ by more than 0.002 mm in a metric program, or 0.0002 in in an inch program"
                     ),
                     format!(
                         "{TORMACH_24R} p.183: G98 returns to the start level if it is above R, else to R"
@@ -225,10 +234,13 @@ mod tests {
             max_mm: 0.5,
             abs_mm: 0.005,
             rel: 0.001,
+            inch_mm: None,
         };
-        assert!(!r.refuses(10.0, 10.004));
-        assert!(!r.refuses(10.0, 10.009)); // 0.009 < 0.1 % of 10 mm
-        assert!(r.refuses(10.0, 10.02));
-        assert!(r.refuses(1000.0, 1000.6));
+        for inch in [false, true] {
+            assert!(!r.refuses(10.0, 10.004, inch));
+            assert!(!r.refuses(10.0, 10.009, inch)); // 0.009 < 0.1 % of 10 mm
+            assert!(r.refuses(10.0, 10.02, inch));
+            assert!(r.refuses(1000.0, 1000.6, inch));
+        }
     }
 }
