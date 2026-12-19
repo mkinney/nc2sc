@@ -14,8 +14,8 @@ pub struct Grid<'a> {
     buckets: Vec<Vec<u32>>,
 }
 
-/// Farthest model corner from zero (mm, 1 km): far past any machine. A bound of the simulation.
-pub const MAX_COORD_MM: f64 = 1e6;
+/// Farthest model corner from zero: the same 1 km bound as a program's coordinates (#35, #36).
+pub use crate::motion::MAX_COORD_MM;
 
 /// Most buckets in the grid.
 const MAX_BUCKETS: f64 = 4.0e6;
