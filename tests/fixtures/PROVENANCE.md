@@ -1,6 +1,6 @@
 # Where each test fixture comes from
 
-The rule: G-code here is our own hand-written G-code or CamCraft output only, with no output of an open-source CAM program ([../README.md](../README.md)). `../provenance.rs` fails when a file here has no row, when a row has no file, and when a row has no source or licence. Paths are relative to this folder.
+The rule, for now: test fixtures are our own hand-written G-code or CamCraft output only. No output of an open-source CAM program ([../README.md](../README.md), which also covers models). `../provenance.rs` fails when a file here has no row, when a row has no file, and when a row has no source or licence. Paths are relative to this folder.
 
 | File | Source | Licence |
 |---|---|---|
@@ -8,6 +8,7 @@ The rule: G-code here is our own hand-written G-code or CamCraft output only, wi
 | `testpart/haas/haas.nc` | CamCraft output (its Haas post, same commit and part); copied from CamCraftLabs | Apache-2.0 |
 | `testpart/linuxcnc/linuxcnc.nc` | CamCraft output (its LinuxCNC post, same commit and part); copied from CamCraftLabs | Apache-2.0 |
 | `testpart/manifest.toml` | Written by CamCraftLabs `support/testpart/make.py`: the record of the run that made the programs above | Apache-2.0 |
+| `thin_tube.step` | Our own model, not G-code: CamCraftLabs test part `data/machinability/parts/thin_tube.step`, written by its generator `make_parts_plain`; copied unchanged at commit `d026dabd6b08cdb663280bbdb535befd0ff83b30` | Apache-2.0 |
 
 ## Programs that are not files here
 
