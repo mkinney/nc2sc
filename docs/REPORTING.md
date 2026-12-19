@@ -33,5 +33,5 @@ The list is in the [README](../README.md#what-the-converter-does-not-do-not-bugs
 ## For maintainers and agents triaging
 
 - If a report contains Autodesk-made G-code, a `.cps` file or a probing macro: **do not open or read the attachment.** Hide the comment (or ask GitHub support to delete the file), reply with a link to this page, and ask for a hand-made example. If it is in the text of the issue itself, which cannot be hidden, stop reading and ask a repository admin to delete the issue.
-- Tests and fixtures may only use G-code we wrote, CamCraft output, or open-source CAM output with a compatible licence. Record where each fixture came from ([the fixture rule](../tests/README.md)).
+- Tests and fixtures may only use our own hand-written G-code or CamCraft output. A reporter's file, also one from an open-source CAM program, is not kept as a fixture: write our own small program that shows the same problem. Record where each fixture came from ([the fixture rule](../tests/README.md)).
 - Control behaviour is cited from the control manual (page number), in our own words.
