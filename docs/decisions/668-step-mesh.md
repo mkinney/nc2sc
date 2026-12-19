@@ -1,6 +1,6 @@
 ## CamCraftLabs#668 - gcode-sim meshes a STEP model to a tenth of the tolerance
 
-Copied from CamCraftLabs `docs/decisions/668-step-mesh.md` (CamCraftLabs PR #703, merged in `46bbe82a`), except that the 256-step limit below now also names cones, spheres and tori, as the review of that PR found. Paths below are CamCraftLabs paths: `crates/gcode-sim/tests/step_model.rs` is `tests/step_model.rs` here, the part is `tests/fixtures/thin_tube.step`, and `crates/machinability-web` stays in CamCraftLabs.
+Copied from CamCraftLabs `docs/decisions/668-step-mesh.md` (CamCraftLabs PR #703, merged in `46bbe82a`), except that the step limit below now also names cones, spheres and tori, as the review of that PR found, and gives no number (256 is only the limit of the refinement). Paths below are CamCraftLabs paths: `crates/gcode-sim/tests/step_model.rs` is `tests/step_model.rs` here, the part is `tests/fixtures/thin_tube.step`, and `crates/machinability-web` stays in CamCraftLabs.
 
 **Decided.** gcode-sim reads a STEP model with a chord error of at most `--tol` / 10 (0.005 mm at the default tolerance). `machinability-web` has `step::read_within(text, deflection)` for it. `step::read`, which the web pages and the plugins use, keeps its 0.1 mm and 0.3 rad and gives the same mesh as before. This replaces the STEP paragraph under "Can pass a bad program" in [668-gcode-sim.md](668-gcode-sim.md).
 
@@ -22,7 +22,7 @@ The tests in `crates/machinability-web/tests` measure the result, not the steps:
 How far an edge of the file may lie off its face stays at 0.1 mm, so a finer mesh does not refuse a file that the default mesh reads.
 
 **Can still pass a bad program.**
-- A freeform, cone, sphere or torus face has at most 256 steps each way. A very large one can be further off than a tenth of the tolerance, and the report does not say so.
+- The number of mesh steps each way is limited on a freeform, cone, sphere or torus face. A very large one can be further off than a tenth of the tolerance, and the report does not say so.
 - An STL model is compared as it is. Its chord error is not known, so the tool page asks for a fine export.
 
 **Dropped.**
