@@ -21,3 +21,4 @@ Each file under `fixtures/` also has its own row in [fixtures/PROVENANCE.md](fix
 | `fixtures/thin_tube.step` (read by `step_model.rs`) | CamCraftLabs test part `data/machinability/parts/thin_tube.step`, written by its own generator (`make_parts_plain`); copied unchanged at CamCraftLabs commit `d026dabd6b08cdb663280bbdb535befd0ff83b30` | Apache-2.0 (CamCraftLabs) |
 | `fixtures/testpart/manifest.toml` | CamCraftLabs `support/testpart/reference/manifest.toml`, same commit, unchanged | Apache-2.0 (CamCraftLabs) |
 | `../data/ncfacts/*.jsonl` (read by `cutting.rs`) | see [data/ncfacts/README.md](../data/ncfacts/README.md) | Apache-2.0 (CamCraftLabs) |
+| `../examples/**/*.nc`, `tools.txt` and `compare-with-model/first-part.stl` (read by `demos.rs`) | written by us, or CamCraft output: see [examples/README.md](../examples/README.md#where-the-files-come-from) | Apache-2.0 (this repository; NeoTech/Camcraft for its output) |

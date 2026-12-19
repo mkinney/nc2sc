@@ -1,0 +1,4 @@
+# The tools of planted.nc.
+units mm
+T1 drill 6 angle=118
+T2 flat 6

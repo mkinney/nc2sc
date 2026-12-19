@@ -1,0 +1,216 @@
+//! Reads the program once more, move by move: the box that the cutter passes through, what each
+//! tool does, the drilled holes, the level passes that cut nothing, and the tool length words.
+//! Provenance: our own checks on gcode-sim's moves and nc-lint's blocks.
+
+use std::collections::BTreeMap;
+
+use gcode_sim::dexel::{Dexel, Stock};
+use gcode_sim::interp::{MoveKind, Program};
+use gcode_sim::sim::TOUCH_MM;
+use gcode_sim::tools::{Shape, Tool};
+use nc_lint::token::tokenize;
+
+/// A level pass shorter than this (mm) is a link or a lead, not a wasted pass.
+const MIN_PASS_MM: f64 = 20.0;
+
+pub type Tools = BTreeMap<u32, Tool>;
+
+/// The tools of the run: the table first, then the program's comments, as in gcode-sim.
+pub fn tools(prog: &Program, table: &Tools) -> Tools {
+    let mut all = prog.comment_tools.clone();
+    all.extend(table.iter().map(|(n, t)| (*n, t.clone())));
+    all
+}
+
+/// A first guess of the stock when nobody knows it: X and Y are the box that the cutter covers at
+/// feed, the top is the highest level cut (or Z0 when every level is below it), the bottom is the
+/// deepest cut of a tool that is not a drill (or of the drill when there is nothing else).
+pub fn guess_stock(prog: &Program, tools: &Tools) -> Option<Stock> {
+    let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
+    let (mut top, mut mill, mut drill) = (f64::MIN, f64::MAX, f64::MAX);
+    for m in prog.moves.iter().filter(|m| m.kind == MoveKind::Feed) {
+        let Some(t) = m.tool.and_then(|t| tools.get(&t)) else {
+            continue;
+        };
+        for k in 0..2 {
+            min[k] = min[k].min(m.to[k] - t.radius());
+            max[k] = max[k].max(m.to[k] + t.radius());
+        }
+        let level = m.from[2].is_some_and(|z| (z - m.to[2]).abs() < 1e-6);
+        if level && !m.cycle {
+            top = top.max(m.to[2]);
+        }
+        if t.is_drill() {
+            drill = drill.min(m.to[2]);
+        } else {
+            mill = mill.min(m.to[2]);
+        }
+    }
+    let bottom = if mill < f64::MAX { mill } else { drill };
+    if min[0] > max[0] || bottom == f64::MAX {
+        return None;
+    }
+    let top = if top <= 0.0 { 0.0 } else { top };
+    (top > bottom).then_some(Stock {
+        min: [min[0], min[1], bottom],
+        max: [max[0], max[1], top],
+    })
+}
+
+/// What one tool does in the program.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Use {
+    pub first_line: usize,
+    pub deepest: f64,
+    pub removed: f64,
+}
+
+/// A level pass at feed that removed nothing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AirPass {
+    pub first_line: usize,
+    pub last_line: usize,
+    pub z: f64,
+    pub length: f64,
+}
+
+/// A drilled hole: position, tool and the Z of the tip.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hole {
+    pub at: [f64; 2],
+    pub diameter: f64,
+    pub tip: f64,
+    /// Z where the hole has its full diameter.
+    pub full: f64,
+    pub line: usize,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Passes {
+    pub uses: BTreeMap<u32, Use>,
+    pub air: Vec<AirPass>,
+    pub holes: Vec<Hole>,
+}
+
+/// Cuts the stock again and looks at each move.
+pub fn passes(prog: &Program, tools: &Tools, dex: &mut Dexel) -> Passes {
+    let mut out = Passes::default();
+    // The open level pass and what it has removed so far.
+    let mut open: Option<(AirPass, f64)> = None;
+    for m in &prog.moves {
+        let Some(t) = m.tool.and_then(|t| tools.get(&t)) else {
+            continue;
+        };
+        let from = [
+            m.from[0].unwrap_or(m.to[0]),
+            m.from[1].unwrap_or(m.to[1]),
+            m.from[2].unwrap_or(dex.top.max(m.to[2])),
+        ];
+        let cut = dex.sweep(t, from, m.to, m.line as u32);
+        let u = out.uses.entry(t.number).or_insert(Use {
+            first_line: m.line,
+            deepest: f64::MAX,
+            removed: 0.0,
+        });
+        u.removed += cut.volume;
+        if cut.depth > TOUCH_MM {
+            u.deepest = u.deepest.min(m.to[2]);
+        }
+        if let Shape::Drill(angle) = t.shape
+            && m.kind == MoveKind::Feed
+            && m.to[2] < from[2]
+            && cut.depth > TOUCH_MM
+        {
+            add_hole(&mut out.holes, t, angle, m.to, m.line);
+        }
+        let length = (m.to[0] - from[0]).hypot(m.to[1] - from[1]);
+        let level = m.kind == MoveKind::Feed && (from[2] - m.to[2]).abs() < 1e-6 && length > 0.0;
+        match &mut open {
+            Some((p, removed)) if level && (p.z - m.to[2]).abs() < 1e-6 => {
+                p.last_line = m.line;
+                p.length += length;
+                *removed += cut.volume;
+            }
+            _ => {
+                close(&mut out.air, open.take());
+                if level {
+                    let p = AirPass {
+                        first_line: m.line,
+                        last_line: m.line,
+                        z: m.to[2],
+                        length,
+                    };
+                    open = Some((p, cut.volume));
+                }
+            }
+        }
+    }
+    close(&mut out.air, open);
+    out
+}
+
+fn close(air: &mut Vec<AirPass>, pass: Option<(AirPass, f64)>) {
+    if let Some((p, removed)) = pass
+        && removed <= TOUCH_MM * p.length
+        && p.length >= MIN_PASS_MM
+    {
+        air.push(p);
+    }
+}
+
+/// Pecks go down at one place: they are one hole, as deep as the deepest.
+fn add_hole(holes: &mut Vec<Hole>, t: &Tool, angle: f64, to: [f64; 3], line: usize) {
+    let full = to[2] + t.radius() / (angle.to_radians() / 2.0).tan();
+    let same = holes.iter_mut().find(|h| {
+        (h.at[0] - to[0]).hypot(h.at[1] - to[1]) < 0.01 && (h.diameter - t.diameter).abs() < 1e-9
+    });
+    match same {
+        Some(h) if to[2] < h.tip => (h.tip, h.full) = (to[2], full),
+        Some(_) => {}
+        None => holes.push(Hole {
+            at: [to[0], to[1]],
+            diameter: t.diameter,
+            tip: to[2],
+            full,
+            line,
+        }),
+    }
+}
+
+/// Tool length words that do not fit the tool in the spindle: a G43 with an H that is not the
+/// tool's number, and a tool that goes down in Z with no G43 after its M6. Some shops use other H
+/// numbers on purpose, so this is a question to the reader, not an error.
+pub fn length_words(text: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let (mut selected, mut tool, mut waiting) = (None, None, false);
+    for b in tokenize(text) {
+        if let Some(t) = b.word('T').and_then(|w| w.value) {
+            selected = Some(t);
+        }
+        if b.codes('M').any(|c| c.1 == 60) {
+            tool = selected;
+            waiting = tool.is_some();
+        }
+        let Some(t) = tool else { continue };
+        if b.codes('G').any(|c| c.1 == 430) {
+            waiting = false;
+            if let Some(h) = b.word('H').and_then(|w| w.value)
+                && h != t
+            {
+                out.push((
+                    b.line,
+                    format!("T{t} is in the spindle, but G43 takes the length of tool H{h}"),
+                ));
+            }
+        }
+        let machine = b.codes('G').any(|c| matches!(c.1, 280 | 300 | 530));
+        if waiting && !machine && b.has('Z') {
+            waiting = false;
+            out.push((
+                b.line,
+                format!("T{t} moves in Z with no G43 after its tool change"),
+            ));
+        }
+    }
+    out
+}

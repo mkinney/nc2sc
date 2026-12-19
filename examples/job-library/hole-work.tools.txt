@@ -1,0 +1,5 @@
+# hole-work.nc: the comments of its drills give no point angle. T3 is a thread mill, which the
+# converter cannot describe, so it is left out and the page says so.
+units mm
+T1 drill 6 angle=118
+T4 drill 6.6 angle=118

@@ -31,3 +31,4 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | CamCraftLabs#668 | Clean-room problem reports: the reporting page, the issue form with a required clean-room box, the fixture rule | [668-nc2sc-reporting.md](668-nc2sc-reporting.md) |
 | CamCraftLabs#668 | The move to this repository: history kept, Apache-2.0, CamCraftLabs crates as pinned git dependencies, data copied with provenance | [668-nc2sc-move.md](668-nc2sc-move.md) |
 | #32 | Public clean-room statements, the per-file fixture list and its test, how to report wrongly used material | [32-clean-room-statements.md](32-clean-room-statements.md) |
+| none | The demos in `examples/`: what is published and where it comes from, no private test part | [demos-gallery.md](demos-gallery.md) |
