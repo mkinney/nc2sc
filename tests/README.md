@@ -18,6 +18,8 @@ Never add G-code or post files from Autodesk Fusion, HSMWorks or Inventor CAM, p
 
 ## Fixtures
 
+Each file under `fixtures/` also has its own row in [fixtures/PROVENANCE.md](fixtures/PROVENANCE.md); `provenance.rs` fails if one does not.
+
 | Fixture | Source | Licence |
 |---|---|---|
 | Programs, tool table and box models written in the `.rs` files of this folder | written by us for these tests | Apache-2.0 (this repository) |
