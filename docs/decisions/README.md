@@ -34,3 +34,4 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | #35 | A coordinate more than 1 km from zero is an error; the sweep cuts only the part of a move over the stock | [35-coordinate-range.md](35-coordinate-range.md) |
 | #45 | Tormach: an arc's start and end radii may differ by 0.0002 in in an inch program, 0.002 mm in a metric one | [45-tormach-inch-arc.md](45-tormach-inch-arc.md) |
 | none | The demos in `examples/`: what is published and where it comes from, no private test part | [demos-gallery.md](demos-gallery.md) |
+| none | Test part 4's program and model as a public demo, unchanged, with the owner's permission | [part4-demo.md](part4-demo.md) |
