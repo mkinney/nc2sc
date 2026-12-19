@@ -22,5 +22,6 @@ Never add G-code or post files from Autodesk Fusion, HSMWorks or Inventor CAM, p
 |---|---|---|
 | Programs, tool table and box models written in the `.rs` files of this folder | written by us for these tests | Apache-2.0 (this repository) |
 | `fixtures/testpart/{linuxcnc,haas,fanuc}/*.nc` | CamCraft output: its posts at the commit in [manifest.toml](fixtures/testpart/manifest.toml), test part LABS-TP1, made by CamCraftLabs `support/testpart/make.py`. Copied unchanged from CamCraftLabs `support/testpart/reference/` at commit `290a96c359582db597227cd9b3f6ef08a7147450`; `manifest.toml` holds the SHA-256 of each program | Apache-2.0 (NeoTech/Camcraft) |
+| `fixtures/thin_tube.step` (read by `step_model.rs`) | CamCraftLabs test part `data/machinability/parts/thin_tube.step`, written by its own generator (`make_parts_plain`); copied unchanged at CamCraftLabs commit `d026dabd6b08cdb663280bbdb535befd0ff83b30` | Apache-2.0 (CamCraftLabs) |
 | `fixtures/testpart/manifest.toml` | CamCraftLabs `support/testpart/reference/manifest.toml`, same commit, unchanged | Apache-2.0 (CamCraftLabs) |
 | `../data/ncfacts/*.jsonl` (read by `cutting.rs`) | see [data/ncfacts/README.md](../data/ncfacts/README.md) | Apache-2.0 (CamCraftLabs) |

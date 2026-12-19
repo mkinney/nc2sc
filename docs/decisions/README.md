@@ -27,5 +27,6 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | Issue | Decision | File |
 |---|---|---|
 | CamCraftLabs#668 | gcode-sim level 1: own interpreter and Z-dexel stock, deviation at the column tops, errors for skipped blocks, the five dialect rules with manual pages, the fold-in plan | [668-gcode-sim.md](668-gcode-sim.md) |
+| CamCraftLabs#668 | A STEP model is meshed to a tenth of the tolerance, so facets neither fail a correct round wall nor hide a gouge; the pages and plugins of CamCraftLabs keep their mesh | [668-step-mesh.md](668-step-mesh.md) |
 | CamCraftLabs#668 | Clean-room problem reports: the reporting page, the issue form with a required clean-room box, the fixture rule | [668-nc2sc-reporting.md](668-nc2sc-reporting.md) |
 | CamCraftLabs#668 | The move to this repository: history kept, Apache-2.0, CamCraftLabs crates as pinned git dependencies, data copied with provenance | [668-nc2sc-move.md](668-nc2sc-move.md) |
