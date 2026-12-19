@@ -195,7 +195,9 @@ pub fn run(
         });
     }
     issues.sort_by_key(|i| (i.severity, i.line));
-    let deviation = model.map(|m| deviation::compare(&dexel, m, cfg.tolerance, &cfg.other_setup));
+    let deviation = model
+        .map(|m| deviation::compare(&dexel, m, cfg.tolerance, &cfg.other_setup))
+        .transpose()?;
     let errors = issues
         .iter()
         .filter(|i| i.severity == Severity::Error)
