@@ -1,0 +1,31 @@
+# docs/decisions - one file per PR
+
+Adapted from CamCraftLabs `docs/decisions/README.md`. Each PR that decides something critical (the list is in [AGENTS.md](../../AGENTS.md)) records it in its own file:
+
+    docs/decisions/<issue>-<slug>.md
+
+The entry format follows CamCraft's `docs/decisions/README.md`: a heading, then what was decided, why, what was considered and dropped, and what it would cost to change later.
+
+```markdown
+## #N - <title>
+
+**Decided.** What was chosen.
+
+**Why.** The reason, with evidence.
+
+**Dropped.** What was considered and not chosen, and why.
+
+**Cost to change.** What a later change would need.
+```
+
+One PR, one file. A review fix on the same PR edits that PR's file, never the file of a different PR.
+
+**Issue numbers.** `#N` is an issue of this repository. The files that start with `668-` were written for CamCraftLabs#668 and keep that number.
+
+## Decision index
+
+| Issue | Decision | File |
+|---|---|---|
+| CamCraftLabs#668 | gcode-sim level 1: own interpreter and Z-dexel stock, deviation at the column tops, errors for skipped blocks, the five dialect rules with manual pages, the fold-in plan | [668-gcode-sim.md](668-gcode-sim.md) |
+| CamCraftLabs#668 | Clean-room problem reports: the reporting page, the issue form with a required clean-room box, the fixture rule | [668-nc2sc-reporting.md](668-nc2sc-reporting.md) |
+| CamCraftLabs#668 | The move to this repository: history kept, Apache-2.0, CamCraftLabs crates as pinned git dependencies, data copied with provenance | [668-nc2sc-move.md](668-nc2sc-move.md) |

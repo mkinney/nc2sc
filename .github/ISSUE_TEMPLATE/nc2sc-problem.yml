@@ -1,0 +1,78 @@
+# Problem report for the G-code to SolidCraft converter. Ported from CamCraftLabs PR #712
+# (CamCraftLabs#668). The rules it states are in docs/REPORTING.md and the limits in README.md:
+# change them together.
+name: G-code converter problem
+description: The converter (gcode-sim) read or showed a G-code program wrongly
+title: "nc2sc: "
+labels: ["nc2sc"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Read this before you paste or attach anything.** This project is built clean room: its authors may not read
+        certain G-code. Do not send G-code or post files from Autodesk Fusion, HSMWorks or Inventor CAM (also not in a
+        screenshot), probing macros, customer drawings, part numbers, company names or anything you may not share.
+        If you only have such a file, describe the problem in your own words and make a small example by hand.
+        This repository is public. [The full rules](https://github.com/mkinney/nc2sc/blob/main/docs/REPORTING.md).
+  - type: checkboxes
+    id: clean-room
+    attributes:
+      label: "Clean room"
+      options:
+        - label: "This report contains no G-code from Autodesk Fusion, HSMWorks or Inventor CAM, no .cps post file and no probing macro"
+          required: true
+  - type: dropdown
+    id: known-limits
+    attributes:
+      label: "Is this on the known-limits list?"
+      description: "Read [What the converter does not do (not bugs)](https://github.com/mkinney/nc2sc#what-the-converter-does-not-do-not-bugs) first."
+      options:
+        - "No, I read the list and it is not there"
+        - "Yes, but I think the converter does something other than the list says"
+        - "I am not sure"
+    validations:
+      required: true
+  - type: input
+    id: control
+    attributes:
+      label: "Control"
+      description: "Make and model. If you know it, add the manual and page that says how the control behaves for these lines."
+      placeholder: "Tormach PathPilot, Haas NGC, FANUC 0i-MF"
+    validations:
+      required: true
+  - type: textarea
+    id: stock
+    attributes:
+      label: "Stock and origin"
+      description: "Stock size, its units, and where X0 Y0 Z0 is (top centre, corner and so on). Add the tool sizes if they matter."
+    validations:
+      required: true
+  - type: textarea
+    id: gcode
+    attributes:
+      label: "Minimal G-code"
+      description: "Written by hand, or made by CamCraft or an open-source CAM program. Ten to fifty lines is ideal."
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Expected"
+      description: "What you expected the program to cut or the converter to show."
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: "Actual"
+      description: "What the converter showed. A screenshot is fine if it shows only your example."
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: "Versions"
+      description: "Converter version (version in the JSON report, or the commit you built) and SolidCraft version."
+    validations:
+      required: true

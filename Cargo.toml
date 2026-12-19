@@ -1,28 +1,46 @@
+[workspace]
+resolver = "3"
+members = ["."]
+
+# The same entries as CamCraft's [workspace.dependencies] (as in CamCraftLabs), so the crate keeps
+# one manifest when it folds into CamCraft.
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+repository = "https://github.com/mkinney/nc2sc"
+
 [package]
 name = "gcode-sim"
 version = "0.1.0"
-description = "Simulate a 3-axis milling G-code program on a dexel stock and compare the result with the model (CamCraftLabs#668)"
+description = "Simulate a 3-axis milling G-code program on a dexel stock and compare the result with the model (nc2sc; started as CamCraftLabs#668)"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
-# No new external crate (docs/decisions/668-gcode-sim.md):
-# - nc-lint (this workspace): its word-address tokenizer reads the blocks.
-# - ncfacts (this workspace): the control's facts name the codes that the control knows.
-# - serde, serde_json (already workspace dependencies): the JSON report.
-# - machinability-web (this workspace, optional `step` feature only): its STEP reader and face
-#   mesher read a STEP model. Off by default because it brings monstertruck and spade.
+# No new external crate (docs/decisions/668-gcode-sim.md, docs/decisions/nc2sc-move.md):
+# - nc-lint (CamCraftLabs, pinned commit): its word-address tokenizer reads the blocks.
+# - ncfacts (CamCraftLabs, pinned commit): the control's facts name the codes that the control knows.
+# - serde, serde_json (already CamCraftLabs workspace dependencies): the JSON report.
+# - machinability-web (CamCraftLabs, pinned commit, optional `step` feature only): its STEP reader
+#   and face mesher read a STEP model. Off by default because it brings monstertruck and spade.
+# The three CamCraftLabs crates are git dependencies on one commit of mkinney/CamCraftLabs; move
+# the `rev` of all three together.
 [features]
 default = []
 step = ["dep:machinability-web"]
 
 [dependencies]
-nc-lint = { path = "../nc-lint" }
-ncfacts = { path = "../ncfacts" }
+nc-lint = { git = "https://github.com/mkinney/CamCraftLabs", rev = "290a96c359582db597227cd9b3f6ef08a7147450" }
+ncfacts = { git = "https://github.com/mkinney/CamCraftLabs", rev = "290a96c359582db597227cd9b3f6ef08a7147450" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-machinability-web = { path = "../machinability-web", default-features = false, optional = true }
+machinability-web = { git = "https://github.com/mkinney/CamCraftLabs", rev = "290a96c359582db597227cd9b3f6ef08a7147450", default-features = false, optional = true }
 
 [[bin]]
 name = "gcode-sim"

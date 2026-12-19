@@ -172,10 +172,7 @@ fn a_number_without_a_decimal_point_fails_on_fanuc_and_haas() {
 /// The programs that CamCraft posts for its test part use none of the refused forms.
 #[test]
 fn the_reference_programs_have_no_error() {
-    let dir = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../support/testpart/reference"
-    );
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/testpart");
     for control in ["linuxcnc", "haas", "fanuc"] {
         let text = std::fs::read_to_string(format!("{dir}/{control}/{control}.nc")).unwrap();
         let mut cfg = config(control);

@@ -140,7 +140,7 @@ fn inch_program_and_camcraft_tool_comments() {
 #[test]
 fn codes_outside_the_control_facts_are_reported() {
     // G187 (Haas smoothness) is in the Haas facts and not in the Tormach facts.
-    let facts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/ncfacts");
+    let facts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data/ncfacts");
     let p = format!("{HEAD}G187 P1\nM3\nG0 X0 Y0\nG1 Z-1 F100\n");
     let mut cfg = common::config("tormach");
     cfg.facts_dir = Some(facts.clone());
