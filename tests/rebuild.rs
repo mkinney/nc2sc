@@ -120,8 +120,8 @@ fn a_pocket_keeps_its_exact_corners_and_its_island() {
     assert_eq!(f.islands[0].len(), 4);
     // The cut takes the ring, not the island.
     let e = &commands(&s, "solid.extrude")[0];
-    let x = e["profiles"][0][0].as_f64().unwrap();
-    let y = e["profiles"][0][1].as_f64().unwrap();
+    let x = e["profiles"][0]["point"][0].as_f64().unwrap();
+    let y = e["profiles"][0]["point"][1].as_f64().unwrap();
     assert!(x.abs().max(y.abs()) > 9.0 && x.abs().max(y.abs()) < 15.0);
     assert_eq!(e["distance"], 4.0);
 }

@@ -93,7 +93,7 @@ fn floor(f: &Floor, name: &str, s: &Stock) -> Vec<Value> {
     });
     // With islands, only the region between the outline and the islands is cut.
     if !f.islands.is_empty() {
-        params["profiles"] = json!([pt(f.inside)]);
+        params["profiles"] = json!([{ "point": pt(f.inside) }]);
     }
     out.push(json!({ "command": "solid.extrude", "params": params }));
     out
