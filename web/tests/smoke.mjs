@@ -17,7 +17,7 @@ const { send, run, until, events } = page;
 
 const id = (name) => `document.getElementById(${JSON.stringify(name)})`;
 const click = (name) => run(`${id(name)}.click()`);
-const statusHas = (text) => until(`${id("status")}.textContent.includes(${JSON.stringify(text)})`);
+const statusHas = (text) => until(`${id("status")}?.textContent.includes(${JSON.stringify(text)})`);
 
 async function picture(name) {
   const { data } = await send("Page.captureScreenshot", { format: "png" });

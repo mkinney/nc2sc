@@ -15,16 +15,16 @@ export async function load(module) {
   const x = (await WebAssembly.instantiate(module, {})).exports;
 
   // A copy, because the module's memory may move with the next call.
-  const read = (len) => new Uint8Array(x.memory.buffer, x.output_ptr(), len).slice();
+  const read = (len) => new Uint8Array(x.memory.buffer, x.nc2sc_output_ptr(), len).slice();
   const readJson = (len) => JSON.parse(decoder.decode(read(len)));
 
   return {
-    about: () => readJson(x.about()),
+    about: () => readJson(x.nc2sc_about()),
     // Returns {ok, report, feed_vertices} or {ok: false, error}.
     convert(name, options, program) {
       const parts = [encoder.encode(name), encoder.encode(JSON.stringify(options)), program];
       const total = parts.reduce((n, p) => n + p.length, 0);
-      const ptr = x.input_buffer(total);
+      const ptr = x.nc2sc_input_buffer(total);
       if (!ptr) return { ok: false, error: "the program is too large" };
       const view = new Uint8Array(x.memory.buffer, ptr, total);
       let at = 0;
@@ -32,9 +32,9 @@ export async function load(module) {
         view.set(p, at);
         at += p.length;
       }
-      return readJson(x.convert(...parts.map((p) => p.length)));
+      return readJson(x.nc2sc_convert(...parts.map((p) => p.length)));
     },
     // One result of the last conversion, as bytes.
-    output: (kind) => read(x.output(kind)),
+    output: (kind) => read(x.nc2sc_output(kind)),
   };
 }

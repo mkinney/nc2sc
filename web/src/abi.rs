@@ -1,11 +1,12 @@
 //! The WebAssembly interface: plain exported functions and one shared buffer each way, so there is
 //! no wasm-bindgen. It follows nc-lint web (CamCraftLabs `crates/nclint-web`, Apache-2.0).
 //!
-//! JavaScript calls `input_buffer(n)` for the address of `n` bytes (null when `n` is over the
+//! JavaScript calls `nc2sc_input_buffer(n)` for the address of `n` bytes (null when `n` is over the
 //! limit), writes there the file name, the options (JSON) and the program, one after the other,
-//! and calls `convert` with their lengths. That returns the length of a JSON report, read at
-//! `output_ptr()`. After a report with `"ok": true`, `output(kind)` makes one of the results and
-//! returns its length. `about()` gives the limits and the version without a program.
+//! and calls `nc2sc_convert` with their lengths. That returns the length of a JSON report, read at
+//! `nc2sc_output_ptr()`. After a report with `"ok": true`, `nc2sc_output(kind)` makes one of the
+//! results and returns its length. `nc2sc_about()` gives the limits and the version without a program. The
+//! prefix keeps the names apart from those of other crates with such an interface.
 
 use std::cell::RefCell;
 
@@ -19,7 +20,7 @@ use crate::view;
 /// The largest input: the largest program, and 64 KiB for the name and the options.
 pub const MAX_INPUT_BYTES: usize = MAX_PROGRAM_BYTES + (64 << 10);
 
-/// What `output` makes: the vertices of the part, those of the toolpath, the STL file and the
+/// What `nc2sc_output` makes: the vertices of the part, those of the toolpath, the STL file and the
 /// SolidCraft design file.
 pub const PART: u32 = 0;
 pub const PATH: u32 = 1;
@@ -44,7 +45,7 @@ fn fail(error: impl ToString) -> Value {
 
 /// Makes the input area `len` bytes long and returns its address, or null over the limit.
 #[unsafe(no_mangle)]
-pub extern "C" fn input_buffer(len: usize) -> *const u8 {
+pub extern "C" fn nc2sc_input_buffer(len: usize) -> *const u8 {
     INPUT.with(|b| {
         let mut b = b.borrow_mut();
         b.clear();
@@ -58,13 +59,13 @@ pub extern "C" fn input_buffer(len: usize) -> *const u8 {
 
 /// The address of the last output.
 #[unsafe(no_mangle)]
-pub extern "C" fn output_ptr() -> *const u8 {
+pub extern "C" fn nc2sc_output_ptr() -> *const u8 {
     OUTPUT.with(|o| o.borrow().as_ptr())
 }
 
 /// What the converter does not do, its limits and its controls, as JSON. Returns the length.
 #[unsafe(no_mangle)]
-pub extern "C" fn about() -> usize {
+pub extern "C" fn nc2sc_about() -> usize {
     let about = json!({
         "version": nc2sc_convert::cut::VERSION,
         "commit": option_env!("NC2SC_COMMIT").unwrap_or("unknown"),
@@ -80,7 +81,7 @@ pub extern "C" fn about() -> usize {
 /// Converts the program in the input area: `name_len` bytes of file name, `options_len` bytes of
 /// options, then `program_len` bytes of program. Returns the length of the JSON report.
 #[unsafe(no_mangle)]
-pub extern "C" fn convert(name_len: usize, options_len: usize, program_len: usize) -> usize {
+pub extern "C" fn nc2sc_convert(name_len: usize, options_len: usize, program_len: usize) -> usize {
     CUT.with(|c| *c.borrow_mut() = None);
     let input = INPUT.with(|b| std::mem::take(&mut *b.borrow_mut()));
     let report = match run(&input, name_len, options_len, program_len) {
@@ -116,7 +117,7 @@ fn run(input: &[u8], name: usize, options: usize, program: usize) -> Result<Cut,
 
 /// Makes the output `kind` of the last conversion. Returns its length, 0 when there is none.
 #[unsafe(no_mangle)]
-pub extern "C" fn output(kind: u32) -> usize {
+pub extern "C" fn nc2sc_output(kind: u32) -> usize {
     let bytes = CUT.with(|c| {
         let c = c.borrow();
         let cut = c.as_ref()?;

@@ -5,7 +5,7 @@ https://mkinney.github.io/nc2sc/ converts a program in your browser. Nothing is 
 1. Choose or drop a `.nc`, `.tap` or `.ngc` file, or press **Try it** for a real 26-operation job ([test part 4](../examples/part4/README.md)).
 2. Choose the control that the program was made for. Give the stock, or leave it empty and the page guesses it from the toolpath. Under **Tools, units and grid**, describe the tools that the program's comments do not ([the format](usage.md)).
 3. Read the errors first. Then look at the part and the toolpath: feeds are blue, rapids are red.
-4. Save the part as STL (mm), or save the SolidCraft design: the part as a mesh, the toolpath as sketches and one timeline group for each operation. Open either in SolidCraft.
+4. Save the part as STL (mm), or save the SolidCraft design: the part as a mesh, the toolpath as sketches and one timeline group for each operation. Open either in SolidCraft. The part has no editable features, and SolidCraft reads its mesh as an open surface, so it gives no volume ([#50](https://github.com/mkinney/nc2sc/issues/50)).
 
 The page does what `gcode-sim` does with a program and no model, with lower limits: 16 MiB, 250,000 moves (an arc is one move for each chord), 1,000,000 grid cells and 600,000 faces. It does not compare the part with a model; the command line does.
 
