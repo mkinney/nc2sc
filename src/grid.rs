@@ -14,17 +14,32 @@ pub struct Grid<'a> {
     buckets: Vec<Vec<u32>>,
 }
 
+/// Farthest model corner from zero (mm, 1 km): far past any machine. A bound of the simulation.
+pub const MAX_COORD_MM: f64 = 1e6;
+
+/// Most buckets in the grid.
+const MAX_BUCKETS: f64 = 4.0e6;
+
 impl<'a> Grid<'a> {
-    /// Buckets of about `size` mm (made larger when the grid would be too big).
-    pub fn new(model: &'a Model, size: f64) -> Grid<'a> {
-        let w = (model.max[0] - model.min[0]).max(1e-9);
-        let h = (model.max[1] - model.min[1]).max(1e-9);
+    /// Buckets of about `size` mm (made larger when the grid would be too big). A model that
+    /// reaches out of [`MAX_COORD_MM`] is an error.
+    pub fn new(model: &'a Model, size: f64) -> Result<Grid<'a>, String> {
+        let corners = model.min.iter().chain(&model.max);
+        if !corners.into_iter().all(|v| v.abs() <= MAX_COORD_MM) {
+            return Err(format!(
+                "the model has a corner more than {MAX_COORD_MM} mm from zero: check its unit, --model-scale and --model-offset"
+            ));
+        }
+        let w = model.max[0] - model.min[0];
+        let h = model.max[1] - model.min[1];
         let mut size = size.max(1e-6);
-        while (w / size) * (h / size) > 4.0e6 {
+        // The buckets along each side count, not only the area: a long thin model has many.
+        let count = |side: f64, size: f64| (side / size).ceil() + 1.0;
+        while count(w, size) * count(h, size) > MAX_BUCKETS {
             size *= 2.0;
         }
-        let nx = (w / size).ceil() as usize + 1;
-        let ny = (h / size).ceil() as usize + 1;
+        let nx = count(w, size) as usize;
+        let ny = count(h, size) as usize;
         let mut g = Grid {
             model,
             x0: model.min[0],
@@ -45,7 +60,7 @@ impl<'a> Grid<'a> {
                 }
             }
         }
-        g
+        Ok(g)
     }
 
     fn cell_of(&self, x: f64, y: f64) -> (usize, usize) {
@@ -142,7 +157,7 @@ mod tests {
     #[test]
     fn rays_and_distance() {
         let m = cube([0.0, 0.0, -10.0], [10.0, 10.0, 0.0]);
-        let g = Grid::new(&m, 1.0);
+        let g = Grid::new(&m, 1.0).unwrap();
         let zs = g.crossings(5.0, 5.0);
         assert_eq!(zs.len(), 2);
         assert!((zs[0] + 10.0).abs() < 1e-9 && zs[1].abs() < 1e-9);
@@ -152,5 +167,26 @@ mod tests {
         let d = g.nearest([10.2, 5.0, -5.0], 1.0).unwrap();
         assert!((d - 0.2).abs() < 1e-9);
         assert!(g.nearest([5.0, 5.0, 3.0], 1.0).is_none());
+    }
+
+    #[test]
+    fn a_long_thin_model_has_a_bounded_grid() {
+        // No Y size: the area is 0, so only the count along X can bound the grid.
+        let m = Model::new(vec![[[0.0; 3], [1e6, 0.0, 0.0], [0.0, 0.0, 1.0]]]).unwrap();
+        let g = Grid::new(&m, 1e-6).unwrap();
+        assert!(g.buckets.len() as f64 <= MAX_BUCKETS);
+        assert!(g.nearest([5e5, 0.0, 0.0], 1.0).is_some());
+    }
+
+    #[test]
+    fn a_model_out_of_range_is_an_error() {
+        for far in [1e25, -1e25, 1.1e6] {
+            let m = Model::new(vec![[[0.0; 3], [far, 0.0, 0.0], [0.0, 0.0, 1.0]]]).unwrap();
+            assert!(Grid::new(&m, 0.5).is_err(), "{far}");
+        }
+        // Placing the model can also move it out.
+        let mut m = cube([0.0; 3], [1.0; 3]);
+        m.place(f64::INFINITY, [0.0; 3]);
+        assert!(Grid::new(&m, 0.5).is_err());
     }
 }
