@@ -10,6 +10,7 @@
 | Stock position | X -50.00 mm to 50.00 mm, Y -30.00 mm to 30.00 mm, top at Z 20.00 mm |
 | Part, X x Y | 100.00 mm x 60.00 mm (the program does not cut all of the outline: a side of the stock is a side of the part) |
 | Metal | 120.0 cm3 of stock, 52.1 cm3 cut to chips, 67.9 cm3 in the part |
+| Against the model | **FAIL** at 0.1 mm: worst over-cut 0.000 mm, worst material left 5.000 mm |
 
 ## Flat areas, from the top down
 

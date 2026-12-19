@@ -222,7 +222,8 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
             dev.max_undercut.amount_mm,
             dev.max_undercut.line,
             dev.tolerance_mm,
-            if dev.pass { "PASS" } else { "FAIL" }
+            // The run's own verdict: an error in the program fails it, also within tolerance.
+            if card.report.pass { "PASS" } else { "FAIL" }
         );
     }
     Ok(card)

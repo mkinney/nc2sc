@@ -150,6 +150,16 @@ impl Card {
             r.run.removed_mm3 / 1000.0,
             self.part_volume / 1000.0
         );
+        if let Some(d) = &r.deviation {
+            let _ = writeln!(
+                s,
+                "| Against the model | **{}** at {} mm: worst over-cut {:.3} mm, worst material left {:.3} mm |",
+                if r.pass { "PASS" } else { "FAIL" },
+                d.tolerance_mm,
+                d.max_overcut.amount_mm,
+                d.max_undercut.amount_mm
+            );
+        }
         if self.offcuts > 0 {
             let _ = writeln!(s, "| Offcuts | {} loose, not drawn |", self.offcuts);
         }
