@@ -1,0 +1,222 @@
+//! Rebuilds parts whose shape is known by hand: the Labs test part LABS-TP1 from CamCraft's posted
+//! programs, a pocket with an island, drilled holes, a cut through the stock, and a 3D surface
+//! that must be reported as not rebuilt.
+
+mod common;
+
+use common::config;
+use gcode_sim::dexel::Stock;
+use gcode_sim::rebuild::outline::Piece;
+use gcode_sim::rebuild::{Kind, Rebuilt, rebuild, script};
+use gcode_sim::{Config, StockSpec};
+use serde_json::Value;
+
+const HEAD: &str = "G21 G90 G17\nT1 M6\nS8000 M3\nG0 Z5\n";
+
+fn go(program: &str, cfg: &Config) -> (Rebuilt, Value) {
+    let o = gcode_sim::run(program, "t.nc", None, cfg).unwrap();
+    let r = rebuild(&o, cfg).unwrap();
+    let s = script::script(&o.report, &r);
+    (r, s)
+}
+
+fn commands(s: &Value, name: &str) -> Vec<Value> {
+    let all = s["commands"].as_array().unwrap();
+    all.iter()
+        .filter(|c| c["command"] == name)
+        .map(|c| c["params"].clone())
+        .collect()
+}
+
+fn near(a: f64, b: f64, tol: f64) -> bool {
+    (a - b).abs() <= tol
+}
+
+/// Each corner and arc middle of an outline, as the smallest and the largest X and Y.
+fn extent(pieces: &[Piece]) -> [f64; 4] {
+    let mut e = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    for p in pieces {
+        let points = match *p {
+            Piece::Line { from, to } => vec![from, to],
+            Piece::Arc { from, mid, to, .. } => vec![from, mid, to],
+            Piece::Circle { centre: c, radius } => {
+                vec![
+                    [c[0] - radius, c[1] - radius],
+                    [c[0] + radius, c[1] + radius],
+                ]
+            }
+        };
+        for [x, y] in points {
+            e = [e[0].min(x), e[1].min(y), e[2].max(x), e[3].max(y)];
+        }
+    }
+    e
+}
+
+#[test]
+fn the_labs_test_part_has_its_drawing_sizes() {
+    // support/testpart/reference/SETUP.md: face 0.010 in, pad 1.250 x 0.750 in with R0.125
+    // corners, bore 0.375 in; both 0.100 in deep from the faced top.
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../support/testpart/reference"
+    );
+    for control in ["linuxcnc", "haas", "fanuc"] {
+        let text = std::fs::read_to_string(format!("{dir}/{control}/{control}.nc")).unwrap();
+        let mut cfg = config(control);
+        cfg.tools.clear();
+        cfg.stock = StockSpec::Box(Stock {
+            min: [0.0, 0.0, -9.525],
+            max: [50.8, 38.1, 0.0],
+        });
+        let (r, s) = go(&text, &cfg);
+        assert!(r.matches, "{control}: {:?}", r.check);
+        let kinds: Vec<Kind> = r.floors.iter().map(|f| f.kind).collect();
+        assert_eq!(kinds.len(), 3, "{control}: {:?}", r.floors);
+        assert_eq!(kinds[0], Kind::Face, "{control}");
+        assert!(near(r.floors[0].z, -0.254, 1e-6));
+        // One pass round the pad: a rim of stock stays outside it.
+        let pad = r.floors.iter().find(|f| f.kind == Kind::Pocket).unwrap();
+        assert!(near(pad.z, -2.794, 1e-6));
+        assert_eq!(pad.islands.len(), 1);
+        // Four sides and four corners, to the fourth decimal place of the inch program.
+        assert_eq!(pad.islands[0].len(), 8, "{control}: {:?}", pad.islands[0]);
+        let e = extent(&pad.islands[0]);
+        assert!(near(e[2] - e[0], 31.75, 0.02) && near(e[3] - e[1], 19.05, 0.02));
+        let bore = r.floors.iter().find(|f| f.kind == Kind::Bore).unwrap();
+        let [Piece::Circle { centre, radius }] = bore.outline[..] else {
+            panic!("{:?}", bore.outline)
+        };
+        assert!(near(2.0 * radius, 9.525, 0.02), "{radius}");
+        assert!(near(centre[0], 25.4, 0.01) && near(centre[1], 19.05, 0.01));
+        // Four corners inside; four outside, and the mark of the plunge beside the pad.
+        assert_eq!(commands(&s, "sketch.arc.three_point").len(), 9);
+        assert_eq!(commands(&s, "solid.cylinder").len(), 1);
+    }
+}
+
+#[test]
+fn a_pocket_keeps_its_exact_corners_and_its_island() {
+    // The tool centre goes round a 24 x 24 square: a 30 x 30 pocket with R3 corners and an
+    // 18 x 18 island with sharp corners.
+    let p =
+        format!("{HEAD}G0 X-12 Y-12\nG1 Z-3 F100\nG1 X12\nG1 Y12\nG1 X-12\nG1 Y-12\nG0 Z5\nM30\n");
+    let (r, s) = go(&p, &config("linuxcnc"));
+    assert!(r.matches, "{:?}", r.check);
+    let [f] = &r.floors[..] else {
+        panic!("{:?}", r.floors)
+    };
+    assert_eq!((f.kind, f.z, f.outline.len()), (Kind::Pocket, -3.0, 8));
+    let arcs = f.outline.iter().filter_map(|p| match p {
+        Piece::Arc { radius, centre, .. } => Some((*radius, centre[0].abs(), centre[1].abs())),
+        _ => None,
+    });
+    assert_eq!(arcs.collect::<Vec<_>>(), [(3.0, 12.0, 12.0); 4]);
+    for (ring, half) in [(&f.outline, 15.0), (&f.islands[0], 9.0)] {
+        for v in extent(ring) {
+            assert!(near(v.abs(), half, 1e-6), "{v}");
+        }
+    }
+    assert_eq!(f.islands[0].len(), 4);
+    // The cut takes the ring, not the island.
+    let e = &commands(&s, "solid.extrude")[0];
+    let x = e["profiles"][0][0].as_f64().unwrap();
+    let y = e["profiles"][0][1].as_f64().unwrap();
+    assert!(x.abs().max(y.abs()) > 9.0 && x.abs().max(y.abs()) < 15.0);
+    assert_eq!(e["distance"], 4.0);
+}
+
+#[test]
+fn drilled_holes_are_one_hole_each_with_their_point() {
+    // A pecked hole, a through hole, and a hole that a later pocket takes away.
+    let p = "G21 G90 G17\nT4 M6\nM3\nG0 X-10 Y0 Z5\nG98 G83 X-10 Y0 Z-6 R1 Q2 F100\nX10 Y0 Z-12\nX0 Y10 Z-2\nG80\nT5 M6\nM3\nG0 X0 Y10 Z5\nG1 Z-4 F100\nG0 Z5\nM30\n";
+    let (r, s) = go(p, &config("linuxcnc"));
+    assert!(r.matches, "{:?}", r.check);
+    assert_eq!(r.holes.len(), 2, "{:?}", r.holes);
+    let h = &r.holes[0];
+    assert_eq!((h.centre, h.diameter, h.tip), ([-10.0, 0.0], 5.0, -6.0));
+    assert!(near(
+        h.shoulder,
+        -6.0 + 2.5 / 59f64.to_radians().tan(),
+        1e-9
+    ));
+    assert_eq!(r.floors.len(), 1);
+    assert_eq!(r.floors[0].kind, Kind::Bore);
+    // The through hole's point is under the stock: no cone for it.
+    assert_eq!(commands(&s, "solid.cone").len(), 1);
+    assert_eq!(commands(&s, "solid.cylinder").len(), 3);
+}
+
+#[test]
+fn a_cut_through_the_stock_goes_out_of_its_bottom() {
+    let p = format!("{HEAD}G0 X-5 Y0\nG1 Z-10.5 F100\nG1 X5\nG0 Z5\nM30\n");
+    let (r, s) = go(&p, &config("linuxcnc"));
+    assert!(r.matches && r.floors[0].through);
+    assert_eq!(commands(&s, "solid.extrude")[0]["distance"], 12.0);
+}
+
+#[test]
+fn a_cut_over_the_side_of_the_stock_ends_at_the_side() {
+    // Along the -Y side at half the tool width, then round the +X -Y corner of the stock.
+    let p = format!("{HEAD}G0 X-25 Y-20\nG1 Z-2 F100\nG1 X20\nG1 Y25\nG0 Z5\nM30\n");
+    let (r, _) = go(&p, &config("linuxcnc"));
+    assert!(r.matches, "{:?}", r.check);
+    assert_eq!((r.floors.len(), r.floors[0].kind), (1, Kind::Step));
+    assert_eq!(r.floors[0].outline.len(), 6, "{:?}", r.floors[0].outline);
+    assert_eq!(extent(&r.floors[0].outline), [-20.0, -20.0, 20.0, 20.0]);
+}
+
+/// The case of the SolidCraft lane (tools/gcode-rebuild): one of each feature.
+#[test]
+fn the_plate_of_the_solidcraft_lane_matches() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/gcode-rebuild");
+    let read = |f: &str| std::fs::read_to_string(format!("{dir}/{f}")).unwrap();
+    let mut cfg = config("linuxcnc");
+    cfg.tools = gcode_sim::tools::parse_table(&read("plate.tools")).unwrap();
+    cfg.stock = StockSpec::Box(Stock {
+        min: [-30.0, -20.0, -10.0],
+        max: [30.0, 20.0, 0.0],
+    });
+    let (r, _) = go(&read("plate.nc"), &cfg);
+    assert!(r.matches, "{:?}", r.check);
+    let z: Vec<f64> = r.floors.iter().map(|f| f.z).collect();
+    assert_eq!(z, [-2.0, -3.0, -4.0, -6.0, -10.0]);
+    assert_eq!(r.holes.len(), 3);
+    // The countersink's full diameter is over the stock top.
+    assert!(near(r.holes[2].shoulder, 0.5, 1e-9));
+}
+
+#[test]
+fn a_ramp_leaves_no_floor_of_its_own_when_it_is_cut_away() {
+    // Down a ramp from X-8 to X8, then back along the floor.
+    let p = format!("{HEAD}G0 X-8 Y0\nG1 Z0 F100\nG1 X8 Z-2\nG1 X-8\nG0 Z5\nM30\n");
+    let (r, _) = go(&p, &config("linuxcnc"));
+    assert!(r.matches && r.floors.len() == 1, "{:?}", r.floors);
+    assert_eq!(r.floors[0].outline.len(), 4);
+    // Left as it is, the ramp is a slope: not rebuilt, and the report says so.
+    let (r, s) = go(&p.replace("G1 X-8\n", ""), &config("linuxcnc"));
+    assert!(!r.matches);
+    assert!(s["note"].as_str().unwrap().contains("not rebuilt: T1"));
+}
+
+#[test]
+fn a_ball_tool_is_reported_and_not_rebuilt() {
+    let p = format!("{HEAD}T2 M6\nM3\nG0 X-5 Y0\nG1 Z-2 F100\nG1 X5\nG0 Z5\nM30\n");
+    let (r, s) = go(&p, &config("linuxcnc"));
+    assert!(!r.matches && r.floors.is_empty() && r.holes.is_empty());
+    assert!(near(r.check.worst_mm, 2.0, 0.01), "{:?}", r.check);
+    assert!(
+        r.check.not_rebuilt[0].starts_with("T2 Ball"),
+        "{:?}",
+        r.check
+    );
+    // Only the stock is in the script.
+    assert_eq!(s["commands"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_program_with_errors_says_so_in_the_script() {
+    let p = format!("{HEAD}G0 X0 Y0\nG0 Z-2\nG0 Z5\nM30\n");
+    let (_, s) = go(&p, &config("linuxcnc"));
+    assert!(s["note"].as_str().unwrap().contains("do not trust"));
+}

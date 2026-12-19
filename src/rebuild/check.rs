@@ -1,0 +1,141 @@
+//! Compares the rebuilt features with the simulated stock, column by column, and names the tools
+//! and the program lines of what the features leave out. Provenance: our own check.
+
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+
+use super::Floor;
+use super::holes::Hole;
+use super::outline::polygon;
+use crate::dexel::Dexel;
+use crate::{Config, Outcome};
+
+/// The features against the simulation.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Check {
+    /// Columns whose rebuilt top is at no height that the simulation has in the nine cells there.
+    pub columns_off: usize,
+    /// The worst of them: rebuilt top less simulated top (mm), and where.
+    pub worst_mm: f64,
+    pub worst_at: [f64; 2],
+    pub simulated_mm3: f64,
+    pub rebuilt_mm3: f64,
+    /// Each tool with columns that are off: its lines and the area.
+    pub not_rebuilt: Vec<String>,
+}
+
+/// Lowers the columns inside the rings of a floor to its depth (even-odd along each row).
+fn cut(d: &mut Dexel, f: &Floor) {
+    let rings: Vec<_> = std::iter::once(&f.outline)
+        .chain(&f.islands)
+        .map(|r| polygon(r))
+        .collect();
+    let z = f.z.max(d.bottom);
+    let mut xs = vec![Vec::new(); d.ny];
+    for ring in &rings {
+        for (n, a) in ring.iter().enumerate() {
+            let b = ring[(n + 1) % ring.len()];
+            let (lo, hi) = if a[1] <= b[1] { (*a, b) } else { (b, *a) };
+            let row = |y: f64| ((y - d.y0) / d.cell - 0.5).ceil().max(0.0) as usize;
+            for (j, row) in xs.iter_mut().enumerate().take(row(hi[1])).skip(row(lo[1])) {
+                let y = d.y0 + (j as f64 + 0.5) * d.cell;
+                row.push(lo[0] + (hi[0] - lo[0]) * (y - lo[1]) / (hi[1] - lo[1]));
+            }
+        }
+    }
+    for (j, row) in xs.iter_mut().enumerate() {
+        row.sort_by(f64::total_cmp);
+        for pair in row.as_chunks::<2>().0 {
+            let col = |x: f64| ((x - d.x0) / d.cell - 0.5).ceil().clamp(0.0, d.nx as f64) as usize;
+            for k in j * d.nx + col(pair[0])..j * d.nx + col(pair[1]) {
+                d.h[k] = d.h[k].min(z);
+            }
+        }
+    }
+}
+
+/// Cuts the features from a new stock and compares it with the simulated one.
+pub fn compare(
+    out: &Outcome,
+    cfg: &Config,
+    floors: &[Floor],
+    holes: &[Hole],
+) -> Result<Check, String> {
+    let sim = &out.dexel;
+    let mut d = Dexel::new(&out.report.stock_mm, cfg.resolution)?;
+    for f in floors {
+        cut(&mut d, f);
+    }
+    for h in holes {
+        for (k, z) in h.columns(&d) {
+            d.h[k] = d.h[k].min(z);
+        }
+    }
+    let removed = |d: &Dexel| d.h.iter().map(|h| d.top - h).sum::<f64>() * d.cell * d.cell;
+    let mut c = Check {
+        simulated_mm3: removed(sim),
+        rebuilt_mm3: removed(&d),
+        ..Check::default()
+    };
+    let mut lines: BTreeMap<u32, usize> = BTreeMap::new();
+    for j in 0..d.ny {
+        for i in 0..d.nx {
+            let k = j * d.nx + i;
+            let off = d.h[k] - sim.h[k];
+            if off.abs() <= cfg.tolerance {
+                continue;
+            }
+            // A wall is placed to a cell: any height between those of the cells round this one.
+            let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+            for b in j.saturating_sub(1)..(j + 2).min(d.ny) {
+                for a in i.saturating_sub(1)..(i + 2).min(d.nx) {
+                    let h = sim.h[b * d.nx + a];
+                    (lo, hi) = (lo.min(h), hi.max(h));
+                }
+            }
+            if d.h[k] >= lo - cfg.tolerance && d.h[k] <= hi + cfg.tolerance {
+                continue;
+            }
+            c.columns_off += 1;
+            *lines.entry(sim.line[k]).or_insert(0) += 1;
+            if off.abs() > c.worst_mm.abs() {
+                c.worst_mm = off;
+                c.worst_at = d.centre(i, j).into();
+            }
+        }
+    }
+    c.not_rebuilt = by_tool(out, cfg, &lines);
+    Ok(c)
+}
+
+/// One text for each tool that cut the columns that are off, from the columns of each line.
+fn by_tool(out: &Outcome, cfg: &Config, lines: &BTreeMap<u32, usize>) -> Vec<String> {
+    let prog = &out.program;
+    let mut tools: BTreeMap<String, (u32, u32, usize)> = BTreeMap::new();
+    let names: BTreeMap<u32, String> = prog
+        .moves
+        .iter()
+        .filter(|m| lines.contains_key(&(m.line as u32)))
+        .filter_map(|m| {
+            let t = prog.tool_of(m, &cfg.tools)?;
+            let name = format!("T{} {:?} D{:.3}", t.number, t.shape, t.diameter);
+            Some((m.line as u32, name))
+        })
+        .collect();
+    for (line, n) in lines {
+        let name = names.get(line).cloned().unwrap_or("uncut stock".into());
+        let e = tools.entry(name).or_insert((*line, *line, 0));
+        *e = (e.0.min(*line), e.1.max(*line), e.2 + n);
+    }
+    let cell = cfg.resolution * cfg.resolution;
+    tools
+        .into_iter()
+        .map(|(name, (a, b, n))| {
+            format!(
+                "{name}, lines {a} to {b}: {:.2} mm2 of its cut",
+                n as f64 * cell
+            )
+        })
+        .collect()
+}
