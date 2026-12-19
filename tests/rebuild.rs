@@ -166,6 +166,17 @@ fn a_cut_over_the_side_of_the_stock_ends_at_the_side() {
     assert_eq!(extent(&r.floors[0].outline), [-20.0, -20.0, 20.0, 20.0]);
 }
 
+#[test]
+fn a_cell_that_does_not_divide_the_stock_is_no_difference() {
+    // 40 / 0.03 is 1333.3: the last column has its centre at X20.005, outside the stock.
+    let p = format!("{HEAD}G0 X-25 Y0\nG1 Z-2 F100\nG1 X25\nG0 Z5\nM30\n");
+    let mut cfg = config("linuxcnc");
+    cfg.resolution = 0.03;
+    let (r, _) = go(&p, &cfg);
+    assert!(r.matches, "{:?}", r.check);
+    assert!(near(r.check.simulated_mm3, 40.0 * 6.0 * 2.0, 3.0));
+}
+
 /// From the review of PR #706: where the circle crosses the slot, a sliver of a few cells stands at
 /// the tip of the cusp, with all its points on the arc beside it. It is not a whole circle.
 #[test]

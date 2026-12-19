@@ -72,18 +72,28 @@ pub fn compare(
             d.h[k] = d.h[k].min(z);
         }
     }
-    let removed = |d: &Dexel| d.h.iter().map(|h| d.top - h).sum::<f64>() * d.cell * d.cell;
+    // When the cell does not divide the stock, the centre of the last column can lie outside it.
+    let max = out.report.stock_mm.max;
+    let (nx, ny) = (d.nx, d.ny);
+    let in_stock = |d: &Dexel, i: usize, j: usize| {
+        let (x, y) = d.centre(i, j);
+        x <= max[0] && y <= max[1]
+    };
+    let removed = |d: &Dexel| {
+        let columns = (0..nx * ny).filter(|k| in_stock(d, k % nx, k / nx));
+        columns.map(|k| d.top - d.h[k]).sum::<f64>() * d.cell * d.cell
+    };
     let mut c = Check {
         simulated_mm3: removed(sim),
         rebuilt_mm3: removed(&d),
         ..Check::default()
     };
     let mut lines: BTreeMap<u32, usize> = BTreeMap::new();
-    for j in 0..d.ny {
-        for i in 0..d.nx {
+    for j in 0..ny {
+        for i in 0..nx {
             let k = j * d.nx + i;
             let off = d.h[k] - sim.h[k];
-            if off.abs() <= cfg.tolerance {
+            if off.abs() <= cfg.tolerance || !in_stock(&d, i, j) {
                 continue;
             }
             // A wall is placed to a cell: any height between those of the cells round this one.
