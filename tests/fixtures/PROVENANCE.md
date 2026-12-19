@@ -1,6 +1,6 @@
 # Where each test fixture comes from
 
-The rule is in [../README.md](../README.md). `../provenance.rs` fails when a file here has no row, when a row has no file, and when a row has no source or licence. Paths are relative to this folder.
+The rule: G-code here is our own hand-written G-code or CamCraft output only, with no output of an open-source CAM program ([../README.md](../README.md)). `../provenance.rs` fails when a file here has no row, when a row has no file, and when a row has no source or licence. Paths are relative to this folder.
 
 | File | Source | Licence |
 |---|---|---|

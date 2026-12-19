@@ -39,10 +39,10 @@ The facts are copied from CamCraftLabs, where they are added, checked and fixed.
 
 ## Where test programs come from
 
-No output of an open-source CAM program is used as a fixture today. A test program is one of:
+For now, test fixtures are our own hand-written G-code or CamCraft output only. No output of an open-source CAM program ([owner's answer](https://github.com/mkinney/nc2sc/pull/32#issuecomment-7869935443)).
 
-- written by us, by hand or by the test code;
-- output of CamCraft's own posts. CamCraft is a separate clean-room project with its own rules on what it may read.
+- Our own G-code is in files, or in the test code that we wrote.
+- CamCraft output comes from CamCraft's own posts. CamCraft is a separate clean-room project with its own rules on what it may read.
 
 Every file under `tests/fixtures/` is listed with its source and licence in [tests/fixtures/PROVENANCE.md](../tests/fixtures/PROVENANCE.md), and a test fails when one is not. The programs written inside the test code are covered there too. The general rule for fixtures is in [tests/README.md](../tests/README.md).
 

@@ -6,15 +6,9 @@ Ported from CamCraftLabs PR #712 (`crates/gcode-sim/tests/README.md`), with the 
 
 Every fixture (a G-code program, tool table, model or expected output that a test reads or holds) has its **source** and its **licence** recorded here, in the same PR that adds it.
 
-A fixture may be only:
+For now, a G-code fixture is **our own hand-written G-code or CamCraft output only**. No output of an open-source CAM program ([owner's answer](https://github.com/mkinney/nc2sc/pull/32#issuecomment-7869935443)). Tool tables and models are our own or CamCraft's too.
 
-- G-code or a model that we wrote,
-- CamCraft output, or
-- output of an open-source CAM program with a licence compatible with this repository's Apache-2.0. A GPL or LGPL program is run only as an external program; its code is not copied here ([AGENTS.md](../AGENTS.md#clean-room-the-same-as-camcraft-and-camcraftlabs)).
-
-The third kind is still an open question: CamCraftLabs#668 says to develop and test only on G-code from CamCraft's posts and on examples written from control manuals. No such fixture exists, and none is added until the owner has said which rule holds (the ASK in CamCraftLabs PR #712).
-
-Never add G-code or post files from Autodesk Fusion, HSMWorks or Inventor CAM, probing macros, or a user's file whose source or licence is not known. Problem reports follow [docs/REPORTING.md](../docs/REPORTING.md).
+Never add G-code or post files from Autodesk Fusion, HSMWorks or Inventor CAM, probing macros, or a user's file. Problem reports follow [docs/REPORTING.md](../docs/REPORTING.md).
 
 ## Fixtures
 
