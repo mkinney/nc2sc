@@ -36,11 +36,15 @@ default = []
 step = ["dep:machinability-web"]
 
 [dependencies]
-nc-lint = { git = "https://github.com/mkinney/CamCraftLabs", rev = "290a96c359582db597227cd9b3f6ef08a7147450" }
-ncfacts = { git = "https://github.com/mkinney/CamCraftLabs", rev = "290a96c359582db597227cd9b3f6ef08a7147450" }
+nc-lint = { git = "https://github.com/mkinney/CamCraftLabs", rev = "d026dabd6b08cdb663280bbdb535befd0ff83b30" }
+ncfacts = { git = "https://github.com/mkinney/CamCraftLabs", rev = "d026dabd6b08cdb663280bbdb535befd0ff83b30" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-machinability-web = { git = "https://github.com/mkinney/CamCraftLabs", rev = "290a96c359582db597227cd9b3f6ef08a7147450", default-features = false, optional = true }
+machinability-web = { git = "https://github.com/mkinney/CamCraftLabs", rev = "d026dabd6b08cdb663280bbdb535befd0ff83b30", default-features = false, optional = true }
+
+# For the tests only: this crate with its `step` feature, so that `cargo test` covers STEP models.
+[dev-dependencies]
+gcode-sim = { path = ".", features = ["step"] }
 
 [[bin]]
 name = "gcode-sim"

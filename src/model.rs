@@ -97,10 +97,17 @@ pub fn read_stl(bytes: &[u8]) -> Result<Model, String> {
     Model::new(tris)
 }
 
-/// Reads a STEP file into triangles (mm), with machinability-web's reader and face mesher.
+/// The chord error (mm) to read a STEP model with when it is compared at `tol` mm: a tenth of it,
+/// so that the facets of a round wall do not read as a cut that is off, and do not hide one.
+pub fn step_deflection(tol: f64) -> f64 {
+    tol / 10.0
+}
+
+/// Reads a STEP file into triangles (mm) at most `deflection` mm from its curved faces, with
+/// machinability-web's reader and face mesher.
 #[cfg(feature = "step")]
-pub fn read_step(text: &str) -> Result<Model, String> {
-    let brep = machinability_web::step::read(text)?;
+pub fn read_step(text: &str, deflection: f64) -> Result<Model, String> {
+    let brep = machinability_web::step::read_within(text, deflection)?;
     let mut tris = Vec::new();
     for f in &brep.faces {
         for t in &f.triangles {
@@ -114,7 +121,7 @@ pub fn read_step(text: &str) -> Result<Model, String> {
 }
 
 #[cfg(not(feature = "step"))]
-pub fn read_step(_text: &str) -> Result<Model, String> {
+pub fn read_step(_text: &str, _deflection: f64) -> Result<Model, String> {
     Err("this build reads no STEP: convert the model to STL (or build with --features step)".into())
 }
 
