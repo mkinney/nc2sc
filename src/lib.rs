@@ -16,8 +16,6 @@ pub mod mesh;
 pub mod model;
 pub mod motion;
 pub mod sim;
-pub mod taps;
-pub mod threads;
 pub mod tools;
 pub mod words;
 pub mod write;

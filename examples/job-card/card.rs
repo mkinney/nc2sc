@@ -57,7 +57,6 @@ fn shape(u: Option<Units>, t: &Tool) -> String {
         }
         Shape::Drill(a) => format!("drill, {d}, {a:.0} degree point"),
         Shape::Chamfer(a) => format!("chamfer mill, {d}, {a:.0} degrees"),
-        Shape::Tap(x) => format!("tap, {d}, tap drill {}", len(u, x)),
     }
 }
 

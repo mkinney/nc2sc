@@ -1,0 +1,145 @@
+//! Several comments of one tool (#54, the reviews of #57): the tool takes its shape from its
+//! comments only when every one of them says the same tool, and an angle is assumed only when they
+//! all name a drill or a spot drill with no angle. Provenance: our own programs and checks.
+
+mod common;
+
+use common::{config, h};
+use gcode_sim::tools::{self, AssumedAngles};
+use gcode_sim::{Config, Outcome};
+
+const USUAL: AssumedAngles = AssumedAngles {
+    drill: Some(118.0),
+    spot: Some(90.0),
+};
+
+/// T8, described by `comments` in the header, makes one hole at X0 Y0 down to Z-10 with `cycle`.
+fn program(comments: &[&str], cycle: &str) -> String {
+    let header = comments.join("\n");
+    format!(
+        "{header}\nG21 G90 G17\nT8 M6\nS500 M3\nG0 X0 Y0 Z5\n{cycle} X0 Y0 Z-10 R1 F100\nG80\nM30\n"
+    )
+}
+
+fn cfg(assumed: AssumedAngles, table: &str) -> Config {
+    Config {
+        tools: tools::parse_table(table).unwrap(),
+        assumed,
+        ..config("linuxcnc")
+    }
+}
+
+fn run(comments: &[&str], cycle: &str, c: &Config) -> Outcome {
+    gcode_sim::run(&program(comments, cycle), "comments.nc", None, c).unwrap()
+}
+
+fn count(o: &Outcome, rule: &str) -> usize {
+    o.report.issues.iter().filter(|i| i.rule == rule).count()
+}
+
+/// T8 has no shape: an error that names each comment, nothing assumed, and no hole.
+fn disagree(comments: &[&str], cycle: &str, assumed: AssumedAngles) {
+    for order in [comments.to_vec(), comments.iter().rev().copied().collect()] {
+        let o = run(&order, cycle, &cfg(assumed, ""));
+        let said: Vec<&str> = (o.report.issues.iter())
+            .filter(|i| i.rule == "tool-comments-disagree")
+            .map(|i| i.text.as_str())
+            .collect();
+        assert_eq!(said.len(), 1, "{order:?}: {:?}", o.report.issues);
+        assert!(said[0].starts_with("T8: "), "{}", said[0]);
+        for c in &order {
+            assert!(said[0].contains(c), "{} does not name {c}", said[0]);
+        }
+        assert!(o.report.errors >= 1);
+        assert_eq!(count(&o, "assumed-angle"), 0, "{order:?}");
+        assert_eq!(h(&o.dexel, 0.05, 0.05), 0.0, "{order:?}: T8 cut a hole");
+        // The tools list wins over every comment.
+        let named = run(&order, cycle, &cfg(assumed, "8 drill 6 angle=118"));
+        assert_eq!(named.report.errors, 0, "{:?}", named.report.issues);
+        assert!(h(&named.dexel, 0.05, 0.05) < -9.9);
+    }
+}
+
+#[test]
+fn a_tap_comment_and_a_drill_comment_give_no_tool() {
+    // The review of 958b8ec, finding 2: before, the tap comment was dropped and the drill took
+    // the assumed angle, so the tap cut its own hole and passed.
+    disagree(
+        &["(T8 M6 tap - TAP D6)", "(T8 drill - DRILL D6)"],
+        "G84",
+        USUAL,
+    );
+}
+
+#[test]
+fn an_invalid_angle_beside_a_drill_without_one_gives_no_tool() {
+    // Finding 2, its second case: `180deg` is not a valid angle, so that comment cannot be read.
+    disagree(
+        &["(T8 180deg drill - DRILL D6)", "(T8 drill - DRILL D6)"],
+        "G81",
+        USUAL,
+    );
+}
+
+#[test]
+fn a_spot_drill_and_a_drill_with_its_angle_give_no_tool() {
+    // Finding 5: both assumptions on, and one comment gives its angle.
+    let both = ["(T8 spot drill - DRILL D6)", "(T8 135deg drill - DRILL D6)"];
+    disagree(&both, "G81", USUAL);
+    let given = [
+        "(T8 spot drill 90deg - DRILL D6)",
+        "(T8 90deg drill - DRILL D6)",
+    ];
+    disagree(&given, "G81", USUAL);
+}
+
+#[test]
+fn comments_that_differ_on_angle_or_diameter_give_no_tool() {
+    let none_and_given = ["(T8 drill - DRILL D6)", "(T8 118deg drill - DRILL D6)"];
+    let drill_135 = AssumedAngles {
+        drill: Some(135.0),
+        ..USUAL
+    };
+    disagree(&none_and_given, "G81", drill_135);
+    disagree(&none_and_given, "G81", AssumedAngles::default());
+    let angles = [
+        "(T8 118deg drill - DRILL D6)",
+        "(T8 135deg drill - DRILL D6)",
+    ];
+    disagree(&angles, "G81", USUAL);
+    disagree(
+        &["(T8 drill - DRILL D6)", "(T8 drill - DRILL D5)"],
+        "G81",
+        USUAL,
+    );
+    disagree(
+        &["(T8 drill - DRILL D6)", "(T8 135° drill - DRILL D6)"],
+        "G81",
+        USUAL,
+    );
+}
+
+#[test]
+fn the_same_comment_repeated_is_one_tool() {
+    let c = "(T8 T8 6mm drill - DRILL D6)";
+    let o = run(&[c, c, c], "G81", &cfg(USUAL, ""));
+    assert_eq!(o.report.errors, 0, "{:?}", o.report.issues);
+    assert_eq!(count(&o, "assumed-angle"), 1);
+    assert_eq!(o.report.run.tools[&8], "program comment line 1");
+    assert!(h(&o.dexel, 0.05, 0.05) < -9.9);
+    // The same with its angle given: nothing is assumed.
+    let given = "(T8 T8 6mm 118deg drill - DRILL D6)";
+    let o = run(&[given, given], "G81", &cfg(USUAL, ""));
+    assert_eq!(o.report.errors, 0, "{:?}", o.report.issues);
+    assert_eq!(count(&o, "assumed-angle"), 0);
+}
+
+#[test]
+fn a_comment_that_cannot_be_read_alone_is_no_tool_as_before() {
+    for c in ["(T8 180deg drill - DRILL D6)", "(T8 M6 tap - TAP D6)"] {
+        let o = run(&[c, c], "G81", &cfg(USUAL, ""));
+        assert_eq!(count(&o, "tool-unknown"), 1, "{c}");
+        assert_eq!(count(&o, "tool-comments-disagree"), 0, "{c}");
+        assert_eq!(h(&o.dexel, 0.05, 0.05), 0.0);
+    }
+}

@@ -132,6 +132,7 @@ fn no_angle_is_assumed_for_a_drill_that_names_a_tap_or_a_thread() {
         "(T8 T8 M6x1 tap - DRILL D6)",
         "(T8 T8 TAP - DRILL D6)",
         "(T4 T4 1/4-20 tap drill - DRILL D0.201)",
+        "(T4 T4 1/4-20 drill - DRILL D0.201)",
     ] {
         assert!(from_comment(c, 1, 1.0, &USUAL).is_none(), "{c}");
     }
@@ -161,13 +162,89 @@ fn an_angle_option_is_above_0_and_below_180() {
 }
 
 #[test]
-fn a_tap_needs_a_known_thread_or_a_tap_drill() {
-    let t = from_comment("(T51 T51 1/4-20 tap - TAP D0.25)", 3, 25.4, &NONE).unwrap();
-    assert_eq!(t.shape, Shape::Tap(0.201 * 25.4));
-    assert!(t.origin.contains("1/4-20"));
-    assert!(from_comment("(T51 T51 1/4 tap - TAP D0.25)", 3, 25.4, &NONE).is_none());
-    let table = parse_table("units inch\n51 tap 0.25 drill=0.201\n").unwrap();
-    assert_eq!(table[&51].shape, Shape::Tap(0.201 * 25.4));
+fn a_tap_has_no_shape() {
+    let c = "(T51 T51 1/4-20 tap - TAP D0.25)";
+    assert_eq!(read_comment(c, 25.4), Some((51, Said::Unread)));
+    assert!(from_comment(c, 3, 25.4, &USUAL).is_none());
     assert!(parse_table("51 tap 6").is_err());
-    assert!(parse_table("51 tap 6 drill=6.5").is_err());
+}
+
+fn said(c: &str) -> Said {
+    read_comment(c, 1.0).unwrap().1
+}
+
+#[test]
+fn each_comment_says_one_of_three_things() {
+    let no_angle = said("(T1 drill - DRILL D5)");
+    assert_eq!(
+        no_angle,
+        Said::NoAngle {
+            d: 5.0,
+            spot: false
+        }
+    );
+    let spot = said("(T1 spot drill - DRILL D5)");
+    assert_eq!(spot, Said::NoAngle { d: 5.0, spot: true });
+    let given = said("(T1 118deg drill - DRILL D5)");
+    let shape = Shape::Drill(118.0);
+    assert_eq!(
+        given,
+        Said::Tool {
+            shape,
+            d: 5.0,
+            spot: false
+        }
+    );
+    for c in [
+        "(T1 180deg drill - DRILL D5)",
+        "(T1 0deg drill - DRILL D5)",
+        "(T1 135° drill - DRILL D5)",
+        "(T1 M6x1 drill - DRILL D5)",
+        "(T1 M6 tap - TAP D6)",
+        "(T1 drill - DRILL)",
+        "(T1 probe - PROBE D2)",
+    ] {
+        assert_eq!(said(c), Said::Unread, "{c}");
+    }
+    assert_eq!(read_comment("(OPERATION: 01 Face)", 1.0), None);
+}
+
+#[test]
+fn two_comments_say_the_same_tool_only_when_kind_diameter_and_angle_agree() {
+    let a = said("(T1 T1 5mm drill - DRILL D5)");
+    assert!(a.same(&said("(T1 other name - DRILL D5.0)")));
+    for other in [
+        "(T1 118deg drill - DRILL D5)",
+        "(T1 spot drill - DRILL D5)",
+        "(T1 drill - DRILL D6)",
+        "(T1 flat - FLAT END MILL D5)",
+        "(T1 180deg drill - DRILL D5)",
+        "(T1 M6 tap - TAP D6)",
+    ] {
+        assert!(!a.same(&said(other)), "{other}");
+        assert!(!said(other).same(&a), "{other}");
+    }
+    let spot_given = said("(T8 spot drill 90deg - DRILL D6)");
+    assert!(!spot_given.same(&said("(T8 90deg drill - DRILL D6)")));
+    assert!(!said("(T8 118deg drill - DRILL D6)").same(&said("(T8 135deg drill - DRILL D6)")));
+}
+
+#[test]
+fn thread_sizes_are_seen_in_a_drill_name() {
+    for c in [
+        "(T4 1/4-20 drill - DRILL D0.201)",
+        "(T4 #10-32 drill - DRILL D0.159)",
+        "(T4 M6x1.0 drill - DRILL D5)",
+        "(T4 M6 drill - DRILL D5)",
+        "(T4 1/4 UNC drill - DRILL D0.201)",
+        "(T4 thread drill - DRILL D0.201)",
+    ] {
+        assert_eq!(said(c), Said::Unread, "{c}");
+    }
+    for c in [
+        "(T4 0.201 drill - DRILL D0.201)",
+        "(T4 5-flute drill - DRILL D5)",
+    ] {
+        assert!(matches!(said(c), Said::NoAngle { .. }), "{c}");
+    }
 }

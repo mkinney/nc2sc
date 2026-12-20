@@ -9,7 +9,7 @@ use nc_lint::token::{Block, Code, tokenize};
 
 use crate::dialect::Dialect;
 use crate::issue::{Issue, Severity, Units};
-use crate::tools::{AssumedAngles, Tool};
+use crate::tools::{AssumedAngles, Said, Tool};
 use crate::words::{has_axis, has_centre};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +53,8 @@ pub struct Program {
     pub issues: Vec<Issue>,
     /// Tools described by the program's own comments (CamCraft posts write them).
     pub comment_tools: BTreeMap<u32, Tool>,
-    /// Tools whose comments disagree (#54), with what they say: they have no shape from comments.
+    /// Tools whose comments do not all say the same tool (#54), with those comments: they have no
+    /// shape from comments.
     pub comment_conflicts: BTreeMap<u32, String>,
     pub units: Option<Units>,
     pub work_offsets: BTreeSet<String>,
@@ -95,8 +96,8 @@ pub(crate) struct Interp<'a> {
     said: BTreeSet<String>,
     /// Comments (line, text) read before the unit was known.
     pub waiting: Vec<(usize, String)>,
-    /// Drills whose comment gives an angle in a form that is not read, and its line (#54).
-    pub unread: BTreeMap<u32, usize>,
+    /// What each tool comment says (line, text, reading), by tool number, until the end (#54).
+    pub tool_comments: BTreeMap<u32, Vec<(usize, String, Said)>>,
     /// Most moves to keep, and whether one more was asked for (which ends the run).
     pub max_moves: usize,
     pub full: bool,
@@ -141,7 +142,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         out: Program::default(),
         said: BTreeSet::new(),
         waiting: Vec::new(),
-        unread: BTreeMap::new(),
+        tool_comments: BTreeMap::new(),
         max_moves,
         full: false,
     };
@@ -156,6 +157,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
             break;
         }
     }
+    it.settle_comment_tools();
     it.out.units = it.st.units;
     it.out
 }

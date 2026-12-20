@@ -112,16 +112,24 @@ fn part4_says_what_its_readme_says() {
     let readme = text("examples/part4/README.md");
     assert_eq!(
         line,
-        "part4-cut.nc: 0 errors, 33 warnings, 15 passes that cut nothing, 0 tool length questions"
+        "part4-cut.nc: 1 errors, 32 warnings, 15 passes that cut nothing, 0 tool length questions"
     );
     assert!(readme.contains(&line), "the README does not print {line}");
-    // The 33 warnings: 30 feed plunges, the drill and the spot drill with an assumed angle, and
-    // the tap in its drilled hole.
+    // The 32 warnings: 30 feed plunges, and the drill and the spot drill with an assumed angle.
     let count = |rule: &str| c.report.issues.iter().filter(|i| i.rule == rule).count();
     assert_eq!(count("assumed-angle"), 2);
-    assert_eq!(count("thread-not-shown"), 1);
-    let warnings = vec!["assumed-angle", "feed-plunge", "thread-not-shown"];
-    assert_eq!(rules(&c, Severity::Warning), warnings);
+    assert_eq!(count("feed-plunge"), 30);
+    assert_eq!(
+        rules(&c, Severity::Warning),
+        vec!["assumed-angle", "feed-plunge"]
+    );
+    // The 1 error: the tap (T51) has no shape, as before #54.
+    let errors: Vec<&str> = (c.report.issues.iter())
+        .filter(|i| i.severity == Severity::Error)
+        .map(|i| i.text.as_str())
+        .collect();
+    assert_eq!(errors.len(), 1);
+    assert!(errors[0].starts_with("T51 has no shape"), "{errors:?}");
     // The drill's three holes and the spot drill's three spots are cut.
     let drilled = |d: f64| {
         let holes = c.passes.holes.iter();
@@ -154,8 +162,7 @@ fn part4_strict_says_what_its_readme_says() {
         "part4-cut.nc: 3 errors, 30 warnings, 15 passes that cut nothing, 0 tool length questions"
     );
     assert!(text("examples/part4/README.md").contains(&line));
-    // The drill and the spot drill have no shape, so the tap goes into uncut metal.
-    let errors = vec!["tap-into-metal", "tool-unknown"];
-    assert_eq!(rules(&c, Severity::Error), errors);
+    // The drill, the spot drill and the tap have no shape, as on main.
+    assert_eq!(rules(&c, Severity::Error), vec!["tool-unknown"]);
     assert_eq!(rules(&c, Severity::Warning), vec!["feed-plunge"]);
 }

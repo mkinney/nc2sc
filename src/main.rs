@@ -22,8 +22,7 @@ const USAGE: &str = "usage:
 --stock: X,Y,Z (a size in mm, centred on X0 Y0, top at Z0), or xmin,ymin,zmin,xmax,ymax,zmax
 (mm), or model[,XY,TOP] (the model's box grown by XY mm on each side and TOP mm on top).
 --tools: one tool per line `<T> <flat|ball|bull|drill|chamfer> <diameter> [r=<corner>]
-[angle=<deg>]`, or `<T> tap <diameter> drill=<tap drill>`, `units mm|inch` lines; tools not in
-the table come from CamCraft tool comments.
+[angle=<deg>]`, `units mm|inch` lines; tools not in the table come from CamCraft tool comments.
 --drill-angle, --spot-angle: the point angle to assume for a drill or a spot drill (its comment
 has the word `spot`) whose comment gives no angle, for example 118 and 90. Off unless given: such
 a tool is then an error. Each tool cut with an assumed angle is a warning.

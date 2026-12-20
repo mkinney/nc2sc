@@ -50,6 +50,10 @@ test("the demo gives the numbers of its README, and both files", async () => {
   assert.equal(assumed.length, 2);
   assert.ok(assumed.some((m) => m.startsWith("T4 ") && m.includes("118 degrees")));
   assert.ok(assumed.some((m) => m.startsWith("T231 ") && m.includes("90 degrees")));
+  // The one error is the tap, which has no shape (#59).
+  const failed = done.report.items.filter((i) => i.severity === "degraded").map((i) => i.message);
+  assert.equal(failed.length, 1, JSON.stringify(failed));
+  assert.ok(failed[0].startsWith("T51 has no shape"), failed[0]);
   // Without the angles the drills are errors, as on the command line.
   const strict = converter.convert(file, { control, stock }, program);
   const [, strictErrors] = readme.match(/assumes no angle\. It prints:\s+```\s+part4-cut\.nc: (\d+) errors/);

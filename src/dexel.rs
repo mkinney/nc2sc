@@ -115,60 +115,8 @@ impl Dexel {
         (s0 <= s1).then_some((s0, s1))
     }
 
-    /// Sweeps `tool` (tip at the points) from `p0` to `p1` and removes what it passes through. A
-    /// tap removes nothing: it cuts only the thread, which is not modelled (#54).
+    /// Sweeps `tool` (tip at the points) from `p0` to `p1` and removes what it passes through.
     pub fn sweep(&mut self, tool: &Tool, p0: [f64; 3], p1: [f64; 3], line: u32) -> Cut {
-        if matches!(tool.shape, crate::tools::Shape::Tap(_)) {
-            return Cut::default();
-        }
-        self.pass(tool, p0, p1, line, true)
-    }
-
-    /// What [`Dexel::sweep`] would remove, with the stock left as it is.
-    pub fn probe(&mut self, tool: &Tool, p0: [f64; 3], p1: [f64; 3]) -> Cut {
-        self.pass(tool, p0, p1, 0, false)
-    }
-
-    /// The top of the material at (x, y), or `None` outside the stock.
-    pub fn top_at(&self, x: f64, y: f64) -> Option<f64> {
-        let i = ((x - self.x0) / self.cell).floor();
-        let j = ((y - self.y0) / self.cell).floor();
-        let inside = i >= 0.0 && j >= 0.0 && (i as usize) < self.nx && (j as usize) < self.ny;
-        inside.then(|| self.h[j as usize * self.nx + i as usize])
-    }
-
-    /// Whether a disc of radius `r` moved in X and Y from `p0` to `p1` reaches the stock while
-    /// no column centre lies under it: the grid then cannot tell what the disc passes over.
-    pub fn too_coarse(&self, p0: [f64; 3], p1: [f64; 3], r: f64) -> bool {
-        if self.over_stock(p0, p1, r).is_none() {
-            return false;
-        }
-        let lo = |k: usize| p0[k].min(p1[k]) - r;
-        let hi = |k: usize| p0[k].max(p1[k]) + r;
-        let (Some((i0, i1)), Some((j0, j1))) =
-            (self.span(lo(0), hi(0), 0), self.span(lo(1), hi(1), 1))
-        else {
-            return true;
-        };
-        let (ux, uy) = (p1[0] - p0[0], p1[1] - p0[1]);
-        let uu = ux * ux + uy * uy;
-        for j in j0..=j1 {
-            for i in i0..=i1 {
-                let (x, y) = self.centre(i, j);
-                let s = if uu > 0.0 {
-                    (((x - p0[0]) * ux + (y - p0[1]) * uy) / uu).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                if (x - p0[0] - s * ux).hypot(y - p0[1] - s * uy) <= r {
-                    return false;
-                }
-            }
-        }
-        true
-    }
-
-    fn pass(&mut self, tool: &Tool, p0: [f64; 3], p1: [f64; 3], line: u32, remove: bool) -> Cut {
         let mut cut = Cut::default();
         if p0[2].min(p1[2]) >= self.top {
             return cut;
@@ -213,10 +161,8 @@ impl Dexel {
                     };
                     let new = f.max(self.bottom);
                     if new < old - 1e-9 {
-                        if remove {
-                            self.h[k] = new;
-                            self.line[k] = line;
-                        }
+                        self.h[k] = new;
+                        self.line[k] = line;
                         cut.volume += (old - new) * self.cell * self.cell;
                         if old - new > cut.depth {
                             cut.depth = old - new;

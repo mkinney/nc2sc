@@ -54,7 +54,6 @@ pub fn tool_name(t: &Tool) -> String {
         Shape::Drill(a) if t.assumed.is_some() => format!("drill {}° assumed", round(a, 1)),
         Shape::Drill(a) => format!("drill {}°", round(a, 1)),
         Shape::Chamfer(a) => format!("chamfer {}°", round(a, 1)),
-        Shape::Tap(d) => format!("tap (tap drill {} mm)", round(d, 3)),
     };
     format!("T{} {shape} {} mm", t.number, round(t.diameter, 3))
 }
