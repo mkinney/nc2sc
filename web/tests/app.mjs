@@ -33,6 +33,9 @@ class Element {
     this.children = c;
   }
   focus() {}
+  scrollIntoView() {
+    this.scrolled = (this.scrolled ?? 0) + 1;
+  }
   getContext() {
     return null; // no WebGL: the page says so and goes on
   }
@@ -293,4 +296,5 @@ test("the demo loads, sets its settings and converts", async () => {
   await release();
   assert.match(status(), /^Converted part4-cut\.nc/);
   assert.deepEqual(await saved(), [["part4-cut.stl", "part4-cut.nc"]]);
+  assert.ok($("status").scrolled && $("result").scrolled, "a phone shows the status, then the result");
 });
