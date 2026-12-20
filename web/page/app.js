@@ -146,6 +146,8 @@ async function open(file) {
 async function demo() {
   const signal = begin();
   status("Loading the demo program...");
+  // The button is at the top of the page: on a phone the status and the result are below the fold.
+  $("status").scrollIntoView({ block: "center" });
   try {
     const response = await fetch(DEMO.file, { signal });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -165,6 +167,7 @@ async function demo() {
   }
   finish(signal);
   await convert();
+  if (shown === DEMO.file) $("result").scrollIntoView();
 }
 
 // The worker answers in order, so the bytes are those of the result on the page when it was
