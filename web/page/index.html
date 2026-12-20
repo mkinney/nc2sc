@@ -1,0 +1,98 @@
+<!doctype html>
+<!-- The nc2sc page (#23). Original design. No scripts, fonts or images from another site. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="See what a G-code program cuts, in your browser. Nothing is uploaded.">
+<title>nc2sc: see what a G-code program cuts</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<h1>nc2sc</h1>
+<p class="lead">Drop a 3-axis milling program. See the part that it cuts and its toolpath, and save both for SolidCraft.</p>
+<p class="privacy"><strong>Your program stays on your computer.</strong> This page converts it in your browser. Nothing is uploaded, and there are no cookies and no tracking.</p>
+<p class="plugin"><a id="plugin" class="button" rel="noopener noreferrer">Get the SolidCraft plugin</a> It opens a program in SolidCraft itself. Each version is listed there when it is released.</p>
+
+<section aria-label="Program">
+<div id="drop" class="drop">
+<input id="file" class="covered" type="file" accept=".nc,.tap,.ngc,.cnc,.gcode,.txt">
+<label for="file" class="button">Choose a program</label>
+<span>or drop a .nc, .tap or .ngc file on this page.</span>
+<span id="file-name" class="file-name"></span>
+</div>
+<div class="fields">
+<p><label for="control">Control</label>
+<select id="control" required><option value="">Choose the control</option></select></p>
+<p><label for="stock">Stock (mm)</label>
+<input id="stock" type="text" autocomplete="off" spellcheck="false" placeholder="empty: guess it from the toolpath" aria-describedby="stock-help"></p>
+</div>
+<p id="stock-help" class="help"><code>X,Y,Z</code> is a block of that size with X0 Y0 at its centre and Z0 on its top. <code>xmin,ymin,zmin,xmax,ymax,zmax</code> gives its corners.</p>
+<details>
+<summary>Tools, units and grid</summary>
+<p><label for="tools">Tools that the program does not describe, one on each line</label>
+<textarea id="tools" rows="4" spellcheck="false" placeholder="units mm&#10;T1 drill 6 angle=118&#10;T2 flat 6&#10;T3 ball 10&#10;T4 bull 12 r=1" aria-describedby="tools-help"></textarea></p>
+<p id="tools-help" class="help">Kinds: <code>flat</code>, <code>ball</code>, <code>bull</code> (with <code>r=</code>), <code>drill</code> and <code>chamfer</code> (with <code>angle=</code>). Write <code>units inch</code> first for inch sizes. A tool without a shape cuts nothing here, and that is an error.</p>
+<div class="fields">
+<p><label for="units">Unit before G20 or G21</label>
+<select id="units"><option value="program">Not known (an error if the program moves first)</option><option value="mm">mm</option><option value="inch">inch</option></select></p>
+<p><label for="cell">Grid cell (mm)</label>
+<input id="cell" type="number" min="0.01" max="10" step="0.01" value="0.1"></p>
+</div>
+</details>
+<p class="buttons">
+<button id="convert" type="button" disabled>Convert</button>
+<button id="demo" type="button" disabled>Try it: a real 26-operation job</button>
+<button id="cancel" type="button" hidden>Cancel</button>
+</p>
+<p id="status" role="status">Loading the converter...</p>
+</section>
+
+<section id="result" aria-label="Result" hidden>
+<div class="toolbar">
+<label><input id="show-part" type="checkbox" checked> Part</label>
+<label class="feed"><input id="show-feed" type="checkbox" checked> Feeds</label>
+<label class="rapid"><input id="show-rapid" type="checkbox" checked> Rapids</label>
+<span class="looks">
+<button type="button" data-look="iso">Fit</button>
+<button type="button" data-look="top">Top</button>
+<button type="button" data-look="front">Front</button>
+<button type="button" data-look="right">Right</button>
+</span>
+</div>
+<canvas id="view" tabindex="0" role="img" aria-label="3D view of the machined part and the toolpath. Arrow keys turn it, plus and minus zoom."></canvas>
+<p id="no-view" hidden></p>
+<p class="help">Drag to turn, Shift and drag to move, wheel or two fingers to zoom.</p>
+<p class="buttons">
+<button id="save-design" type="button">Save the SolidCraft design (.solidcraft)</button>
+<button id="save-stl" type="button">Save the part as STL (mm)</button>
+</p>
+<p class="help">The design has the machined part as a mesh and the toolpath as sketches, one timeline group for each operation. It has no editable features, and SolidCraft does not give the volume of this mesh (<a href="https://github.com/mkinney/nc2sc/issues/50" rel="noopener noreferrer">#50</a>).</p>
+<div id="report"></div>
+</section>
+
+<section aria-labelledby="limits-title">
+<h2 id="limits-title">What it does not do</h2>
+<p><strong>Do not use this page as a safety check.</strong> Check every program with the control's own graphics and an air cut before you cut a part.</p>
+<ul id="limits"></ul>
+<p>The <a href="https://github.com/mkinney/nc2sc#what-the-converter-does-not-do-not-bugs" rel="noopener noreferrer">full list</a> is in the README.</p>
+</section>
+
+<section aria-labelledby="report-title">
+<h2 id="report-title">Report a problem</h2>
+<p>Read <a href="https://github.com/mkinney/nc2sc/blob/main/docs/REPORTING.md" rel="noopener noreferrer">how to report a problem</a> first. nc2sc is built clean room, so <strong>never attach G-code or post files from Autodesk Fusion, HSMWorks or Inventor CAM</strong>, also not in a screenshot, and no probing macros. Reports are public.</p>
+</section>
+
+<footer>
+<p>The demo is <a href="https://github.com/mkinney/nc2sc/blob/main/examples/part4/README.md" rel="noopener noreferrer">test part 4</a>, posted by CamCraft for a Tormach mill. Do not cut metal with it.</p>
+<p><a href="https://github.com/mkinney/nc2sc" rel="noopener noreferrer">Source</a> (Apache-2.0), <a href="licences.txt">licences</a>, <a href="https://github.com/mkinney/nc2sc/blob/main/docs/CLEAN-ROOM.md" rel="noopener noreferrer">clean-room statement</a>. <span id="version"></span></p>
+<p>Not affiliated with any maker of a control or of CAM software. Their names are used only to say what a setting is for.</p>
+</footer>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

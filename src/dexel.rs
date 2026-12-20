@@ -145,15 +145,21 @@ impl Dexel {
             let Some((j0, j1)) = self.span(q0[1].min(q1[1]) - r, q0[1].max(q1[1]) + r, 1) else {
                 continue;
             };
+            // No point of the tool gets below its tip, so a column that is already this low cannot
+            // be cut: most columns under the tool in a pocket, and the test is much cheaper.
+            let floor = q0[2].min(q1[2]).max(self.bottom);
             for j in j0..=j1 {
                 for i in i0..=i1 {
+                    let k = j * self.nx + i;
+                    let old = self.h[k];
+                    if old <= floor {
+                        continue;
+                    }
                     let (x, y) = self.centre(i, j);
                     let Some(f) = lowest(tool, q0, q1, x, y) else {
                         continue;
                     };
-                    let k = j * self.nx + i;
                     let new = f.max(self.bottom);
-                    let old = self.h[k];
                     if new < old - 1e-9 {
                         self.h[k] = new;
                         self.line[k] = line;

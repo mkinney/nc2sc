@@ -627,6 +627,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "nc2sc-convert"
+version = "0.1.0"
+dependencies = [
+ "gcode-sim",
+ "serde_json",
+]
+
+[[package]]
+name = "nc2sc-web"
+version = "0.1.0"
+dependencies = [
+ "gcode-sim",
+ "nc2sc-convert",
+ "serde_json",
+]
+
+[[package]]
 name = "ncfacts"
 version = "0.1.0"
 source = "git+https://github.com/mkinney/CamCraftLabs?rev=d026dabd6b08cdb663280bbdb535befd0ff83b30#d026dabd6b08cdb663280bbdb535befd0ff83b30"

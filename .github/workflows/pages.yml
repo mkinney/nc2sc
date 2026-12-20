@@ -1,0 +1,71 @@
+# The web page (#23), https://mkinney.github.io/nc2sc/. A pull request builds and tests the page; only a
+# push to main deploys it. The build job can only read; the deploy job runs no code of this
+# repository and has the two permissions that GitHub Pages needs.
+name: Pages
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch, 2026-12-10
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Build the page
+        env:
+          # In a pull request, its head commit, not GitHub's merge of it.
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          NC2SC_COMMIT=$(printf %.12s "$COMMIT") sh web/build.sh target/web-page
+      - name: Test the built page (Node)
+        run: |
+          mkdir -p target/demo
+          node web/tests/page.mjs target/web-page target/demo
+          node web/tests/app.mjs target/web-page
+          node web/tests/report.mjs target/web-page
+      - name: SolidCraft opens the design that the page saves
+        run: sh web/tests/solidcraft.sh target/demo
+      - name: Test the page in headless Chrome
+        run: node web/tests/smoke.mjs target/web-page target/smoke
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: page-pictures
+          path: target/smoke/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Keep the page
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: target/web-page
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    # One deploy at a time; a running one is never cancelled.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

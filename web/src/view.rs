@@ -1,0 +1,65 @@
+//! What the page draws: the machined part as a triangle list with face normals, and the toolpath as
+//! line segments, feeds first and rapids after them. All little-endian, ready for a vertex buffer.
+//! Provenance: our own code.
+
+use gcode_sim::interp::MoveKind;
+use gcode_sim::mesh;
+use nc2sc_convert::Cut;
+use nc2sc_convert::limits::QUANT_MM;
+use nc2sc_convert::toolpath::start;
+
+/// Bytes of one vertex of [`part`]: X, Y, Z as `f32`, then the normal as three `i8` and a zero.
+pub const PART_VERTEX: usize = 16;
+/// Bytes of one vertex of [`path`]: X, Y, Z as `f32`.
+pub const PATH_VERTEX: usize = 12;
+
+fn push(out: &mut Vec<u8>, p: [f64; 3]) {
+    for v in p {
+        out.extend_from_slice(&(v as f32).to_le_bytes());
+    }
+}
+
+/// The part: six vertices a face. Every face is square to an axis, so its normal is exact.
+pub fn part(cut: &Cut) -> Vec<u8> {
+    let mut out = Vec::new();
+    mesh::part_quads(&cut.dexel, QUANT_MM, |q| {
+        let e = |a: usize, b: usize| [0, 1, 2].map(|k| q[b][k] - q[a][k]);
+        let (u, v) = (e(0, 1), e(0, 3));
+        let n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let unit = |c: f64| -> i8 {
+            if c.abs() < 1e-12 {
+                0
+            } else if c > 0.0 {
+                127
+            } else {
+                -127
+            }
+        };
+        let n = n.map(|c| unit(c).to_le_bytes()[0]);
+        for k in [0, 1, 2, 0, 2, 3] {
+            push(&mut out, q[k]);
+            out.extend_from_slice(&[n[0], n[1], n[2], 0]);
+        }
+    });
+    out
+}
+
+/// The toolpath: two vertices a move. Returns the bytes and how many of the vertices are feeds.
+pub fn path(cut: &Cut) -> (Vec<u8>, usize) {
+    let mut out = Vec::with_capacity(cut.prog.moves.len() * 2 * PATH_VERTEX);
+    let mut feeds = 0;
+    for kind in [MoveKind::Feed, MoveKind::Rapid] {
+        for m in cut.prog.moves.iter().filter(|m| m.kind == kind) {
+            push(&mut out, start(m, cut.dexel.top));
+            push(&mut out, m.to);
+        }
+        if kind == MoveKind::Feed {
+            feeds = out.len() / PATH_VERTEX;
+        }
+    }
+    (out, feeds)
+}

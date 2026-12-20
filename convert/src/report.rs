@@ -1,0 +1,94 @@
+//! The report's items: one for each thing the user should know (a limit that changed the run, a
+//! guessed stock, the program's errors and warnings). Their sizes are those SolidCraft allows in an
+//! importer's loss report (`craft-plugin` `LossReport`, v0.67). Provenance: our own code.
+
+use std::collections::BTreeMap;
+
+use gcode_sim::issue::{Issue, Severity};
+use serde_json::{Value, json};
+
+/// At most this many items of one rule; one more item gives the count.
+const PER_RULE: usize = 20;
+
+/// One item: severity (`info`, `degraded`, `dropped`), title, subject, message, code.
+pub fn item(severity: &str, title: &str, subject: &str, message: &str, code: &str) -> Value {
+    json!({
+        "severity": severity,
+        "title": clip(title, 120),
+        "subject": clip(subject, 256),
+        "message": clip(message, 1024),
+        "code": clip(code, 128),
+    })
+}
+
+/// `s` cut to `max` characters, control characters made spaces.
+pub fn clip(s: &str, max: usize) -> String {
+    let mut out: String = s
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(max)
+        .collect();
+    if s.chars().count() > max && max > 3 {
+        out = out.chars().take(max - 3).collect();
+        out.push_str("...");
+    }
+    out
+}
+
+/// The program's issues as items: errors are `degraded` (the cut result may be wrong there),
+/// warnings and notes `info`; at most [`PER_RULE`] of a rule.
+pub fn issue_items(issues: &[Issue]) -> Vec<Value> {
+    let mut seen: BTreeMap<&'static str, usize> = BTreeMap::new();
+    let mut out = Vec::new();
+    for i in issues {
+        let n = seen.entry(i.rule).or_insert(0);
+        *n += 1;
+        if *n > PER_RULE {
+            continue;
+        }
+        let (severity, title) = match i.severity {
+            Severity::Error => ("degraded", "Errors in the program"),
+            Severity::Warning => ("info", "Warnings about the program"),
+            Severity::Note => ("info", "What the simulation assumed"),
+        };
+        let subject = if i.line == 0 {
+            "whole program".to_string()
+        } else {
+            format!("line {}", i.line)
+        };
+        out.push(item(severity, title, &subject, &i.text, i.rule));
+    }
+    for (rule, n) in seen {
+        if n > PER_RULE {
+            let text = format!("{n} findings of this rule; the first {PER_RULE} are listed");
+            out.push(item("info", "Findings not listed", rule, &text, rule));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_text_is_clipped() {
+        assert_eq!(clip("abcdef", 5), "ab...");
+        assert_eq!(clip("a\nb", 5), "a b");
+    }
+
+    #[test]
+    fn many_issues_of_a_rule_are_counted() {
+        let issues: Vec<Issue> = (1..=30)
+            .map(|line| Issue {
+                line,
+                severity: Severity::Warning,
+                rule: "feed-plunge",
+                text: "x".into(),
+            })
+            .collect();
+        let items = issue_items(&issues);
+        assert_eq!(items.len(), PER_RULE + 1);
+        assert_eq!(items[PER_RULE]["title"], "Findings not listed");
+    }
+}

@@ -9,6 +9,7 @@ pub mod deviation;
 pub mod dexel;
 pub mod dialect;
 pub mod grid;
+pub mod guess;
 pub mod interp;
 pub mod issue;
 pub mod mesh;

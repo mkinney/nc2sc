@@ -2,6 +2,8 @@
 
 See what a CNC program cuts before any metal is cut. `gcode-sim` reads a posted 3-axis milling program for a named control, removes material from a stock block with the program's tools, and writes the machined part as STL and 3MF, which SolidCraft imports. With a model of the part it measures the deviation: the worst over-cut and the worst material left, the program lines that cause them, pass or fail at a tolerance, and a colour map.
 
+**[Try it in your browser](https://mkinney.github.io/nc2sc/)**: drop a program, see the part and the toolpath, save both for SolidCraft. Nothing is uploaded ([more](docs/web-page.md)).
+
 ## What can I do with my old G-code?
 
 You have programs from prior jobs, and the models are gone. With only the program you can:
@@ -70,8 +72,9 @@ These are known limits of this version (level 1).
 
 - **3-axis milling with a vertical tool only.** No lathe or turning, no 4th or 5th axis, no mill-turn, no wire EDM, laser or plasma. An A, B, C, U, V or W word is an error, and so is G43.4.
 - **It is not 2D only, and it does not make an editable model.** It follows 3D tool paths, and the result is a mesh (STL, 3MF), with no features or sketches.
-- **Command line only.** There is no SolidCraft plugin; import the STL or 3MF file into SolidCraft.
+- **No SolidCraft plugin yet** ([#22](https://github.com/mkinney/nc2sc/issues/22)). Use the command line or the [web page](docs/web-page.md), and open the file in SolidCraft. The web page has lower limits and does not compare with a model.
 - **Controls:** LinuxCNC, Tormach PathPilot, FANUC, Centroid CNC12 and Haas, chosen with `--control`. There is no setting for any other control (for example Siemens SINUMERIK, HEIDENHAIN, Okuma OSP, Mazak, Mach3/4 or GRBL); its program may give errors or be read wrongly.
+- **No volume in SolidCraft.** SolidCraft reads the mesh as an open surface, so it does not measure its volume or mass ([#50](https://github.com/mkinney/nc2sc/issues/50)).
 - **No undercuts.** The stock keeps one material height for each grid cell (Z-dexels), so a cut under a ledge also removes the ledge in the result.
 - **Tool shapes:** flat, ball, bull-nose, drill and chamfer only. T-slot, dovetail, lollipop, back-chamfer and thread mills cannot be described. A tool comes from the `--tools` table or from a CamCraft tool comment; without one, its moves are not simulated (an error). Moves before the first tool change (M6) are not simulated either.
 - **Cutter compensation (G41/G42) is not applied.** The path is simulated as programmed, and this is an error, so the run cannot pass.

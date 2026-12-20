@@ -1,0 +1,271 @@
+// The nc2sc page (#23): takes a program, has the worker convert it, and shows and saves the result.
+// The program stays in this tab: the only requests are for this site's own files. Original code.
+
+import { PLUGIN_URL } from "./config.js";
+import { Converter } from "./converter.js";
+import { DESIGN, STL } from "./glue.js";
+import { element, showReport } from "./report.js";
+import { View } from "./view.js";
+
+const $ = (id) => document.getElementById(id);
+const converter = new Converter("nc2sc_web.wasm");
+const NAMES = {
+  fanuc: "FANUC",
+  haas: "Haas",
+  linuxcnc: "LinuxCNC",
+  tormach: "Tormach PathPilot",
+  centroid: "Centroid CNC12",
+};
+// Test part 4 as its README runs it (examples/part4/README.md): 4 x 2.5 x 0.75 in of stock, with
+// G54 at the centre of its top.
+const DEMO = { file: "part4-cut.nc", control: "tormach", stock: "-50.8,-31.75,-19.05,50.8,31.75,0" };
+
+let maxBytes = 16 * 1024 * 1024; // the converter's own limit replaces it
+let program = null; // {name, bytes}
+// The job in progress (reading a file, loading the demo or converting), as its AbortController.
+// This is the page's one guard against stale answers: whatever makes a job stale (another job,
+// another program, a setting, Cancel) aborts it, and each job checks its signal after each await,
+// so that an old answer never changes the program, the settings, the result or the status.
+let job = null;
+let shown = null; // the name of the program whose result is on the page, and is saved
+let view = null;
+
+function status(text, bad = false) {
+  $("status").textContent = text;
+  $("status").classList.toggle("bad", bad);
+}
+
+function busy(on) {
+  $("cancel").hidden = !on;
+  $("convert").disabled = on || !program;
+  $("demo").disabled = on;
+}
+
+// Starts a job: the one before it is aborted. Returns the new job's signal.
+function begin() {
+  stop("Cancelled: another job started.");
+  job = new AbortController();
+  busy(true);
+  return job.signal;
+}
+
+// Aborts the job in progress, if any; its awaits then find their signal aborted.
+function stop(why) {
+  if (!job) return;
+  job.abort(new Error(why));
+  job = null;
+  busy(false);
+}
+
+// The job of this signal is done, unless it was aborted (then another job may be in progress).
+function finish(signal) {
+  if (signal.aborted) return;
+  job = null;
+  busy(false);
+}
+
+// The program or a setting changed: the result on the page, and a job that is not done, are of
+// the old ones. Both go, so that no result is ever shown or saved under another program's name.
+function forget() {
+  stop("Cancelled: the program or a setting changed.");
+  shown = null;
+  $("result").hidden = true;
+  view?.clear();
+}
+
+function options() {
+  const o = { control: $("control").value, units: $("units").value, stock: $("stock").value };
+  o.tools = $("tools").value;
+  o.cell_mm = Number($("cell").value);
+  return o;
+}
+
+async function convert() {
+  if (!program) return;
+  forget();
+  if (!$("control").value) {
+    status(`${program.name} is loaded. Choose the control that it was made for, then press Convert.`);
+    busy(false);
+    $("control").focus();
+    return;
+  }
+  const { name, bytes } = program;
+  const signal = begin();
+  // Aborting the job stops the worker, and with it the conversion.
+  const halt = () => converter.stop(signal.reason.message);
+  signal.addEventListener("abort", halt);
+  status(`Converting ${name}...`);
+  const started = performance.now();
+  try {
+    const done = await converter.ask({ what: "convert", name, options: options(), program: bytes }, [], signal);
+    if (signal.aborted) return;
+    if (!done.ok) {
+      status(`Not converted: ${done.error}`, true);
+      return;
+    }
+    show(done, name);
+    status(`Converted ${name} in ${((performance.now() - started) / 1000).toFixed(1)} s, in this browser.`);
+  } catch (e) {
+    if (!signal.aborted) status(e.message, true);
+  } finally {
+    signal.removeEventListener("abort", halt);
+    finish(signal);
+  }
+}
+
+function show(done, name) {
+  shown = name;
+  $("result").hidden = false;
+  showReport($("report"), done.report);
+  const stock = done.report.details.stock_mm;
+  view?.set({ part: done.part, path: done.path, feeds: done.feed_vertices, stock });
+}
+
+async function open(file) {
+  if (file.size > maxBytes) {
+    status(`${file.name} is larger than ${maxBytes >> 20} MB, the most that this page reads.`, true);
+    return;
+  }
+  const signal = begin();
+  status(`Reading ${file.name}...`);
+  let bytes;
+  try {
+    bytes = new Uint8Array(await file.arrayBuffer());
+  } catch (e) {
+    if (!signal.aborted) status(`${file.name} was not read: ${e.message}`, true);
+    finish(signal);
+    return;
+  }
+  if (signal.aborted) return; // another file, the demo, a setting or Cancel came first
+  finish(signal);
+  program = { name: file.name, bytes };
+  $("file-name").textContent = file.name;
+  await convert();
+}
+
+async function demo() {
+  const signal = begin();
+  status("Loading the demo program...");
+  try {
+    const response = await fetch(DEMO.file, { signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (signal.aborted) return; // another file, a setting or Cancel came first
+    $("control").value = DEMO.control;
+    $("stock").value = DEMO.stock;
+    $("units").value = "program";
+    $("tools").value = "";
+    $("cell").value = "0.1";
+    program = { name: DEMO.file, bytes };
+    $("file-name").textContent = DEMO.file;
+  } catch (e) {
+    if (!signal.aborted) status(`The demo program did not load: ${e.message}`, true);
+    finish(signal);
+    return;
+  }
+  finish(signal);
+  await convert();
+}
+
+// The worker answers in order, so the bytes are those of the result on the page when it was
+// clicked, and so is the name. A late answer is still a true one, so a save is not a job.
+async function save(kind, extension, type) {
+  if (!shown) return;
+  const name = `${shown.replace(/\.[^.]*$/, "") || "program"}${extension}`;
+  try {
+    const { bytes } = await converter.ask({ what: "output", kind });
+    if (!bytes.length) throw new Error("the file is too large to make");
+    const url = URL.createObjectURL(new Blob([bytes], { type }));
+    const a = element("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (e) {
+    status(`${name} was not saved: ${e.message}`, true);
+  }
+}
+
+function changed() {
+  if (!job && shown === null) return;
+  forget();
+  status(
+    program
+      ? `A setting changed. Press Convert to convert ${program.name} with it.`
+      : "A setting changed. Drop a program, or try the demo.",
+  );
+}
+
+function listen() {
+  $("file").addEventListener("change", (e) => {
+    const [file] = e.target.files;
+    e.target.value = ""; // so that the same file can be chosen again
+    if (file) open(file);
+  });
+  // Anywhere on the page, so that a near miss does not make the browser leave the page.
+  const over = (on) => $("drop").classList.toggle("over", on);
+  document.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    over(true);
+  });
+  document.addEventListener("dragleave", (e) => !e.relatedTarget && over(false));
+  document.addEventListener("drop", (e) => {
+    e.preventDefault();
+    over(false);
+    const [file] = e.dataTransfer.files;
+    if (file) open(file);
+  });
+  for (const setting of ["control", "units", "stock", "tools", "cell"]) {
+    for (const event of ["input", "change"]) $(setting).addEventListener(event, changed);
+  }
+  $("convert").addEventListener("click", convert);
+  $("demo").addEventListener("click", demo);
+  $("cancel").addEventListener("click", () => {
+    stop("Cancelled.");
+    status("Cancelled.");
+  });
+  $("save-stl").addEventListener("click", () => save(STL, ".stl", "model/stl"));
+  $("save-design").addEventListener("click", () => save(DESIGN, ".solidcraft", "application/json"));
+  for (const what of ["part", "feed", "rapid"]) {
+    $(`show-${what}`).addEventListener("change", (e) => {
+      if (!view) return;
+      view.show[what] = e.target.checked;
+      view.draw();
+    });
+  }
+  for (const b of document.querySelectorAll("[data-look]")) {
+    b.addEventListener("click", () => view?.look(b.dataset.look));
+  }
+}
+
+async function start() {
+  $("plugin").href = PLUGIN_URL;
+  listen();
+  try {
+    view = new View($("view"));
+  } catch (e) {
+    $("view").hidden = true;
+    $("no-view").hidden = false;
+    $("no-view").textContent = `No 3D view: ${e.message}. The downloads still work.`;
+  }
+  try {
+    const { about } = await converter.ask({ what: "about" });
+    maxBytes = about.max_program_bytes;
+    for (const c of about.controls) {
+      const o = element("option", "", NAMES[c] ?? c);
+      o.value = c;
+      $("control").append(o);
+    }
+    $("limits").replaceChildren(...about.limits.map((l) => element("li", "", l)));
+    $("version").textContent = `nc2sc ${about.version}, commit ${about.commit}`;
+    // A program dropped while the converter loaded has its own status and job by now.
+    if (!program && !job) {
+      status("Ready. Drop a program, or try the demo.");
+      busy(false);
+    }
+  } catch (e) {
+    status(`The converter did not load: ${e.message}`, true);
+  }
+}
+
+start();
