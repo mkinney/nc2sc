@@ -49,9 +49,17 @@ pub struct RadiusRule {
 }
 
 impl RadiusRule {
-    /// The difference of the two radii (mm) is an error on the control; `inch` is G20.
-    pub fn refuses(&self, r_start: f64, r_end: f64, inch: bool) -> bool {
-        let diff = (r_start - r_end).abs();
+    /// The difference of the two radii (mm) is an error on the control; `inch` is G20. `size_mm`
+    /// is the largest absolute coordinate of the arc's start, end and centre in its plane.
+    pub fn refuses(&self, r_start: f64, r_end: f64, inch: bool, size_mm: f64) -> bool {
+        // The rule is "more than" the limit, so a difference of exactly the limit passes. The
+        // program's decimals are not exact in binary, and are scaled to mm, offset to the centre
+        // and put through hypot, so `diff` carries a float error of a few units in the last place
+        // of the arc's coordinates: a few times f64::EPSILON * size_mm (#51). 16 times that is
+        // the allowance. At the 1e6 mm coordinate cap it is 3.6e-9 mm, under a millionth of the
+        // smallest limit (0.002 mm); the limits themselves do not change.
+        let allow = 16.0 * f64::EPSILON * size_mm.abs().max(r_start).max(r_end);
+        let diff = (r_start - r_end).abs() - allow;
         let (max, abs) = match self.inch_mm {
             Some(l) if inch => (l, l),
             _ => (self.max_mm, self.abs_mm),
@@ -237,10 +245,30 @@ mod tests {
             inch_mm: None,
         };
         for inch in [false, true] {
-            assert!(!r.refuses(10.0, 10.004, inch));
-            assert!(!r.refuses(10.0, 10.009, inch)); // 0.009 < 0.1 % of 10 mm
-            assert!(r.refuses(10.0, 10.02, inch));
-            assert!(r.refuses(1000.0, 1000.6, inch));
+            assert!(!r.refuses(10.0, 10.004, inch, 10.0));
+            assert!(!r.refuses(10.0, 10.009, inch, 10.0)); // 0.009 < 0.1 % of 10 mm
+            assert!(r.refuses(10.0, 10.02, inch, 10.0));
+            assert!(r.refuses(1000.0, 1000.6, inch, 1000.0));
+        }
+    }
+
+    #[test]
+    fn rounding_allowance_is_tiny_against_the_limit() {
+        // Tormach: 0.002 mm metric, 0.0002 in (0.00508 mm) inch.
+        let r = RadiusRule {
+            max_mm: 0.002,
+            abs_mm: 0.002,
+            rel: 0.0,
+            inch_mm: Some(0.00508),
+        };
+        // Far out at the coordinate cap, a hundredth of a micron over the limit is still refused.
+        let far = crate::motion::MAX_COORD_MM;
+        assert!(r.refuses(10.0, 10.00201, false, far));
+        assert!(r.refuses(10.0, 10.00509, true, far));
+        // Clearly over (0.003 mm, 0.0003 in) is refused at any size.
+        for size in [0.0, 10.0, far] {
+            assert!(r.refuses(10.0, 10.003, false, size));
+            assert!(r.refuses(10.0, 10.0 + 0.0003 * 25.4, true, size));
         }
     }
 }

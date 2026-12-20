@@ -1,0 +1,9 @@
+## #51 - An arc exactly at the radius limit is not refused through float rounding
+
+**Decided.** The arc radius check (`RadiusRule::refuses`, `src/dialect.rs`) subtracts a rounding allowance from the difference of the two radii before it compares it with the limit. The allowance is `16 * f64::EPSILON` times the largest absolute coordinate of the arc's start, end and centre in its plane (in mm). The limits do not change: 0.002 mm and 0.0002 in for Tormach (#45), LinuxCNC's as before.
+
+**Why.** The rule is an error when the radii differ by *more than* the limit (Tormach UM10564 24R Operator's Manual, PDF p. 173). A program's decimals are not exact in binary, and they are scaled to mm, offset to the centre and put through `hypot`, so a difference of exactly 0.0002 in came out a few units in the last place over 0.00508 mm, and the arc was refused (repro in #51). That error is a few units in the last place of the arc's coordinates, so the allowance scales with them. At the 1e6 mm coordinate cap (#35) it is 3.6e-9 mm, under a millionth of the smallest limit; at a 25 mm arc it is about 1e-13 mm. Tests: arcs at the limit pass and arcs clearly over it (0.0003 in, 0.003 mm) are refused, in inch and metric programs (`tests/cutting.rs`), and an arc 0.01 micron over the limit is refused even at the coordinate cap (`src/dialect.rs`).
+
+**Dropped.** A fixed allowance (for example 1e-9 mm): too large for a small arc's float error and too small near the coordinate cap. Rounding the difference to the program's decimal places: the control's own arithmetic is not documented, and it would hide a real difference below that place. Loosening the limit: the manual gives it.
+
+**Cost to change.** One line, the allowance in `RadiusRule::refuses`, and its tests in `src/dialect.rs` and `tests/cutting.rs`.

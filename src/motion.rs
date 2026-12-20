@@ -214,8 +214,11 @@ impl Interp<'_> {
         if r0 < 1e-9 {
             return Err("arc of zero radius".into());
         }
+        let size = [start[a], start[bb], e[a], e[bb], c[a], c[bb]]
+            .into_iter()
+            .fold(0.0_f64, |m, v| m.max(v.abs()));
         if let Some(rule) = self.d.arc_radius_rule
-            && rule.refuses(r0, r1, scale > 1.0)
+            && rule.refuses(r0, r1, scale > 1.0, size)
         {
             let text = format!(
                 "start and end radii differ by {:.4} mm: the control refuses the arc ({})",

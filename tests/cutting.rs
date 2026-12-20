@@ -112,17 +112,33 @@ fn tormach_arc_exactly_at_the_limit_is_not_refused() {
         rules(&run("tormach", &p, None)).contains(&("arc-radius", 5))
     };
     // At the limit: 0.0002 in, 0.002 mm, at small and large radii and both ways.
-    for (r, end) in [("0.3", "0.3002"), ("1.2345", "1.2347"), ("39.3701", "39.3699")] {
+    for (r, end) in [
+        ("0.3", "0.3002"),
+        ("1.2345", "1.2347"),
+        ("39.3701", "39.3699"),
+    ] {
         assert!(!refused("G20", r, end), "G20 {r} -> {end}");
     }
-    for (r, end) in [("7.62", "7.622"), ("25.4", "25.398"), ("999.999", "1000.001")] {
+    for (r, end) in [
+        ("7.62", "7.622"),
+        ("25.4", "25.398"),
+        ("999.999", "1000.001"),
+    ] {
         assert!(!refused("G21", r, end), "G21 {r} -> {end}");
     }
     // Clearly over the limit: 0.0003 in, 0.003 mm. Still refused.
-    for (r, end) in [("0.3", "0.3003"), ("1.2345", "1.2348"), ("39.3701", "39.3698")] {
+    for (r, end) in [
+        ("0.3", "0.3003"),
+        ("1.2345", "1.2348"),
+        ("39.3701", "39.3698"),
+    ] {
         assert!(refused("G20", r, end), "G20 {r} -> {end}");
     }
-    for (r, end) in [("7.62", "7.623"), ("25.4", "25.397"), ("999.999", "1000.002")] {
+    for (r, end) in [
+        ("7.62", "7.623"),
+        ("25.4", "25.397"),
+        ("999.999", "1000.002"),
+    ] {
         assert!(refused("G21", r, end), "G21 {r} -> {end}");
     }
 }
