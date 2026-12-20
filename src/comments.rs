@@ -1,7 +1,8 @@
 //! Tools from the program's own comments. A header often names the tools before G20/G21, so a
 //! comment waits until the unit of the program is known. Provenance: our own code.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use nc_lint::token::Block;
 
@@ -11,6 +12,40 @@ use crate::issue::{Severity, Units};
 use crate::tool_names::{named_tool, tapping_tools};
 use crate::tools;
 use crate::words::has_axis;
+
+/// What each tool comment says (line, text, reading), by tool number (#54).
+pub(crate) type ToolComments = BTreeMap<u32, Vec<(usize, Rc<str>, tools::Said)>>;
+/// Other comments (line, text) that name a tool number, by tool number (#54).
+pub(crate) type Named = BTreeMap<u32, Vec<(usize, Rc<str>)>>;
+
+/// Notes a comment under each tool number it names. Its text is kept once and shared by each
+/// number, so a comment that names many tools (`(tap T0 T1 ... T2999)`) costs memory in
+/// proportion to its length, not to its length times its numbers (the review of 1feda37).
+fn note_comment(
+    said: &mut ToolComments,
+    named: &mut Named,
+    line: usize,
+    comment: &str,
+    scale: f64,
+) {
+    let text: Rc<str> = Rc::from(comment.trim());
+    let first = if let Some((n, s)) = tools::read_comment(comment, scale) {
+        said.entry(n).or_default().push((line, Rc::clone(&text), s));
+        Some(n)
+    } else if let Some(n) = named_tool(comment) {
+        named.entry(n).or_default().push((line, Rc::clone(&text)));
+        Some(n)
+    } else {
+        None
+    };
+    // A comment that names a tool anywhere and says it taps or names a thread (#54).
+    for n in tapping_tools(comment)
+        .into_iter()
+        .filter(|&n| Some(n) != first)
+    {
+        named.entry(n).or_default().push((line, Rc::clone(&text)));
+    }
+}
 
 impl Interp<'_> {
     /// Sets the program unit and reads the tool comments that waited for it.
@@ -38,24 +73,8 @@ impl Interp<'_> {
     }
 
     fn comment_tool(&mut self, line: usize, comment: &str, u: Units) {
-        let text = comment.trim().to_string();
-        let first = if let Some((n, said)) = tools::read_comment(comment, u.scale()) {
-            let seen = self.tool_comments.entry(n).or_default();
-            seen.push((line, text.clone(), said));
-            Some(n)
-        } else if let Some(n) = named_tool(comment) {
-            self.named.entry(n).or_default().push((line, text.clone()));
-            Some(n)
-        } else {
-            None
-        };
-        // A comment that names a tool anywhere and says it taps or names a thread (#54).
-        for n in tapping_tools(comment)
-            .into_iter()
-            .filter(|&n| Some(n) != first)
-        {
-            self.named.entry(n).or_default().push((line, text.clone()));
-        }
+        let (said, named) = (&mut self.tool_comments, &mut self.named);
+        note_comment(said, named, line, comment, u.scale());
     }
 
     /// A tapping code of the control that gcode-sim does not run (G33.1, G174, G184, G155, G164):
@@ -109,7 +128,7 @@ impl Interp<'_> {
             if seen.iter().any(|(_, _, s)| !s.agrees(&first)) {
                 let mut texts = BTreeSet::new();
                 let named: Vec<String> = (seen.iter())
-                    .filter(|(_, text, _)| texts.insert(text.as_str()))
+                    .filter(|(_, text, _)| texts.insert(&**text))
                     .map(|(l, text, _)| format!("line {l} `{text}`"))
                     .collect();
                 let why = format!(
@@ -135,5 +154,31 @@ impl Interp<'_> {
             }
             self.out.comment_tools.insert(n, t);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::{Named, ToolComments, note_comment};
+
+    #[test]
+    fn a_comment_that_names_many_tools_is_kept_once() {
+        // The review of 1feda37, finding 4: the text was copied for each of its 3000 numbers.
+        let numbers: Vec<String> = (0..3000).map(|n| format!("T{n}")).collect();
+        let comment = format!("(tap {})", numbers.join(" "));
+        let (mut said, mut named): (ToolComments, Named) = (BTreeMap::new(), BTreeMap::new());
+        note_comment(&mut said, &mut named, 7, &comment, 1.0);
+        assert!(said.is_empty());
+        assert_eq!(named.len(), 3000);
+        assert!(named.values().all(|v| v.len() == 1 && v[0].0 == 7));
+        // The text stored, counted once for each place in memory that holds it.
+        let mut stored = BTreeMap::new();
+        for (_, text) in named.values().flatten() {
+            stored.insert(text.as_ptr(), text.len());
+        }
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored.values().sum::<usize>(), comment.len());
     }
 }

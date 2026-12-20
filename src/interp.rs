@@ -7,9 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use nc_lint::token::{Block, Code, tokenize};
 
+use crate::comments::{Named, ToolComments};
 use crate::dialect::{self, Dialect};
 use crate::issue::{Issue, Severity, Units};
-use crate::tools::{AssumedAngles, Said, Tool};
+use crate::tools::{AssumedAngles, Tool};
 use crate::words::{has_axis, has_centre};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,9 +98,9 @@ pub(crate) struct Interp<'a> {
     /// Comments (line, text) read before the unit was known.
     pub waiting: Vec<(usize, String)>,
     /// What each tool comment says (line, text, reading), by tool number, until the end (#54).
-    pub tool_comments: BTreeMap<u32, Vec<(usize, String, Said)>>,
+    pub tool_comments: ToolComments,
     /// Other comments (line, text) that name a tool number, such as `( T8 tap)` (#54).
-    pub named: BTreeMap<u32, Vec<(usize, String)>>,
+    pub named: Named,
     /// The tools used in a tapping cycle, with its first line and code (#54).
     pub tapping: BTreeMap<u32, (usize, String)>,
     /// Most moves to keep, and whether one more was asked for (which ends the run).

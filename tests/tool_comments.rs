@@ -290,4 +290,20 @@ fn a_tool_with_an_assumed_angle_in_the_tools_list_is_reported() {
     assert!(h(&o.dexel, 0.05, 0.05) < -9.9);
 }
 
+#[test]
+fn the_review_of_1feda37_findings_1_to_3_assume_nothing() {
+    // Finding 1: main read these as T8, and 1feda37 did not, so the drill took its angle.
+    for other in ["(T/8 tap)", "(T\t8 tap)", "(-T8 tap)", "(TOOL/8 tap)"] {
+        disagree(&[other, "(T8 drill - DRILL D6)"], "G81", USUAL);
+    }
+    // Findings 2 and 3: 1.4999995 is not D2, and 309 places are too many to compare.
+    let long = format!("(T8 118/1 drill - DRILL D6.{})", "0".repeat(309));
+    for c in ["(T8 2999999/2000000 drill - DRILL D2)", long.as_str()] {
+        let o = run(&[c], "G81", &cfg(USUAL, ""));
+        assert_eq!(count(&o, "tool-unknown"), 1, "{c}: {:?}", o.report.issues);
+        assert!(o.report.run.assumed_angles.is_empty(), "{c}");
+        assert_eq!(h(&o.dexel, 0.05, 0.05), 0.0, "{c}");
+    }
+}
+
 // The tapping codes of each control: tests/tapping_lock.rs.

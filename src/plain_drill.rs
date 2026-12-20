@@ -22,7 +22,8 @@ pub fn read(number: u32, name: &str, kind: &str, inch: bool) -> Option<(f64, boo
         .parse()
         .ok()
         .filter(|d: &f64| d.is_finite() && *d > 0.0)?;
-    let d_digits = places(written);
+    // D in units of its last place, and its places (`None`: too many digits, so no size agrees).
+    let d_exact = whole(&written.replace('.', "")).map(|m| (m, places(written)));
     let mut spot = false;
     for w in name.split_whitespace() {
         let lower = w.to_ascii_lowercase();
@@ -31,7 +32,10 @@ pub fn read(number: u32, name: &str, kind: &str, inch: bool) -> Option<(f64, boo
             "in" | "inch" => Some(true),
             _ => None,
         };
-        let same_size = || size(&lower).is_some_and(|s| agrees(s, (d, d_digits), inch));
+        let same_size = || {
+            let s = size(&lower);
+            s.zip(d_exact).is_some_and(|(s, d)| agrees(s, d, inch))
+        };
         let ok = match unit_word {
             Some(u) => u == inch,
             None => lower == format!("t{number}") || same_size() || WORDS.contains(&lower.as_str()),
@@ -44,33 +48,60 @@ pub fn read(number: u32, name: &str, kind: &str, inch: bool) -> Option<(f64, boo
     Some((d, spot))
 }
 
-/// A size of the name: its value, whether it is in inches (`None`: no unit, so the program's),
-/// and its decimal places as written (`None`: a fraction, exact).
-type Size = (f64, Option<bool>, Option<usize>);
+/// A size of the name, exact: numerator and denominator (above 0), whether it is in inches
+/// (`None`: no unit, so the program's), and its decimal places as written (`None`: a fraction).
+/// A decimal's numerator is its digits, in units of its last place.
+type Size = (u128, u128, Option<bool>, Option<usize>);
 
-/// Whether a size of the name and D (its value and decimal places, in the program unit) are the
-/// same, to the digits that each is written with, by one rule: the size, converted to the program
-/// unit and rounded half away from zero to D's places ([`round_to`]), is D; and a decimal size is
-/// also D, converted and rounded to the size's places. So `0.201` and D0.201, `1/4` and D0.25,
-/// `13/64` and D0.2031 or D0.203, `6mm` and D0.2362 in G20 agree; `3/2` agrees with D2 and not
-/// D1; `6in` and D6 in G21 do not. A size cut off (not rounded) to D's places is not accepted: no
-/// tool of part 4 needs it.
-fn agrees((s, unit, s_digits): Size, (d, d_digits): (f64, usize), inch: bool) -> bool {
-    let s_inch = unit.unwrap_or(inch);
-    let factor = match (s_inch, inch) {
-        (true, false) => 25.4,
-        (false, true) => 1.0 / 25.4,
-        _ => 1.0,
-    };
-    let same = |a: f64, b: f64, places: usize| round_to(a, places) == round_to(b, places);
-    same(s * factor, d, d_digits) && s_digits.is_none_or(|p| same(d / factor, s, p))
+/// Whether a size of the name and D (in units of its last place, and its places, in the program
+/// unit) are the same, to the digits that each is written with, by one rule: the size, converted
+/// to the program unit and rounded half away from zero to D's places, is D; and a decimal size is
+/// also D, converted and rounded to the size's places. All in whole numbers, exact: a number too
+/// large for them does not agree. So `0.201` and D0.201, `1/4` and D0.25, `13/64` and D0.2031 or
+/// D0.203, `6mm` and D0.2362 in G20 agree; `3/2` agrees with D2 and not D1, `2999999/2000000`
+/// with D1 and not D2; `6in` and D6 in G21 do not. A size cut off (not rounded) to D's places is
+/// not accepted: no tool of part 4 needs it.
+fn agrees(s: Size, d: (u128, usize), inch: bool) -> bool {
+    same(s, d, inch) == Some(true)
 }
 
-/// `v` (above 0) in units of its last place, rounded half away from zero: 1/8 in is 3.175 mm,
-/// 318 to 2 places. The 1e-6 of a last place takes away the error of the binary number, which
-/// would make 3.175 round to 317.
-fn round_to(v: f64, places: usize) -> f64 {
-    (v * 10f64.powi(places as i32) + 1e-6).round()
+/// [`agrees`], or `None` when a number is too large.
+fn same((num, den, unit, places): Size, (d, d_places): (u128, usize), inch: bool) -> Option<bool> {
+    // The program unit is the size's unit times up / down: 25.4 is 254 / 10.
+    let (up, down) = match (unit.unwrap_or(inch), inch) {
+        (true, false) => (254, 10),
+        (false, true) => (10, 254),
+        _ => (1, 1),
+    };
+    let size_is_d = rounded(&[num, up, ten_to(d_places)?], &[den, down])? == d;
+    let d_is_size = match places {
+        None => true,
+        Some(p) => rounded(&[d, down, ten_to(p)?], &[ten_to(d_places)?, up])? == num,
+    };
+    Some(size_is_d && d_is_size)
+}
+
+/// The product of `top` over the product of `bottom` (above 0), rounded half away from zero, or
+/// `None` when a product is too large.
+fn rounded(top: &[u128], bottom: &[u128]) -> Option<u128> {
+    let product = |xs: &[u128]| xs.iter().try_fold(1u128, |p, &x| p.checked_mul(x));
+    let (a, b) = (product(top)?, product(bottom)?);
+    // floor((2a + b) / 2b)
+    a.checked_mul(2)?
+        .checked_add(b)?
+        .checked_div(b.checked_mul(2)?)
+}
+
+/// 10 to the power `places`, or `None` when too large.
+fn ten_to(places: usize) -> Option<u128> {
+    10u128.checked_pow(u32::try_from(places).ok()?)
+}
+
+/// A whole number written with digits only, or `None` when too large.
+fn whole(s: &str) -> Option<u128> {
+    (!s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+        .then(|| s.parse().ok())
+        .flatten()
 }
 
 /// Digits with at most one point, and at least one digit: `6`, `0.201`, `.25`, `6.`.
@@ -91,15 +122,15 @@ fn size(w: &str) -> Option<Size> {
         .iter()
         .find_map(|&(u, i)| Some((w.strip_suffix(u)?, Some(i))))
         .unwrap_or((w, None));
-    let positive = |s: &str| s.parse::<f64>().ok().filter(|v| *v > 0.0);
-    let whole = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+    let positive = |s: &str| whole(s).filter(|&v| v > 0);
     match n.split_once('/') {
-        Some((a, b)) if whole(a) && whole(b) => Some((positive(a)? / positive(b)?, unit, None)),
-        Some(_) => None,
-        None => decimal(n)
-            .then(|| positive(n))
-            .flatten()
-            .map(|v| (v, unit, Some(places(n)))),
+        Some((a, b)) => Some((positive(a)?, positive(b)?, unit, None)),
+        None if decimal(n) => {
+            let digits = positive(&n.replace('.', ""))?;
+            let p = places(n);
+            Some((digits, ten_to(p)?, unit, Some(p)))
+        }
+        None => None,
     }
 }
 
@@ -144,6 +175,17 @@ mod tests {
             ("T1 1/8in drill", "DRILL D3.175", false, true),
             ("T1 13/64 drill", "DRILL D0.21", true, false),
             ("T1 13/64 drill", "DRILL D0.20", true, true),
+            // The review of 1feda37, finding 2: 1.4999995 rounds to 1, with no added epsilon.
+            ("T1 2999999/2000000 drill", "DRILL D2", false, false),
+            ("T1 2999999/2000000 drill", "DRILL D1", false, true),
+            ("T1 1.4999995 drill", "DRILL D2", false, false),
+            ("T1 1.4999995 drill", "DRILL D1.5", false, false),
+            ("T1 1.4999995 drill", "DRILL D1", false, false),
+            ("T1 3/2 drill", "DRILL D2.0", false, false),
+            ("T1 1/8in drill", "DRILL D3.2", false, true),
+            ("T1 5/16 drill", "DRILL D0.3125", true, true),
+            ("T1 5/16 drill", "DRILL D0.313", true, true),
+            ("T1 5/16 drill", "DRILL D0.312", true, false),
         ];
         for (name, kind, inch, plain) in cases {
             let n: u32 = name[1..].split(' ').next().unwrap().parse().unwrap();
@@ -153,5 +195,28 @@ mod tests {
                 "{name} - {kind}, G20 {inch}"
             );
         }
+    }
+
+    #[test]
+    fn a_number_too_large_to_compare_does_not_agree() {
+        // The review of 1feda37, finding 3: both sides became infinite and compared equal.
+        let zeros = |n: usize| "0".repeat(n);
+        let long_d = format!("DRILL D6.{}", zeros(309));
+        for name in [
+            "T1 118/1 drill",
+            "T1 6 drill",
+            "T1 6/1 drill",
+            "T1 6mm drill",
+        ] {
+            assert!(read(1, name, &long_d, false).is_none(), "{name}");
+        }
+        let long_size = format!("T1 6.{} drill", zeros(309));
+        assert!(read(1, &long_size, "DRILL D6", false).is_none());
+        let huge = format!("T1 1{}/1 drill", zeros(60));
+        assert!(read(1, &huge, "DRILL D6", false).is_none());
+        // Digits that still fit are compared, exactly: 6 to 30 places.
+        let fits = format!("DRILL D6.{}", zeros(30));
+        assert!(read(1, "T1 6/1 drill", &fits, false).is_some());
+        assert!(read(1, "T1 118/1 drill", &fits, false).is_none());
     }
 }

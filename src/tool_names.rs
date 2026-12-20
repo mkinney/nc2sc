@@ -3,14 +3,20 @@
 
 use std::collections::BTreeSet;
 
-/// The tool number that a comment begins with, after `(` and any spaces: `T`, `TOOL`, `TOOL NO`,
-/// `TOOL NUMBER` or `T#` in any case, then any spaces and any of `#`, `:`, `=`, `-`, `.`, then the
-/// number, with leading zeros, ended by any character that is not a digit (a letter too):
-/// `(T8M6 ...)`, `(TOOL8 ...)`, `( t 08 ...)`, `(Tool No. 8 ...)`, `(T#8 ...)`. A number named
-/// later, as in a post's operation header `(OPERATION: 13 Spot T231 - DRILL - G54)`, is not.
+/// A separator: any character that is not an ASCII letter or digit (a space, a tab, `/`, `#`, `:`,
+/// `é`...), as the reader of main before #62 split the words of a comment.
+fn sep(c: char) -> bool {
+    !c.is_ascii_alphanumeric()
+}
+
+/// The tool number that a comment begins with, after `(` and any separators ([`sep`]): `T`,
+/// `TOOL`, `TOOL NO` or `TOOL NUMBER` in any case, then any separators, then the number, with
+/// leading zeros, ended by any character that is not a digit (a letter too): `(T8M6 ...)`,
+/// `(TOOL8 ...)`, `( t 08 ...)`, `(Tool No. 8 ...)`, `(T#8 ...)`, `(T/8 ...)`. It reads every
+/// comment that main's reader read, and more. A number named later, as in a post's operation
+/// header `(OPERATION: 13 Spot T231 - DRILL - G54)`, is not.
 pub fn named_tool(comment: &str) -> Option<u32> {
-    let inner = comment.trim_start().strip_prefix('(')?;
-    number_at(inner.trim_start())
+    number_at(comment.trim_start_matches(sep))
 }
 
 /// Every tool number that a comment names anywhere, in a form of [`named_tool`] that begins a word
@@ -37,25 +43,30 @@ pub fn tapping_tools(comment: &str) -> BTreeSet<u32> {
 
 /// The number of a tool name at the start of `s` (see [`named_tool`]).
 fn number_at(s: &str) -> Option<u32> {
-    let lower = s.to_ascii_lowercase();
-    let after_t = lower.strip_prefix('t')?;
+    let after_t = strip_word(s, "t")?;
     let mut tries = vec![after_t];
-    if let Some(after_tool) = after_t.strip_prefix("ool") {
+    if let Some(after_tool) = strip_word(after_t, "ool") {
         tries.push(after_tool);
-        let spaced = after_tool.trim_start_matches(' ');
+        let spaced = after_tool.trim_start_matches(sep);
         tries.extend(
             ["number", "no"]
                 .iter()
-                .filter_map(|w| spaced.strip_prefix(w)),
+                .filter_map(|w| strip_word(spaced, w)),
         );
     }
     tries.into_iter().find_map(|rest| {
-        let rest = rest.trim_start_matches([' ', '#', ':', '=', '-', '.']);
+        let rest = rest.trim_start_matches(sep);
         let end = rest
             .find(|c: char| !c.is_ascii_digit())
             .unwrap_or(rest.len());
         rest[..end].parse().ok()
     })
+}
+
+/// `s` after `word` (lower case) in any case, with no copy of `s`.
+fn strip_word<'a>(s: &'a str, word: &str) -> Option<&'a str> {
+    let head = s.get(..word.len())?;
+    head.eq_ignore_ascii_case(word).then(|| &s[word.len()..])
 }
 
 /// A thread named in one word (any case): a metric size and pitch (`M6x1`, `M8X1.25`), or a
@@ -140,7 +151,12 @@ mod tests {
             ("(TOOL NOTE 8)", None),
             ("(T)", None),
             ("(T tap)", None),
-            ("T8 tap", None),
+            ("(T/8 tap)", Some(8)),
+            ("(T\t8 tap)", Some(8)),
+            ("(-T8 tap)", Some(8)),
+            ("(TOOL/NO/8 tap)", Some(8)),
+            // Main's reader did not need the `(`.
+            ("T8 tap", Some(8)),
         ];
         for (comment, n) in begins {
             assert_eq!(named_tool(comment), n, "{comment}");
@@ -180,5 +196,54 @@ mod tests {
         for (comment, taps) in cases {
             assert_eq!(tapping_tools(comment).contains(&8), taps, "{comment}");
         }
+    }
+
+    /// `named_tool` of main at 12c97b0 (`src/comments.rs`), as it was: the reference.
+    fn main_named_tool(comment: &str) -> Option<u32> {
+        let mut words = (comment.split(|c: char| !c.is_ascii_alphanumeric()))
+            .filter(|w| !w.is_empty())
+            .map(str::to_ascii_lowercase);
+        let first = words.next()?;
+        let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+        let n = match first.strip_prefix('t') {
+            Some(d) if digits(d) => d.to_string(),
+            _ if first == "t" || first == "tool" => words.next().filter(|d| digits(d))?,
+            _ => return None,
+        };
+        n.parse().ok()
+    }
+
+    #[test]
+    fn every_tool_number_that_main_read_is_still_read() {
+        // The review of 1feda37, finding 1: `(T/8 tap)` and `(T<tab>8 tap)` were read by main and
+        // not here, so a drill comment of T8 took the assumed angle.
+        let seps = [
+            "", " ", "  ", "\t", "/", "#", ":", "=", "-", ".", ",", ";", "_", "*", "+", "'", "\"",
+            "[", "°", "é", "\u{a0}", " / ", "\t#\t", "-.-", ":/", ".\t",
+        ];
+        let mut read_by_main = 0;
+        for open in ["(", "( ", "(\t", "(/", "(-", "(#", "(é"] {
+            for name in ["T", "t", "TOOL", "Tool", "tool"] {
+                for sep in seps {
+                    for (number, n) in [("8", 8), ("08", 8), ("231", 231)] {
+                        for tail in [")", " tap)", "/tap)", "\tM6 tap)"] {
+                            let c = format!("{open}{name}{sep}{number}{tail}");
+                            let Some(main) = main_named_tool(&c) else {
+                                continue;
+                            };
+                            read_by_main += 1;
+                            assert_eq!(main, n, "{c:?}");
+                            assert_eq!(named_tool(&c), Some(main), "{c:?}");
+                            if tail.contains("tap") {
+                                assert!(tapping_tools(&c).contains(&main), "{c:?}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Main read every one, but `TOOL` with no separator (`TOOL8`, which is read here too).
+        let n = seps.len();
+        assert_eq!(read_by_main, 7 * (2 * n + 3 * (n - 1)) * 3 * 4);
     }
 }
