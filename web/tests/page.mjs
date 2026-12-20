@@ -162,5 +162,5 @@ test("every file that the page loads has the version of its build, so that no ol
       versions.add(version);
     }
   }
-  assert.equal(versions.size, 1);
+  assert.deepEqual([...versions], [converter.about().commit], "the commit that the module was built from");
 });
