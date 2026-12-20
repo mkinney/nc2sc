@@ -84,6 +84,24 @@ fn arc_radius_mismatch_is_refused_on_linuxcnc() {
 }
 
 #[test]
+fn tormach_arc_radius_limit_is_in_the_program_unit() {
+    // Tormach UM10564 24R Operator's Manual, PDF p. 173: 0.0002 in, or 0.002 mm (#45).
+    let arc = |unit: &str, r: f64, d: f64| {
+        let p = format!(
+            "{unit} G90 G17 G91.1\nT1 M6\nM3\nG0 X{r} Y0 Z5\nG3 X0 Y{} I-{r} J0 F100\nG0 Z5\n",
+            r + d
+        );
+        rules(&run("tormach", &p, None)).contains(&("arc-radius", 5))
+    };
+    assert!(!arc("G20", 1.0, 0.00014));
+    assert!(!arc("G20", 1.0, 0.00019));
+    assert!(arc("G20", 1.0, 0.00021));
+    assert!(!arc("G21", 25.0, 0.0019));
+    assert!(arc("G21", 25.0, 0.0021));
+    assert!(arc("G21", 25.0, 0.0036));
+}
+
+#[test]
 fn tool_shapes_cut_their_profile() {
     // One plunge each at X0 Y0 to Z-4, then read the profile 2 mm off the axis.
     let one = |t: u32| format!("G21 G90 G17\nT{t} M6\nM3\nG0 X0 Y0 Z5\nG1 Z-4 F100\nG0 Z5\n");

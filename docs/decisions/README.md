@@ -33,4 +33,5 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | #32 | Public clean-room statements, the per-file fixture list and its test, how to report wrongly used material | [32-clean-room-statements.md](32-clean-room-statements.md) |
 | #35 | A coordinate more than 1 km from zero is an error; the sweep cuts only the part of a move over the stock | [35-coordinate-range.md](35-coordinate-range.md) |
 | #38 | A program has at most 4,000,000 moves; one more is an error | [38-move-cap.md](38-move-cap.md) |
+| #45 | Tormach: an arc's start and end radii may differ by 0.0002 in in an inch program, 0.002 mm in a metric one | [45-tormach-inch-arc.md](45-tormach-inch-arc.md) |
 | none | The demos in `examples/`: what is published and where it comes from, no private test part | [demos-gallery.md](demos-gallery.md) |
