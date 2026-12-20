@@ -39,12 +39,20 @@ const TABLE: &[(&str, Expect)] = &[
     ),
     ("(T8 6 mm HSS stub drill - DRILL D6)", Assumed(118.0)),
     (
-        "(T8 0.25\" cobalt coated deep drill - DRILL D0.25)",
+        "(T8 0.25\" cobalt coated deep drill - DRILL D6.35)",
         Assumed(118.0),
     ),
-    ("(T8 1/4in SPOT DRILL - DRILL D0.25)", Assumed(90.0)),
+    ("(T8 1/4in SPOT DRILL - DRILL D6.35)", Assumed(90.0)),
     ("(T8 spot - DRILL D6)", Assumed(90.0)),
     ("(T8 .25 drill - DRILL D.25)", Assumed(118.0)),
+    // A size or a unit that does not agree with D in the program's unit (G21 here; the review of
+    // 2254e22). Before, these took the assumed angle.
+    ("(T8 0.25\" drill - DRILL D0.25)", NoTool),
+    ("(T8 1/4in SPOT DRILL - DRILL D0.25)", NoTool),
+    ("(T8 6in drill - DRILL D6)", NoTool),
+    ("(T8 6 in drill - DRILL D6)", NoTool),
+    ("(T8 6 inch drill - DRILL D6)", NoTool),
+    ("(T8 6.4 drill - DRILL D6)", NoTool),
     // An angle given as `<N>deg` is read, as on main.
     ("(T8 T8 6mm 118deg drill - DRILL D6)", Given(118.0)),
     ("(T8 6mm 140deg carbide drill - DRILL D6)", Given(140.0)),

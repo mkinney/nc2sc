@@ -271,7 +271,8 @@ pub fn read_comment(text: &str, scale: f64) -> Option<(u32, Said)> {
     let number = inner.strip_prefix('T')?.split_whitespace().next()?;
     let number: u32 = number.parse().ok()?;
     let (name, spec) = inner.rsplit_once(" - ")?;
-    let plain = crate::plain_drill::read(number, name.trim(), spec.trim());
+    let inch = scale > 1.0;
+    let plain = crate::plain_drill::read(number, name.trim(), spec.trim(), inch);
     let said = match plain {
         Some((d, spot)) => Some(Said::NoAngle { d: d * scale, spot }),
         None => said(inner, name, spec, scale),

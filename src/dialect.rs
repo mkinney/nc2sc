@@ -239,6 +239,8 @@ pub fn tapping_codes(c: Control) -> &'static [i64] {
 /// (Operator's Manual 96-8210 Rev V p.355, Mill Programming Workbook 2015 p.23). Every other code
 /// of [`tapping_codes`] stays in force in the interpreter until another motion code or G80, as a
 /// canned cycle does; for G33.1 the facts give no group, and keeping it can only refuse more.
+/// The axis words of a G174 or G184 block, and the blocks after it, are still run as the motion
+/// in force before it, as on main (#61).
 pub fn one_block_tapping(c: Control) -> &'static [i64] {
     match c {
         Control::Haas => &[1740, 1840],

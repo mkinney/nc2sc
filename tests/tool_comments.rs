@@ -174,4 +174,65 @@ fn comments_that_differ_below_the_rounding_disagree_in_every_order() {
     }
 }
 
+#[test]
+fn a_comment_that_names_the_tool_in_any_spacing_or_case_stops_the_assumption() {
+    // The review of 2254e22, finding 1: `( T8 M6 tap - TAP D6)` was not read as a comment of T8,
+    // so the drill comment took the assumed angle and the program passed.
+    for other in [
+        "( T8 M6 tap - TAP D6)",
+        "(  T8 M6 tap - TAP D6 )",
+        "(t8 m6 tap - tap d6)",
+        "(T 8 M6 tap - TAP D6)",
+        "(T08 M6 tap - TAP D6)",
+        "(T8: M6 tap - TAP D6)",
+        "(T8 M6 tap)",
+        "(TOOL 8 M6 tap)",
+        "(\tT8\tM6 tap)",
+    ] {
+        disagree(&[other, "(T8 drill - DRILL D6)"], "G81", USUAL);
+    }
+    // A comment that names another tool, names T8 only later (a post's operation header, as in
+    // part 4), or names none, changes nothing.
+    for other in [
+        "( T9 M6 tap - TAP D6)",
+        "(T80 tap)",
+        "(TAP D6)",
+        "(DEPTH 8)",
+        "(OPERATION: 14 Drill T8 deep - DRILL - G54)",
+    ] {
+        let o = run(&[other, "(T8 drill - DRILL D6)"], "G81", &cfg(USUAL, ""));
+        assert_eq!(o.report.errors, 0, "{other}: {:?}", o.report.issues);
+        assert_eq!(count(&o, "assumed-angle"), 1, "{other}");
+    }
+}
+
+#[test]
+fn a_size_or_unit_that_disagrees_with_d_assumes_nothing() {
+    // The review of 2254e22, finding 2: `(T8 6in drill - DRILL D6)` in G21 was cut as a 6 mm drill.
+    for c in [
+        "(T8 6in drill - DRILL D6)",
+        "(T8 6 in drill - DRILL D6)",
+        "(T8 6 inch drill - DRILL D6)",
+        "(T8 6\" drill - DRILL D6)",
+        "(T8 6.4 drill - DRILL D6)",
+    ] {
+        let o = run(&[c], "G81", &cfg(USUAL, ""));
+        assert_eq!(count(&o, "tool-unknown"), 1, "{c}: {:?}", o.report.issues);
+        assert!(o.report.run.assumed_angles.is_empty(), "{c}");
+        assert_eq!(h(&o.dexel, 0.05, 0.05), 0.0, "{c}");
+    }
+    for c in [
+        "(T8 6mm drill - DRILL D6)",
+        "(T8 6 mm drill - DRILL D6)",
+        "(T8 6 drill - DRILL D6)",
+        "(T8 0.25in drill - DRILL D6.35)",
+        "(T8 1/4\" drill - DRILL D6.35)",
+    ] {
+        let o = run(&[c], "G81", &cfg(USUAL, ""));
+        assert_eq!(o.report.errors, 0, "{c}: {:?}", o.report.issues);
+        assert_eq!(o.report.run.assumed_angles.len(), 1, "{c}");
+        assert!(h(&o.dexel, 0.05, 0.05) < -9.9, "{c}");
+    }
+}
+
 // The tapping codes of each control: tests/tapping_lock.rs.

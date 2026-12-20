@@ -37,9 +37,14 @@ impl Interp<'_> {
     }
 
     fn comment_tool(&mut self, line: usize, comment: &str, u: Units) {
+        let text = comment.trim().to_string();
         if let Some((n, said)) = tools::read_comment(comment, u.scale()) {
-            let seen = self.tool_comments.entry(n).or_default();
-            seen.push((line, comment.trim().to_string(), said));
+            self.tool_comments
+                .entry(n)
+                .or_default()
+                .push((line, text, said));
+        } else if let Some(n) = named_tool(comment) {
+            self.named.entry(n).or_default().push((line, text));
         }
     }
 
@@ -75,14 +80,22 @@ impl Interp<'_> {
     /// Gives each tool its shape from its comments, by one rule (#54): every tool comment of that
     /// number must say the same tool (the same kind, diameter and angle, see
     /// [`tools::Said::agrees`]). Then the tool is what they say, and an angle is assumed only when they
-    /// all are the same plain drill ([`crate::plain_drill`]) and the tool does not tap. Else the
-    /// tool has no shape from its comments, and the run says why.
+    /// all are the same plain drill ([`crate::plain_drill`]) and the tool does not tap. Any other
+    /// comment that names the tool ([`named_tool`]) cannot be read, so it disagrees with a plain
+    /// drill and nothing is assumed. Else the tool has no shape from its comments, and the run says
+    /// why.
     pub(crate) fn settle_comment_tools(&mut self) {
-        for (n, seen) in std::mem::take(&mut self.tool_comments) {
-            let Some((line, _, first)) = seen.first() else {
+        let mut named = std::mem::take(&mut self.named);
+        for (n, mut seen) in std::mem::take(&mut self.tool_comments) {
+            if let Some((_, _, tools::Said::NoAngle { .. })) = seen.first() {
+                let other = named.remove(&n).unwrap_or_default();
+                seen.extend(other.into_iter().map(|(l, t)| (l, t, tools::Said::Unread)));
+                seen.sort_by_key(|(l, _, _)| *l);
+            }
+            let Some(&(line, _, first)) = seen.first() else {
                 continue;
             };
-            if seen.iter().any(|(_, _, s)| !s.agrees(first)) {
+            if seen.iter().any(|(_, _, s)| !s.agrees(&first)) {
                 let mut texts = BTreeSet::new();
                 let named: Vec<String> = (seen.iter())
                     .filter(|(_, text, _)| texts.insert(text.as_str()))
@@ -97,7 +110,7 @@ impl Interp<'_> {
                     .insert(n, ("tool-comments-disagree", why));
                 continue;
             }
-            let Some(t) = first.tool(n, *line, &self.o.assumed) else {
+            let Some(t) = first.tool(n, line, &self.o.assumed) else {
                 continue;
             };
             if let (Some(kind), Some((l, g))) = (t.assumed, self.tapping.get(&n)) {
@@ -112,4 +125,22 @@ impl Interp<'_> {
             self.out.comment_tools.insert(n, t);
         }
     }
+}
+
+/// The tool number that a comment begins with, in any case and with any spacing or sign around
+/// it: `( T8 ...)`, `(t08 ...)`, `(T 8 ...)`, `(TOOL 8 ...)`, `(T8: M6 tap)`. A number named later
+/// (`(OPERATION: 13 Spot T231 - DRILL - G54)`, a post's operation header) is not. Used only to
+/// refuse an assumed angle, so it may name more than a tool comment does.
+pub(crate) fn named_tool(comment: &str) -> Option<u32> {
+    let mut words = (comment.split(|c: char| !c.is_ascii_alphanumeric()))
+        .filter(|w| !w.is_empty())
+        .map(str::to_ascii_lowercase);
+    let first = words.next()?;
+    let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+    let n = match first.strip_prefix('t') {
+        Some(d) if digits(d) => d.to_string(),
+        _ if first == "t" || first == "tool" => words.next().filter(|d| digits(d))?,
+        _ => return None,
+    };
+    n.parse().ok()
 }
