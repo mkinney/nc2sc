@@ -4,7 +4,7 @@
 name: G-code converter problem
 description: The converter (gcode-sim) read or showed a G-code program wrongly
 title: "nc2sc: "
-labels: ["nc2sc", "bug"]
+labels: ["bug"]
 body:
   - type: markdown
     attributes:
