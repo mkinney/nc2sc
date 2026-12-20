@@ -32,6 +32,7 @@ body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: var(--text); back
 main { max-width: 62rem; margin: 0 auto; padding: 1rem; }
 h1 { margin: 0.5rem 0 0; }
 h2 { margin: 2rem 0 0.5rem; font-size: 1.25rem; }
+h1 small { display: block; color: var(--soft); font-size: 1.1rem; font-weight: 400; }
 .lead { margin-top: 0.25rem; font-size: 1.1rem; }
 a { color: var(--accent); }
 code { font-family: ui-monospace, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
