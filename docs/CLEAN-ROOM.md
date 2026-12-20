@@ -2,7 +2,7 @@
 
 nc2sc is built clean room. This page says what that means. The rules that contributors (people and agents) follow are in [AGENTS.md](../AGENTS.md#clean-room-the-same-as-camcraft-and-camcraftlabs).
 
-nc2sc is independent. It is not affiliated with or endorsed by Autodesk or any maker of a control. Product names belong to their owners and are used only to say what a file or a setting is for.
+nc2sc is independent. It is not affiliated with or endorsed by Tangency Labs (the makers of SolidCraft), Autodesk or any maker of a control. Product names belong to their owners and are used only to say what a file or a setting is for.
 
 ## Sources we allow
 

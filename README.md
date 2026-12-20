@@ -104,3 +104,5 @@ Read [docs/REPORTING.md](docs/REPORTING.md) first: this project is built clean r
 ## Licence
 
 Apache-2.0 ([LICENSE](LICENSE)), the same as CamCraftLabs and CamCraft.
+
+nc2sc is an independent project. It is not made, reviewed or endorsed by Tangency Labs (the makers of SolidCraft), Autodesk or any maker of a control.
