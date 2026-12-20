@@ -146,8 +146,11 @@ try {
   // the policy stops a request to another site.
   assert.deepEqual(await run("window.blocked"), []);
   const names = ["", "app.js", "camera.js", "config.js", "converter.js", "glue.js", "icon.svg", "nc2sc_web.wasm", "part4-cut.nc", "report.js", "style.css", "view.js", "worker.js"];
+  // A file's only query is the version of this build: an address can carry nothing else out.
+  const stamp = (await readFile(join(dir, "index.html"), "utf8")).match(/"app\.js(\?v=[\w.-]+)"/)[1];
+  const plain = ["", "part4-cut.nc"];
   const seen = new Set(requests);
-  const allowed = new Set(names.map((n) => `GET /nc2sc/${n} 0`));
+  const allowed = new Set(names.map((n) => `GET /nc2sc/${n}${plain.includes(n) ? "" : stamp} 0`));
   assert.deepEqual([...seen].filter((r) => !allowed.has(r)), [], "only the page's own files");
   const elsewhere = events
     .filter((e) => e.method === "Network.requestWillBeSent")
