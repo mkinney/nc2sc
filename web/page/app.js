@@ -28,7 +28,12 @@ let shown = null; // the name of the program whose result is on the page, and is
 let view = null;
 
 function status(text, bad = false) {
-  $("status").textContent = text;
+  // TEMPORARY, reverted in the next commit: unsafe on purpose, to show that smoke.mjs fails.
+  const s = $("status");
+  if (s.insertAdjacentHTML) {
+    s.replaceChildren();
+    s.insertAdjacentHTML("beforeend", text);
+  } else s.textContent = text;
   $("status").classList.toggle("bad", bad);
 }
 
