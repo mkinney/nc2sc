@@ -77,6 +77,17 @@ fn program_text_in_an_issue_is_shortened() {
     assert!(e.contains("bad number") && e.len() < 200, "{}", e.len());
 }
 
+#[test]
+fn a_model_over_the_limit_is_refused_by_the_library() {
+    // A text STL padded past the limit: refused before it is read, whoever read the file.
+    let mut stl = b"solid a\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\n".to_vec();
+    stl.resize(MAX_MODEL_BYTES, b' ');
+    assert!(gcode_sim::model::read_stl(&stl).is_ok());
+    stl.push(b' ');
+    let e = gcode_sim::model::read_stl(&stl).unwrap_err();
+    assert!(e.contains("the model is larger than 256 MiB"), "{e}");
+}
+
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("gcode-sim-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

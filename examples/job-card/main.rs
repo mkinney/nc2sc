@@ -16,7 +16,7 @@ use gcode_sim::dialect::Dialect;
 use gcode_sim::interp::{Options, interpret};
 use gcode_sim::issue::{Issue, Severity, Units};
 use gcode_sim::tools::AssumedAngles;
-use gcode_sim::{Config, StockSpec, mesh, model, tools, write};
+use gcode_sim::{Config, StockSpec, limits, mesh, model, tools, write};
 
 use crate::card::Card;
 
@@ -116,8 +116,9 @@ fn parse(args: &[String], base: &Path) -> Result<Args, String> {
     Ok(a)
 }
 
-fn read(p: &Path) -> Result<String, String> {
-    std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))
+/// A text file of at most `max` bytes (#39).
+fn read(p: &Path, what: &str, max: usize) -> Result<String, String> {
+    limits::read_text(p, what, max)
 }
 
 fn save(dir: &Path, file: &str, bytes: &[u8]) -> Result<(), String> {
@@ -133,11 +134,13 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
     if job.control.is_empty() {
         return Err(format!("{}: --control is required", job.program.display()));
     }
-    let text = read(&job.program)?;
+    let text = read(&job.program, "the program", limits::MAX_PROGRAM_BYTES)?;
+    // Before the program is split into words, as `gcode_sim::run` checks it.
+    limits::check_lines(&text).map_err(|e| format!("{}: {e}", job.program.display()))?;
     let part = |p: Option<&std::ffi::OsStr>| p.and_then(|s| s.to_str()).unwrap_or("job").to_owned();
     let (name, stem) = (part(job.program.file_name()), part(job.program.file_stem()));
     let table = match &job.tools {
-        Some(p) => tools::parse_table(&read(p)?)?,
+        Some(p) => tools::parse_table(&read(p, "the tool table", limits::MAX_TABLE_BYTES)?)?,
         None => Default::default(),
     };
     let opts = Options {
@@ -155,7 +158,7 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
     };
     let model = match &job.model {
         Some(p) => {
-            let bytes = std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?;
+            let bytes = limits::read(p, "the model", limits::MAX_MODEL_BYTES)?;
             Some(model::read_stl(&bytes)?)
         }
         None => None,
@@ -237,7 +240,7 @@ fn go(args: &[String]) -> Result<(), String> {
     };
     let base = list.parent().unwrap_or(Path::new(""));
     let mut cards = Vec::new();
-    for line in read(list)?.lines() {
+    for line in read(list, "the job list", limits::MAX_TABLE_BYTES)?.lines() {
         let line = line.split('#').next().unwrap_or("").trim();
         if line.is_empty() {
             continue;

@@ -4,6 +4,7 @@
 //! STL format; point-triangle distance by projection onto the plane, else the nearest edge.
 
 use crate::comments::quote;
+use crate::limits::{MAX_MODEL_BYTES, check_size};
 
 pub type V = [f64; 3];
 
@@ -46,8 +47,10 @@ impl Model {
     }
 }
 
-/// Reads an STL file, binary or text (units as written).
+/// Reads an STL file, binary or text (units as written). A file over [`MAX_MODEL_BYTES`] is an
+/// error (#39).
 pub fn read_stl(bytes: &[u8]) -> Result<Model, String> {
+    check_size("the model", bytes.len(), MAX_MODEL_BYTES)?;
     let text_start = bytes
         .get(..5)
         .is_some_and(|b| b.eq_ignore_ascii_case(b"solid"));
@@ -106,9 +109,10 @@ pub fn step_deflection(tol: f64) -> f64 {
 }
 
 /// Reads a STEP file into triangles (mm) at most `deflection` mm from its curved faces, with
-/// machinability-web's reader and face mesher.
+/// machinability-web's reader and face mesher. A file over [`MAX_MODEL_BYTES`] is an error (#39).
 #[cfg(feature = "step")]
 pub fn read_step(text: &str, deflection: f64) -> Result<Model, String> {
+    check_size("the model", text.len(), MAX_MODEL_BYTES)?;
     let brep = machinability_web::step::read_within(text, deflection)?;
     let mut tris = Vec::new();
     for f in &brep.faces {
