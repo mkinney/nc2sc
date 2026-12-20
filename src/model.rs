@@ -13,8 +13,24 @@ pub struct Model {
     pub max: V,
 }
 
+/// Most triangles of a model, from STL or STEP: 72 bytes each, so at most about 144 MB (#37). A
+/// bound of the comparison; a binary STL of this size is 100 MB.
+pub const MAX_TRIANGLES: usize = 2_000_000;
+
+/// An error when a model of `n` triangles is over [`MAX_TRIANGLES`].
+pub(crate) fn check_triangles(n: usize) -> Result<(), String> {
+    if n <= MAX_TRIANGLES {
+        return Ok(());
+    }
+    Err(format!(
+        "the model has more than {MAX_TRIANGLES} triangles, the most that gcode-sim compares with: use a coarser mesh"
+    ))
+}
+
 impl Model {
+    /// A model of at least one and at most [`MAX_TRIANGLES`] triangles.
     pub fn new(tris: Vec<[V; 3]>) -> Result<Model, String> {
+        check_triangles(tris.len())?;
         if tris.is_empty() {
             return Err("the model has no triangle".into());
         }
@@ -54,6 +70,7 @@ pub fn read_stl(bytes: &[u8]) -> Result<Model, String> {
         .map(|b| 84 + 50 * u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
     if binary_len == Some(bytes.len()) {
         let count = (bytes.len() - 84) / 50;
+        check_triangles(count)?;
         let mut tris = Vec::with_capacity(count);
         for t in 0..count {
             let base = 84 + 50 * t + 12;
@@ -92,6 +109,7 @@ pub fn read_stl(bytes: &[u8]) -> Result<Model, String> {
         if corners.len() == 3 {
             tris.push([corners[0], corners[1], corners[2]]);
             corners.clear();
+            check_triangles(tris.len())?;
         }
     }
     Model::new(tris)
@@ -108,6 +126,7 @@ pub fn step_deflection(tol: f64) -> f64 {
 #[cfg(feature = "step")]
 pub fn read_step(text: &str, deflection: f64) -> Result<Model, String> {
     let brep = machinability_web::step::read_within(text, deflection)?;
+    check_triangles(brep.faces.iter().map(|f| f.triangles.len()).sum())?;
     let mut tris = Vec::new();
     for f in &brep.faces {
         for t in &f.triangles {
@@ -187,4 +206,28 @@ pub fn ray_z(t: &[V; 3], x: f64, y: f64) -> Option<f64> {
         return None;
     }
     Some(a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_model_has_at_most_max_triangles() {
+        // Binary STL files of zeros: only the number of triangles decides.
+        let stl = |n: usize| {
+            let mut b = vec![0u8; 84 + 50 * n];
+            b[80..84].copy_from_slice(&(n as u32).to_le_bytes());
+            read_stl(&b)
+        };
+        assert_eq!(stl(MAX_TRIANGLES).unwrap().tris.len(), MAX_TRIANGLES);
+        let text = format!(
+            "solid a\n{}",
+            "vertex 0 0 0\n".repeat(3 * (MAX_TRIANGLES + 1))
+        );
+        for over in [stl(MAX_TRIANGLES + 1), read_stl(text.as_bytes())] {
+            let e = over.unwrap_err();
+            assert!(e.contains("more than 2000000 triangles"), "{e}");
+        }
+    }
 }

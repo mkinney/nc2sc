@@ -2,7 +2,7 @@
 //! outside the model at a height) and the nearest model surface to a point within a radius.
 //! Provenance: our own code (uniform grid, public textbook method).
 
-use crate::model::{Model, V, ray_z, tri_dist2};
+use crate::model::{Model, V, check_triangles, ray_z, tri_dist2};
 
 pub struct Grid<'a> {
     model: &'a Model,
@@ -20,10 +20,17 @@ pub use crate::motion::MAX_COORD_MM;
 /// Most buckets in the grid.
 const MAX_BUCKETS: f64 = 4.0e6;
 
+/// Most entries in all buckets together, 4 bytes each: a triangle is in every bucket that its box
+/// touches, so a few large ones would fill the memory (#37). More than 4 times
+/// [`crate::model::MAX_TRIANGLES`], so a grid of 2 x 2 buckets always fits.
+const MAX_ENTRIES: u64 = 16_000_000;
+const _: () = assert!(MAX_ENTRIES >= 4 * crate::model::MAX_TRIANGLES as u64);
+
 impl<'a> Grid<'a> {
     /// Buckets of about `size` mm (made larger when the grid would be too big). A model that
-    /// reaches out of [`MAX_COORD_MM`] is an error.
+    /// reaches out of [`MAX_COORD_MM`], or has too many triangles, is an error.
     pub fn new(model: &'a Model, size: f64) -> Result<Grid<'a>, String> {
+        check_triangles(model.tris.len())?;
         let corners = model.min.iter().chain(&model.max);
         if !corners.into_iter().all(|v| v.abs() <= MAX_COORD_MM) {
             return Err(format!(
@@ -38,29 +45,50 @@ impl<'a> Grid<'a> {
         while count(w, size) * count(h, size) > MAX_BUCKETS {
             size *= 2.0;
         }
-        let nx = count(w, size) as usize;
-        let ny = count(h, size) as usize;
-        let mut g = Grid {
-            model,
-            x0: model.min[0],
-            y0: model.min[1],
-            size,
-            nx,
-            ny,
-            buckets: vec![Vec::new(); nx * ny],
+        loop {
+            let mut g = Grid {
+                model,
+                x0: model.min[0],
+                y0: model.min[1],
+                size,
+                nx: count(w, size) as usize,
+                ny: count(h, size) as usize,
+                buckets: Vec::new(),
+            };
+            if g.entries() <= MAX_ENTRIES {
+                g.fill();
+                return Ok(g);
+            }
+            size *= 2.0;
+        }
+    }
+
+    /// The first and the last bucket (along X and Y) that the box of `t` touches.
+    fn span(&self, t: &[V; 3]) -> ((usize, usize), (usize, usize)) {
+        let lo = [0, 1].map(|k| t[0][k].min(t[1][k]).min(t[2][k]));
+        let hi = [0, 1].map(|k| t[0][k].max(t[1][k]).max(t[2][k]));
+        (self.cell_of(lo[0], lo[1]), self.cell_of(hi[0], hi[1]))
+    }
+
+    /// The entries that all buckets together would hold.
+    fn entries(&self) -> u64 {
+        let of = |t| {
+            let ((i0, j0), (i1, j1)) = self.span(t);
+            (i1 - i0 + 1) as u64 * (j1 - j0 + 1) as u64
         };
-        for (n, t) in model.tris.iter().enumerate() {
-            let lo = [0, 1].map(|k| t[0][k].min(t[1][k]).min(t[2][k]));
-            let hi = [0, 1].map(|k| t[0][k].max(t[1][k]).max(t[2][k]));
-            let (i0, j0) = g.cell_of(lo[0], lo[1]);
-            let (i1, j1) = g.cell_of(hi[0], hi[1]);
+        self.model.tris.iter().map(of).sum()
+    }
+
+    fn fill(&mut self) {
+        self.buckets = vec![Vec::new(); self.nx * self.ny];
+        for (n, t) in self.model.tris.iter().enumerate() {
+            let ((i0, j0), (i1, j1)) = self.span(t);
             for j in j0..=j1 {
                 for i in i0..=i1 {
-                    g.buckets[j * nx + i].push(n as u32);
+                    self.buckets[j * self.nx + i].push(n as u32);
                 }
             }
         }
-        Ok(g)
     }
 
     fn cell_of(&self, x: f64, y: f64) -> (usize, usize) {
@@ -188,5 +216,39 @@ mod tests {
         let mut m = cube([0.0; 3], [1.0; 3]);
         m.place(f64::INFINITY, [0.0; 3]);
         assert!(Grid::new(&m, 0.5).is_err());
+    }
+
+    /// `n` triangles, 1 mm apart in Z, whose boxes are all the square of `side` mm from zero.
+    fn large(n: usize, side: f64) -> Model {
+        let at = |z: f64| [[0.0, 0.0, z], [side, 0.0, z], [0.0, side, z]];
+        Model::new((0..n).map(|k| at(k as f64)).collect()).unwrap()
+    }
+
+    fn held(g: &Grid) -> u64 {
+        g.buckets.iter().map(|b| b.len() as u64).sum()
+    }
+
+    #[test]
+    fn many_large_triangles_have_a_bounded_grid() {
+        // The model of #37: each of the 300 triangles was in about a million buckets.
+        let m = large(300, 1000.0);
+        let g = Grid::new(&m, 0.5).unwrap();
+        assert!(held(&g) <= MAX_ENTRIES, "{}", held(&g));
+        // The larger buckets change no answer.
+        assert_eq!(g.crossings(100.0, 100.0).len(), 300);
+        let d = g.nearest([100.0, 100.0, 7.3], 1.0).unwrap();
+        assert!((d - 0.3).abs() < 1e-9, "{d}");
+    }
+
+    #[test]
+    fn the_buckets_grow_only_over_the_entry_limit() {
+        // 999 mm at 1 mm: 1000 x 1000 buckets, and the box of each triangle touches them all.
+        let fits = large(16, 999.0);
+        let g = Grid::new(&fits, 1.0).unwrap();
+        assert_eq!((held(&g), g.size), (MAX_ENTRIES, 1.0));
+        let over = large(17, 999.0);
+        let g = Grid::new(&over, 1.0).unwrap();
+        assert!(held(&g) <= MAX_ENTRIES);
+        assert_eq!(g.size, 2.0);
     }
 }
