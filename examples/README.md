@@ -14,7 +14,7 @@
 7. [planted-mistakes](planted-mistakes/README.md): three mistakes, three lines
 8. [two-controls](two-controls/README.md): one arc, two answers
 
-[job-card](job-card/) is the small program that makes the pages and the pictures. It uses the same library as `gcode-sim` and opens no window. `sh examples/run-all.sh` makes every page again (it needs Python 3 for one model). [tests/demos.rs](../tests/demos.rs) checks the numbers in these READMEs.
+[job-card](job-card/) is the small program that makes the pages and the pictures. It uses the same library as `gcode-sim` and opens no window. `sh examples/run-all.sh` makes every page again (it needs Python 3 for one model). [tests/demos.rs](../tests/demos.rs) checks the numbers in these READMEs. [tests/part4_demo.rs](../tests/part4_demo.rs) checks part 4's README line and makes its page again, which must be the committed one. That program is 16,700 lines, so the test is skipped by a plain `cargo test`; CI runs it with `cargo test --release --test part4_demo -- --ignored`.
 
 **Do not cut metal with these programs.** They are examples, and one is wrong on purpose.
 

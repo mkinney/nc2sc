@@ -23,6 +23,8 @@ jobs:
       - run: cargo test --workspace
       - name: Tests with the optional STEP reader
         run: cargo test --workspace --all-features
+      - name: Test part 4's demo page (16,700 lines, so a release build)
+        run: cargo test --release --test part4_demo -- --ignored
       - name: Files under 400 lines (AGENTS.md)
         run: |
           long=$(find src tests convert web \( -name '*.rs' -o -name '*.js' -o -name '*.mjs' \) -exec wc -l {} + | awk '$2 != "total" && $1 >= 400')
