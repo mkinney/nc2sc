@@ -7,7 +7,7 @@ use nc_lint::token::Block;
 
 use crate::dialect;
 use crate::interp::{Interp, fmt_code};
-use crate::issue::Units;
+use crate::issue::{Severity, Units};
 use crate::tools;
 use crate::words::has_axis;
 
@@ -43,24 +43,38 @@ impl Interp<'_> {
         }
     }
 
-    /// Notes the tool of a block that taps: a tapping code in the block, or axis words while G74 or
-    /// G84 is in force ([`dialect::tapping_codes`]).
+    /// A tapping code of the control that gcode-sim does not run (G33.1, G174, G184, G155, G164):
+    /// an error, as any code that is not interpreted. Unless the facts make it one block only
+    /// ([`dialect::one_block_tapping`]), it becomes the motion in force, as a canned cycle does, so
+    /// the moves under it are not run as the motion before it, and [`Self::note_tapping`] sees them.
+    pub(crate) fn tapping_not_run(&mut self, line: usize, g: i64) {
+        let text = format!(
+            "G{} is not interpreted by gcode-sim: it may move the tool",
+            fmt_code(g)
+        );
+        self.once(line, Severity::Error, "code-not-interpreted", text);
+        if !dialect::one_block_tapping(self.d.control).contains(&g) {
+            self.st.motion = Some(g);
+        }
+    }
+
+    /// Notes the tool of a block that taps, by one test for every code of
+    /// [`dialect::tapping_codes`]: the codes of the block, and the interpreter's own motion in force
+    /// when the block moves, after this block's codes have set it (a cycle kept from an earlier
+    /// block, through a tool change too).
     pub(crate) fn note_tapping(&mut self, b: &Block, gs: &[i64]) {
         let codes = dialect::tapping_codes(self.d.control);
-        let code = gs.iter().find(|g| codes.contains(g)).copied();
-        let modal = self
-            .st
-            .motion
-            .filter(|m| matches!(m, 740 | 840) && has_axis(b));
-        if let (Some(t), Some(g)) = (self.st.tool, code.or(modal)) {
+        let modal = self.st.motion.filter(|_| has_axis(b));
+        let code = gs.iter().copied().chain(modal).find(|g| codes.contains(g));
+        if let (Some(t), Some(g)) = (self.st.tool, code) {
             let first = (b.line, format!("G{}", fmt_code(g)));
             self.tapping.entry(t).or_insert(first);
         }
     }
 
     /// Gives each tool its shape from its comments, by one rule (#54): every tool comment of that
-    /// number must say the same tool (the same kind, diameter and angle, each rounded once, see
-    /// [`tools::Said`]). Then the tool is what they say, and an angle is assumed only when they
+    /// number must say the same tool (the same kind, diameter and angle, see
+    /// [`tools::Said::agrees`]). Then the tool is what they say, and an angle is assumed only when they
     /// all are the same plain drill ([`crate::plain_drill`]) and the tool does not tap. Else the
     /// tool has no shape from its comments, and the run says why.
     pub(crate) fn settle_comment_tools(&mut self) {
@@ -68,7 +82,7 @@ impl Interp<'_> {
             let Some((line, _, first)) = seen.first() else {
                 continue;
             };
-            if seen.iter().any(|(_, _, s)| s != first) {
+            if seen.iter().any(|(_, _, s)| !s.agrees(first)) {
                 let mut texts = BTreeSet::new();
                 let named: Vec<String> = (seen.iter())
                     .filter(|(_, text, _)| texts.insert(text.as_str()))

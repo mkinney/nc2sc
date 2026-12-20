@@ -290,7 +290,10 @@ fn go(a: &Args) -> Result<bool, String> {
                 }
             );
         }
-        for i in r.issues.iter().take(20) {
+        // An assumed angle is never cut (#54): it comes first, then the first 20 other findings.
+        let (assumed, rest): (Vec<_>, Vec<_>) =
+            r.issues.iter().partition(|i| i.rule == "assumed-angle");
+        for i in assumed.into_iter().chain(rest.into_iter().take(20)) {
             println!("  line {} {:?} {}: {}", i.line, i.severity, i.rule, i.text);
         }
         println!("verdict: {}", verdict(r));

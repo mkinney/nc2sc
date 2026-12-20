@@ -151,6 +151,8 @@ fn part4_says_what_its_readme_says() {
     assert!(c.regions.iter().any(|r| bore(&r)));
     // Every number on the page: the page is made again and must be the committed one.
     let page = text("examples/part4/out/part4-cut.md");
+    // The other tools keep the sizes as written, as on main (the review of ea10f3a, finding 2).
+    assert!(page.contains("| T16 | chamfer mill, 0.187 in (4.76 mm), 90 degrees |"));
     assert!(
         c.page() == page,
         "examples/part4/out/part4-cut.md is not what job-card makes now: run examples/run-all.sh"

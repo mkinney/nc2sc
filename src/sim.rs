@@ -184,7 +184,7 @@ pub fn run(
     }
     issues.extend(assumed_issue(&sum.assumed_angles));
     // A tool with no shape from its comments, and why; a tool that taps is named also when the
-    // tapping code made no move (G33.1, G84.2: not interpreted).
+    // tapping code made no move (G33.1, G174 and the other codes that are not run).
     // The tools list wins over every comment.
     let refused = (prog.refused_tools.iter()).filter(|(t, _)| !table.contains_key(t));
     for (t, (rule, why)) in refused {

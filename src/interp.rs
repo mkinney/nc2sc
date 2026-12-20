@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use nc_lint::token::{Block, Code, tokenize};
 
-use crate::dialect::Dialect;
+use crate::dialect::{self, Dialect};
 use crate::issue::{Issue, Severity, Units};
 use crate::tools::{AssumedAngles, Said, Tool};
 use crate::words::{has_axis, has_centre};
@@ -332,6 +332,7 @@ impl Interp<'_> {
                 921 => {}
                 // Smoothing on FANUC; a spline move on LinuxCNC (p.938) and PathPilot.
                 51 if !self.d.linuxcnc_family() => {}
+                g if dialect::tapping_codes(self.d.control).contains(&g) => self.tapping_not_run(b.line, g),
                 g if NO_GEOMETRY.contains(&g) => {}
                 g => self.once(b.line, Severity::Error, "code-not-interpreted", format!("G{} is not interpreted by gcode-sim: it may move the tool", fmt_code(g))),
             }
@@ -349,7 +350,9 @@ impl Interp<'_> {
             match self.st.motion {
                 Some(m @ (0 | 10)) => self.linear(b, m),
                 Some(m @ (20 | 30)) => self.arc(b, m == 30),
-                Some(m) => self.cycle(b, m),
+                Some(m @ (730 | 740 | 760 | 810..=890)) => self.cycle(b, m),
+                // A tapping code that is not run (`tapping_not_run`): its axes are not known after.
+                Some(_) => self.unknown_axes(b),
                 None => self.issue(
                     b.line,
                     Severity::Error,

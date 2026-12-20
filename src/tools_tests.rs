@@ -213,7 +213,7 @@ fn each_comment_says_one_of_three_things() {
 #[test]
 fn two_comments_say_the_same_tool_only_when_kind_diameter_and_angle_agree() {
     let a = said("(T1 T1 5mm drill - DRILL D5)");
-    assert_eq!(a, said("(T1 T1 drill - DRILL D5.0)"));
+    assert!(a.agrees(&said("(T1 T1 drill - DRILL D5.0)")));
     for other in [
         "(T1 118deg drill - DRILL D5)",
         "(T1 spot drill - DRILL D5)",
@@ -222,28 +222,48 @@ fn two_comments_say_the_same_tool_only_when_kind_diameter_and_angle_agree() {
         "(T1 180deg drill - DRILL D5)",
         "(T1 M6 tap - TAP D6)",
     ] {
-        assert_ne!(a, said(other), "{other}");
+        assert!(!a.agrees(&said(other)), "{other}");
     }
     let spot_given = said("(T8 spot drill 90deg - DRILL D6)");
-    assert_ne!(spot_given, said("(T8 90deg drill - DRILL D6)"));
-    assert_ne!(
-        said("(T8 118deg drill - DRILL D6)"),
-        said("(T8 135deg drill - DRILL D6)")
-    );
+    assert!(!spot_given.agrees(&said("(T8 90deg drill - DRILL D6)")));
+    let a118 = said("(T8 118deg drill - DRILL D6)");
+    assert!(!a118.agrees(&said("(T8 135deg drill - DRILL D6)")));
 }
 
 #[test]
 fn comments_that_differ_below_the_rounding_are_one_value_in_any_order() {
-    // The review of dbba8eb, finding 3: each value is rounded once, so equality is transitive.
+    // The review of dbba8eb, finding 3: each value is rounded once, so agreement is transitive.
     let d = |v: &str| said(&format!("(T8 drill - DRILL D{v})"));
     let all = [d("6"), d("5.9999991"), d("6.0000009")];
     for a in &all {
         for b in &all {
-            assert_eq!(a == b, std::ptr::eq(a, b), "{a:?} {b:?}");
+            assert_eq!(a.agrees(b), std::ptr::eq(a, b), "{a:?} {b:?}");
         }
     }
-    assert_eq!(d("6"), d("6.0000004"));
+    assert!(d("6").agrees(&d("6.0000004")));
     assert_eq!(round(5.9999996), 6.0);
+}
+
+#[test]
+fn the_numbers_are_kept_and_checked_as_written() {
+    // The review of ea10f3a, finding 2: a corner radius above the tool radius by less than the
+    // rounding is refused, as on main; only the copies compared for agreement are rounded.
+    let over = "(T8 mill - BULL-NOSE D6 R3.0000004)";
+    assert_eq!(said(over), Said::Unread);
+    assert!(from_comment(over, 1, 1.0, &NONE).is_none());
+    let max = from_comment("(T8 mill - BULL-NOSE D6 R3)", 1, 1.0, &NONE).unwrap();
+    assert_eq!(max.shape, Shape::Bull(3.0));
+    // 0.1875 in is 4.7625 mm as main has it (a float a little below), not rounded up.
+    let c = "(T16 T16 3/16 90deg chamfer - CHAMFER MILL D0.1875)";
+    assert_eq!(
+        from_comment(c, 1, 25.4, &NONE).unwrap().diameter,
+        0.1875 * 25.4
+    );
+    let d = "(T4 T4 0.201 drill - DRILL D0.201)";
+    let t = from_comment(d, 1, 25.4, &USUAL).unwrap();
+    assert_eq!(t.diameter, 0.201 * 25.4);
+    assert!(said(d).agrees(&said("(T4 drill - DRILL D0.2010000001)")));
+    assert!(!said(d).agrees(&said("(T4 drill - DRILL D0.2011)")));
 }
 
 #[test]

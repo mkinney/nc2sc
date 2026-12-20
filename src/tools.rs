@@ -196,8 +196,8 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
     Ok(out)
 }
 
-/// What one tool comment says about its tool (#54). Each number is rounded once to
-/// [`round`], so two comments say the same tool exactly when they are equal, in any order.
+/// What one tool comment says about its tool (#54), with its numbers as written (in mm). Two
+/// comments say the same tool when they agree ([`Said::agrees`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Said {
     /// A tool read in full: its shape, its diameter (mm), and whether the comment says `spot`.
@@ -211,12 +211,37 @@ pub enum Said {
 }
 
 /// `v` to the nearest 0.000001 (mm or degree): one canonical value for the comparison of
-/// comments.
+/// comments, never for the tool itself.
 pub fn round(v: f64) -> f64 {
     (v * 1e6).round() / 1e6
 }
 
 impl Said {
+    /// Whether two comments say the same tool: kind, diameter and angle equal when each number is
+    /// rounded once ([`round`]). The rounding is of copies made for this comparison only; the tool
+    /// keeps and is checked with the numbers as written. Equal rounded copies make this
+    /// transitive, so it does not depend on the order of the comments.
+    pub fn agrees(&self, other: &Said) -> bool {
+        self.rounded() == other.rounded()
+    }
+
+    fn rounded(&self) -> Said {
+        match *self {
+            Said::Tool { shape, d, spot } => {
+                let shape = match shape {
+                    Shape::Bull(r) => Shape::Bull(round(r)),
+                    Shape::Drill(a) => Shape::Drill(round(a)),
+                    Shape::Chamfer(a) => Shape::Chamfer(round(a)),
+                    s => s,
+                };
+                let d = round(d);
+                Said::Tool { shape, d, spot }
+            }
+            Said::NoAngle { d, spot } => Said::NoAngle { d: round(d), spot },
+            Said::Unread => Said::Unread,
+        }
+    }
+
     /// The tool, with an assumed angle only for [`Said::NoAngle`]. An assumed angle that is not
     /// above 0 and below 180 gives no tool.
     pub fn tool(&self, number: u32, line: usize, assume: &AssumedAngles) -> Option<Tool> {
@@ -248,10 +273,7 @@ pub fn read_comment(text: &str, scale: f64) -> Option<(u32, Said)> {
     let (name, spec) = inner.rsplit_once(" - ")?;
     let plain = crate::plain_drill::read(number, name.trim(), spec.trim());
     let said = match plain {
-        Some((d, spot)) => Some(Said::NoAngle {
-            d: round(d * scale),
-            spot,
-        }),
+        Some((d, spot)) => Some(Said::NoAngle { d: d * scale, spot }),
         None => said(inner, name, spec, scale),
     };
     Some((number, said.unwrap_or(Said::Unread)))
@@ -264,12 +286,14 @@ fn said(inner: &str, name: &str, spec: &str, scale: f64) -> Option<Said> {
         let v = words
             .iter()
             .find_map(|w| w.strip_prefix(p)?.parse::<f64>().ok());
-        v.map(|v| round(v * scale))
+        v.map(|v| v * scale)
     };
     let d = value('D')?;
     let angle = name.split_whitespace().find_map(|w| {
-        let a = w.to_ascii_lowercase().strip_suffix("deg")?.parse::<f64>();
-        a.ok().map(round)
+        w.to_ascii_lowercase()
+            .strip_suffix("deg")?
+            .parse::<f64>()
+            .ok()
     });
     let kind = spec.to_ascii_uppercase();
     let drill = kind.starts_with("DRILL") || kind.starts_with("SPOT");
