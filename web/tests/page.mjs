@@ -159,7 +159,7 @@ test("a strict policy, and nothing loaded from another site", async () => {
   assert.deepEqual(script, ["script-src", "'self'", "'wasm-unsafe-eval'"]);
   assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)|\son\w+=|\sstyle=/, "no inline code or styles");
   const loads = [...html.matchAll(/<(?:script|link|img|iframe)[^>]*?(?:src|href)="(.*?)"/g)].map((m) => m[1]);
-  assert.deepEqual(loads.sort(), ["app.js", "icon.svg", "style.css"]);
+  assert.deepEqual(loads.map((l) => l.replace(/\?v=[\w.-]+$/, "")).sort(), ["app.js", "icon.svg", "style.css"]);
   const names = await readdir(dir);
   for (const name of names.filter((n) => /\.(js|css)$/.test(n) && n !== "config.js")) {
     const text = await readFile(join(dir, name), "utf8");
@@ -168,4 +168,18 @@ test("a strict policy, and nothing loaded from another site", async () => {
     const allowed = { "app.js": 1, "converter.js": 1 }[name] ?? 0;
     assert.equal((text.match(/\bfetch\(/g) ?? []).length, allowed, `${name}: fetch`);
   }
+});
+
+test("every file that the page loads has the version of its build, so that no old one is used", async () => {
+  const names = await readdir(dir);
+  const versions = new Set();
+  for (const page of names.filter((n) => n === "index.html" || n.endsWith(".js"))) {
+    const text = await readFile(join(dir, page), "utf8");
+    for (const [whole, , name, version] of text.matchAll(/(["'`])(?:\.\/)?([\w-]+\.(?:js|css|svg|wasm))(?:\?v=([\w.-]+))?\1/g)) {
+      assert.ok(names.includes(name), `${page} loads ${name}`);
+      assert.ok(version, `${page}: ${whole} has no version`);
+      versions.add(version);
+    }
+  }
+  assert.deepEqual([...versions], [converter.about().commit], "the commit that the module was built from");
 });

@@ -25,7 +25,7 @@ export async function serve(dir, log) {
     let sent = 0;
     for await (const chunk of req) sent += chunk.length;
     log.push(`${req.method} ${req.url} ${sent}`);
-    const name = req.url.match(/^\/nc2sc\/([\w.-]*)$/)?.[1];
+    const name = req.url.match(/^\/nc2sc\/([\w.-]*)(?:\?v=[\w.-]+)?$/)?.[1];
     const file = name === "" ? "index.html" : name;
     try {
       if (!file || file.startsWith(".")) throw new Error("not a file of the page");
