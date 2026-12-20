@@ -27,6 +27,8 @@ Commit no secrets, keys, hostnames, private paths, personal data or the maintain
 
 Work goes through issues and pull requests. Each PR gets a review by someone who did not write it. `main` stays green.
 
+Each new issue gets exactly one kind label (`bug`, `enhancement` or `documentation`), so agents pick it up.
+
 A PR that completes an issue has `Fixes #N` in its body, so the merge closes the issue. A PR that does only part of an issue has `Refs #N`, and its body says what remains.
 
 **Issue numbers.** `#N` is an issue of this repository. Write a CamCraftLabs issue as `CamCraftLabs#N` and a CamCraft issue as `NeoTech/Camcraft#N`. The first commits of this repository were made in CamCraftLabs: their `#668` is CamCraftLabs#668.

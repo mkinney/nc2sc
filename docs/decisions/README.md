@@ -30,6 +30,7 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | CamCraftLabs#668 | A STEP model is meshed to a tenth of the tolerance, so facets neither fail a correct round wall nor hide a gouge; the pages and plugins of CamCraftLabs keep their mesh | [668-step-mesh.md](668-step-mesh.md) |
 | CamCraftLabs#668 | Clean-room problem reports: the reporting page, the issue form with a required clean-room box, the fixture rule | [668-nc2sc-reporting.md](668-nc2sc-reporting.md) |
 | CamCraftLabs#668 | The move to this repository: history kept, Apache-2.0, CamCraftLabs crates as pinned git dependencies, data copied with provenance | [668-nc2sc-move.md](668-nc2sc-move.md) |
+| #69 | Each new issue gets exactly one kind label; the problem form adds `bug` next to `nc2sc` | [69-kind-labels.md](69-kind-labels.md) |
 | #23 | The web page: GitHub Pages, conversion in the browser with nothing uploaded, what is published, one converter for the page and the plugin, its limits | [23-web-page.md](23-web-page.md) |
 | #32 | Public clean-room statements, the per-file fixture list and its test, how to report wrongly used material | [32-clean-room-statements.md](32-clean-room-statements.md) |
 | #35 | A coordinate more than 1 km from zero is an error; the sweep cuts only the part of a move over the stock | [35-coordinate-range.md](35-coordinate-range.md) |
