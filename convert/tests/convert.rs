@@ -226,3 +226,22 @@ fn an_assumed_angle_out_of_range_is_refused_without_the_options_parser() {
         }
     }
 }
+
+#[test]
+fn every_tool_whose_comments_disagree_is_in_the_report() {
+    // The review of 3c30801 (#62): 30 such tools, and the line that names the last of them was cut.
+    let mut program = String::from("G21 G90 G17\nS500 M3\n");
+    for n in 1..=30 {
+        program += &format!("(T{n} drill - DRILL D6)\n(T{n} M6 tap)\nT{n} M6\nG0 X0 Y0 Z25\n");
+    }
+    program += "M30\n";
+    let params = json!({"tools": "T99 flat 6", "stock": "-50,-30,0,50,30,20"});
+    let done = convert(&program, params).unwrap();
+    let report = serde_json::to_string(&done.report).unwrap();
+    for n in 1..=30 {
+        let named = [" ", ":", ",", "."]
+            .iter()
+            .any(|end| report.contains(&format!("T{n}{end}")));
+        assert!(named, "T{n}: {report}");
+    }
+}

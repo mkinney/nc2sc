@@ -18,8 +18,9 @@ pub const TOUCH_MM: f64 = 0.001;
 /// The rule of a tool whose comments do not all say the same tool (#54).
 const DISAGREE: &str = "tool-comments-disagree";
 /// Most tools named one by one under [`DISAGREE`]; the rest are one more line (#54). A bound of
-/// the report's size, not of the check: every such tool is an error.
-pub const MAX_DISAGREE: usize = 20;
+/// the report's size, not of the check: every such tool is an error. With the last line it fits the
+/// converter's 20 items of one rule, so that line is not cut there.
+pub const MAX_DISAGREE: usize = 19;
 
 /// What the run removed and found.
 #[derive(Debug, Clone, Default, Serialize)]
@@ -84,7 +85,7 @@ fn assumed_issue(all: &[AssumedAngle]) -> Option<Issue> {
         severity: Severity::Warning,
         rule: "assumed-angle",
         text: format!(
-            "{} an assumed point angle (the program gives none; set the angle in the tools list if it is different). {}.",
+            "{} an assumed point angle (not one that the program or the tools list states; set the angle in the tools list if it is different). {}.",
             match all.len() {
                 1 => "1 tool takes".to_string(),
                 n => format!("{n} tools take"),
