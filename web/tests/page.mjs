@@ -156,7 +156,7 @@ test("every file that the page loads has the version of its build, so that no ol
   const versions = new Set();
   for (const page of names.filter((n) => n === "index.html" || n.endsWith(".js"))) {
     const text = await readFile(join(dir, page), "utf8");
-    for (const [whole, name, version] of text.matchAll(/"(?:\.\/)?([\w-]+\.(?:js|css|svg|wasm))(?:\?v=([\w.-]+))?"/g)) {
+    for (const [whole, , name, version] of text.matchAll(/(["'`])(?:\.\/)?([\w-]+\.(?:js|css|svg|wasm))(?:\?v=([\w.-]+))?\1/g)) {
       assert.ok(names.includes(name), `${page} loads ${name}`);
       assert.ok(version, `${page}: ${whole} has no version`);
       versions.add(version);
