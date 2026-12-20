@@ -1,4 +1,4 @@
-//! The reviews of ad5d9b5 and 3c30801 (#62): a `;` comment is read whole, with the brackets in it, so a tool
+//! The reviews of ad5d9b5, 3c30801 and c9ca22e (#62): a `;` comment is read whole, with the brackets in it, so a tool
 //! number beside a bracket is not hidden. Provenance: our own programs and checks.
 
 mod common;
@@ -71,4 +71,30 @@ fn the_warning_does_not_say_that_the_program_gives_no_angle() {
     assert_eq!(said.len(), 1, "{:?}", o.report.issues);
     assert!(said[0].contains("drill 118 degrees: T8"), "{}", said[0]);
     assert!(!said[0].contains("gives none"), "{}", said[0]);
+}
+
+#[test]
+fn a_tap_comment_does_not_hide_the_tapping_of_a_drill_that_only_main_reads() {
+    // The review of c9ca22e: main's reader takes `3/2` as D1 and the exact grammar does not, so
+    // `(T8 tap)` beside it left neither check with a finding. In either order, and alone.
+    let drill = "(T8 3/2 drill - DRILL D1)";
+    for comments in [
+        format!("{drill}\n(T8 tap)"),
+        format!("(T8 tap)\n{drill}"),
+        drill.to_string(),
+    ] {
+        let program = format!("{comments}\nG21 G90 G17\nT8 M6\nS500 M3\nG84\nG80\nM30\n");
+        let cfg = Config {
+            stock: StockSpec::Size([20.0, 20.0, 10.0]),
+            tools: Default::default(),
+            assumed: AssumedAngles {
+                drill: Some(118.0),
+                spot: None,
+            },
+            ..config("linuxcnc")
+        };
+        let o = gcode_sim::run(&program, "review.nc", None, &cfg).unwrap();
+        let taps = (o.report.issues.iter()).filter(|i| i.rule == "assumed-angle-tapping");
+        assert_eq!(taps.count(), 1, "{comments}: {:?}", o.report.issues);
+    }
 }

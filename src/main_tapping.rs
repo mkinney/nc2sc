@@ -1,6 +1,8 @@
 //! Main's own decision of `assumed-angle-tapping` (#54, the review of 7526efb), kept as main had it
 //! at 12c97b0: main's comment loop, main's reader (its plain drill grammar, sizes compared in
-//! floating point) and main's condition. It runs before the reader of #62 and nothing in that
+//! floating point) and main's condition, less one clause: main asked that the tool's comments all
+//! agree, so `(T8 tap)` beside `(T8 3/2 drill - DRILL D1)` hid the tapping (the review of
+//! c9ca22e); here one plain drill comment is enough. It runs before the reader of #62 and nothing in that
 //! reader can remove what it finds; the reader of #62 only decides whether an angle may be
 //! assumed. Provenance: our own code, main at 12c97b0 (`src/comments.rs`, `src/plain_drill.rs`).
 
@@ -9,12 +11,10 @@ use std::collections::BTreeMap;
 use crate::plain_drill::WORDS;
 use crate::tools::{self, AssumedAngles, Said};
 
-/// What main read: each tool comment (line, reading) and each other comment that main's
-/// [`named_tool`] gave a number, by tool number.
+/// What main read: each tool comment (line, reading), by tool number.
 #[derive(Debug, Default)]
 pub(crate) struct MainReading {
     said: BTreeMap<u32, Vec<(usize, Said)>>,
-    named: BTreeMap<u32, Vec<usize>>,
 }
 
 /// The comments of a block as main's loop found them: each `(` to the next `)`; an unclosed `(`
@@ -33,19 +33,16 @@ pub(crate) fn main_comments(text: &str) -> Vec<&str> {
 }
 
 impl MainReading {
-    /// Main's `comment_tool`: a tool comment by main's reader, else a comment that main's
-    /// [`named_tool`] gives a number.
+    /// A tool comment by main's reader.
     pub(crate) fn note(&mut self, line: usize, comment: &str, scale: f64) {
         if let Some((n, said)) = tools::read_comment_with(comment, scale, read) {
             self.said.entry(n).or_default().push((line, said));
-        } else if let Some(n) = named_tool(comment) {
-            self.named.entry(n).or_default().push(line);
         }
     }
 
-    /// Main's condition: the tools whose comments all agree by main's reading, give a tool with an
-    /// assumed angle, and tap (`tapping`: the tool's first tapping line and code). Each with the
-    /// kind of its assumed angle.
+    /// The tools that tap (`tapping`: the tool's first tapping line and code) and have a comment
+    /// that gives, by main's reading, a tool with an assumed angle, whatever their other comments
+    /// say. Each with the kind of that angle.
     pub(crate) fn tapping(
         &self,
         assume: &AssumedAngles,
@@ -53,43 +50,13 @@ impl MainReading {
     ) -> BTreeMap<u32, &'static str> {
         let mut out = BTreeMap::new();
         for (&n, seen) in &self.said {
-            let mut seen = seen.clone();
-            if let Some((_, Said::NoAngle { .. })) = seen.first() {
-                let other = self.named.get(&n).into_iter().flatten();
-                seen.extend(other.map(|&l| (l, Said::Unread)));
-                seen.sort_by_key(|(l, _)| *l);
-            }
-            let Some(&(line, first)) = seen.first() else {
-                continue;
-            };
-            if seen.iter().any(|(_, s)| !s.agrees(&first)) {
-                continue;
-            }
-            let Some(t) = first.tool(n, line, assume) else {
-                continue;
-            };
-            if let (Some(kind), true) = (t.assumed, tapping.contains_key(&n)) {
+            let mut tools = seen.iter().filter_map(|(l, s)| s.tool(n, *l, assume));
+            if let (Some(kind), true) = (tools.find_map(|t| t.assumed), tapping.contains_key(&n)) {
                 out.insert(n, kind);
             }
         }
         out
     }
-}
-
-/// Main's `named_tool`: the tool number that a comment begins with, in any case and with any
-/// spacing or sign around it.
-fn named_tool(comment: &str) -> Option<u32> {
-    let mut words = (comment.split(|c: char| !c.is_ascii_alphanumeric()))
-        .filter(|w| !w.is_empty())
-        .map(str::to_ascii_lowercase);
-    let first = words.next()?;
-    let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
-    let n = match first.strip_prefix('t') {
-        Some(d) if digits(d) => d.to_string(),
-        _ if first == "t" || first == "tool" => words.next().filter(|d| digits(d))?,
-        _ => return None,
-    };
-    n.parse().ok()
 }
 
 /// Main's plain drill grammar (`plain_drill::read` at 12c97b0).

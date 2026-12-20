@@ -186,7 +186,7 @@ impl Interp<'_> {
     }
 
     /// Gives each tool its shape from its comments, by one rule (#54). First, main's own decision
-    /// ([`main_tapping`], unchanged): a tool that main refused as `assumed-angle-tapping` is
+    /// ([`main_tapping`], without its clause that all comments agree): a tool that main refused as `assumed-angle-tapping` is
     /// refused so here, whatever the reader of #62 makes of its comments. Then an angle is assumed
     /// only when every comment that holds the tool's number is understood as the same plain drill
     /// ([`plain_drill`]: a tool comment of the grammar, or an operation header), and the tool does
