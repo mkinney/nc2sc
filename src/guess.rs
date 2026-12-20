@@ -8,7 +8,8 @@ use crate::dexel::Stock;
 use crate::interp::{MoveKind, Program};
 use crate::tools::Tool;
 
-/// X and Y are the box that the cutter covers at feed, the top is the highest level cut (or Z0
+/// X and Y are the box that the cutter covers at feed (from the start of each feed move to its
+/// end), the top is the highest level cut (or Z0
 /// when every level is below it), the bottom is the deepest cut of a tool that is not a drill (or
 /// of the drill when there is nothing else). `None` when no feed move has a known tool.
 pub fn guess_stock(prog: &Program, tools: &BTreeMap<u32, Tool>) -> Option<Stock> {
@@ -18,18 +19,26 @@ pub fn guess_stock(prog: &Program, tools: &BTreeMap<u32, Tool>) -> Option<Stock>
         let Some(t) = m.tool.and_then(|t| tools.get(&t)) else {
             continue;
         };
+        // A feed move cuts from its start to its end, so both count where they are known: the
+        // start of a ramp, of an arc's first chord (an arc arrives as chords whose ends lie on it,
+        // so its extreme points count to within the chord tolerance) and of the first feed after
+        // a tool change (X and Y known, Z not). From an unknown X and Y the interpreter starts
+        // the move at its end, so only the end counts.
+        let r = t.radius();
         for k in 0..2 {
-            min[k] = min[k].min(m.to[k] - t.radius());
-            max[k] = max[k].max(m.to[k] + t.radius());
+            let start = m.from[k].unwrap_or(m.to[k]);
+            min[k] = min[k].min(m.to[k].min(start) - r);
+            max[k] = max[k].max(m.to[k].max(start) + r);
         }
         let level = m.from[2].is_some_and(|z| (z - m.to[2]).abs() < 1e-6);
         if level && !m.cycle {
             top = top.max(m.to[2]);
         }
+        let deepest = m.from[2].map_or(m.to[2], |z| z.min(m.to[2]));
         if t.is_drill() {
-            drill = drill.min(m.to[2]);
+            drill = drill.min(deepest);
         } else {
-            mill = mill.min(m.to[2]);
+            mill = mill.min(deepest);
         }
     }
     let bottom = if mill < f64::MAX { mill } else { drill };
