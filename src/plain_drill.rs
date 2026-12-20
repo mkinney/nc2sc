@@ -1,10 +1,13 @@
-//! The one grammar of a plain drill comment (#54): only a comment that matches it in full may take
-//! an assumed point angle. The comment is `(T<n> <name> - DRILL D<size>)` with nothing after the
-//! size; each word of the name is `T<n>`, the size again (a decimal or a fraction, with or
-//! without `mm`, `in` or `"`, that agrees with D in the program's unit, see [`agrees`]) or one of
-//! [`WORDS`]; a unit word must be the program's unit. It lists what is allowed, not what is
-//! refused, so a word that it does not know (a tap, a thread, a reamer, an angle, an odd size)
-//! assumes nothing. Provenance: our own rule, for CamCraft's tool comments.
+//! The one grammar of the comments of a plain drill (#54), in one place: an angle is assumed for a
+//! tool only when every comment that holds its number ([`crate::tool_names::tool_numbers`])
+//! matches it in full. A tool comment is `(T<n> <name> - DRILL D<size>)` with nothing after the
+//! size ([`read`]); each word of the name is `T<n>`, the size again (a decimal or a fraction, with
+//! or without `mm`, `in` or `"`, that agrees with D in the program's unit, see [`agrees`]) or one
+//! of [`WORDS`]; a unit word must be the program's unit. Any other comment that holds the number
+//! must be an operation header `(OPERATION: <digits> <name> - DRILL - G54)` whose name has only
+//! `T<n>` and [`WORDS`] ([`header`]). It lists what is allowed, not what is refused, so a word,
+//! size, suffix or thread that it does not know (`tap`, `M6x1-6H`, `1/4-20`, `118`) assumes
+//! nothing. Provenance: our own rule, for CamCraft's tool comments and post headers.
 
 /// The words, besides its size and its tool number, that a plain drill's name may have (any
 /// case). The page's help and `docs/usage.md` list the same words (a test checks it).
@@ -12,6 +15,44 @@ pub const WORDS: &[&str] = &[
     "drill", "spot", "deep", "stub", "jobber", "carbide", "hss", "cobalt", "coated", "mm", "in",
     "inch",
 ];
+
+/// The fixed parts of an operation header, the only other comment that may hold a plain drill's
+/// number (any case): `OPERATION:`, then after the name the kind `DRILL` and the offset `G54`, as
+/// in part 4's `(OPERATION: 14 Drill T4 deep - DRILL - G54)`. Nothing wider: no other kind or
+/// offset is needed by part 4 or the tests.
+pub const HEADER: [&str; 3] = ["OPERATION:", "DRILL", "G54"];
+
+/// The tool number of an operation header ([`HEADER`]) `(OPERATION: <digits> <name> - DRILL - G54)`
+/// whose name is one or more `T<n>` of one number (no leading zero) and words of [`WORDS`], or
+/// `None` for any other comment.
+pub fn header(comment: &str) -> Option<u32> {
+    let [opening, kind, offset] = HEADER;
+    let inner = comment.trim().strip_prefix('(')?.strip_suffix(')')?;
+    let (head, rest) = inner.split_once(' ')?;
+    let mut parts = rest.split(" - ");
+    let (name, k, o) = (parts.next()?, parts.next()?, parts.next()?);
+    let fixed = head.eq_ignore_ascii_case(opening)
+        && k.eq_ignore_ascii_case(kind)
+        && o.eq_ignore_ascii_case(offset);
+    if !fixed || parts.next().is_some() {
+        return None;
+    }
+    let mut words = name.split_whitespace();
+    whole(words.next()?)?;
+    let mut tool = None;
+    for w in words {
+        let lower = w.to_ascii_lowercase();
+        if WORDS.contains(&lower.as_str()) {
+            continue;
+        }
+        let n: u32 = lower.strip_prefix('t')?.parse().ok()?;
+        if lower != format!("t{n}") || tool.is_some_and(|t| t != n) {
+            return None;
+        }
+        tool = Some(n);
+    }
+    tool
+}
 
 /// Whether the tool comment `(T<number> <name> - <kind>)` (its parts after the split at the last
 /// ` - `) is a plain drill, and if so whether it is a spot drill and its diameter in the
@@ -136,7 +177,42 @@ fn size(w: &str) -> Option<Size> {
 
 #[cfg(test)]
 mod tests {
-    use super::read;
+    use super::{header, read};
+
+    #[test]
+    fn an_operation_header_is_understood_only_in_full() {
+        // (comment, the tool it is a drill header of)
+        let cases = [
+            ("(OPERATION: 13 Spot T231 - DRILL - G54)", Some(231)),
+            ("(OPERATION: 14 Drill T4 deep - DRILL - G54)", Some(4)),
+            ("(operation: 14 drill t4 - drill - g54)", Some(4)),
+            ("(OPERATION: 14 T4 T4 - DRILL - G54)", Some(4)),
+            ("(OPERATION: M6x1-6H T8)", None),
+            ("(OPERATION: 9 Tap T8 - TAP - G54)", None),
+            ("(OPERATION: 9 Tap T8 - DRILL - G54)", None),
+            ("(OPERATION: 13 1/4-20 T8 - DRILL - G54)", None),
+            ("(OPERATION: 13 M6x1-6H T8 - DRILL - G54)", None),
+            ("(OPERATION: 13 Spot T8 118 - DRILL - G54)", None),
+            ("(OPERATION: 13 Spot T08 - DRILL - G54)", None),
+            ("(OPERATION: 13 Spot T8 T9 - DRILL - G54)", None),
+            ("(OPERATION: 13 Spot - DRILL - G54)", None),
+            ("(OPERATION: 13a Spot T8 - DRILL - G54)", None),
+            ("(OPERATION: Spot T8 - DRILL - G54)", None),
+            ("(OPERATION: 13 Spot T8 - DRILL - G55)", None),
+            ("(OPERATION: 13 Spot T8 - DRILL - G54 tap)", None),
+            ("(OPERATION: 13 Spot T8 - DRILL - G54 - TAP)", None),
+            ("(OPERATION: 13 Spot T8 - DRILL-TAP - G54)", None),
+            (
+                "(OPERATION: 02 Body wall finish T31 - 2D CONTOUR - G54)",
+                None,
+            ),
+            ("(OPERATION 13 Spot T8 - DRILL - G54)", None),
+            ("(T8 drill - DRILL D6)", None),
+        ];
+        for (comment, n) in cases {
+            assert_eq!(header(comment), n, "{comment}");
+        }
+    }
 
     #[test]
     fn a_size_agrees_with_d_in_the_program_unit_to_the_written_digits() {

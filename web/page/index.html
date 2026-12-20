@@ -38,7 +38,7 @@
 <p><label for="spot-angle">Spot drill angle (degrees)</label>
 <input id="spot-angle" type="text" inputmode="decimal" autocomplete="off" value="90" aria-describedby="angle-help"></p>
 </div>
-<p id="angle-help" class="help">Used only for a plain drill: a tool comment <code>(T&lt;n&gt; &lt;name&gt; - DRILL D&lt;size&gt;)</code> whose name has nothing but its tool number, its size (the same as D, in the program's unit) and the words drill, spot, deep, stub, jobber, carbide, hss, cobalt, coated, mm, in or inch; any other word (a tap, a thread, an angle) assumes nothing, and neither does a tool that taps. A name with "spot" is a spot drill. The report lists each tool. 135 is usual for harder material. Empty: assume nothing, and such a tool is an error.</p>
+<p id="angle-help" class="help">Used only for a plain drill: a tool comment <code>(T&lt;n&gt; &lt;name&gt; - DRILL D&lt;size&gt;)</code> whose name has nothing but its tool number, its size (the same as D, in the program's unit) and the words drill, spot, deep, stub, jobber, carbide, hss, cobalt, coated, mm, in or inch; any other word (a tap, a thread, an angle) assumes nothing, and neither does a tool that taps, or a tool whose number another comment holds, unless that comment is an operation header <code>(OPERATION: &lt;n&gt; &lt;name&gt; - DRILL - G54)</code> with the same words. A name with "spot" is a spot drill. The report lists each tool. 135 is usual for harder material. Empty: assume nothing, and such a tool is an error.</p>
 <details>
 <summary>Tools, units and grid</summary>
 <p><label for="tools">Tools that the program does not describe, one on each line</label>
