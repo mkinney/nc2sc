@@ -118,7 +118,16 @@ test("a strict policy, and nothing loaded from another site", async () => {
   const html = await readFile(join(dir, "index.html"), "utf8");
   const [, policy] = html.match(/Content-Security-Policy" content="(.*?)"/);
   assert.ok(policy.startsWith("default-src 'none';"));
-  assert.doesNotMatch(policy, /unsafe-inline|unsafe-eval'.*unsafe-eval|https?:|\*|data:|blob:/);
+  assert.doesNotMatch(policy, /unsafe-inline|'unsafe-eval'|https?:|\*|data:|blob:/);
+  // Each source, word by word: only 'self' and 'none', and 'wasm-unsafe-eval' in script-src only
+  // (the module is compiled; no JavaScript is ever evaluated from text).
+  const directives = policy.split(";").map((d) => d.trim().split(/\s+/));
+  for (const [name, ...sources] of directives) {
+    const allowed = name === "script-src" ? ["'self'", "'wasm-unsafe-eval'"] : ["'self'", "'none'"];
+    assert.deepEqual(sources.filter((s) => !allowed.includes(s)), [], name);
+  }
+  const script = directives.find(([name]) => name === "script-src");
+  assert.deepEqual(script, ["script-src", "'self'", "'wasm-unsafe-eval'"]);
   assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)|\son\w+=|\sstyle=/, "no inline code or styles");
   const loads = [...html.matchAll(/<(?:script|link|img|iframe)[^>]*?(?:src|href)="(.*?)"/g)].map((m) => m[1]);
   assert.deepEqual(loads.sort(), ["app.js", "icon.svg", "style.css"]);

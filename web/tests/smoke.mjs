@@ -101,23 +101,31 @@ try {
   const design = JSON.parse(await downloaded("part4-cut.solidcraft"));
   assert.equal(design.timeline_groups.length, 26);
 
-  // A file of the user's: first without a control, then with one. Its text must not become HTML.
-  const own = join(out, "own.ngc");
-  await writeFile(own, "G21 G90\n(OPERATION: <img src=x onerror=alert(1)>)\nT1 M6\nS1000 M3\nG0 X0. Y0. Z5.\nG1 Z-2. F100.\nX30.\nM30\n");
+  // A file of the user's: first without a control, then with one. Its name is shown (beside the
+  // button and in the status) and must stay text: the markup is seen as text, and makes no element.
+  const marker = "<img src=x onerror=window.injected=1>";
+  const ownName = `own ${marker}.ngc`;
+  const own = join(out, ownName);
+  await writeFile(own, "G21 G90\nT1 M6\nS1000 M3\nG0 X0. Y0. Z5.\nG1 Z-2. F100.\nX30.\nM30\n");
   await run(`${id("control")}.value = ""; ${id("stock")}.value = ""; ${id("tools")}.value = "1 flat 6"`);
   await choose(own);
-  await statusHas("Choose the control");
+  await statusHas(`${ownName} is loaded. Choose the control`);
+  assert.equal(await run(`${id("file-name")}.textContent`), ownName);
   assert.equal(await run(`${id("result")}.hidden`), true, "the demo's result is gone");
   await run(`${id("control")}.value = "linuxcnc"`);
   await click("convert");
-  await statusHas("Converted own.ngc");
+  await statusHas(`Converted ${ownName}`);
   assert.match(await run(`${id("report")}.textContent`), /a guess from the toolpath/);
-  assert.equal(await run("document.querySelectorAll('main img').length"), 0);
+  assert.equal(await run("document.querySelectorAll('img').length"), 0, "no element from the name");
+  assert.equal(await run("window.injected"), undefined);
 
-  // A program that cannot be converted, then Cancel, then the page still works.
-  await writeFile(join(out, "bad.nc"), "hello\n");
-  await choose(join(out, "bad.nc"));
-  await statusHas("Not converted: bad.nc has no tool moves");
+  // A program that cannot be converted, then Cancel, then the page still works. The converter's own
+  // message names the file, and that name stays text too.
+  const badName = "bad <b id=injected>x</b>.nc";
+  await writeFile(join(out, badName), "hello\n");
+  await choose(join(out, badName));
+  await statusHas(`Not converted: ${badName} has no tool moves`);
+  assert.equal(await run(`document.getElementById("injected")`), null);
   await click("demo");
   await until(`!${id("cancel")}.hidden && ${id("status")}.textContent.startsWith("Converting")`);
   await click("cancel");

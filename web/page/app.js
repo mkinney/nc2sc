@@ -23,6 +23,8 @@ const DEMO = { file: "part4-cut.nc", control: "tormach", stock: "-50.8,-31.75,-1
 let maxBytes = 16 * 1024 * 1024; // the converter's own limit replaces it
 let program = null; // {name, bytes}
 let run = 0; // the number of the last run; an older run's answer is dropped
+let running = false; // a run is in the worker
+let shown = null; // the name of the program whose result is on the page, and is saved
 let view = null;
 
 function status(text, bad = false) {
@@ -36,9 +38,18 @@ function busy(on) {
   $("demo").disabled = on;
 }
 
+// The program or a setting changed: the result on the page, and a run that is not done, are of
+// the old ones. Both go, so that no result is ever shown or saved under another program's name.
 function forget() {
+  run += 1;
+  shown = null;
   $("result").hidden = true;
   view?.clear();
+  if (running) {
+    running = false;
+    converter.stop("Cancelled: the program or a setting changed.");
+    busy(false);
+  }
 }
 
 function options() {
@@ -50,16 +61,15 @@ function options() {
 
 async function convert() {
   if (!program) return;
+  forget();
   if (!$("control").value) {
-    forget();
     status(`${program.name} is loaded. Choose the control that it was made for, then press Convert.`);
     busy(false);
     $("control").focus();
     return;
   }
-  run += 1;
   const mine = run;
-  forget();
+  running = true;
   busy(true);
   status(`Converting ${program.name}...`);
   const started = performance.now();
@@ -71,16 +81,20 @@ async function convert() {
       status(`Not converted: ${done.error}`, true);
       return;
     }
-    show(done);
+    show(done, name);
     status(`Converted ${name} in ${((performance.now() - started) / 1000).toFixed(1)} s, in this browser.`);
   } catch (e) {
     if (mine === run) status(e.message, true);
   } finally {
-    if (mine === run) busy(false);
+    if (mine === run) {
+      running = false;
+      busy(false);
+    }
   }
 }
 
-function show(done) {
+function show(done, name) {
+  shown = name;
   $("result").hidden = false;
   showReport($("report"), done.report);
   const stock = done.report.details.stock_mm;
@@ -120,8 +134,11 @@ async function demo() {
   await convert();
 }
 
+// The worker answers in order, so the bytes are those of the result on the page when it was
+// clicked, and so is the name.
 async function save(kind, extension, type) {
-  const name = `${program.name.replace(/\.[^.]*$/, "") || "program"}${extension}`;
+  if (!shown) return;
+  const name = `${shown.replace(/\.[^.]*$/, "") || "program"}${extension}`;
   try {
     const { bytes } = await converter.ask({ what: "output", kind });
     if (!bytes.length) throw new Error("the file is too large to make");
@@ -134,6 +151,12 @@ async function save(kind, extension, type) {
   } catch (e) {
     status(`${name} was not saved: ${e.message}`, true);
   }
+}
+
+function changed() {
+  if (!program || (shown === null && !running)) return;
+  forget();
+  status(`A setting changed. Press Convert to convert ${program.name} with it.`);
 }
 
 function listen() {
@@ -155,6 +178,9 @@ function listen() {
     const [file] = e.dataTransfer.files;
     if (file) open(file);
   });
+  for (const setting of ["control", "units", "stock", "tools", "cell"]) {
+    for (const event of ["input", "change"]) $(setting).addEventListener(event, changed);
+  }
   $("convert").addEventListener("click", convert);
   $("demo").addEventListener("click", demo);
   $("cancel").addEventListener("click", () => converter.stop());

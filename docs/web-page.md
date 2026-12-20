@@ -16,6 +16,7 @@ Needs Rust with the target `wasm32-unknown-unknown`, Python 3, and Node 22 for t
 ```sh
 sh web/build.sh                                        # makes target/web-page
 node web/tests/page.mjs target/web-page                # the module and the files, no browser
+node web/tests/app.mjs target/web-page                 # the page's logic with a slow worker, no browser
 node web/tests/smoke.mjs target/web-page target/smoke  # headless Chrome, with pictures
 ```
 
