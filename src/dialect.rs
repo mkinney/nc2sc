@@ -66,7 +66,7 @@ impl RadiusRule {
         // rounding of earlier G91 moves, which nothing takes off, so the total slack is the
         // allowance plus that carried rounding: an arc over the limit by that much can pass.
         // Measured near the 1e6 mm cap: 1.6e-9 mm after the 32 moves of the #52 review, 3.7e-9 mm
-        // after 1,000 random moves; at most 1.75e-10 mm per move and axis. That stays several
+        // after 1,000 random moves; under 6e-10 mm per move and axis. That stays several
         // orders of magnitude under a 0.001 mm programming step. Sizes and sources:
         // docs/decisions/51-arc-radius-rounding.md.
         let diff = (r_start - r_end).abs() - abs * ALLOW_PER_LIMIT;
