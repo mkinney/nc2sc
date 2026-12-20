@@ -3,6 +3,8 @@
 //! inside/outside) and for the nearest-surface distance. Provenance: our own code for the public
 //! STL format; point-triangle distance by projection onto the plane, else the nearest edge.
 
+use crate::comments::quote;
+
 pub type V = [f64; 3];
 
 /// A triangle mesh in work coordinates (mm).
@@ -86,7 +88,7 @@ pub fn read_stl(bytes: &[u8]) -> Result<Model, String> {
             *v = w
                 .next()
                 .and_then(|s| s.parse().ok())
-                .ok_or_else(|| format!("bad STL vertex line `{line}`"))?;
+                .ok_or_else(|| format!("bad STL vertex line `{}`", quote(line)))?;
         }
         corners.push(p);
         if corners.len() == 3 {

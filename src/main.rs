@@ -9,7 +9,7 @@ use gcode_sim::deviation::Region;
 use gcode_sim::dexel::Stock;
 use gcode_sim::issue::Units;
 use gcode_sim::tools::AssumedAngles;
-use gcode_sim::{Config, StockSpec, mesh, model, tools, write};
+use gcode_sim::{Config, StockSpec, limits, mesh, model, tools, write};
 
 const USAGE: &str = "usage:
   gcode-sim <program.nc> --control <linuxcnc|tormach|fanuc|centroid|haas> --stock <spec>
@@ -120,8 +120,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--control" => control = Some(val()?),
             "--stock" => stock_spec = Some(stock(&val()?)?),
             "--tools" => {
-                let p = val()?;
-                let text = std::fs::read_to_string(&p).map_err(|e| format!("{p}: {e}"))?;
+                let p = PathBuf::from(val()?);
+                let text = limits::read_text(&p, "the tool table", limits::MAX_TABLE_BYTES)?;
                 a.cfg.tools = tools::parse_table(&text)?;
             }
             "--model" => a.model = Some(PathBuf::from(val()?)),
@@ -170,7 +170,7 @@ fn load_model(a: &Args) -> Result<Option<model::Model>, String> {
     let Some(path) = &a.model else {
         return Ok(None);
     };
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = limits::read(path, "the model", limits::MAX_MODEL_BYTES)?;
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -214,8 +214,7 @@ fn verdict(r: &gcode_sim::Report) -> String {
 }
 
 fn go(a: &Args) -> Result<bool, String> {
-    let text =
-        std::fs::read_to_string(&a.program).map_err(|e| format!("{}: {e}", a.program.display()))?;
+    let text = limits::read_text(&a.program, "the program", limits::MAX_PROGRAM_BYTES)?;
     let name = a
         .program
         .file_name()

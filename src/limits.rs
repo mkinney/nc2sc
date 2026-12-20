@@ -1,0 +1,75 @@
+//! The largest input files that are read (#39): a hostile or wrong file is refused with a clear
+//! message before it fills the memory. Bounds of the simulation, not limits of a control.
+//! Provenance: our own numbers.
+
+use std::io::Read;
+use std::path::Path;
+
+/// The largest program (64 MiB).
+pub const MAX_PROGRAM_BYTES: usize = 64 << 20;
+/// The longest line of a program (64 KiB), its comments included.
+pub const MAX_LINE_BYTES: usize = 64 << 10;
+/// The largest tool table (1 MiB).
+pub const MAX_TABLE_BYTES: usize = 1 << 20;
+/// The largest model file, STL or STEP (256 MiB).
+pub const MAX_MODEL_BYTES: usize = 256 << 20;
+
+/// `len` bytes of `what` are within `max`.
+pub fn check_size(what: &str, len: usize, max: usize) -> Result<(), String> {
+    if len <= max {
+        return Ok(());
+    }
+    Err(format!(
+        "{what} is larger than {} MiB, the most that is read",
+        max >> 20
+    ))
+}
+
+/// Each line of a program is within [`MAX_LINE_BYTES`].
+pub fn check_lines(text: &str) -> Result<(), String> {
+    match text.lines().position(|l| l.len() > MAX_LINE_BYTES) {
+        Some(i) => Err(format!(
+            "line {} of the program is longer than {MAX_LINE_BYTES} bytes, the most that is read",
+            i + 1
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Reads a file of at most `max` bytes; of a larger one, no more than that is read.
+pub fn read(path: &Path, what: &str, max: usize) -> Result<Vec<u8>, String> {
+    let at = |e: String| format!("{}: {e}", path.display());
+    let file = std::fs::File::open(path).map_err(|e| at(e.to_string()))?;
+    let mut bytes = Vec::new();
+    file.take(max as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| at(e.to_string()))?;
+    check_size(what, bytes.len(), max).map_err(at)?;
+    Ok(bytes)
+}
+
+/// [`read`] for a text file (UTF-8).
+pub fn read_text(path: &Path, what: &str, max: usize) -> Result<String, String> {
+    String::from_utf8(read(path, what, max)?)
+        .map_err(|_| format!("{}: {what} is not UTF-8 text", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_at_the_limit_is_read_and_one_byte_more_is_not() {
+        let at = "x".repeat(MAX_LINE_BYTES);
+        assert_eq!(check_lines(&format!("G21\r\n{at}\r\nM30\n")), Ok(()));
+        let e = check_lines(&format!("G21\n{at}x\nM30\n")).unwrap_err();
+        assert!(e.contains("line 2 ") && e.contains("65536 bytes"), "{e}");
+    }
+
+    #[test]
+    fn a_size_at_the_limit_is_read_and_one_byte_more_is_not() {
+        assert_eq!(check_size("the file", 3 << 20, 3 << 20), Ok(()));
+        let e = check_size("the file", (3 << 20) + 1, 3 << 20).unwrap_err();
+        assert!(e.contains("the file is larger than 3 MiB"), "{e}");
+    }
+}

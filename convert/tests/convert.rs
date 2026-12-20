@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use gcode_sim::dexel::Stock;
+use gcode_sim::limits::MAX_LINE_BYTES;
 use gcode_sim::{Config, StockSpec, mesh, tools, write};
 use nc2sc_convert::design::{BODY, FORMAT};
 use nc2sc_convert::limits::{MAX_PROGRAM_BYTES, WRITE_BYTES};
@@ -153,6 +154,8 @@ fn a_program_that_cannot_be_shown_is_refused_with_the_reason() {
     let no_shape = "G21 G90\nT9 M6\nS1000 M3\nG0 X0 Y0 Z5\nG1 Z-1. F100\nG1 X10.\nM30\n";
     assert!(why(no_shape).contains("guess the stock"));
     assert!(why(&" ".repeat(MAX_PROGRAM_BYTES + 1)).contains("larger than 16 MiB"));
+    let long = format!("G21 G90\n({})\nM30\n", "x".repeat(MAX_LINE_BYTES));
+    assert!(why(&long).contains("line 2 of the program is longer than 65536 bytes"));
 }
 
 /// The details list at most 100 operations and tools, and give the true counts beside the lists:

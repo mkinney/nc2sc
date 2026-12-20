@@ -4,6 +4,9 @@
 
 use std::collections::BTreeMap;
 
+use crate::comments::quote;
+use crate::limits::{MAX_TABLE_BYTES, check_size};
+
 /// The shape of the cutting end.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Shape {
@@ -129,8 +132,10 @@ fn check(t: &Tool) -> Result<(), String> {
 
 /// Reads a tool table. One tool per line: `<T> <kind> <diameter> [r=<corner>] [angle=<deg>]`,
 /// kinds `flat`, `ball`, `bull`, `drill`, `chamfer`. A line `units mm` or `units inch` sets the
-/// unit of the lines after it (mm by default). `#` starts a comment.
+/// unit of the lines after it (mm by default). `#` starts a comment. A table over
+/// [`MAX_TABLE_BYTES`] is an error (#39).
 pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
+    check_size("the tool table", text.len(), MAX_TABLE_BYTES)?;
     let mut scale = 1.0;
     let mut out = BTreeMap::new();
     for (i, raw) in text.lines().enumerate() {
@@ -156,10 +161,10 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
         let number: u32 = f[0]
             .trim_start_matches(['T', 't'])
             .parse()
-            .map_err(|_| at(format!("bad tool number `{}`", f[0])))?;
+            .map_err(|_| at(format!("bad tool number `{}`", quote(f[0]))))?;
         let num = |s: &str| -> Result<f64, String> {
             s.parse::<f64>()
-                .map_err(|_| at(format!("bad number `{s}`")))
+                .map_err(|_| at(format!("bad number `{}`", quote(s))))
         };
         let diameter = num(f[2])? * scale;
         let (mut corner, mut angle) = (None, None);
@@ -167,7 +172,7 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
             match kv.split_once('=') {
                 Some(("r", v)) => corner = Some(num(v)? * scale),
                 Some(("angle", v)) => angle = Some(num(v)?),
-                _ => return Err(at(format!("unknown field `{kv}`"))),
+                _ => return Err(at(format!("unknown field `{}`", quote(kv)))),
             }
         }
         let need_angle = |k: &str| angle.ok_or_else(|| at(format!("a {k} needs angle=<deg>")));
@@ -179,7 +184,8 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
             "chamfer" => Shape::Chamfer(need_angle("chamfer")?),
             k => {
                 return Err(at(format!(
-                    "unknown kind `{k}` (flat, ball, bull, drill, chamfer)"
+                    "unknown kind `{}` (flat, ball, bull, drill, chamfer)",
+                    quote(k)
                 )));
             }
         };
