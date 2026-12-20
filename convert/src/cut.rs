@@ -9,7 +9,7 @@ use gcode_sim::dialect::Dialect;
 use gcode_sim::guess::guess_stock;
 use gcode_sim::interp::{Options, Program, interpret_up_to};
 use gcode_sim::issue::{Issue, Severity};
-use gcode_sim::tools::{Shape, Tool};
+use gcode_sim::tools::{self, Shape, Tool};
 use gcode_sim::{mesh, sim};
 use serde_json::{Value, json};
 
@@ -51,6 +51,7 @@ pub fn tool_name(t: &Tool) -> String {
         Shape::Flat => "flat".to_string(),
         Shape::Ball => "ball".to_string(),
         Shape::Bull(r) => format!("bull r{}", round(r, 3)),
+        Shape::Drill(a) if t.assumed.is_some() => format!("drill {}° assumed", round(a, 1)),
         Shape::Drill(a) => format!("drill {}°", round(a, 1)),
         Shape::Chamfer(a) => format!("chamfer {}°", round(a, 1)),
     };
@@ -192,12 +193,21 @@ pub fn cut(
         )));
     }
     let dialect = Dialect::by_name(&opts.control).map_err(|e| Refusal::invalid("control", e))?;
+    // The engine's own check, for a caller that fills the options without `options::parse`.
+    let angles = [
+        ("drill_angle", opts.assumed.drill),
+        ("spot_angle", opts.assumed.spot),
+    ];
+    for (field, a) in angles.iter().filter_map(|(f, a)| Some((*f, (*a)?))) {
+        tools::angle(field, a).map_err(|e| Refusal::invalid(field, e))?;
+    }
     let known = facts::known_codes(&dialect).map_err(Refusal::Host)?;
     host.progress(0.2, "Reading the program");
     let o = Options {
         default_units: opts.units,
         chord_mm: CHORD_MM,
         known_codes: Some(known),
+        assumed: opts.assumed,
     };
     let mut prog = interpret_up_to(text, &dialect, &o, MAX_MOVES);
     let (ops, ops_merged) = operations(text, &prog);

@@ -37,6 +37,10 @@ fn box_stl(min: [f64; 3], max: [f64; 3]) -> String {
 
 /// Runs the command line on `program` against a 40 x 40 x 10 box that is also the stock.
 fn brief(name: &str, program: &str) -> (String, Option<i32>) {
+    brief_with(name, program, &[])
+}
+
+fn brief_with(name: &str, program: &str, extra: &[&str]) -> (String, Option<i32>) {
     let dir: PathBuf =
         std::env::temp_dir().join(format!("gcode-sim-brief-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -58,6 +62,7 @@ fn brief(name: &str, program: &str) -> (String, Option<i32>) {
         .arg(&stl)
         .arg("--out")
         .arg(&dir)
+        .args(extra)
         .output()
         .unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
@@ -82,4 +87,21 @@ fn a_clean_run_prints_pass() {
     assert_eq!(code, Some(0), "{text}");
     let last = text.lines().find(|l| l.starts_with("verdict:")).unwrap();
     assert_eq!(last, "verdict: PASS", "{text}");
+}
+
+#[test]
+fn an_assumed_angle_is_printed_after_twenty_other_findings() {
+    // The review of ea10f3a, finding 3: 20 cutter compensation errors come before the drill.
+    let mut p = String::from("(T8 drill - DRILL D6)\nG21 G90 G17\nT8 M6\nS500 M3\nG0 X20 Y20 Z5\n");
+    for i in 1..=20 {
+        p.push_str(&format!("G41 D1 X{} Y20\nG40\n", 10 + i));
+    }
+    p.push_str("G0 X20 Y20 Z5\nG81 X20 Y20 Z-5 R1 F100\nG80\nM30\n");
+    let (text, _) = brief_with("assumed", &p, &["--drill-angle", "118"]);
+    let shown: Vec<&str> = text.lines().filter(|l| l.starts_with("  line")).collect();
+    assert_eq!(shown.len(), 21, "{text}");
+    let others = shown.iter().filter(|l| l.contains("cutter-comp")).count();
+    assert_eq!(others, 20, "{text}");
+    let assumed = shown.iter().find(|l| l.contains("Warning assumed-angle:"));
+    assert!(assumed.is_some_and(|l| l.contains("T8")), "{text}");
 }

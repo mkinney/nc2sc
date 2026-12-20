@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use gcode_sim::deviation::Region;
 use gcode_sim::dexel::Stock;
 use gcode_sim::issue::Units;
+use gcode_sim::tools::AssumedAngles;
 use gcode_sim::{Config, StockSpec, mesh, model, tools, write};
 
 const USAGE: &str = "usage:
@@ -16,11 +17,15 @@ const USAGE: &str = "usage:
             [--model-offset X,Y,Z] [--tol <mm>] [--res <mm>] [--units mm|inch]
             [--facts <ncfacts dir>] [--out <dir>] [--format json|brief] [--chord <mm>]
             [--probe X,Y]... [--other-setup xmin,ymin,xmax,ymax]...
+            [--drill-angle <deg>] [--spot-angle <deg>]
 
 --stock: X,Y,Z (a size in mm, centred on X0 Y0, top at Z0), or xmin,ymin,zmin,xmax,ymax,zmax
 (mm), or model[,XY,TOP] (the model's box grown by XY mm on each side and TOP mm on top).
 --tools: one tool per line `<T> <flat|ball|bull|drill|chamfer> <diameter> [r=<corner>]
 [angle=<deg>]`, `units mm|inch` lines; tools not in the table come from CamCraft tool comments.
+--drill-angle, --spot-angle: the point angle to assume for a drill or a spot drill (its comment
+has the word `spot`) whose comment gives no angle, for example 118 and 90. Off unless given: such
+a tool is then an error. Each tool cut with an assumed angle is a warning.
 --other-setup: a rectangle (mm) whose uncut stock another setup removes; without it, stock over
 the model that the program never cut fails the run.
 A STEP model is meshed to within a tenth of --tol; an STL model is compared as it is.
@@ -95,6 +100,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             tolerance: 0.05,
             chord: 0.002,
             other_setup: Vec::new(),
+            assumed: AssumedAngles::default(),
         },
         model: None,
         model_scale: 1.0,
@@ -124,6 +130,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 [x, y, z] => a.model_offset = [x, y, z],
                 _ => return Err("--model-offset takes X,Y,Z".into()),
             },
+            "--drill-angle" => a.cfg.assumed.drill = Some(tools::angle(arg, num(val()?)?)?),
+            "--spot-angle" => a.cfg.assumed.spot = Some(tools::angle(arg, num(val()?)?)?),
             "--tol" => a.cfg.tolerance = num(val()?)?,
             "--res" => a.cfg.resolution = num(val()?)?,
             "--chord" => a.cfg.chord = num(val()?)?,
@@ -282,7 +290,10 @@ fn go(a: &Args) -> Result<bool, String> {
                 }
             );
         }
-        for i in r.issues.iter().take(20) {
+        // An assumed angle is never cut (#54): it comes first, then the first 20 other findings.
+        let (assumed, rest): (Vec<_>, Vec<_>) =
+            r.issues.iter().partition(|i| i.rule == "assumed-angle");
+        for i in assumed.into_iter().chain(rest.into_iter().take(20)) {
             println!("  line {} {:?} {}: {}", i.line, i.severity, i.rule, i.text);
         }
         println!("verdict: {}", verdict(r));

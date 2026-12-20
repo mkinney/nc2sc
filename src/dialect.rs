@@ -213,6 +213,41 @@ impl Dialect {
     }
 }
 
+/// The tapping cycles of a control, in tenths (G84.2 is 842), from `data/ncfacts` (#54): a tool
+/// used in one of them takes no assumed angle. G74 and G84 are in every list: the interpreter
+/// runs them as cycles on every control. The facts:
+/// - LinuxCNC (LinuxCNC Documentation 2.9.7): G84 floating-chuck tapping p.972, G33.1 rigid
+///   tapping p.948, G74 p.958-959 (a floating-chuck cycle that feeds to Z, stops the spindle,
+///   starts it clockwise and feeds out; its P is the dwell of the tapping cycle).
+/// - PathPilot: G84 (Tormach KB, Programming - 1100MX p.18), G33.1 rigid tapping (Tormach KB,
+///   PathPilot Post Processor Guidelines p.3). G74, the left-hand tapping cycle, is not supported
+///   on mills or routers (same guidelines, p.1): listed anyway, it can only refuse more.
+/// - FANUC 0i-F Plus MC (B-64694EN-2/01): G74 and G84 p.37, G84.2 and G84.3 rigid tapping p.40.
+/// - Centroid CNC12 mill (V5.42+): G74 p.262, G84 p.268 (rigid with Q, p.259).
+/// - Haas NGC mill (96-8210 Rev V): G84 p.258, G74 p.259, G174 and G184 rigid tapping p.447;
+///   G155 and G164 (Haas Mill Programming Workbook 2015 p.23).
+pub fn tapping_codes(c: Control) -> &'static [i64] {
+    match c {
+        Control::LinuxCnc | Control::Tormach => &[740, 840, 331],
+        Control::Fanuc => &[740, 840, 842, 843],
+        Control::Centroid => &[740, 840],
+        Control::Haas => &[740, 840, 1740, 1840, 1550, 1640],
+    }
+}
+
+/// The tapping codes that the facts put in group 00, one block only: Haas G174 and G184
+/// (Operator's Manual 96-8210 Rev V p.355, Mill Programming Workbook 2015 p.23). Every other code
+/// of [`tapping_codes`] stays in force in the interpreter until another motion code or G80, as a
+/// canned cycle does; for G33.1 the facts give no group, and keeping it can only refuse more.
+/// The axis words of a G174 or G184 block, and the blocks after it, are still run as the motion
+/// in force before it, as on main (#61).
+pub fn one_block_tapping(c: Control) -> &'static [i64] {
+    match c {
+        Control::Haas => &[1740, 1840],
+        _ => &[],
+    }
+}
+
 /// The G and M codes that the control's facts name, read from `<dir>/<facts_id>.jsonl`.
 pub fn known_codes(dir: &Path, dialect: &Dialect) -> Result<BTreeSet<Code>, String> {
     let path = dir.join(format!("{}.jsonl", dialect.facts_id));

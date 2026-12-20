@@ -23,20 +23,47 @@ test("the module has no imports: it cannot reach the network or the page", () =>
 
 test("the demo gives the numbers of its README, and both files", async () => {
   const app = await readFile(join(dir, "app.js"), "utf8");
-  const [, file, control, stock] = app.match(/file: "(.*?)", control: "(.*?)", stock: "(.*?)"/);
+  const demo = /file: "(.*?)", control: "(.*?)", stock: "(.*?)", drill: "(.*?)", spot: "(.*?)"/;
+  const [, file, control, stock, drill, spot] = app.match(demo);
   const readme = await readFile(new URL("../../examples/part4/README.md", import.meta.url), "utf8");
   assert.ok(readme.includes(`--stock ${stock}`) && readme.includes(`--control ${control}`));
+  assert.ok(readme.includes(`--drill-angle ${drill} --spot-angle ${spot}`));
+  // The page's own defaults are the demo's angles.
+  const html = await readFile(join(dir, "index.html"), "utf8");
+  assert.ok(html.includes(`id="drill-angle" type="text" inputmode="decimal" autocomplete="off" value="${drill}"`));
+  assert.ok(html.includes(`id="spot-angle" type="text" inputmode="decimal" autocomplete="off" value="${spot}"`));
+  // The first line that the README prints is the run with the angles.
   const [, errors, warnings] = readme.match(/part4-cut\.nc: (\d+) errors, (\d+) warnings/);
 
   const started = performance.now();
   const program = await readFile(join(dir, file));
-  const done = converter.convert(file, { control, stock }, program);
+  const options = { control, stock, drill_angle: Number(drill), spot_angle: Number(spot) };
+  const done = converter.convert(file, options, program);
   assert.equal(done.ok, true, done.error);
   console.log(`demo: ${Math.round(performance.now() - started)} ms`);
   const { details, summary } = done.report;
   console.log(summary);
   assert.deepEqual([details.errors, details.warnings], [Number(errors), Number(warnings)]);
   assert.equal(details.operations.length, 26);
+  // One warning names every tool with an assumed angle, and the details list them all (#54).
+  const assumed = done.report.items.filter((i) => i.code === "assumed-angle").map((i) => i.message);
+  assert.equal(assumed.length, 1);
+  assert.ok(assumed[0].includes("drill 118 degrees: T4;"), assumed[0]);
+  assert.ok(assumed[0].includes("spot drill 90 degrees: T231."), assumed[0]);
+  assert.deepEqual(
+    details.run.assumed_angles.map((a) => [a.tool, a.kind, a.angle_deg]),
+    [[4, "drill", 118], [231, "spot drill", 90]],
+  );
+  // The one error is the tap, which has no shape (#59).
+  const failed = done.report.items.filter((i) => i.severity === "degraded").map((i) => i.message);
+  assert.equal(failed.length, 1, JSON.stringify(failed));
+  assert.ok(failed[0].startsWith("T51 has no shape"), failed[0]);
+  // Without the angles the drills are errors, as on the command line.
+  const strict = converter.convert(file, { control, stock }, program);
+  const [, strictErrors] = readme.match(/assumes no angle\. It prints:\s+```\s+part4-cut\.nc: (\d+) errors/);
+  assert.equal(strict.report.details.errors, Number(strictErrors));
+  assert.equal(converter.convert(file, { control, stock, drill_angle: 180 }, program).ok, false);
+  converter.convert(file, options, program);
 
   const part = converter.output(PART);
   assert.equal(part.length % 96, 0); // whole faces of six 16-byte vertices

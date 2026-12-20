@@ -79,7 +79,9 @@ try {
   await click("demo");
   await statusHas("Converted part4-cut.nc");
   console.log(await run(`${id("status")}.textContent`));
-  assert.match(await run(`${id("report")}.textContent`), /3 errors, 30 warnings/);
+  // The usual drill angles (#54): the drill and the spot drill are cut, and each is a warning;
+  // the tap has no shape, an error (#59).
+  assert.match(await run(`${id("report")}.textContent`), /1 error, 31 warnings/);
   const shown = await pixels();
   console.log("pixels", shown);
   assert.ok(shown.drawn > 50_000 && shown.feed > 500 && shown.rapid > 100, JSON.stringify(shown));

@@ -7,9 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use nc_lint::token::{Block, Code, tokenize};
 
-use crate::dialect::Dialect;
+use crate::dialect::{self, Dialect};
 use crate::issue::{Issue, Severity, Units};
-use crate::tools::Tool;
+use crate::tools::{AssumedAngles, Said, Tool};
 use crate::words::{has_axis, has_centre};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +42,8 @@ pub struct Options {
     pub chord_mm: f64,
     /// The codes that the control's facts name; a code outside it is reported.
     pub known_codes: Option<BTreeSet<Code>>,
+    /// The point angles of drills and spot drills whose comments give none (#54).
+    pub assumed: AssumedAngles,
 }
 
 /// The program, interpreted.
@@ -51,6 +53,9 @@ pub struct Program {
     pub issues: Vec<Issue>,
     /// Tools described by the program's own comments (CamCraft posts write them).
     pub comment_tools: BTreeMap<u32, Tool>,
+    /// Tools that get no shape from their comments, with the rule and the reason (#54): their
+    /// comments differ, or a tool that taps would take an assumed angle.
+    pub refused_tools: BTreeMap<u32, (&'static str, String)>,
     pub units: Option<Units>,
     pub work_offsets: BTreeSet<String>,
     /// Z moves at an XY that is not known (after G28, G30 or G53): line and Z (mm).
@@ -91,6 +96,12 @@ pub(crate) struct Interp<'a> {
     said: BTreeSet<String>,
     /// Comments (line, text) read before the unit was known.
     pub waiting: Vec<(usize, String)>,
+    /// What each tool comment says (line, text, reading), by tool number, until the end (#54).
+    pub tool_comments: BTreeMap<u32, Vec<(usize, String, Said)>>,
+    /// Other comments (line, text) that name a tool number, such as `( T8 tap)` (#54).
+    pub named: BTreeMap<u32, Vec<(usize, String)>>,
+    /// The tools used in a tapping cycle, with its first line and code (#54).
+    pub tapping: BTreeMap<u32, (usize, String)>,
     /// Most moves to keep, and whether one more was asked for (which ends the run).
     pub max_moves: usize,
     pub full: bool,
@@ -135,6 +146,9 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         out: Program::default(),
         said: BTreeSet::new(),
         waiting: Vec::new(),
+        tool_comments: BTreeMap::new(),
+        named: BTreeMap::new(),
+        tapping: BTreeMap::new(),
         max_moves,
         full: false,
     };
@@ -149,6 +163,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
             break;
         }
     }
+    it.settle_comment_tools();
     it.out.units = it.st.units;
     it.out
 }
@@ -320,10 +335,12 @@ impl Interp<'_> {
                 921 => {}
                 // Smoothing on FANUC; a spline move on LinuxCNC (p.938) and PathPilot.
                 51 if !self.d.linuxcnc_family() => {}
+                g if dialect::tapping_codes(self.d.control).contains(&g) => self.tapping_not_run(b.line, g),
                 g if NO_GEOMETRY.contains(&g) => {}
                 g => self.once(b.line, Severity::Error, "code-not-interpreted", format!("G{} is not interpreted by gcode-sim: it may move the tool", fmt_code(g))),
             }
         }
+        self.note_tapping(b, &gs);
         let dwell = self.dwell_with_x(b);
         if !dwell {
             self.check_whole_numbers(b);
@@ -336,7 +353,9 @@ impl Interp<'_> {
             match self.st.motion {
                 Some(m @ (0 | 10)) => self.linear(b, m),
                 Some(m @ (20 | 30)) => self.arc(b, m == 30),
-                Some(m) => self.cycle(b, m),
+                Some(m @ (730 | 740 | 760 | 810..=890)) => self.cycle(b, m),
+                // A tapping code that is not run (`tapping_not_run`): its axes are not known after.
+                Some(_) => self.unknown_axes(b),
                 None => self.issue(
                     b.line,
                     Severity::Error,

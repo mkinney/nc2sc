@@ -51,3 +51,12 @@ test("a cut tools list says how many more there are", () => {
   assert.equal(fact(details({ tools: [{ name: "T1" }], tools_count: 1 }), "Tools"), "T1");
   assert.equal(fact(details({ tools_count: 0 }), "Tools"), "none described");
 });
+
+test("every one of 101 assumed angles is shown, none cut", () => {
+  const all = listed(101, (k) => ({ tool: k + 1, kind: "drill", angle_deg: 118 }));
+  const d = details({ run: { removed_mm3: 0, moves_without_tool: 0, assumed_angles: all } });
+  const shown = fact(d, "Assumed point angles");
+  assert.match(shown, /^T1 drill 118°, T2 drill 118°, .*T100 drill 118°, T101 drill 118°$/);
+  assert.equal(shown.split(", ").length, 101);
+  assert.equal(fact(details(), "Assumed point angles"), "none");
+});

@@ -17,6 +17,54 @@ pub enum Shape {
     Chamfer(f64),
 }
 
+/// The point angles to use for a drill or a spot drill whose comments give a diameter and no
+/// angle (#54). `None` assumes nothing: the tool has no shape, an error. An angle in the comment
+/// or in the tool table always wins, and each tool cut with an assumed angle is a warning.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct AssumedAngles {
+    pub drill: Option<f64>,
+    pub spot: Option<f64>,
+}
+
+impl AssumedAngles {
+    /// Each angle that is given is above 0 and below 180 degrees. The engine checks this itself
+    /// ([`crate::run`]), so every caller gets the same refusal.
+    pub fn check(&self) -> Result<(), String> {
+        let each = [("drill angle", self.drill), ("spot drill angle", self.spot)];
+        for (what, a) in each {
+            if let Some(a) = a {
+                angle(what, a)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// An included angle (degrees) as an option gives it: above 0 and below 180.
+pub fn angle(what: &str, v: f64) -> Result<f64, String> {
+    if v.is_finite() && v > 0.0 && v < 180.0 {
+        Ok(v)
+    } else {
+        Err(format!(
+            "{what}: the angle must be above 0 and below 180 degrees"
+        ))
+    }
+}
+
+/// A drill is a spot drill when its comment has the word `spot` (in any case; words are split at
+/// each character that is not a letter or a digit), as in `1/4 spot drill` or `SPOT-DRILL`. Any
+/// other text, `drill` or `spotface` too, is a plain drill: when it is not clear, it is a drill.
+pub fn is_spot(text: &str) -> bool {
+    has_word(text, "spot")
+}
+
+/// `text` has `word` in any case, with words split at each character that is not a letter or a
+/// digit.
+fn has_word(text: &str, word: &str) -> bool {
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|w| w.eq_ignore_ascii_case(word))
+}
+
 /// One cutter, in millimetres.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tool {
@@ -25,6 +73,8 @@ pub struct Tool {
     pub diameter: f64,
     /// Where the numbers came from (the table, or the program comment and its line).
     pub origin: String,
+    /// The point angle was assumed (`"drill"` or `"spot drill"`), not given (#54).
+    pub assumed: Option<&'static str>,
 }
 
 impl Tool {
@@ -138,6 +188,7 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
             shape,
             diameter,
             origin: format!("tool table line {}", i + 1),
+            assumed: None,
         };
         check(&tool).map_err(at)?;
         out.insert(number, tool);
@@ -145,25 +196,100 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
     Ok(out)
 }
 
-/// Reads a tool from a CamCraft post comment such as `(T31 name - BULL-NOSE D0.25 R0.003)`, with
-/// the program unit `scale` (25.4 in G20). A drill or chamfer angle is taken only from an
-/// `<N>deg` in the name; without it the comment gives no tool.
-pub fn from_comment(text: &str, line: usize, scale: f64) -> Option<Tool> {
+/// What one tool comment says about its tool (#54), with its numbers as written (in mm). Two
+/// comments say the same tool when they agree ([`Said::agrees`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Said {
+    /// A tool read in full: its shape, its diameter (mm), and whether the comment says `spot`.
+    Tool { shape: Shape, d: f64, spot: bool },
+    /// A plain drill or spot drill with a diameter (mm) and no angle: the whole comment matches
+    /// the grammar of [`crate::plain_drill`]. Only such a tool may take an assumed angle.
+    NoAngle { d: f64, spot: bool },
+    /// Anything else: a kind that is not read (a tap), no diameter, an angle that is not read or
+    /// not valid, or a drill without an angle that is not a plain drill.
+    Unread,
+}
+
+/// `v` to the nearest 0.000001 (mm or degree): one canonical value for the comparison of
+/// comments, never for the tool itself.
+pub fn round(v: f64) -> f64 {
+    (v * 1e6).round() / 1e6
+}
+
+impl Said {
+    /// Whether two comments say the same tool: kind, diameter and angle equal when each number is
+    /// rounded once ([`round`]). The rounding is of copies made for this comparison only; the tool
+    /// keeps and is checked with the numbers as written. Equal rounded copies make this
+    /// transitive, so it does not depend on the order of the comments.
+    pub fn agrees(&self, other: &Said) -> bool {
+        self.rounded() == other.rounded()
+    }
+
+    fn rounded(&self) -> Said {
+        match *self {
+            Said::Tool { shape, d, spot } => {
+                let shape = match shape {
+                    Shape::Bull(r) => Shape::Bull(round(r)),
+                    Shape::Drill(a) => Shape::Drill(round(a)),
+                    Shape::Chamfer(a) => Shape::Chamfer(round(a)),
+                    s => s,
+                };
+                let d = round(d);
+                Said::Tool { shape, d, spot }
+            }
+            Said::NoAngle { d, spot } => Said::NoAngle { d: round(d), spot },
+            Said::Unread => Said::Unread,
+        }
+    }
+
+    /// The tool, with an assumed angle only for [`Said::NoAngle`]. An assumed angle that is not
+    /// above 0 and below 180 gives no tool.
+    pub fn tool(&self, number: u32, line: usize, assume: &AssumedAngles) -> Option<Tool> {
+        let (shape, diameter, assumed) = match *self {
+            Said::Tool { shape, d, .. } => (shape, d, None),
+            Said::NoAngle { d, spot: true } => (Shape::Drill(assume.spot?), d, Some("spot drill")),
+            Said::NoAngle { d, spot: false } => (Shape::Drill(assume.drill?), d, Some("drill")),
+            Said::Unread => return None,
+        };
+        let origin = format!("program comment line {line}");
+        let tool = Tool {
+            number,
+            shape,
+            diameter,
+            origin,
+            assumed,
+        };
+        check(&tool).ok().map(|()| tool)
+    }
+}
+
+/// Reads a CamCraft post comment such as `(T31 name - BULL-NOSE D0.25 R0.003)`, with the program
+/// unit `scale` (25.4 in G20): its tool number and what it says, or `None` when it is not a tool
+/// comment. A drill or chamfer angle is taken only from an `<N>deg` in the name.
+pub fn read_comment(text: &str, scale: f64) -> Option<(u32, Said)> {
     let inner = text.trim().strip_prefix('(')?.strip_suffix(')')?;
-    let number: u32 = inner
-        .strip_prefix('T')?
-        .split_whitespace()
-        .next()?
-        .parse()
-        .ok()?;
+    let number = inner.strip_prefix('T')?.split_whitespace().next()?;
+    let number: u32 = number.parse().ok()?;
     let (name, spec) = inner.rsplit_once(" - ")?;
+    let inch = scale > 1.0;
+    let plain = crate::plain_drill::read(number, name.trim(), spec.trim(), inch);
+    let said = match plain {
+        Some((d, spot)) => Some(Said::NoAngle { d: d * scale, spot }),
+        None => said(inner, name, spec, scale),
+    };
+    Some((number, said.unwrap_or(Said::Unread)))
+}
+
+/// A comment read in full, as before #54: a drill or chamfer needs its `<N>deg`.
+fn said(inner: &str, name: &str, spec: &str, scale: f64) -> Option<Said> {
     let words: Vec<&str> = spec.split_whitespace().collect();
     let value = |p: char| {
-        words
+        let v = words
             .iter()
-            .find_map(|w| w.strip_prefix(p)?.parse::<f64>().ok())
+            .find_map(|w| w.strip_prefix(p)?.parse::<f64>().ok());
+        v.map(|v| v * scale)
     };
-    let diameter = value('D')? * scale;
+    let d = value('D')?;
     let angle = name.split_whitespace().find_map(|w| {
         w.to_ascii_lowercase()
             .strip_suffix("deg")?
@@ -171,13 +297,14 @@ pub fn from_comment(text: &str, line: usize, scale: f64) -> Option<Tool> {
             .ok()
     });
     let kind = spec.to_ascii_uppercase();
+    let drill = kind.starts_with("DRILL") || kind.starts_with("SPOT");
     let shape = if kind.starts_with("BULL") {
-        Shape::Bull(value('R')? * scale)
+        Shape::Bull(value('R')?)
     } else if kind.starts_with("BALL") {
         Shape::Ball
     } else if kind.starts_with("FLAT") {
         Shape::Flat
-    } else if kind.starts_with("DRILL") || kind.starts_with("SPOT") {
+    } else if drill {
         Shape::Drill(angle?)
     } else if kind.starts_with("CHAMFER") {
         Shape::Chamfer(angle?)
@@ -185,76 +312,24 @@ pub fn from_comment(text: &str, line: usize, scale: f64) -> Option<Tool> {
         return None;
     };
     let tool = Tool {
-        number,
+        number: 0,
         shape,
-        diameter,
-        origin: format!("program comment line {line}"),
+        diameter: d,
+        origin: String::new(),
+        assumed: None,
     };
-    check(&tool).ok().map(|()| tool)
+    check(&tool).ok()?;
+    let spot = drill && is_spot(inner);
+    Some(Said::Tool { shape, d, spot })
+}
+
+/// Reads one tool comment on its own (see [`read_comment`]), with `assume` for a drill that
+/// gives no angle.
+pub fn from_comment(text: &str, line: usize, scale: f64, assume: &AssumedAngles) -> Option<Tool> {
+    let (number, said) = read_comment(text, scale)?;
+    said.tool(number, line, assume)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn table_reads_all_kinds() {
-        let t = parse_table(
-            "# test\nunits mm\n1 flat 6\n2 ball 6\nT3 bull 10 r=1\n4 drill 5 angle=118\nunits inch\n5 chamfer 0.25 angle=90\n",
-        )
-        .unwrap();
-        assert_eq!(t.len(), 5);
-        assert_eq!(t[&3].shape, Shape::Bull(1.0));
-        assert!((t[&5].diameter - 6.35).abs() < 1e-12);
-        assert!(parse_table("1 bull 6").is_err());
-        assert!(parse_table("1 drill 6").is_err());
-        assert!(parse_table("1 bull 6 r=4").is_err());
-    }
-
-    #[test]
-    fn profiles() {
-        let ball = Tool {
-            number: 1,
-            shape: Shape::Ball,
-            diameter: 10.0,
-            origin: String::new(),
-        };
-        assert_eq!(ball.profile(0.0), Some(0.0));
-        assert!((ball.profile(5.0).unwrap() - 5.0).abs() < 1e-12);
-        assert_eq!(ball.profile(5.1), None);
-        let v = Tool {
-            shape: Shape::Chamfer(90.0),
-            ..ball.clone()
-        };
-        assert!((v.profile(2.0).unwrap() - 2.0).abs() < 1e-9);
-        let bull = Tool {
-            shape: Shape::Bull(1.0),
-            ..ball
-        };
-        assert_eq!(bull.profile(3.9), Some(0.0));
-        assert!((bull.profile(5.0).unwrap() - 1.0).abs() < 1e-12);
-    }
-
-    #[test]
-    fn camcraft_comments() {
-        let t = from_comment(
-            "(T31 T31 LSC 1/4 3FL CR.003 - BULL-NOSE D0.25 R0.003)",
-            7,
-            25.4,
-        )
-        .unwrap();
-        assert_eq!(t.number, 31);
-        assert!((t.diameter - 6.35).abs() < 1e-9);
-        let f = from_comment("(T205 T205 1/8 3FL flat - FLAT END MILL D0.125)", 1, 1.0).unwrap();
-        assert_eq!(f.shape, Shape::Flat);
-        let c = from_comment(
-            "(T16 T16 3/16 90deg chamfer - CHAMFER MILL D0.1875)",
-            1,
-            1.0,
-        )
-        .unwrap();
-        assert_eq!(c.shape, Shape::Chamfer(90.0));
-        assert!(from_comment("(T7 T7 1/4in 118 drill - DRILL D0.25)", 1, 1.0).is_none());
-        assert!(from_comment("(OPERATION: 01 Face)", 1, 1.0).is_none());
-    }
-}
+#[path = "tools_tests.rs"]
+mod tests;

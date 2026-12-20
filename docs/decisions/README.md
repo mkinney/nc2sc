@@ -36,5 +36,6 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | #38 | A program has at most 4,000,000 moves; one more is an error | [38-move-cap.md](38-move-cap.md) |
 | #45 | Tormach: an arc's start and end radii may differ by 0.0002 in in an inch program, 0.002 mm in a metric one | [45-tormach-inch-arc.md](45-tormach-inch-arc.md) |
 | #51 | An arc whose radii differ by exactly the limit passes, except where long G91 chains far from zero carry more float rounding than the fixed allowance: the allowance is far below the limit, the limits unchanged | [51-arc-radius-rounding.md](51-arc-radius-rounding.md) |
+| #54 | Drill and spot drill angles assumed only when asked (the page asks for 118 and 90), only for a comment that matches the grammar of a plain drill in full, never for a tool that taps, and only when every comment of the tool agrees; one warning and a list that is never cut name every such tool | [54-drill-angles.md](54-drill-angles.md) |
 | none | The demos in `examples/`: what is published and where it comes from, no private test part | [demos-gallery.md](demos-gallery.md) |
 | none | Test part 4's program and model as a public demo, unchanged, with the owner's permission | [part4-demo.md](part4-demo.md) |
