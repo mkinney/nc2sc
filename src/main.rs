@@ -183,6 +183,28 @@ fn save(dir: &Path, file: String, bytes: &[u8]) -> Result<(), String> {
     std::fs::write(&p, bytes).map_err(|e| format!("{}: {e}", p.display()))
 }
 
+/// The run's verdict for the brief output: PASS only when the whole run passes, else what failed
+/// it (#43).
+fn verdict(r: &gcode_sim::Report) -> String {
+    if r.pass {
+        return "PASS".into();
+    }
+    let mut why = Vec::new();
+    match r.errors {
+        0 => {}
+        1 => why.push("1 error".to_string()),
+        n => why.push(format!("{n} errors")),
+    }
+    if r.deviation.as_ref().is_some_and(|d| !d.pass) {
+        why.push("out of tolerance".into());
+    }
+    if why.is_empty() {
+        "FAIL".into()
+    } else {
+        format!("FAIL ({})", why.join(", "))
+    }
+}
+
 fn go(a: &Args) -> Result<bool, String> {
     let text =
         std::fs::read_to_string(&a.program).map_err(|e| format!("{}: {e}", a.program.display()))?;
@@ -253,12 +275,17 @@ fn go(a: &Args) -> Result<bool, String> {
                 d.max_stock_left_uncut.amount_mm,
                 d.uncut_columns_over_tol,
                 d.uncut_columns_excluded,
-                if d.pass { "PASS" } else { "FAIL" }
+                if d.pass {
+                    "within tolerance"
+                } else {
+                    "out of tolerance"
+                }
             );
         }
         for i in r.issues.iter().take(20) {
             println!("  line {} {:?} {}: {}", i.line, i.severity, i.rule, i.text);
         }
+        println!("verdict: {}", verdict(r));
     } else {
         println!("{json}");
     }
