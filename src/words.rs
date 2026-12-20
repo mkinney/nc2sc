@@ -2,11 +2,21 @@
 //! X word of a dwell. Provenance: RS-274/NGC distance modes (NIST RS274NGC v3, public) and the
 //! ncfacts claims named below, in our own words.
 
-use nc_lint::token::Block;
+use nc_lint::token::{Block, tokenize};
 
+use crate::comments::quote;
 use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::Severity;
+
+/// The blocks of a program, one line at a time: the words of a whole program take many times the
+/// memory of its text (#39).
+pub(crate) fn blocks(text: &str) -> impl Iterator<Item = Block> {
+    text.lines().enumerate().flat_map(|(i, line)| {
+        let numbered = move |b| Block { line: i + 1, ..b };
+        tokenize(line).into_iter().map(numbered)
+    })
+}
 
 impl Interp<'_> {
     /// The end point of a move: the given words in the distance mode, the others unchanged.
@@ -69,7 +79,7 @@ impl Interp<'_> {
         if !bad.is_empty() {
             let text = format!(
                 "no decimal point in {}: {} may read it in the smallest unit (0.001 mm or 0.0001 inch), gcode-sim took whole units; write the decimal point",
-                bad.join(" "),
+                quote(&bad.join(" ")),
                 self.d.name
             );
             self.issue(b.line, Severity::Error, "no-decimal-point", text);

@@ -5,13 +5,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use nc_lint::token::{Block, Code, tokenize};
+use nc_lint::token::{Block, Code};
 
-use crate::comments::{Reading, Refused};
+use crate::comments::{Reading, Refused, quote};
 use crate::dialect::{self, Dialect};
 use crate::issue::{Issue, Severity, Units};
 use crate::tools::{AssumedAngles, Tool};
-use crate::words::{has_axis, has_centre};
+use crate::words::{blocks, has_axis, has_centre};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MoveKind {
@@ -106,9 +106,7 @@ pub(crate) struct Interp<'a> {
     pub full: bool,
 }
 
-/// Most moves of a program: they are all kept until the sweep, about 100 bytes each (#38). A bound
-/// of the simulation, not a limit of a control.
-pub const MAX_MOVES: usize = 4_000_000;
+pub use crate::limits::MAX_MOVES;
 
 /// Codes that change nothing that gcode-sim models (dwell, exact stop, path mode, tool length,
 /// feed mode, spindle speed mode, smoothing). Any other code that is not interpreted is an error:
@@ -125,7 +123,11 @@ pub fn interpret(text: &str, d: &Dialect, o: &Options) -> Program {
 }
 
 /// [`interpret`] with a lower cap on the moves, for a caller with less memory (the web page, #23).
+/// A program over the [`crate::limits`] is not read: one error and no moves (#39).
 pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -> Program {
+    if let Some(refused) = crate::limits::refuse_program(text) {
+        return refused;
+    }
     let mut it = Interp {
         d,
         o,
@@ -157,7 +159,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         "the tool is taken to be above the stock at the start and after G53, G28, G30 and a tool change"
             .into(),
     );
-    for b in tokenize(text) {
+    for b in blocks(text) {
         if !it.block(&b) || it.full {
             break;
         }
@@ -232,7 +234,7 @@ impl Interp<'_> {
                 "macro",
                 format!(
                     "macro statement not simulated, it may move the tool: `{}`",
-                    b.text
+                    quote(&b.text)
                 ),
             );
             return true;
@@ -245,7 +247,7 @@ impl Interp<'_> {
                 b.line,
                 Severity::Error,
                 "word-format",
-                format!("{what:?} in `{raw}`: not simulated"),
+                format!("{what:?} in `{}`: not simulated", quote(raw)),
             );
         }
         for w in &b.words {
@@ -256,7 +258,8 @@ impl Interp<'_> {
                     "axis-not-simulated",
                     format!(
                         "{} axis word `{}` is not simulated (3 axes only)",
-                        w.letter, w.raw
+                        w.letter,
+                        quote(&w.raw)
                     ),
                 );
             }

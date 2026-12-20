@@ -12,6 +12,7 @@ pub mod grid;
 pub mod guess;
 pub mod interp;
 pub mod issue;
+pub mod limits;
 mod main_tapping;
 pub mod mesh;
 pub mod model;
@@ -170,13 +171,15 @@ pub fn check_tool_keys(tools: &BTreeMap<u32, Tool>) -> Result<(), String> {
     }
 }
 
-/// Runs the program on the stock and, when a model is given, compares the result with it.
+/// Runs the program on the stock and, when a model is given, compares the result with it. A program
+/// over the limits of [`limits`] is refused.
 pub fn run(
     program: &str,
     name: &str,
     model: Option<&Model>,
     cfg: &Config,
 ) -> Result<Outcome, String> {
+    limits::check_program(program)?;
     cfg.assumed.check()?;
     check_tool_keys(&cfg.tools)?;
     let dialect = Dialect::by_name(&cfg.control)?;
