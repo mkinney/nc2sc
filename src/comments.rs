@@ -8,6 +8,7 @@ use nc_lint::token::Block;
 use crate::dialect;
 use crate::interp::{Interp, fmt_code};
 use crate::issue::{Severity, Units};
+use crate::tool_names::{named_tool, tapping_tools};
 use crate::tools;
 use crate::words::has_axis;
 
@@ -38,13 +39,22 @@ impl Interp<'_> {
 
     fn comment_tool(&mut self, line: usize, comment: &str, u: Units) {
         let text = comment.trim().to_string();
-        if let Some((n, said)) = tools::read_comment(comment, u.scale()) {
-            self.tool_comments
-                .entry(n)
-                .or_default()
-                .push((line, text, said));
+        let first = if let Some((n, said)) = tools::read_comment(comment, u.scale()) {
+            let seen = self.tool_comments.entry(n).or_default();
+            seen.push((line, text.clone(), said));
+            Some(n)
         } else if let Some(n) = named_tool(comment) {
-            self.named.entry(n).or_default().push((line, text));
+            self.named.entry(n).or_default().push((line, text.clone()));
+            Some(n)
+        } else {
+            None
+        };
+        // A comment that names a tool anywhere and says it taps or names a thread (#54).
+        for n in tapping_tools(comment)
+            .into_iter()
+            .filter(|&n| Some(n) != first)
+        {
+            self.named.entry(n).or_default().push((line, text.clone()));
         }
     }
 
@@ -81,7 +91,8 @@ impl Interp<'_> {
     /// number must say the same tool (the same kind, diameter and angle, see
     /// [`tools::Said::agrees`]). Then the tool is what they say, and an angle is assumed only when they
     /// all are the same plain drill ([`crate::plain_drill`]) and the tool does not tap. Any other
-    /// comment that names the tool ([`named_tool`]) cannot be read, so it disagrees with a plain
+    /// comment that begins with the tool's number ([`named_tool`]), or that names it anywhere and
+    /// taps or names a thread ([`tapping_tools`]), cannot be read, so it disagrees with a plain
     /// drill and nothing is assumed. Else the tool has no shape from its comments, and the run says
     /// why.
     pub(crate) fn settle_comment_tools(&mut self) {
@@ -125,22 +136,4 @@ impl Interp<'_> {
             self.out.comment_tools.insert(n, t);
         }
     }
-}
-
-/// The tool number that a comment begins with, in any case and with any spacing or sign around
-/// it: `( T8 ...)`, `(t08 ...)`, `(T 8 ...)`, `(TOOL 8 ...)`, `(T8: M6 tap)`. A number named later
-/// (`(OPERATION: 13 Spot T231 - DRILL - G54)`, a post's operation header) is not. Used only to
-/// refuse an assumed angle, so it may name more than a tool comment does.
-pub(crate) fn named_tool(comment: &str) -> Option<u32> {
-    let mut words = (comment.split(|c: char| !c.is_ascii_alphanumeric()))
-        .filter(|w| !w.is_empty())
-        .map(str::to_ascii_lowercase);
-    let first = words.next()?;
-    let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
-    let n = match first.strip_prefix('t') {
-        Some(d) if digits(d) => d.to_string(),
-        _ if first == "t" || first == "tool" => words.next().filter(|d| digits(d))?,
-        _ => return None,
-    };
-    n.parse().ok()
 }

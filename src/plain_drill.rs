@@ -49,9 +49,12 @@ pub fn read(number: u32, name: &str, kind: &str, inch: bool) -> Option<(f64, boo
 type Size = (f64, Option<bool>, Option<usize>);
 
 /// Whether a size of the name and D (its value and decimal places, in the program unit) are the
-/// same, to the digits that each is written with: each, converted to the other's unit and
-/// rounded to the other's places, gives the other (`0.201` and D0.201, `1/4` and D0.25, `13/64`
-/// and D0.2031, `6mm` and D0.2362 in G20). `6in` and D6 in G21 do not agree.
+/// same, to the digits that each is written with, by one rule: the size, converted to the program
+/// unit and rounded half away from zero to D's places ([`round_to`]), is D; and a decimal size is
+/// also D, converted and rounded to the size's places. So `0.201` and D0.201, `1/4` and D0.25,
+/// `13/64` and D0.2031 or D0.203, `6mm` and D0.2362 in G20 agree; `3/2` agrees with D2 and not
+/// D1; `6in` and D6 in G21 do not. A size cut off (not rounded) to D's places is not accepted: no
+/// tool of part 4 needs it.
 fn agrees((s, unit, s_digits): Size, (d, d_digits): (f64, usize), inch: bool) -> bool {
     let s_inch = unit.unwrap_or(inch);
     let factor = match (s_inch, inch) {
@@ -59,9 +62,15 @@ fn agrees((s, unit, s_digits): Size, (d, d_digits): (f64, usize), inch: bool) ->
         (false, true) => 1.0 / 25.4,
         _ => 1.0,
     };
-    let near =
-        |a: f64, b: f64, places: usize| (a - b).abs() <= 0.5 * 10f64.powi(-(places as i32)) + 1e-9;
-    near(s * factor, d, d_digits) && s_digits.is_none_or(|p| near(d / factor, s, p))
+    let same = |a: f64, b: f64, places: usize| round_to(a, places) == round_to(b, places);
+    same(s * factor, d, d_digits) && s_digits.is_none_or(|p| same(d / factor, s, p))
+}
+
+/// `v` (above 0) in units of its last place, rounded half away from zero: 1/8 in is 3.175 mm,
+/// 318 to 2 places. The 1e-6 of a last place takes away the error of the binary number, which
+/// would make 3.175 round to 317.
+fn round_to(v: f64, places: usize) -> f64 {
+    (v * 10f64.powi(places as i32) + 1e-6).round()
 }
 
 /// Digits with at most one point, and at least one digit: `6`, `0.201`, `.25`, `6.`.
@@ -126,6 +135,15 @@ mod tests {
             ("T1 6.4 drill", "DRILL D6", false, false),
             ("T1 6.0 drill", "DRILL D6", false, true),
             ("T1 118 drill", "DRILL D6", false, false),
+            ("T1 3/2 drill", "DRILL D2", false, true),
+            ("T1 3/2 drill", "DRILL D1", false, false),
+            ("T1 3/2 drill", "DRILL D1.5", false, true),
+            ("T1 1.5 drill", "DRILL D2", false, false),
+            ("T1 1/8in drill", "DRILL D3.18", false, true),
+            ("T1 1/8in drill", "DRILL D3.17", false, false),
+            ("T1 1/8in drill", "DRILL D3.175", false, true),
+            ("T1 13/64 drill", "DRILL D0.21", true, false),
+            ("T1 13/64 drill", "DRILL D0.20", true, true),
         ];
         for (name, kind, inch, plain) in cases {
             let n: u32 = name[1..].split(' ').next().unwrap().parse().unwrap();

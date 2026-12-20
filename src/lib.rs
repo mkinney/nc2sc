@@ -17,6 +17,7 @@ pub mod model;
 pub mod motion;
 pub mod plain_drill;
 pub mod sim;
+pub mod tool_names;
 pub mod tools;
 pub mod words;
 pub mod write;

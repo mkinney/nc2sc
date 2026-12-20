@@ -41,14 +41,15 @@ pub struct AssumedAngle {
     pub angle_deg: f64,
 }
 
-/// Every tool of the program's comments that takes an assumed angle and that the table does not
-/// name, used or not.
+/// Every tool with an assumed angle, used or not: each tool of the table (`Config::tools`) and each
+/// tool of the program's comments that the table does not name. The fact is the tool's own
+/// ([`Tool::assumed`]), so a tool made with an assumed angle (`tools::from_comment`) and given in
+/// the table is reported too.
 pub fn assumed_angles(prog: &Program, table: &BTreeMap<u32, Tool>) -> Vec<AssumedAngle> {
-    let not_in_table = prog
-        .comment_tools
-        .values()
-        .filter(|t| !table.contains_key(&t.number));
-    let assumed = not_in_table.filter_map(|t| match (t.assumed, t.shape) {
+    let from_comments = (prog.comment_tools.values()).filter(|t| !table.contains_key(&t.number));
+    let mut all: Vec<&Tool> = table.values().chain(from_comments).collect();
+    all.sort_by_key(|t| t.number);
+    let assumed = all.into_iter().filter_map(|t| match (t.assumed, t.shape) {
         (Some(kind), Shape::Drill(angle_deg)) => Some(AssumedAngle {
             tool: t.number,
             kind,
