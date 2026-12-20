@@ -37,6 +37,7 @@ h1 small { display: block; color: var(--soft); font-size: 1.1rem; font-weight: 4
 a { color: var(--accent); }
 code { font-family: ui-monospace, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
 .privacy { border-left: 4px solid var(--good); padding: 0.25rem 0.75rem; }
+.caution { margin-top: 2rem; border-left: 4px solid var(--look); padding: 0.25rem 0.75rem; }
 .help { margin: 0.25rem 0 0.75rem; font-size: 0.9rem; color: var(--soft); }
 label { font-weight: 600; }
 input, select, textarea, button { font: inherit; }
