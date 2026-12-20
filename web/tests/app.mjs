@@ -61,9 +61,25 @@ URL.revokeObjectURL = () => {};
 const later = globalThis.setTimeout;
 globalThis.setTimeout = (f, ms) => later(f, ms).unref();
 
-// The module: an empty one, so that the page's compile step works.
+// The module: an empty one, so that the page's compile step works. A program (the demo) comes
+// only when the test lets it, and an aborted fetch fails, as in a browser.
 const EMPTY_WASM = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
-globalThis.fetch = async () => new Response(EMPTY_WASM, { headers: { "content-type": "application/wasm" } });
+const fetches = [];
+globalThis.fetch = async (url, init = {}) => {
+  if (!String(url).endsWith(".nc")) {
+    return new Response(EMPTY_WASM, { headers: { "content-type": "application/wasm" } });
+  }
+  return new Promise((ok, fail) => {
+    init.signal?.addEventListener("abort", () => fail(init.signal.reason));
+    fetches.push(() => ok(new Response(`(${url})\n`)));
+  });
+};
+// The demo's download arrives (if it was not aborted).
+const fetched = async () => {
+  await settle();
+  while (fetches.length) fetches.shift()();
+  await settle();
+};
 
 // The worker. It answers in order, as the real one does. A conversion waits for release(); its
 // result, and the bytes saved from it, carry the name of the program that it converted.
@@ -198,4 +214,83 @@ test("an old run is dropped when the next program converts", async () => {
   await release();
   assert.match(status(), /^Converted e\.nc/);
   assert.deepEqual(await saved(), [["e.stl", "e.nc"]]);
+});
+
+// Each job (a file's read, the demo's download, a conversion) that something else replaced or
+// cancelled must change nothing when its answer comes late: not the program, the settings, the
+// result or the status.
+test("a cancelled demo does not replace the program that was loaded after it", async () => {
+  $("control").value = "haas";
+  $("stock").value = "1,2,3";
+  $("demo").fire("click");
+  await settle();
+  assert.match(status(), /^Loading the demo/);
+  $("cancel").fire("click");
+  assert.equal(status(), "Cancelled.");
+  assert.equal($("demo").disabled, false, "the page is not left busy");
+  await load("own.nc");
+  await release();
+  assert.match(status(), /^Converted own\.nc/);
+  await fetched(); // the demo's download, late
+  assert.equal($("control").value, "haas");
+  assert.equal($("stock").value, "1,2,3");
+  assert.equal($("file-name").textContent, "own.nc");
+  assert.match(status(), /^Converted own\.nc/);
+  assert.equal(held.length, 0, "the demo is not converted");
+  assert.deepEqual(await saved(), [["own.stl", "own.nc"]]);
+});
+
+test("a setting changed while the demo loads stops the demo", async () => {
+  $("demo").fire("click");
+  await settle();
+  $("stock").value = "4,5,6";
+  $("stock").fire("input");
+  assert.match(status(), /A setting changed\. Press Convert to convert own\.nc/);
+  await fetched();
+  assert.equal($("stock").value, "4,5,6");
+  assert.equal($("file-name").textContent, "own.nc");
+  assert.equal(held.length, 0);
+});
+
+test("a file that is read slowly does not replace the file chosen after it", async () => {
+  $("control").value = "haas";
+  let read;
+  const slow = {
+    name: "slow.nc",
+    size: 10,
+    arrayBuffer: () => new Promise((ok) => (read = () => ok(new TextEncoder().encode("(slow)\n").buffer))),
+  };
+  $("file").files = [slow];
+  $("file").fire("change");
+  await settle();
+  await load("quick.nc");
+  await release();
+  read(); // slow.nc's bytes, late
+  await settle();
+  assert.equal($("file-name").textContent, "quick.nc");
+  assert.match(status(), /^Converted quick\.nc/);
+  assert.equal(held.length, 0, "slow.nc is not converted");
+  assert.deepEqual(await saved(), [["quick.stl", "quick.nc"]]);
+});
+
+test("a conversion that is cancelled leaves the page ready", async () => {
+  $("convert").fire("click");
+  await settle();
+  assert.match(status(), /^Converting quick\.nc/);
+  $("cancel").fire("click");
+  assert.equal(status(), "Cancelled.");
+  await late();
+  assert.equal(status(), "Cancelled.");
+  assert.equal($("result").hidden, true);
+  assert.equal($("convert").disabled, false);
+});
+
+test("the demo loads, sets its settings and converts", async () => {
+  $("demo").fire("click");
+  await fetched();
+  assert.equal($("control").value, "tormach");
+  assert.equal($("file-name").textContent, "part4-cut.nc");
+  await release();
+  assert.match(status(), /^Converted part4-cut\.nc/);
+  assert.deepEqual(await saved(), [["part4-cut.stl", "part4-cut.nc"]]);
 });

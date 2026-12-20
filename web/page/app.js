@@ -22,8 +22,11 @@ const DEMO = { file: "part4-cut.nc", control: "tormach", stock: "-50.8,-31.75,-1
 
 let maxBytes = 16 * 1024 * 1024; // the converter's own limit replaces it
 let program = null; // {name, bytes}
-let run = 0; // the number of the last run; an older run's answer is dropped
-let running = false; // a run is in the worker
+// The job in progress (reading a file, loading the demo or converting), as its AbortController.
+// This is the page's one guard against stale answers: whatever makes a job stale (another job,
+// another program, a setting, Cancel) aborts it, and each job checks its signal after each await,
+// so that an old answer never changes the program, the settings, the result or the status.
+let job = null;
 let shown = null; // the name of the program whose result is on the page, and is saved
 let view = null;
 
@@ -38,18 +41,36 @@ function busy(on) {
   $("demo").disabled = on;
 }
 
-// The program or a setting changed: the result on the page, and a run that is not done, are of
+// Starts a job: the one before it is aborted. Returns the new job's signal.
+function begin() {
+  stop("Cancelled: another job started.");
+  job = new AbortController();
+  busy(true);
+  return job.signal;
+}
+
+// Aborts the job in progress, if any; its awaits then find their signal aborted.
+function stop(why) {
+  if (!job) return;
+  job.abort(new Error(why));
+  job = null;
+  busy(false);
+}
+
+// The job of this signal is done, unless it was aborted (then another job may be in progress).
+function finish(signal) {
+  if (signal.aborted) return;
+  job = null;
+  busy(false);
+}
+
+// The program or a setting changed: the result on the page, and a job that is not done, are of
 // the old ones. Both go, so that no result is ever shown or saved under another program's name.
 function forget() {
-  run += 1;
+  stop("Cancelled: the program or a setting changed.");
   shown = null;
   $("result").hidden = true;
   view?.clear();
-  if (running) {
-    running = false;
-    converter.stop("Cancelled: the program or a setting changed.");
-    busy(false);
-  }
 }
 
 function options() {
@@ -68,15 +89,16 @@ async function convert() {
     $("control").focus();
     return;
   }
-  const mine = run;
-  running = true;
-  busy(true);
-  status(`Converting ${program.name}...`);
+  const { name, bytes } = program;
+  const signal = begin();
+  // Aborting the job stops the worker, and with it the conversion.
+  const halt = () => converter.stop(signal.reason.message);
+  signal.addEventListener("abort", halt);
+  status(`Converting ${name}...`);
   const started = performance.now();
   try {
-    const { name, bytes } = program;
-    const done = await converter.ask({ what: "convert", name, options: options(), program: bytes });
-    if (mine !== run) return;
+    const done = await converter.ask({ what: "convert", name, options: options(), program: bytes }, [], signal);
+    if (signal.aborted) return;
     if (!done.ok) {
       status(`Not converted: ${done.error}`, true);
       return;
@@ -84,12 +106,10 @@ async function convert() {
     show(done, name);
     status(`Converted ${name} in ${((performance.now() - started) / 1000).toFixed(1)} s, in this browser.`);
   } catch (e) {
-    if (mine === run) status(e.message, true);
+    if (!signal.aborted) status(e.message, true);
   } finally {
-    if (mine === run) {
-      running = false;
-      busy(false);
-    }
+    signal.removeEventListener("abort", halt);
+    finish(signal);
   }
 }
 
@@ -106,19 +126,31 @@ async function open(file) {
     status(`${file.name} is larger than ${maxBytes >> 20} MB, the most that this page reads.`, true);
     return;
   }
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const signal = begin();
+  status(`Reading ${file.name}...`);
+  let bytes;
+  try {
+    bytes = new Uint8Array(await file.arrayBuffer());
+  } catch (e) {
+    if (!signal.aborted) status(`${file.name} was not read: ${e.message}`, true);
+    finish(signal);
+    return;
+  }
+  if (signal.aborted) return; // another file, the demo, a setting or Cancel came first
+  finish(signal);
   program = { name: file.name, bytes };
   $("file-name").textContent = file.name;
   await convert();
 }
 
 async function demo() {
-  busy(true);
+  const signal = begin();
   status("Loading the demo program...");
   try {
-    const response = await fetch(DEMO.file);
+    const response = await fetch(DEMO.file, { signal });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const bytes = new Uint8Array(await response.arrayBuffer());
+    if (signal.aborted) return; // another file, a setting or Cancel came first
     $("control").value = DEMO.control;
     $("stock").value = DEMO.stock;
     $("units").value = "program";
@@ -127,15 +159,16 @@ async function demo() {
     program = { name: DEMO.file, bytes };
     $("file-name").textContent = DEMO.file;
   } catch (e) {
-    status(`The demo program did not load: ${e.message}`, true);
-    busy(false);
+    if (!signal.aborted) status(`The demo program did not load: ${e.message}`, true);
+    finish(signal);
     return;
   }
+  finish(signal);
   await convert();
 }
 
 // The worker answers in order, so the bytes are those of the result on the page when it was
-// clicked, and so is the name.
+// clicked, and so is the name. A late answer is still a true one, so a save is not a job.
 async function save(kind, extension, type) {
   if (!shown) return;
   const name = `${shown.replace(/\.[^.]*$/, "") || "program"}${extension}`;
@@ -154,9 +187,13 @@ async function save(kind, extension, type) {
 }
 
 function changed() {
-  if (!program || (shown === null && !running)) return;
+  if (!job && shown === null) return;
   forget();
-  status(`A setting changed. Press Convert to convert ${program.name} with it.`);
+  status(
+    program
+      ? `A setting changed. Press Convert to convert ${program.name} with it.`
+      : "A setting changed. Drop a program, or try the demo.",
+  );
 }
 
 function listen() {
@@ -183,7 +220,10 @@ function listen() {
   }
   $("convert").addEventListener("click", convert);
   $("demo").addEventListener("click", demo);
-  $("cancel").addEventListener("click", () => converter.stop());
+  $("cancel").addEventListener("click", () => {
+    stop("Cancelled.");
+    status("Cancelled.");
+  });
   $("save-stl").addEventListener("click", () => save(STL, ".stl", "model/stl"));
   $("save-design").addEventListener("click", () => save(DESIGN, ".solidcraft", "application/json"));
   for (const what of ["part", "feed", "rapid"]) {
@@ -218,8 +258,11 @@ async function start() {
     }
     $("limits").replaceChildren(...about.limits.map((l) => element("li", "", l)));
     $("version").textContent = `nc2sc ${about.version}, commit ${about.commit}`;
-    status("Ready. Drop a program, or try the demo.");
-    busy(false);
+    // A program dropped while the converter loaded has its own status and job by now.
+    if (!program && !job) {
+      status("Ready. Drop a program, or try the demo.");
+      busy(false);
+    }
   } catch (e) {
     status(`The converter did not load: ${e.message}`, true);
   }

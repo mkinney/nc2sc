@@ -23,9 +23,11 @@ export class Converter {
     this.#module.catch(() => {}); // reported by the first ask()
   }
 
-  // Asks the worker; rejects when the module breaks or stop() is called.
-  async ask(message, transfer = []) {
+  // Asks the worker; rejects when the module breaks, stop() is called, or the signal is aborted
+  // while the module loads (stop() cannot reach an ask that is not sent yet).
+  async ask(message, transfer = [], signal = undefined) {
     const module = await this.#module;
+    signal?.throwIfAborted();
     let first = {};
     if (!this.#worker) {
       const worker = new Worker("worker.js", { type: "module" });
