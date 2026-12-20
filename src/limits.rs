@@ -67,7 +67,9 @@ pub fn read(path: &Path, what: &str, max: usize) -> Result<Vec<u8>, String> {
     let at = |e: String| format!("{}: {e}", path.display());
     let file = std::fs::File::open(path).map_err(|e| at(e.to_string()))?;
     let mut bytes = Vec::new();
-    file.take(max as u64 + 1)
+    // One byte over `max` tells a larger file; at `usize::MAX` the count stays at `u64::MAX`.
+    let cap = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
+    file.take(cap)
         .read_to_end(&mut bytes)
         .map_err(|e| at(e.to_string()))?;
     check_size(what, bytes.len(), max).map_err(at)?;
@@ -97,5 +99,13 @@ mod tests {
         assert_eq!(check_size("the file", 3 << 20, 3 << 20), Ok(()));
         let e = check_size("the file", (3 << 20) + 1, 3 << 20).unwrap_err();
         assert!(e.contains("the file is larger than 3 MiB"), "{e}");
+    }
+
+    #[test]
+    fn read_with_no_limit_reads_the_whole_file() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let all = std::fs::read(&path).unwrap();
+        assert!(!all.is_empty());
+        assert_eq!(read(&path, "file", usize::MAX).unwrap(), all);
     }
 }
