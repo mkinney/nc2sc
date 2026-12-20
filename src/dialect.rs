@@ -48,14 +48,28 @@ pub struct RadiusRule {
     pub inch_mm: Option<f64>,
 }
 
+/// The float rounding allowance of the arc radius check, as a part of the limit (#51).
+const ALLOW_PER_LIMIT: f64 = 1e-6;
+
 impl RadiusRule {
-    /// The difference of the two radii (mm) is an error on the control; `inch` is G20.
+    /// The difference of the two radii (mm) is an error on the control; `inch` is G20. The arc's
+    /// start, end and centre must be within [`crate::motion::MAX_COORD_MM`] (the caller checks).
     pub fn refuses(&self, r_start: f64, r_end: f64, inch: bool) -> bool {
-        let diff = (r_start - r_end).abs();
         let (max, abs) = match self.inch_mm {
             Some(l) if inch => (l, l),
             _ => (self.max_mm, self.abs_mm),
         };
+        // The rule is "more than" the limit, so a difference of exactly the limit passes. The
+        // program's decimals are not exact in binary, so `diff` carries float error (#51). The
+        // allowance is fixed, a millionth of the smallest limit (2e-9 mm on Tormach, metric):
+        // no coordinate or centre makes it grow. The positions checked here also carry the
+        // rounding of earlier G91 moves, which nothing takes off, so the total slack is the
+        // allowance plus that carried rounding: an arc over the limit by that much can pass.
+        // Measured near the 1e6 mm cap: 1.6e-9 mm after the 32 moves of the #52 review, 3.7e-9 mm
+        // after 1,000 random moves; under 6e-10 mm per move and axis. That stays several
+        // orders of magnitude under a 0.001 mm programming step. Sizes and sources:
+        // docs/decisions/51-arc-radius-rounding.md.
+        let diff = (r_start - r_end).abs() - abs * ALLOW_PER_LIMIT;
         diff > max || (diff > abs && diff > self.rel * r_start.max(r_end))
     }
 }
@@ -241,6 +255,28 @@ mod tests {
             assert!(!r.refuses(10.0, 10.009, inch)); // 0.009 < 0.1 % of 10 mm
             assert!(r.refuses(10.0, 10.02, inch));
             assert!(r.refuses(1000.0, 1000.6, inch));
+        }
+    }
+
+    #[test]
+    fn rounding_allowance_is_fixed_and_tiny_against_the_limit() {
+        // Tormach: 0.002 mm metric, 0.0002 in (0.00508 mm) inch.
+        let r = RadiusRule {
+            max_mm: 0.002,
+            abs_mm: 0.002,
+            rel: 0.0,
+            inch_mm: Some(0.00508),
+        };
+        // The allowance is 2e-9 mm metric, 5.08e-9 mm inch, at any radius: within it passes,
+        // twice it is refused, small arc or one at the coordinate cap.
+        for r0 in [0.1, 10.0, 999_999.0] {
+            assert!(!r.refuses(r0, r0 + 0.002 + 1e-9, false), "{r0}");
+            assert!(r.refuses(r0, r0 + 0.002 + 4e-9, false), "{r0}");
+            assert!(!r.refuses(r0, r0 + 0.00508 + 2e-9, true), "{r0}");
+            assert!(r.refuses(r0, r0 + 0.00508 + 1e-8, true), "{r0}");
+            // Clearly over (0.003 mm, 0.0003 in) is refused.
+            assert!(r.refuses(r0, r0 + 0.003, false));
+            assert!(r.refuses(r0, r0 + 0.0003 * 25.4, true));
         }
     }
 }

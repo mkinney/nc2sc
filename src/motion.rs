@@ -214,6 +214,13 @@ impl Interp<'_> {
         if r0 < 1e-9 {
             return Err("arc of zero radius".into());
         }
+        // The radius check's rounding allowance holds only within the coordinate cap (#51), and
+        // a centre past it is a mistake (#35): refused, not passed.
+        if !c.into_iter().chain(e).all(in_range) {
+            return Err(format!(
+                "the arc's centre or end is more than {MAX_COORD_MM} mm from zero: not simulated"
+            ));
+        }
         if let Some(rule) = self.d.arc_radius_rule
             && rule.refuses(r0, r1, scale > 1.0)
         {

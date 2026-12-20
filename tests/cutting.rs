@@ -102,6 +102,94 @@ fn tormach_arc_radius_limit_is_in_the_program_unit() {
 }
 
 #[test]
+fn tormach_arc_exactly_at_the_limit_is_not_refused() {
+    // The radii differ by exactly the limit: "more than" it is the error, not equal (#51).
+    // The decimals are written out, so the only float error is the program's own.
+    let refused = |unit: &str, r: &str, end: &str| {
+        let p = format!(
+            "{unit} G90 G17 G91.1\nT1 M6\nM3\nG0 X{r} Y0 Z5\nG3 X0 Y{end} I-{r} J0 F100\nG0 Z5\n"
+        );
+        rules(&run("tormach", &p, None)).contains(&("arc-radius", 5))
+    };
+    // At the limit: 0.0002 in, 0.002 mm, at small and large radii and both ways.
+    for (r, end) in [
+        ("0.3", "0.3002"),
+        ("1.2345", "1.2347"),
+        ("39.3701", "39.3699"),
+    ] {
+        assert!(!refused("G20", r, end), "G20 {r} -> {end}");
+    }
+    for (r, end) in [
+        ("7.62", "7.622"),
+        ("25.4", "25.398"),
+        ("999.999", "1000.001"),
+    ] {
+        assert!(!refused("G21", r, end), "G21 {r} -> {end}");
+    }
+    // Clearly over the limit: 0.0003 in, 0.003 mm. Still refused.
+    for (r, end) in [
+        ("0.3", "0.3003"),
+        ("1.2345", "1.2348"),
+        ("39.3701", "39.3698"),
+    ] {
+        assert!(refused("G20", r, end), "G20 {r} -> {end}");
+    }
+    for (r, end) in [
+        ("7.62", "7.623"),
+        ("25.4", "25.397"),
+        ("999.999", "1000.002"),
+    ] {
+        assert!(refused("G21", r, end), "G21 {r} -> {end}");
+    }
+}
+
+#[test]
+fn tormach_arc_with_a_far_centre_is_refused_not_passed() {
+    // An arc 0.003 mm over the limit, its centre 1e12 mm away: refused (#52 review). With its
+    // centre inside the 1e6 mm cap, the same arc is refused by the radius check.
+    let issues = |i: &str| {
+        let p = format!(
+            "G21 G90 G17 G91.1\nT1 M6\nM3\nG0 X0 Y0 Z5\nG3 X0.003 Y10 I{i} J0 F100\nG0 Z5\n"
+        );
+        let o = run("tormach", &p, None);
+        (o.report.errors, rules(&o))
+    };
+    let (errors, found) = issues("-1000000000000");
+    assert!(errors > 0 && found.contains(&("arc", 5)), "{found:?}");
+    let (errors, found) = issues("-999000");
+    assert!(
+        errors > 0 && found.contains(&("arc-radius", 5)),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn tormach_arc_at_the_limit_after_incremental_moves_is_not_refused() {
+    // The start comes from G91 moves, whose sums are not exact in binary (#52 review): the radii
+    // differ by exactly 0.002 mm and the arc passes, as it does from an absolute start.
+    // The whole program must be clean, not only free of `arc-radius`: an error elsewhere (a
+    // move past the coordinate cap, say) would hide whether the arc was checked at all.
+    let clean = |moves: &str| {
+        let p =
+            format!("G21 G90 G17\nT1 M6\nM3\n{moves}G90 G90.1 G3 X0 Y0.102 I0 J0 F100\nG0 Z5\n");
+        let o = run("tormach", &p, None);
+        assert_eq!(o.report.errors, 0, "{moves}{:?}", rules(&o));
+    };
+    clean("G0 X0.1 Y0 Z5\n");
+    clean("G0 X100.1 Y0 Z5\nG91 G0 X-100\n");
+    clean("G0 X900000.1 Y0 Z5\nG91 G0 X-900000\n");
+    // Twelve steps out to X900000.0988, inside the 1e6 mm cap, and back. The sums end 8.1e-11 mm
+    // under X0.1, so the radii differ by 8.1e-11 mm more than the limit in f64.
+    let mut chain = String::from("G0 X0.1 Y0 Z5\nG91\n");
+    chain.push_str(&"G0 X74999.9999\n".repeat(12));
+    chain.push_str(&"G0 X-74999.9999\n".repeat(12));
+    clean(&chain);
+    // 0.003 mm over is still refused after the same moves.
+    let p = "G21 G90 G17\nT1 M6\nM3\nG0 X100.1 Y0 Z5\nG91 G0 X-100\nG90 G90.1 G3 X0 Y0.103 I0 J0 F100\n";
+    assert!(rules(&run("tormach", p, None)).contains(&("arc-radius", 6)));
+}
+
+#[test]
 fn tool_shapes_cut_their_profile() {
     // One plunge each at X0 Y0 to Z-4, then read the profile 2 mm off the axis.
     let one = |t: u32| format!("G21 G90 G17\nT{t} M6\nM3\nG0 X0 Y0 Z5\nG1 Z-4 F100\nG0 Z5\n");
