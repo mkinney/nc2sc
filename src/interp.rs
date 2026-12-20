@@ -9,7 +9,7 @@ use nc_lint::token::{Block, Code, tokenize};
 
 use crate::dialect::Dialect;
 use crate::issue::{Issue, Severity, Units};
-use crate::tools::Tool;
+use crate::tools::{AssumedAngles, Tool};
 use crate::words::{has_axis, has_centre};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +42,8 @@ pub struct Options {
     pub chord_mm: f64,
     /// The codes that the control's facts name; a code outside it is reported.
     pub known_codes: Option<BTreeSet<Code>>,
+    /// The point angles of drills and spot drills whose comments give none (#54).
+    pub assumed: AssumedAngles,
 }
 
 /// The program, interpreted.

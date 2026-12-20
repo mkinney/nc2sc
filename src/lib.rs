@@ -16,6 +16,8 @@ pub mod mesh;
 pub mod model;
 pub mod motion;
 pub mod sim;
+pub mod taps;
+pub mod threads;
 pub mod tools;
 pub mod words;
 pub mod write;
@@ -33,7 +35,7 @@ use crate::interp::Options;
 use crate::issue::{Issue, Severity, Units};
 use crate::model::Model;
 use crate::sim::RunSummary;
-use crate::tools::Tool;
+use crate::tools::{AssumedAngles, Tool};
 
 /// How the stock is given.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,6 +61,9 @@ pub struct Config {
     pub chord: f64,
     /// Regions whose uncut stock another setup removes.
     pub other_setup: Vec<Region>,
+    /// Point angles for drills and spot drills that the program names without one (#54). The
+    /// command line assumes none unless it is asked to.
+    pub assumed: AssumedAngles,
 }
 
 /// What the run gives back.
@@ -167,6 +172,7 @@ pub fn run(
         default_units: cfg.units,
         chord_mm: cfg.chord,
         known_codes,
+        assumed: cfg.assumed,
     };
     let prog = interp::interpret(program, &dialect, &opts);
     let stock = match &cfg.stock {

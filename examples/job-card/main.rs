@@ -15,6 +15,7 @@ use gcode_sim::dexel::{Dexel, Stock};
 use gcode_sim::dialect::Dialect;
 use gcode_sim::interp::{Options, interpret};
 use gcode_sim::issue::{Issue, Severity, Units};
+use gcode_sim::tools::AssumedAngles;
 use gcode_sim::{Config, StockSpec, mesh, model, tools, write};
 
 use crate::card::Card;
@@ -23,10 +24,13 @@ const USAGE: &str = "usage:
   job-card <program.nc> --control <name> [--stock <spec>] [--tools <table>] [--units mm|inch]
            [--also <control>]... [--model <part.stl>] [--tol <mm>] [--res <mm>]
            [--facts <dir>] [--title <text>] [--out <dir>]
+           [--drill-angle <deg>] [--spot-angle <deg>]
   job-card --jobs <list> [--facts <dir>] [--out <dir>]
 
 --stock: X,Y,Z in mm (centred on X0 Y0, top at Z0) or xmin,ymin,zmin,xmax,ymax,zmax.
 Without it the stock is guessed from the tool paths, and the page says so.
+--drill-angle, --spot-angle: the point angle to assume for a drill or a spot drill whose comment
+gives none (off unless given; each such tool is then a warning).
 --also: the findings that another control gives and --control does not.
 --jobs: a text file with one program and its options on each line, paths from the file's folder.
 Writes <name>.png, <name>.md and <name>.part.stl (and <name>.deviation.png with --model);
@@ -44,6 +48,7 @@ struct Job {
     tol: Option<f64>,
     res: Option<f64>,
     title: Option<String>,
+    assumed: AssumedAngles,
 }
 
 #[derive(Default)]
@@ -91,6 +96,8 @@ fn parse(args: &[String], base: &Path) -> Result<Args, String> {
             "--tol" => a.job.tol = Some(number(val()?)?),
             "--res" => a.job.res = Some(number(val()?)?),
             "--title" => a.job.title = Some(val()?.clone()),
+            "--drill-angle" => a.job.assumed.drill = Some(tools::angle(arg, number(val()?)?)?),
+            "--spot-angle" => a.job.assumed.spot = Some(tools::angle(arg, number(val()?)?)?),
             "--units" => {
                 a.job.units = Some(match val()?.as_str() {
                     "mm" => Units::Mm,
@@ -137,6 +144,7 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
         default_units: job.units,
         chord_mm: 0.002,
         known_codes: None,
+        assumed: job.assumed,
     };
     let prog = interpret(&text, &Dialect::by_name(&job.control)?, &opts);
     let tools = passes::tools(&prog, &table);
@@ -162,6 +170,7 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
         tolerance: job.tol.unwrap_or(0.05),
         chord: 0.002,
         other_setup: Vec::new(),
+        assumed: job.assumed,
     };
     let run = gcode_sim::run(&text, &name, model.as_ref(), &cfg)?;
     let mut again = Dexel::new(&stock, cfg.resolution)?;

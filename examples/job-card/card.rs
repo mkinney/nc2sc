@@ -52,8 +52,12 @@ fn shape(u: Option<Units>, t: &Tool) -> String {
         Shape::Flat => format!("flat end mill, {d}"),
         Shape::Ball => format!("ball end mill, {d}"),
         Shape::Bull(r) => format!("bull-nose end mill, {d}, corner {}", len(u, r)),
+        Shape::Drill(a) if t.assumed.is_some() => {
+            format!("drill, {d}, {a:.0} degree point (assumed)")
+        }
         Shape::Drill(a) => format!("drill, {d}, {a:.0} degree point"),
         Shape::Chamfer(a) => format!("chamfer mill, {d}, {a:.0} degrees"),
+        Shape::Tap(x) => format!("tap, {d}, tap drill {}", len(u, x)),
     }
 }
 

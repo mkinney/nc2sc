@@ -52,6 +52,7 @@ fn demo(program: &str, table: Option<&str>, control: &str, stock: [f64; 6]) -> D
             tolerance: 0.1,
             chord: 0.002,
             other_setup: Vec::new(),
+            assumed: Default::default(),
         },
     }
 }
@@ -76,6 +77,7 @@ impl Demo {
             default_units: self.cfg.units,
             chord_mm: 0.002,
             known_codes: None,
+            assumed: Default::default(),
         };
         let d = Dialect::by_name(&self.cfg.control).unwrap();
         let prog = interpret(&self.program, &d, &o);
@@ -130,6 +132,7 @@ fn the_stock_guess_holds_the_part() {
         default_units: None,
         chord_mm: 0.002,
         known_codes: None,
+        assumed: Default::default(),
     };
     let p = text("examples/lost-model/bracket.nc");
     let prog = interpret(&p, &Dialect::by_name("fanuc").unwrap(), &o);

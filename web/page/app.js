@@ -17,8 +17,9 @@ const NAMES = {
   centroid: "Centroid CNC12",
 };
 // Test part 4 as its README runs it (examples/part4/README.md): 4 x 2.5 x 0.75 in of stock, with
-// G54 at the centre of its top.
-const DEMO = { file: "part4-cut.nc", control: "tormach", stock: "-50.8,-31.75,-19.05,50.8,31.75,0" };
+// G54 at the centre of its top, and the usual drill angles (#54).
+const DEMO = { file: "part4-cut.nc", control: "tormach", stock: "-50.8,-31.75,-19.05,50.8,31.75,0", drill: "118", spot: "90" };
+const ANGLES = { drill_angle: ["drill-angle", "Drill point angle"], spot_angle: ["spot-angle", "Spot drill angle"] };
 
 let maxBytes = 16 * 1024 * 1024; // the converter's own limit replaces it
 let program = null; // {name, bytes}
@@ -73,10 +74,21 @@ function forget() {
   view?.clear();
 }
 
+// An angle field, checked as the converter checks it: empty assumes nothing (null), else a number
+// above 0 and below 180. Throws with what is wrong.
+export function angle(text, name) {
+  const t = text.trim();
+  if (!t) return null;
+  const v = Number(t);
+  if (!Number.isFinite(v) || v <= 0 || v >= 180) throw new Error(`${name}: give a number above 0 and below 180 degrees, or leave it empty.`);
+  return v;
+}
+
 function options() {
   const o = { control: $("control").value, units: $("units").value, stock: $("stock").value };
   o.tools = $("tools").value;
   o.cell_mm = Number($("cell").value);
+  for (const [key, [id, name]] of Object.entries(ANGLES)) o[key] = angle($(id).value, name);
   return o;
 }
 
@@ -89,6 +101,14 @@ async function convert() {
     $("control").focus();
     return;
   }
+  let opts;
+  try {
+    opts = options();
+  } catch (e) {
+    status(`Not converted. ${e.message}`, true);
+    busy(false);
+    return;
+  }
   const { name, bytes } = program;
   const signal = begin();
   // Aborting the job stops the worker, and with it the conversion.
@@ -97,7 +117,7 @@ async function convert() {
   status(`Converting ${name}...`);
   const started = performance.now();
   try {
-    const done = await converter.ask({ what: "convert", name, options: options(), program: bytes }, [], signal);
+    const done = await converter.ask({ what: "convert", name, options: opts, program: bytes }, [], signal);
     if (signal.aborted) return;
     if (!done.ok) {
       status(`Not converted: ${done.error}`, true);
@@ -156,6 +176,8 @@ async function demo() {
     $("units").value = "program";
     $("tools").value = "";
     $("cell").value = "0.1";
+    $("drill-angle").value = DEMO.drill;
+    $("spot-angle").value = DEMO.spot;
     program = { name: DEMO.file, bytes };
     $("file-name").textContent = DEMO.file;
   } catch (e) {
@@ -215,7 +237,7 @@ function listen() {
     const [file] = e.dataTransfer.files;
     if (file) open(file);
   });
-  for (const setting of ["control", "units", "stock", "tools", "cell"]) {
+  for (const setting of ["control", "units", "stock", "tools", "cell", "drill-angle", "spot-angle"]) {
     for (const event of ["input", "change"]) $(setting).addEventListener(event, changed);
   }
   $("convert").addEventListener("click", convert);

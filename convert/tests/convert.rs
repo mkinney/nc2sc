@@ -112,6 +112,7 @@ fn it_cuts_as_the_command_line_does() {
         tolerance: 0.05,
         chord: 0.002,
         other_setup: Vec::new(),
+        assumed: Default::default(),
     };
     let cli = gcode_sim::run(&first_part_text(), "first-part.nc", None, &cfg).unwrap();
     let details = &done.report["details"];

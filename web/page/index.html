@@ -32,11 +32,18 @@
 <input id="stock" type="text" autocomplete="off" spellcheck="false" placeholder="empty: guess it from the toolpath" aria-describedby="stock-help"></p>
 </div>
 <p id="stock-help" class="help"><code>X,Y,Z</code> is a block of that size with X0 Y0 at its centre and Z0 on its top. <code>xmin,ymin,zmin,xmax,ymax,zmax</code> gives its corners.</p>
+<div class="fields">
+<p><label for="drill-angle">Drill point angle (degrees)</label>
+<input id="drill-angle" type="text" inputmode="decimal" autocomplete="off" value="118" aria-describedby="angle-help"></p>
+<p><label for="spot-angle">Spot drill angle (degrees)</label>
+<input id="spot-angle" type="text" inputmode="decimal" autocomplete="off" value="90" aria-describedby="angle-help"></p>
+</div>
+<p id="angle-help" class="help">Used when the program names a drill without its angle. A drill named with the word "spot" is a spot drill. The report lists each tool. 135 is usual for harder material. Empty: assume nothing, and such a tool is an error.</p>
 <details>
 <summary>Tools, units and grid</summary>
 <p><label for="tools">Tools that the program does not describe, one on each line</label>
 <textarea id="tools" rows="4" spellcheck="false" placeholder="units mm&#10;T1 drill 6 angle=118&#10;T2 flat 6&#10;T3 ball 10&#10;T4 bull 12 r=1" aria-describedby="tools-help"></textarea></p>
-<p id="tools-help" class="help">Kinds: <code>flat</code>, <code>ball</code>, <code>bull</code> (with <code>r=</code>), <code>drill</code> and <code>chamfer</code> (with <code>angle=</code>). Write <code>units inch</code> first for inch sizes. A tool without a shape cuts nothing here, and that is an error.</p>
+<p id="tools-help" class="help">Kinds: <code>flat</code>, <code>ball</code>, <code>bull</code> (with <code>r=</code>), <code>drill</code> and <code>chamfer</code> (with <code>angle=</code>), <code>tap</code> (with <code>drill=</code>, its tap drill). Write <code>units inch</code> first for inch sizes. A tool without a shape cuts nothing here, and that is an error.</p>
 <div class="fields">
 <p><label for="units">Unit before G20 or G21</label>
 <select id="units"><option value="program">Not known (an error if the program moves first)</option><option value="mm">mm</option><option value="inch">inch</option></select></p>

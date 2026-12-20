@@ -51,8 +51,10 @@ pub fn tool_name(t: &Tool) -> String {
         Shape::Flat => "flat".to_string(),
         Shape::Ball => "ball".to_string(),
         Shape::Bull(r) => format!("bull r{}", round(r, 3)),
+        Shape::Drill(a) if t.assumed.is_some() => format!("drill {}° assumed", round(a, 1)),
         Shape::Drill(a) => format!("drill {}°", round(a, 1)),
         Shape::Chamfer(a) => format!("chamfer {}°", round(a, 1)),
+        Shape::Tap(d) => format!("tap (tap drill {} mm)", round(d, 3)),
     };
     format!("T{} {shape} {} mm", t.number, round(t.diameter, 3))
 }
@@ -198,6 +200,7 @@ pub fn cut(
         default_units: opts.units,
         chord_mm: CHORD_MM,
         known_codes: Some(known),
+        assumed: opts.assumed,
     };
     let mut prog = interpret_up_to(text, &dialect, &o, MAX_MOVES);
     let (ops, ops_merged) = operations(text, &prog);

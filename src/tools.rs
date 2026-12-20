@@ -1,8 +1,10 @@
-//! Tools: the shape of each cutter (flat, ball, bull-nose, drill or chamfer cone) as the height of
-//! its lower envelope at a distance from the axis, read from a tool table or from the tool comments
-//! that CamCraft's posts write. Provenance: our own geometry and our own table format.
+//! Tools: the shape of each cutter (flat, ball, bull-nose, drill or chamfer cone, or a tap) as the
+//! height of its lower envelope at a distance from the axis, read from a tool table or from the
+//! tool comments that CamCraft's posts write. Provenance: our own geometry and our own table format.
 
 use std::collections::BTreeMap;
+
+use crate::threads;
 
 /// The shape of the cutting end.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -15,6 +17,37 @@ pub enum Shape {
     Drill(f64),
     /// A chamfer (V) cone with this included angle (degrees).
     Chamfer(f64),
+    /// A tap whose tap drill is this diameter (mm). It cuts only the thread, which is not shown:
+    /// it removes nothing, and its hole is checked instead (#54).
+    Tap(f64),
+}
+
+/// The point angles to use for a drill or a spot drill whose comment gives a diameter and no
+/// angle (#54). `None` assumes nothing: the tool has no shape, an error. An angle in the comment
+/// or in the tool table always wins, and each tool cut with an assumed angle is a warning.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct AssumedAngles {
+    pub drill: Option<f64>,
+    pub spot: Option<f64>,
+}
+
+/// An included angle (degrees) as an option gives it: above 0 and below 180.
+pub fn angle(what: &str, v: f64) -> Result<f64, String> {
+    if v.is_finite() && v > 0.0 && v < 180.0 {
+        Ok(v)
+    } else {
+        Err(format!(
+            "{what}: the angle must be above 0 and below 180 degrees"
+        ))
+    }
+}
+
+/// A drill is a spot drill when its comment has the word `spot` (in any case; words are split at
+/// each character that is not a letter or a digit), as in `1/4 spot drill` or `SPOT-DRILL`. Any
+/// other text, `drill` or `spotface` too, is a plain drill: when it is not clear, it is a drill.
+pub fn is_spot(text: &str) -> bool {
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|w| w.eq_ignore_ascii_case("spot"))
 }
 
 /// One cutter, in millimetres.
@@ -25,6 +58,8 @@ pub struct Tool {
     pub diameter: f64,
     /// Where the numbers came from (the table, or the program comment and its line).
     pub origin: String,
+    /// The point angle was assumed (`"drill"` or `"spot drill"`), not given (#54).
+    pub assumed: Option<&'static str>,
 }
 
 impl Tool {
@@ -41,7 +76,7 @@ impl Tool {
         }
         let d = d.min(r);
         Some(match self.shape {
-            Shape::Flat => 0.0,
+            Shape::Flat | Shape::Tap(_) => 0.0,
             Shape::Ball => r - (r * r - d * d).max(0.0).sqrt(),
             Shape::Bull(rc) => {
                 let flat = r - rc;
@@ -73,12 +108,15 @@ fn check(t: &Tool) -> Result<(), String> {
         Shape::Drill(a) | Shape::Chamfer(a) if !(a > 0.0 && a < 180.0) => {
             bad("the included angle must be between 0 and 180 degrees")
         }
+        Shape::Tap(d) if !(d > 0.0 && d < t.diameter) => {
+            bad("the tap drill must be above 0 and below the tap's diameter")
+        }
         _ => Ok(()),
     }
 }
 
-/// Reads a tool table. One tool per line: `<T> <kind> <diameter> [r=<corner>] [angle=<deg>]`,
-/// kinds `flat`, `ball`, `bull`, `drill`, `chamfer`. A line `units mm` or `units inch` sets the
+/// Reads a tool table. One tool per line: `<T> <kind> <diameter> [r=<corner>] [angle=<deg>]
+/// [drill=<tap drill>]`, kinds `flat`, `ball`, `bull`, `drill`, `chamfer`, `tap`. A line `units mm` or `units inch` sets the
 /// unit of the lines after it (mm by default). `#` starts a comment.
 pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
     let mut scale = 1.0;
@@ -112,10 +150,11 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
                 .map_err(|_| at(format!("bad number `{s}`")))
         };
         let diameter = num(f[2])? * scale;
-        let (mut corner, mut angle) = (None, None);
+        let (mut corner, mut angle, mut drill) = (None, None, None);
         for kv in &f[3..] {
             match kv.split_once('=') {
                 Some(("r", v)) => corner = Some(num(v)? * scale),
+                Some(("drill", v)) => drill = Some(num(v)? * scale),
                 Some(("angle", v)) => angle = Some(num(v)?),
                 _ => return Err(at(format!("unknown field `{kv}`"))),
             }
@@ -127,9 +166,10 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
             "bull" => Shape::Bull(corner.ok_or_else(|| at("a bull tool needs r=<corner>".into()))?),
             "drill" => Shape::Drill(need_angle("drill")?),
             "chamfer" => Shape::Chamfer(need_angle("chamfer")?),
+            "tap" => Shape::Tap(drill.ok_or_else(|| at("a tap needs drill=<tap drill>".into()))?),
             k => {
                 return Err(at(format!(
-                    "unknown kind `{k}` (flat, ball, bull, drill, chamfer)"
+                    "unknown kind `{k}` (flat, ball, bull, drill, chamfer, tap)"
                 )));
             }
         };
@@ -138,6 +178,7 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
             shape,
             diameter,
             origin: format!("tool table line {}", i + 1),
+            assumed: None,
         };
         check(&tool).map_err(at)?;
         out.insert(number, tool);
@@ -147,8 +188,10 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
 
 /// Reads a tool from a CamCraft post comment such as `(T31 name - BULL-NOSE D0.25 R0.003)`, with
 /// the program unit `scale` (25.4 in G20). A drill or chamfer angle is taken only from an
-/// `<N>deg` in the name; without it the comment gives no tool.
-pub fn from_comment(text: &str, line: usize, scale: f64) -> Option<Tool> {
+/// `<N>deg` in the name. Without it a chamfer gives no tool, and a drill gives one only with an
+/// assumed angle (see [`is_spot`]). A tap gives one only when its name has a thread of
+/// [`threads::tap_drill`].
+pub fn from_comment(text: &str, line: usize, scale: f64, assume: &AssumedAngles) -> Option<Tool> {
     let inner = text.trim().strip_prefix('(')?.strip_suffix(')')?;
     let number: u32 = inner
         .strip_prefix('T')?
@@ -171,6 +214,8 @@ pub fn from_comment(text: &str, line: usize, scale: f64) -> Option<Tool> {
             .ok()
     });
     let kind = spec.to_ascii_uppercase();
+    let mut assumed = None;
+    let mut origin = format!("program comment line {line}");
     let shape = if kind.starts_with("BULL") {
         Shape::Bull(value('R')? * scale)
     } else if kind.starts_with("BALL") {
@@ -178,9 +223,23 @@ pub fn from_comment(text: &str, line: usize, scale: f64) -> Option<Tool> {
     } else if kind.starts_with("FLAT") {
         Shape::Flat
     } else if kind.starts_with("DRILL") || kind.starts_with("SPOT") {
-        Shape::Drill(angle?)
+        match angle {
+            Some(a) => Shape::Drill(a),
+            None if is_spot(inner) => {
+                assumed = Some("spot drill");
+                Shape::Drill(assume.spot?)
+            }
+            None => {
+                assumed = Some("drill");
+                Shape::Drill(assume.drill?)
+            }
+        }
     } else if kind.starts_with("CHAMFER") {
         Shape::Chamfer(angle?)
+    } else if kind.starts_with("TAP") {
+        let (thread, drill) = threads::tap_drill(name)?;
+        origin = format!("{origin}, {thread}, tap drill {drill:.3} mm (Starrett chart)");
+        Shape::Tap(drill)
     } else {
         return None;
     };
@@ -188,73 +247,12 @@ pub fn from_comment(text: &str, line: usize, scale: f64) -> Option<Tool> {
         number,
         shape,
         diameter,
-        origin: format!("program comment line {line}"),
+        origin,
+        assumed,
     };
     check(&tool).ok().map(|()| tool)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn table_reads_all_kinds() {
-        let t = parse_table(
-            "# test\nunits mm\n1 flat 6\n2 ball 6\nT3 bull 10 r=1\n4 drill 5 angle=118\nunits inch\n5 chamfer 0.25 angle=90\n",
-        )
-        .unwrap();
-        assert_eq!(t.len(), 5);
-        assert_eq!(t[&3].shape, Shape::Bull(1.0));
-        assert!((t[&5].diameter - 6.35).abs() < 1e-12);
-        assert!(parse_table("1 bull 6").is_err());
-        assert!(parse_table("1 drill 6").is_err());
-        assert!(parse_table("1 bull 6 r=4").is_err());
-    }
-
-    #[test]
-    fn profiles() {
-        let ball = Tool {
-            number: 1,
-            shape: Shape::Ball,
-            diameter: 10.0,
-            origin: String::new(),
-        };
-        assert_eq!(ball.profile(0.0), Some(0.0));
-        assert!((ball.profile(5.0).unwrap() - 5.0).abs() < 1e-12);
-        assert_eq!(ball.profile(5.1), None);
-        let v = Tool {
-            shape: Shape::Chamfer(90.0),
-            ..ball.clone()
-        };
-        assert!((v.profile(2.0).unwrap() - 2.0).abs() < 1e-9);
-        let bull = Tool {
-            shape: Shape::Bull(1.0),
-            ..ball
-        };
-        assert_eq!(bull.profile(3.9), Some(0.0));
-        assert!((bull.profile(5.0).unwrap() - 1.0).abs() < 1e-12);
-    }
-
-    #[test]
-    fn camcraft_comments() {
-        let t = from_comment(
-            "(T31 T31 LSC 1/4 3FL CR.003 - BULL-NOSE D0.25 R0.003)",
-            7,
-            25.4,
-        )
-        .unwrap();
-        assert_eq!(t.number, 31);
-        assert!((t.diameter - 6.35).abs() < 1e-9);
-        let f = from_comment("(T205 T205 1/8 3FL flat - FLAT END MILL D0.125)", 1, 1.0).unwrap();
-        assert_eq!(f.shape, Shape::Flat);
-        let c = from_comment(
-            "(T16 T16 3/16 90deg chamfer - CHAMFER MILL D0.1875)",
-            1,
-            1.0,
-        )
-        .unwrap();
-        assert_eq!(c.shape, Shape::Chamfer(90.0));
-        assert!(from_comment("(T7 T7 1/4in 118 drill - DRILL D0.25)", 1, 1.0).is_none());
-        assert!(from_comment("(OPERATION: 01 Face)", 1, 1.0).is_none());
-    }
-}
+#[path = "tools_tests.rs"]
+mod tests;

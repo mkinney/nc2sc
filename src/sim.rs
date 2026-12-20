@@ -1,6 +1,7 @@
 //! Runs the interpreted moves over the dexel stock with their tools and reports the moves that
 //! cut where they must not: a rapid that removes stock, a cut with the spindle stopped, and a
-//! steep feed plunge into stock with a tool that is not a drill. Provenance: our own checks.
+//! steep feed plunge into stock with a tool that is not a drill, a tap into uncut metal, and each
+//! tool whose point angle was assumed (#54). Provenance: our own checks.
 
 use std::collections::BTreeMap;
 
@@ -9,7 +10,8 @@ use serde::Serialize;
 use crate::dexel::Dexel;
 use crate::interp::{MoveKind, Program};
 use crate::issue::{Issue, Severity};
-use crate::tools::Tool;
+use crate::taps;
+use crate::tools::{Shape, Tool};
 
 /// A cut shallower than this (mm) is taken as touching, not cutting (float noise of the levels).
 pub const TOUCH_MM: f64 = 0.001;
@@ -49,6 +51,9 @@ pub fn run(
             });
         };
     let mut missing: BTreeMap<Option<u32>, usize> = BTreeMap::new();
+    // Tools cut with an assumed point angle (the kind and the angle), and the holes of each tap.
+    let mut assumed: BTreeMap<u32, (&str, f64)> = BTreeMap::new();
+    let mut tapped: BTreeMap<u32, usize> = BTreeMap::new();
     for m in &prog.moves {
         let tool = m
             .tool
@@ -66,6 +71,22 @@ pub fn run(
             m.from[1].unwrap_or(m.to[1]),
             m.from[2].unwrap_or(dex.top.max(m.to[2])),
         ];
+        if let (Some(kind), Shape::Drill(a)) = (tool.assumed, tool.shape) {
+            assumed.entry(tool.number).or_insert((kind, a));
+        }
+        if let Shape::Tap(drill) = tool.shape {
+            let down = m.kind == MoveKind::Feed && m.to[2] < from[2] - TOUCH_MM;
+            // A move up is the way out of the hole that the move down was checked for.
+            if m.to[2] > from[2] + TOUCH_MM {
+                continue;
+            }
+            match taps::check(dex, tool, drill, from, m.to) {
+                Some(text) => add(&mut issues, "tap-into-metal", Severity::Error, m.line, text),
+                None if down && m.to[2] < dex.top => *tapped.entry(tool.number).or_insert(0) += 1,
+                None => {}
+            }
+            continue;
+        }
         let cut = dex.sweep(tool, from, m.to, m.line as u32);
         if cut.depth <= TOUCH_MM {
             continue;
@@ -125,6 +146,21 @@ pub fn run(
             );
             add(&mut issues, "low-home-move", Severity::Error, line, text);
         }
+    }
+    for (t, (kind, a)) in assumed {
+        let text = format!(
+            "T{t} is cut with an assumed point angle of {a} degrees ({kind}): the program gives none. Set its angle in the tools list if it is different."
+        );
+        add(&mut issues, "assumed-angle", Severity::Warning, 0, text);
+    }
+    for (t, n) in tapped {
+        let holes = if n == 1 {
+            "1 hole that is".to_string()
+        } else {
+            format!("{n} holes that are")
+        };
+        let text = format!("T{t} taps {holes} already cut: the thread is not shown.");
+        add(&mut issues, "thread-not-shown", Severity::Warning, 0, text);
     }
     for (t, n) in missing {
         let text = match t {

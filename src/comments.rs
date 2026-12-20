@@ -33,7 +33,7 @@ impl Interp<'_> {
     }
 
     fn comment_tool(&mut self, line: usize, comment: &str, u: Units) {
-        if let Some(t) = tools::from_comment(comment, line, u.scale()) {
+        if let Some(t) = tools::from_comment(comment, line, u.scale(), &self.o.assumed) {
             self.out.comment_tools.entry(t.number).or_insert(t);
         }
     }

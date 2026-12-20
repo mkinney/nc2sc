@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use gcode_sim::dexel::Stock;
 use gcode_sim::issue::Units;
-use gcode_sim::tools::{self, Tool};
+use gcode_sim::tools::{self, AssumedAngles, Tool};
 use serde_json::Value;
 
 use crate::Refusal;
@@ -28,6 +28,9 @@ pub struct ImportOptions {
     pub cell_mm: f64,
     /// The tool table; tools it does not list come from the program's tool comments.
     pub tools: BTreeMap<u32, Tool>,
+    /// The point angles of drills and spot drills that the program names without one; `None`
+    /// (the default, and an empty field on the page) assumes nothing (#54).
+    pub assumed: AssumedAngles,
 }
 
 impl Default for ImportOptions {
@@ -38,6 +41,7 @@ impl Default for ImportOptions {
             stock: None,
             cell_mm: DEFAULT_CELL_MM,
             tools: BTreeMap::new(),
+            assumed: AssumedAngles::default(),
         }
     }
 }
@@ -94,11 +98,28 @@ pub fn parse(v: &Value) -> Result<ImportOptions, Refusal> {
             o.cell_mm = c;
         }
     }
+    o.assumed.drill = angle(v, "drill_angle")?;
+    o.assumed.spot = angle(v, "spot_angle")?;
     if let Some(t) = text(v, "tools")? {
         o.tools =
             tools::parse_table(&t.replace(';', "\n")).map_err(|e| Refusal::invalid("tools", e))?;
     }
     Ok(o)
+}
+
+/// An angle option: absent or null assumes nothing; else a number above 0 and below 180.
+fn angle(v: &Value, key: &str) -> Result<Option<f64>, Refusal> {
+    match v.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(n) => {
+            let a = n
+                .as_f64()
+                .ok_or_else(|| Refusal::invalid(key, "must be a number"))?;
+            tools::angle(key, a)
+                .map(Some)
+                .map_err(|_| Refusal::invalid(key, "must be above 0 and below 180 degrees"))
+        }
+    }
 }
 
 /// The stock option: empty, a size (3 numbers) or two corners (6 numbers), in mm.
@@ -150,7 +171,8 @@ mod tests {
     fn reads_every_option() {
         let o = parse(
             &json!({"control": "LinuxCNC", "units": "inch", "stock": "60,40,10",
-            "cell_mm": 0.2, "tools": "T2 flat 6; T1 drill 6 angle=118"}),
+            "cell_mm": 0.2, "tools": "T2 flat 6; T1 drill 6 angle=118",
+            "drill_angle": 135, "spot_angle": 90}),
         )
         .unwrap();
         assert_eq!(o.control, "linuxcnc");
@@ -158,6 +180,7 @@ mod tests {
         assert_eq!(o.stock.unwrap().min, [-30.0, -20.0, -10.0]);
         assert_eq!(o.cell_mm, 0.2);
         assert_eq!(o.tools.len(), 2);
+        assert_eq!((o.assumed.drill, o.assumed.spot), (Some(135.0), Some(90.0)));
     }
 
     #[test]
@@ -170,6 +193,10 @@ mod tests {
             (json!({"cell_mm": 0.0}), "cell_mm"),
             (json!({"tools": "T1 spoon 3"}), "tools"),
             (json!({"tools": 3}), "tools"),
+            (json!({"drill_angle": 0}), "drill_angle"),
+            (json!({"drill_angle": 180}), "drill_angle"),
+            (json!({"spot_angle": -90}), "spot_angle"),
+            (json!({"spot_angle": "90"}), "spot_angle"),
         ] {
             match parse(&v) {
                 Err(Refusal::Invalid { field: f, .. }) => assert_eq!(f, field, "{v}"),

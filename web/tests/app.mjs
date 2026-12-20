@@ -85,6 +85,7 @@ const fetched = async () => {
 // result, and the bytes saved from it, carry the name of the program that it converted.
 const held = [];
 let converted = null;
+let sent = null; // the options of the last conversion asked for
 globalThis.Worker = class {
   #listeners = [];
   #dead = false;
@@ -103,6 +104,7 @@ globalThis.Worker = class {
       const about = { max_program_bytes: 1 << 20, controls: ["haas", "tormach"], limits: [], version: "0", commit: "0" };
       queueMicrotask(() => this.#answer(m.id, { about }));
     } else if (m.what === "convert") {
+      sent = m.options;
       const go = () => {
         converted = m.name;
         this.#answer(m.id, { ok: true, report: report(m.name), part: [], path: [], feed_vertices: 0 });
@@ -290,7 +292,44 @@ test("the demo loads, sets its settings and converts", async () => {
   await fetched();
   assert.equal($("control").value, "tormach");
   assert.equal($("file-name").textContent, "part4-cut.nc");
+  assert.deepEqual([$("drill-angle").value, $("spot-angle").value], ["118", "90"]);
   await release();
+  assert.deepEqual([sent.drill_angle, sent.spot_angle], [118, 90]);
   assert.match(status(), /^Converted part4-cut\.nc/);
   assert.deepEqual(await saved(), [["part4-cut.stl", "part4-cut.nc"]]);
+});
+
+// The angle fields (#54).
+test("a changed angle field discards the result on the page", async () => {
+  assert.equal($("result").hidden, false, "the demo's result is shown");
+  $("drill-angle").value = "135";
+  $("drill-angle").fire("input");
+  assert.equal($("result").hidden, true);
+  assert.match(status(), /A setting changed/);
+  assert.deepEqual(await saved(), []);
+  $("convert").fire("click");
+  await release();
+  assert.equal(sent.drill_angle, 135);
+  $("spot-angle").value = "118";
+  $("spot-angle").fire("change");
+  assert.equal($("result").hidden, true);
+  assert.deepEqual(await saved(), []);
+});
+
+test("an angle field is checked as the converter checks it, and empty assumes nothing", async () => {
+  for (const bad of ["0", "180", "-5", "abc", "90x"]) {
+    $("spot-angle").value = bad;
+    $("spot-angle").fire("input");
+    $("convert").fire("click");
+    await settle();
+    assert.match(status(), /^Not converted\. Spot drill angle: give a number above 0 and below 180/, bad);
+    assert.equal(held.length, 0, `${bad} is not converted`);
+    assert.equal($("convert").disabled, false, "the page is not left busy");
+  }
+  $("spot-angle").value = " ";
+  $("drill-angle").value = "";
+  $("convert").fire("click");
+  await release();
+  assert.deepEqual([sent.drill_angle, sent.spot_angle], [null, null]);
+  assert.match(status(), /^Converted part4-cut\.nc/);
 });
