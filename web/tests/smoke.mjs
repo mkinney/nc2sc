@@ -98,7 +98,7 @@ try {
   const stl = await downloaded("part4-cut.stl");
   assert.equal(stl.length, 84 + 50 * stl.readUInt32LE(80));
   await click("save-design");
-  const design = JSON.parse(await downloaded("part4-cut.solidcraft"));
+  const design = JSON.parse(await downloaded("part4-cut.sc"));
   assert.equal(design.timeline_groups.length, 26);
 
   // A file of the user's: first without a control, then with one. Its name is shown (beside the
