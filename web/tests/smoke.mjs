@@ -121,7 +121,7 @@ try {
 
   // A program that cannot be converted, then Cancel, then the page still works. The converter's own
   // message names the file, and that name stays text too.
-  const badName = "bad <b id=injected>x</b>.nc";
+  const badName = "bad <b id=injected>.nc"; // a file name has no "/", so no closing tag
   await writeFile(join(out, badName), "hello\n");
   await choose(join(out, badName));
   await statusHas(`Not converted: ${badName} has no tool moves`);
