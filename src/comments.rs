@@ -9,6 +9,7 @@ use nc_lint::token::Block;
 use crate::dialect;
 use crate::interp::{Interp, fmt_code};
 use crate::issue::{Severity, Units};
+use crate::main_tapping::{self, MainReading};
 use crate::plain_drill;
 use crate::tool_names::tool_numbers;
 use crate::tools::{self, Said};
@@ -41,61 +42,117 @@ pub fn quote(text: &str) -> String {
     }
 }
 
+/// The kind of a comment, as the lexer (`nc_lint::token`) skips it: `(` to the next `)`, an
+/// unclosed `(` to the end of the line, or `;` (outside brackets) to the end of the line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Paren,
+    Open,
+    Semicolon,
+}
+
+/// Every comment of a line, of each kind that the lexer knows ([`Kind`]), in one place (#54, the
+/// review of 7526efb). The lexer skips the same text on every control, so every control reads all
+/// kinds: LinuxCNC (LinuxCNC Documentation 2.9.7 p.925), PathPilot (Tormach KB, Programming -
+/// 1100MX p.4) and Centroid (CNC12 mill manual p.237) document `;` comments; on any other control
+/// the text after `;` is not run either, and reading it can only assume less. A `(...)` after a
+/// `;` is also read as a bracketed comment, as main read it; the `;` comment is the rest.
+pub fn of_line(text: &str) -> Vec<(Kind, String)> {
+    let mut out = Vec::new();
+    let mut semi: Option<String> = None;
+    let mut rest = text;
+    loop {
+        let stop = match semi {
+            Some(_) => rest.find('('),
+            None => rest.find(['(', ';']),
+        };
+        let at = stop.unwrap_or(rest.len());
+        if let Some(s) = semi.as_mut() {
+            s.push_str(&rest[..at]);
+        }
+        rest = &rest[at..];
+        if let Some(after) = rest.strip_prefix(';') {
+            semi = Some(";".to_string());
+            rest = after;
+        } else if rest.is_empty() {
+            break;
+        } else if let Some(close) = rest.find(')') {
+            out.push((Kind::Paren, rest[..=close].to_string()));
+            rest = &rest[close + 1..];
+        } else {
+            out.push((Kind::Open, rest.to_string()));
+            break;
+        }
+    }
+    out.extend(semi.map(|s| (Kind::Semicolon, s)));
+    out
+}
+
+/// The comments read so far (#54): by the reader of #62, and by main's ([`MainReading`]).
+#[derive(Debug, Default)]
+pub(crate) struct Reading {
+    pub said: ToolComments,
+    pub named: Named,
+    pub main: MainReading,
+}
+
 /// Notes a comment under each tool number it holds ([`tool_numbers`]): as what it says for its
-/// own tool when it is a tool comment, else as a comment that is not understood, unless it is an
-/// operation header of that tool ([`plain_drill::header`]). Its text is kept once and shared by
-/// each number, so a comment that holds many tools (`(tap T0 T1 ... T2999)`) costs memory in
-/// proportion to its length, not to its length times its numbers (the review of 1feda37).
-fn note_comment(
-    said: &mut ToolComments,
-    named: &mut Named,
-    line: usize,
-    comment: &str,
-    scale: f64,
-) {
+/// own tool when it is a bracketed tool comment, else as a comment that is not understood, unless
+/// it is an operation header of that tool ([`plain_drill::header`]). A comment of another kind
+/// ([`Kind`]) is never understood: the allow list has bracketed forms only. Its text is kept once
+/// and shared by each number, so a comment that holds many tools (`(tap T0 T1 ... T2999)`) costs
+/// memory in proportion to its length, not to its length times its numbers (the review of
+/// 1feda37).
+fn note_comment(r: &mut Reading, line: usize, kind: Kind, comment: &str, scale: f64) {
     let numbers = tool_numbers(comment);
     if numbers.is_empty() {
         return;
     }
     let text: Rc<str> = Rc::from(comment.trim());
-    let own = tools::read_comment(comment, scale).map(|(n, s)| {
-        said.entry(n).or_default().push((line, Rc::clone(&text), s));
-        n
-    });
-    let understood = own.or_else(|| plain_drill::header(comment));
+    let understood = match kind {
+        Kind::Paren => tools::read_comment(comment, scale)
+            .map(|(n, s)| {
+                r.said
+                    .entry(n)
+                    .or_default()
+                    .push((line, Rc::clone(&text), s));
+                n
+            })
+            .or_else(|| plain_drill::header(comment)),
+        Kind::Open | Kind::Semicolon => None,
+    };
     for n in numbers.into_iter().filter(|&n| Some(n) != understood) {
-        named.entry(n).or_default().push((line, Rc::clone(&text)));
+        r.named.entry(n).or_default().push((line, Rc::clone(&text)));
     }
 }
 
 impl Interp<'_> {
-    /// Sets the program unit and reads the tool comments that waited for it.
+    /// Sets the program unit and reads the comments of the blocks that waited for it.
     pub(crate) fn set_units(&mut self, u: Units) {
         self.st.units = Some(u);
-        for (line, comment) in std::mem::take(&mut self.waiting) {
-            self.comment_tool(line, &comment, u);
+        for (line, text) in std::mem::take(&mut self.waiting) {
+            self.read_line(line, &text, u);
         }
     }
 
-    /// Reads the tool comments of a block, or keeps them until the unit is known.
+    /// Reads the comments of a block, or keeps the block until the unit is known.
     pub(crate) fn read_comments(&mut self, b: &Block) {
-        let mut rest = b.text.as_str();
-        while let Some(open) = rest.find('(') {
-            let Some(close) = rest[open..].find(')') else {
-                break;
-            };
-            let comment = &rest[open..open + close + 1];
-            match self.st.units {
-                Some(u) => self.comment_tool(b.line, comment, u),
-                None => self.waiting.push((b.line, comment.to_string())),
-            }
-            rest = &rest[open + close + 1..];
+        match self.st.units {
+            Some(u) => self.read_line(b.line, &b.text, u),
+            None if b.text.contains(['(', ';']) => self.waiting.push((b.line, b.text.clone())),
+            None => {}
         }
     }
 
-    fn comment_tool(&mut self, line: usize, comment: &str, u: Units) {
-        let (said, named) = (&mut self.tool_comments, &mut self.named);
-        note_comment(said, named, line, comment, u.scale());
+    /// Each comment of a line, by both readers: main's ([`main_tapping`]) and the one of #62.
+    fn read_line(&mut self, line: usize, text: &str, u: Units) {
+        let r = &mut self.comments;
+        for comment in main_tapping::main_comments(text) {
+            r.main.note(line, comment, u.scale());
+        }
+        for (kind, comment) in of_line(text) {
+            note_comment(r, line, kind, &comment, u.scale());
+        }
     }
 
     /// A tapping code of the control that gcode-sim does not run (G33.1, G174, G184, G155, G164):
@@ -135,20 +192,31 @@ impl Interp<'_> {
         }
     }
 
-    /// Gives each tool its shape from its comments, by one rule (#54). An angle is assumed only
-    /// when every comment that holds the tool's number is understood as the same plain drill
-    /// ([`plain_drill`]: a tool comment of the grammar, or an operation header), and the tool
-    /// does not tap. The checks, each reported, both when both hold:
-    /// - a tool that taps and has a plain drill comment that would take an assumed angle is
-    ///   `assumed-angle-tapping`, whatever its other comments say;
+    /// Gives each tool its shape from its comments, by one rule (#54). First, main's own decision
+    /// ([`main_tapping`], unchanged): a tool that main refused as `assumed-angle-tapping` is
+    /// refused so here, whatever the reader of #62 makes of its comments. Then an angle is assumed
+    /// only when every comment that holds the tool's number is understood as the same plain drill
+    /// ([`plain_drill`]: a tool comment of the grammar, or an operation header), and the tool does
+    /// not tap. The checks, each reported, both when both hold:
+    /// - a tool that taps and that main refused, or that has a plain drill comment that would take
+    ///   an assumed angle, is `assumed-angle-tapping`, whatever its other comments say;
     /// - the tool comments must all say the same tool (kind, diameter and angle, see
     ///   [`Said::agrees`]); beside a plain drill comment, a comment that holds the number and is
     ///   not understood counts as one that cannot be read: `tool-comments-disagree`.
     ///
     /// Else the tool is what its comments say, or has no shape, as on main.
     pub(crate) fn settle_comment_tools(&mut self) {
-        let mut named = std::mem::take(&mut self.named);
-        for (n, mut seen) in std::mem::take(&mut self.tool_comments) {
+        let Reading {
+            said,
+            mut named,
+            main,
+        } = std::mem::take(&mut self.comments);
+        let main_taps = main.tapping(&self.o.assumed, &self.tapping);
+        let mut all: BTreeMap<u32, Vec<_>> = said;
+        for &n in main_taps.keys() {
+            all.entry(n).or_default();
+        }
+        for (n, mut seen) in all {
             let plain = |s: &Said| matches!(s, Said::NoAngle { .. });
             let assumable = (seen.iter())
                 .filter(|(_, _, s)| plain(s))
@@ -158,12 +226,10 @@ impl Interp<'_> {
                 seen.extend(other.into_iter().map(|(l, t)| (l, t, Said::Unread)));
                 seen.sort_by_key(|(l, _, _)| *l);
             }
-            let Some(&(line, _, first)) = seen.first() else {
-                continue;
-            };
             let mut findings = Vec::new();
-            let tapping = assumable.and_then(|t| Some((t.assumed?, self.tapping.get(&n)?)));
-            if let Some((kind, (l, g))) = tapping {
+            let kind = main_taps.get(&n).copied();
+            let tapping = kind.or_else(|| assumable.and_then(|t| t.assumed));
+            if let (Some(kind), Some((l, g))) = (tapping, self.tapping.get(&n)) {
                 findings.push((
                     "assumed-angle-tapping",
                     format!(
@@ -171,7 +237,10 @@ impl Interp<'_> {
                     ),
                 ));
             }
-            if seen.iter().any(|(_, _, s)| !s.agrees(&first)) {
+            let first = seen.first().map(|&(line, _, s)| (line, s));
+            if let Some((_, first)) = first
+                && seen.iter().any(|(_, _, s)| !s.agrees(&first))
+            {
                 let mut texts = BTreeSet::new();
                 let quoted: Vec<String> = (seen.iter())
                     .filter(|(_, text, _)| texts.insert(&**text))
@@ -189,7 +258,9 @@ impl Interp<'_> {
                 let in_cycle = self.cycled.contains(&n);
                 let refused = Refused { findings, in_cycle };
                 self.out.refused_tools.insert(n, refused);
-            } else if let Some(t) = first.tool(n, line, &self.o.assumed) {
+            } else if let Some((line, first)) = first
+                && let Some(t) = first.tool(n, line, &self.o.assumed)
+            {
                 self.out.comment_tools.insert(n, t);
             }
         }
@@ -200,7 +271,35 @@ impl Interp<'_> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{Named, QUOTE_CHARS, ToolComments, note_comment, quote};
+    use super::{Kind, QUOTE_CHARS, Reading, note_comment, of_line, quote};
+
+    #[test]
+    fn a_line_has_each_kind_of_comment_that_the_lexer_skips() {
+        let kinds = |t: &str| of_line(t);
+        let k = |kind, s: &str| (kind, s.to_string());
+        assert_eq!(
+            kinds("G0 X1 (a) Y2 (b)"),
+            [k(Kind::Paren, "(a)"), k(Kind::Paren, "(b)")]
+        );
+        assert_eq!(
+            kinds("G0 X1 ; T8 M6 tap"),
+            [k(Kind::Semicolon, "; T8 M6 tap")]
+        );
+        assert_eq!(
+            kinds("(a ; b) ; c"),
+            [k(Kind::Paren, "(a ; b)"), k(Kind::Semicolon, "; c")]
+        );
+        assert_eq!(
+            kinds("; T8 (x) tap"),
+            [k(Kind::Paren, "(x)"), k(Kind::Semicolon, "; T8  tap")]
+        );
+        assert_eq!(kinds("G0 (T8 M6 tap"), [k(Kind::Open, "(T8 M6 tap")]);
+        assert_eq!(
+            kinds("; (T8 tap"),
+            [k(Kind::Open, "(T8 tap"), k(Kind::Semicolon, "; ")]
+        );
+        assert!(kinds("G0 X1").is_empty());
+    }
 
     #[test]
     fn a_quote_is_cut_on_a_character_boundary() {
@@ -216,8 +315,9 @@ mod tests {
         // The review of 1feda37, finding 4: the text was copied for each of its 3000 numbers.
         let numbers: Vec<String> = (0..3000).map(|n| format!("T{n}")).collect();
         let comment = format!("(tap {})", numbers.join(" "));
-        let (mut said, mut named): (ToolComments, Named) = (BTreeMap::new(), BTreeMap::new());
-        note_comment(&mut said, &mut named, 7, &comment, 1.0);
+        let mut r = Reading::default();
+        note_comment(&mut r, 7, Kind::Paren, &comment, 1.0);
+        let (said, named) = (r.said, r.named);
         assert!(said.is_empty());
         assert_eq!(named.len(), 3000);
         assert!(named.values().all(|v| v.len() == 1 && v[0].0 == 7));

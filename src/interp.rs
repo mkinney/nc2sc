@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use nc_lint::token::{Block, Code, tokenize};
 
-use crate::comments::{Named, Refused, ToolComments};
+use crate::comments::{Reading, Refused};
 use crate::dialect::{self, Dialect};
 use crate::issue::{Issue, Severity, Units};
 use crate::tools::{AssumedAngles, Tool};
@@ -94,12 +94,10 @@ pub(crate) struct Interp<'a> {
     pub st: State,
     pub out: Program,
     said: BTreeSet<String>,
-    /// Comments (line, text) read before the unit was known.
+    /// Blocks (line, text) whose comments were read before the unit was known.
     pub waiting: Vec<(usize, String)>,
-    /// What each tool comment says (line, text, reading), by tool number, until the end (#54).
-    pub tool_comments: ToolComments,
-    /// Other comments (line, text) that hold a tool number and are not understood (#54).
-    pub named: Named,
+    /// The comments read so far, by the reader of #62 and by main's (#54).
+    pub comments: Reading,
     /// The tools used in a tapping cycle, with its first line and code; in any cycle (#54).
     pub tapping: BTreeMap<u32, (usize, String)>,
     pub cycled: BTreeSet<u32>,
@@ -147,8 +145,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         out: Program::default(),
         said: BTreeSet::new(),
         waiting: Vec::new(),
-        tool_comments: BTreeMap::new(),
-        named: BTreeMap::new(),
+        comments: Reading::default(),
         tapping: BTreeMap::new(),
         cycled: BTreeSet::new(),
         max_moves,

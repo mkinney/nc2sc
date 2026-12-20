@@ -48,21 +48,24 @@ pub struct AssumedAngle {
 }
 
 /// Every tool with an assumed angle, used or not: each tool of the table (`Config::tools`) and each
-/// tool of the program's comments that the table does not name. The fact is the tool's own
-/// ([`Tool::assumed`]), so a tool made with an assumed angle (`tools::from_comment`) and given in
-/// the table is reported too.
+/// tool of the program's comments that the table does not name, by its effective number: the key
+/// it is used under (the table's key, which [`crate::run`] checks is the tool's own number). The
+/// fact is the tool's own ([`Tool::assumed`]), so a tool made with an assumed angle
+/// (`tools::from_comment`) and given in the table is reported too.
 pub fn assumed_angles(prog: &Program, table: &BTreeMap<u32, Tool>) -> Vec<AssumedAngle> {
-    let from_comments = (prog.comment_tools.values()).filter(|t| !table.contains_key(&t.number));
-    let mut all: Vec<&Tool> = table.values().chain(from_comments).collect();
-    all.sort_by_key(|t| t.number);
-    let assumed = all.into_iter().filter_map(|t| match (t.assumed, t.shape) {
-        (Some(kind), Shape::Drill(angle_deg)) => Some(AssumedAngle {
-            tool: t.number,
-            kind,
-            angle_deg,
-        }),
-        _ => None,
-    });
+    let from_comments = (prog.comment_tools.iter()).filter(|(n, _)| !table.contains_key(n));
+    let mut all: Vec<(&u32, &Tool)> = table.iter().chain(from_comments).collect();
+    all.sort_by_key(|(n, _)| **n);
+    let assumed = all
+        .into_iter()
+        .filter_map(|(&n, t)| match (t.assumed, t.shape) {
+            (Some(kind), Shape::Drill(angle_deg)) => Some(AssumedAngle {
+                tool: n,
+                kind,
+                angle_deg,
+            }),
+            _ => None,
+        });
     assumed.collect()
 }
 

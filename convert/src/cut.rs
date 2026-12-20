@@ -201,6 +201,7 @@ pub fn cut(
     for (field, a) in angles.iter().filter_map(|(f, a)| Some((*f, (*a)?))) {
         tools::angle(field, a).map_err(|e| Refusal::invalid(field, e))?;
     }
+    gcode_sim::check_tool_keys(&opts.tools).map_err(|e| Refusal::invalid("tools", e))?;
     let known = facts::known_codes(&dialect).map_err(Refusal::Host)?;
     host.progress(0.2, "Reading the program");
     let o = Options {

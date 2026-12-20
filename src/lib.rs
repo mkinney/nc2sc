@@ -12,6 +12,7 @@ pub mod grid;
 pub mod guess;
 pub mod interp;
 pub mod issue;
+mod main_tapping;
 pub mod mesh;
 pub mod model;
 pub mod motion;
@@ -54,6 +55,7 @@ pub struct Config {
     pub control: String,
     pub stock: StockSpec,
     pub resolution: f64,
+    /// The tools list, each under its own number ([`check_tool_keys`]); it wins over comments.
     pub tools: BTreeMap<u32, Tool>,
     pub units: Option<Units>,
     pub facts_dir: Option<PathBuf>,
@@ -156,6 +158,18 @@ fn outside_stock(m: &Model, s: &Stock, tol: f64) -> Option<String> {
     })
 }
 
+/// Each tool of `Config::tools` is under its own number: the key is the number the program uses,
+/// and every report names a tool by it, so a tool whose own number differs is refused (#54).
+pub fn check_tool_keys(tools: &BTreeMap<u32, Tool>) -> Result<(), String> {
+    match tools.iter().find(|(k, t)| **k != t.number) {
+        Some((k, t)) => Err(format!(
+            "tools list: the tool given as T{k} is tool T{}; give each tool under its own number",
+            t.number
+        )),
+        None => Ok(()),
+    }
+}
+
 /// Runs the program on the stock and, when a model is given, compares the result with it.
 pub fn run(
     program: &str,
@@ -164,6 +178,7 @@ pub fn run(
     cfg: &Config,
 ) -> Result<Outcome, String> {
     cfg.assumed.check()?;
+    check_tool_keys(&cfg.tools)?;
     let dialect = Dialect::by_name(&cfg.control)?;
     let known_codes = match &cfg.facts_dir {
         Some(dir) => Some(dialect::known_codes(dir, &dialect)?),
