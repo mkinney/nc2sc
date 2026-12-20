@@ -61,7 +61,7 @@
 | Line | | What |
 |---|---|---|
 | all | error | T51 has no shape (no tool table entry and no usable tool comment): its 7 moves are not simulated |
-| all | warning | 2 tools take an assumed point angle (the program gives none; set the angle in the tools list if it is different). drill 118 degrees: T4; spot drill 90 degrees: T231. |
+| all | warning | 2 tools take an assumed point angle (not one that the program or the tools list states; set the angle in the tools list if it is different). drill 118 degrees: T4; spot drill 90 degrees: T231. |
 | 911 | warning | feed plunge (steeper than 45 degrees) into stock: T31 removes 0.064 mm3, up to 1.270 mm deep at X32.350 Y4.700 Z-1.778 (mm) |
 | 1926 | warning | feed plunge (steeper than 45 degrees) into stock: T31 removes 0.064 mm3, up to 1.270 mm deep at X32.350 Y4.700 Z-3.048 (mm) |
 | 2941 | warning | feed plunge (steeper than 45 degrees) into stock: T31 removes 0.064 mm3, up to 1.270 mm deep at X32.350 Y4.700 Z-4.318 (mm) |
