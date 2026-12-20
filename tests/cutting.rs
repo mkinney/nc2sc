@@ -102,6 +102,32 @@ fn tormach_arc_radius_limit_is_in_the_program_unit() {
 }
 
 #[test]
+fn tormach_arc_exactly_at_the_limit_is_not_refused() {
+    // The radii differ by exactly the limit: "more than" it is the error, not equal (#51).
+    // The decimals are written out, so the only float error is the program's own.
+    let refused = |unit: &str, r: &str, end: &str| {
+        let p = format!(
+            "{unit} G90 G17 G91.1\nT1 M6\nM3\nG0 X{r} Y0 Z5\nG3 X0 Y{end} I-{r} J0 F100\nG0 Z5\n"
+        );
+        rules(&run("tormach", &p, None)).contains(&("arc-radius", 5))
+    };
+    // At the limit: 0.0002 in, 0.002 mm, at small and large radii and both ways.
+    for (r, end) in [("0.3", "0.3002"), ("1.2345", "1.2347"), ("39.3701", "39.3699")] {
+        assert!(!refused("G20", r, end), "G20 {r} -> {end}");
+    }
+    for (r, end) in [("7.62", "7.622"), ("25.4", "25.398"), ("999.999", "1000.001")] {
+        assert!(!refused("G21", r, end), "G21 {r} -> {end}");
+    }
+    // Clearly over the limit: 0.0003 in, 0.003 mm. Still refused.
+    for (r, end) in [("0.3", "0.3003"), ("1.2345", "1.2348"), ("39.3701", "39.3698")] {
+        assert!(refused("G20", r, end), "G20 {r} -> {end}");
+    }
+    for (r, end) in [("7.62", "7.623"), ("25.4", "25.397"), ("999.999", "1000.002")] {
+        assert!(refused("G21", r, end), "G21 {r} -> {end}");
+    }
+}
+
+#[test]
 fn tool_shapes_cut_their_profile() {
     // One plunge each at X0 Y0 to Z-4, then read the profile 2 mm off the axis.
     let one = |t: u32| format!("G21 G90 G17\nT{t} M6\nM3\nG0 X0 Y0 Z5\nG1 Z-4 F100\nG0 Z5\n");
