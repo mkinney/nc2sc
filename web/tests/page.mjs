@@ -58,7 +58,7 @@ test("the demo gives the numbers of its README, and both files", async () => {
   console.log(`STL ${stl.length} bytes, design ${bytes.length} bytes`);
   if (save) {
     await writeFile(join(save, "part4-cut.stl"), stl);
-    await writeFile(join(save, "part4-cut.solidcraft"), bytes);
+    await writeFile(join(save, "part4-cut.sc"), bytes);
   }
 });
 

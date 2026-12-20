@@ -3,7 +3,7 @@
 # exports its mesh, so that a design that SolidCraft does not read fails CI (#23). SolidCraft (MIT OR
 # Apache-2.0) runs as a separate program; its release is checked against the SHA-256 that GitHub
 # lists (`gh release view v0.67.0 -R tangency-labs/solidcraft --json assets`). Linux x86_64 only.
-# Usage: web/tests/solidcraft.sh <folder with part4-cut.solidcraft and part4-cut.stl>
+# Usage: web/tests/solidcraft.sh <folder with part4-cut.sc and part4-cut.stl>
 set -eu
 cd "$1"
 VERSION=0.67.0
@@ -15,7 +15,7 @@ curl -fsSL --retry 3 -o "$tools/cli.tar.gz" \
 echo "$SHA256  $tools/cli.tar.gz" | sha256sum -c -
 tar -xzf "$tools/cli.tar.gz" -C "$tools"
 cli=$(find "$tools" -type f -name solidcraft-cli | head -n 1)
-"$cli" run part4-cut.solidcraft --out opened.stl --json-out opened.json
+"$cli" run part4-cut.sc --out opened.stl --json-out opened.json
 python3 -I - <<'EOF'
 import json
 import struct

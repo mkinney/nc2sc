@@ -225,7 +225,7 @@ function listen() {
     status("Cancelled.");
   });
   $("save-stl").addEventListener("click", () => save(STL, ".stl", "model/stl"));
-  $("save-design").addEventListener("click", () => save(DESIGN, ".solidcraft", "application/json"));
+  $("save-design").addEventListener("click", () => save(DESIGN, ".sc", "application/json"));
   for (const what of ["part", "feed", "rapid"]) {
     $(`show-${what}`).addEventListener("change", (e) => {
       if (!view) return;
