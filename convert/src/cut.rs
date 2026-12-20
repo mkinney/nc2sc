@@ -192,6 +192,7 @@ pub fn cut(
             MAX_PROGRAM_BYTES >> 20
         )));
     }
+    gcode_sim::limits::check_lines(text).map_err(Refusal::Unsupported)?;
     let dialect = Dialect::by_name(&opts.control).map_err(|e| Refusal::invalid("control", e))?;
     // The engine's own check, for a caller that fills the options without `options::parse`.
     let angles = [

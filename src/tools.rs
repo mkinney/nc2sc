@@ -4,6 +4,9 @@
 
 use std::collections::BTreeMap;
 
+use crate::comments::quote;
+use crate::limits::{MAX_TABLE_BYTES, check_size};
+
 /// The shape of the cutting end.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Shape {
@@ -141,8 +144,9 @@ fn check(t: &Tool) -> Result<(), String> {
 /// comment. `comp` and `wear` are for G41/G42 with this number as D (#1): `comp` is the diameter in
 /// the D register (Centroid offsets by half the D diameter, CNC12 mill manual p.247), `wear` is
 /// added to half the tool diameter and may be negative. One of them at most; the cut itself
-/// always has the tool diameter.
+/// always has the tool diameter. A table over [`MAX_TABLE_BYTES`] is an error (#39).
 pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
+    check_size("the tool table", text.len(), MAX_TABLE_BYTES)?;
     let mut scale = 1.0;
     let mut out = BTreeMap::new();
     for (i, raw) in text.lines().enumerate() {
@@ -168,10 +172,10 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
         let number: u32 = f[0]
             .trim_start_matches(['T', 't'])
             .parse()
-            .map_err(|_| at(format!("bad tool number `{}`", f[0])))?;
+            .map_err(|_| at(format!("bad tool number `{}`", quote(f[0]))))?;
         let num = |s: &str| -> Result<f64, String> {
             s.parse::<f64>()
-                .map_err(|_| at(format!("bad number `{s}`")))
+                .map_err(|_| at(format!("bad number `{}`", quote(s))))
         };
         let diameter = num(f[2])? * scale;
         let (mut corner, mut angle, mut comp) = (None, None, None);
@@ -187,14 +191,15 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
                 }
                 Some(("comp", v)) => num(v)? * scale / 2.0,
                 Some(("wear", v)) => diameter / 2.0 + num(v)? * scale,
-                _ => return Err(at(format!("unknown field `{kv}`"))),
+                _ => return Err(at(format!("unknown field `{}`", quote(kv)))),
             };
             if comp.is_some() {
                 return Err(at("give `comp=` or `wear=` once, not both".into()));
             }
             if !(radius.is_finite() && radius >= 0.0) {
                 return Err(at(format!(
-                    "`{kv}`: the compensation radius must be 0 or more"
+                    "`{}`: the compensation radius must be 0 or more",
+                    quote(kv)
                 )));
             }
             comp = Some(radius);
@@ -208,7 +213,8 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
             "chamfer" => Shape::Chamfer(need_angle("chamfer")?),
             k => {
                 return Err(at(format!(
-                    "unknown kind `{k}` (flat, ball, bull, drill, chamfer)"
+                    "unknown kind `{}` (flat, ball, bull, drill, chamfer)",
+                    quote(k)
                 )));
             }
         };

@@ -7,7 +7,7 @@ https://mkinney.github.io/nc2sc/ converts a program in your browser. Nothing is 
 3. Read the errors first. Then look at the part and the toolpath: feeds are blue, rapids are red.
 4. Save the part as STL (mm), or save the SolidCraft design: the part as a mesh, the toolpath as sketches and one timeline group for each operation. Open either in SolidCraft. The part has no editable features, and SolidCraft reads its mesh as an open surface, so it gives no volume ([#50](https://github.com/mkinney/nc2sc/issues/50)).
 
-The page does what `gcode-sim` does with a program and no model, with lower limits: 16 MiB, 250,000 moves (an arc is one move for each chord), 1,000,000 grid cells and 600,000 faces. It does not compare the part with a model; the command line does.
+The page does what `gcode-sim` does with a program and no model, with lower limits: 16 MiB (and 64 KiB for one line, as on the command line), 250,000 moves (an arc is one move for each chord), 1,000,000 grid cells and 600,000 faces. It does not compare the part with a model; the command line does.
 
 ## Build and test
 
