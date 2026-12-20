@@ -53,6 +53,8 @@ pub struct Program {
     pub issues: Vec<Issue>,
     /// Tools described by the program's own comments (CamCraft posts write them).
     pub comment_tools: BTreeMap<u32, Tool>,
+    /// Tools whose comments disagree (#54), with what they say: they have no shape from comments.
+    pub comment_conflicts: BTreeMap<u32, String>,
     pub units: Option<Units>,
     pub work_offsets: BTreeSet<String>,
     /// Z moves at an XY that is not known (after G28, G30 or G53): line and Z (mm).
@@ -93,6 +95,8 @@ pub(crate) struct Interp<'a> {
     said: BTreeSet<String>,
     /// Comments (line, text) read before the unit was known.
     pub waiting: Vec<(usize, String)>,
+    /// Drills whose comment gives an angle in a form that is not read, and its line (#54).
+    pub unread: BTreeMap<u32, usize>,
     /// Most moves to keep, and whether one more was asked for (which ends the run).
     pub max_moves: usize,
     pub full: bool,
@@ -137,6 +141,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         out: Program::default(),
         said: BTreeSet::new(),
         waiting: Vec::new(),
+        unread: BTreeMap::new(),
         max_moves,
         full: false,
     };

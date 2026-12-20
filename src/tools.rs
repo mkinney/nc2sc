@@ -46,8 +46,14 @@ pub fn angle(what: &str, v: f64) -> Result<f64, String> {
 /// each character that is not a letter or a digit), as in `1/4 spot drill` or `SPOT-DRILL`. Any
 /// other text, `drill` or `spotface` too, is a plain drill: when it is not clear, it is a drill.
 pub fn is_spot(text: &str) -> bool {
+    has_word(text, "spot")
+}
+
+/// `text` has `word` in any case, with words split at each character that is not a letter or a
+/// digit.
+fn has_word(text: &str, word: &str) -> bool {
     text.split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|w| w.eq_ignore_ascii_case("spot"))
+        .any(|w| w.eq_ignore_ascii_case(word))
 }
 
 /// One cutter, in millimetres.
@@ -192,14 +198,7 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
 /// assumed angle (see [`is_spot`]). A tap gives one only when its name has a thread of
 /// [`threads::tap_drill`].
 pub fn from_comment(text: &str, line: usize, scale: f64, assume: &AssumedAngles) -> Option<Tool> {
-    let inner = text.trim().strip_prefix('(')?.strip_suffix(')')?;
-    let number: u32 = inner
-        .strip_prefix('T')?
-        .split_whitespace()
-        .next()?
-        .parse()
-        .ok()?;
-    let (name, spec) = inner.rsplit_once(" - ")?;
+    let (number, inner, name, spec) = parts(text)?;
     let words: Vec<&str> = spec.split_whitespace().collect();
     let value = |p: char| {
         words
@@ -225,6 +224,12 @@ pub fn from_comment(text: &str, line: usize, scale: f64, assume: &AssumedAngles)
     } else if kind.starts_with("DRILL") || kind.starts_with("SPOT") {
         match angle {
             Some(a) => Shape::Drill(a),
+            // An angle in a form that is not read (`135°`, `135 deg`) is not replaced by an
+            // assumed one: the tool has no shape, as before #54.
+            None if unread(name) => return None,
+            // A "drill" that names a tap or a thread may be a tap: a tap drawn as a drill would
+            // cut its own hole. No angle is assumed for it (#54, the review of #57).
+            None if has_word(name, "tap") || threads::tap_drill(name).is_some() => return None,
             None if is_spot(inner) => {
                 assumed = Some("spot drill");
                 Shape::Drill(assume.spot?)
@@ -251,6 +256,35 @@ pub fn from_comment(text: &str, line: usize, scale: f64, assume: &AssumedAngles)
         assumed,
     };
     check(&tool).ok().map(|()| tool)
+}
+
+/// A comment's tool number, its text inside the brackets, its name and its kind (`D...` words).
+fn parts(text: &str) -> Option<(u32, &str, &str, &str)> {
+    let inner = text.trim().strip_prefix('(')?.strip_suffix(')')?;
+    let number = inner.strip_prefix('T')?.split_whitespace().next()?;
+    let (name, spec) = inner.rsplit_once(" - ")?;
+    Some((number.parse().ok()?, inner, name, spec))
+}
+
+/// The name mentions an angle (`deg` or `°`): when no `<N>deg` is read from it, the angle is
+/// there in a form that is not read.
+fn unread(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    lower.contains("deg") || lower.contains('°')
+}
+
+/// The number of a drill or spot drill whose comment gives its angle in a form that is not read,
+/// so that no other comment of that tool may have its angle assumed (#54).
+pub fn unread_angle(text: &str) -> Option<u32> {
+    let (number, _, name, spec) = parts(text)?;
+    let kind = spec.to_ascii_uppercase();
+    let drill = kind.starts_with("DRILL") || kind.starts_with("SPOT");
+    let read = name.split_whitespace().any(|w| {
+        let w = w.to_ascii_lowercase();
+        w.strip_suffix("deg")
+            .is_some_and(|a| a.parse::<f64>().is_ok())
+    });
+    (drill && unread(name) && !read).then_some(number)
 }
 
 #[cfg(test)]

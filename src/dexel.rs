@@ -137,6 +137,37 @@ impl Dexel {
         inside.then(|| self.h[j as usize * self.nx + i as usize])
     }
 
+    /// Whether a disc of radius `r` moved in X and Y from `p0` to `p1` reaches the stock while
+    /// no column centre lies under it: the grid then cannot tell what the disc passes over.
+    pub fn too_coarse(&self, p0: [f64; 3], p1: [f64; 3], r: f64) -> bool {
+        if self.over_stock(p0, p1, r).is_none() {
+            return false;
+        }
+        let lo = |k: usize| p0[k].min(p1[k]) - r;
+        let hi = |k: usize| p0[k].max(p1[k]) + r;
+        let (Some((i0, i1)), Some((j0, j1))) =
+            (self.span(lo(0), hi(0), 0), self.span(lo(1), hi(1), 1))
+        else {
+            return true;
+        };
+        let (ux, uy) = (p1[0] - p0[0], p1[1] - p0[1]);
+        let uu = ux * ux + uy * uy;
+        for j in j0..=j1 {
+            for i in i0..=i1 {
+                let (x, y) = self.centre(i, j);
+                let s = if uu > 0.0 {
+                    (((x - p0[0]) * ux + (y - p0[1]) * uy) / uu).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                if (x - p0[0] - s * ux).hypot(y - p0[1] - s * uy) <= r {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
     fn pass(&mut self, tool: &Tool, p0: [f64; 3], p1: [f64; 3], line: u32, remove: bool) -> Cut {
         let mut cut = Cut::default();
         if p0[2].min(p1[2]) >= self.top {

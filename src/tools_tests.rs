@@ -116,6 +116,32 @@ fn an_angle_in_the_comment_wins_over_an_assumed_one() {
 }
 
 #[test]
+fn an_angle_that_is_not_read_is_not_replaced_by_an_assumed_one() {
+    for c in [
+        "(T7 T7 1/4 135° drill - DRILL D0.25)",
+        "(T7 T7 1/4 135 deg drill - DRILL D0.25)",
+        "(T7 T7 1/4 135DEG. spot drill - DRILL D0.25)",
+    ] {
+        assert!(from_comment(c, 1, 1.0, &USUAL).is_none(), "{c}");
+    }
+}
+
+#[test]
+fn no_angle_is_assumed_for_a_drill_that_names_a_tap_or_a_thread() {
+    for c in [
+        "(T8 T8 M6x1 tap - DRILL D6)",
+        "(T8 T8 TAP - DRILL D6)",
+        "(T4 T4 1/4-20 tap drill - DRILL D0.201)",
+    ] {
+        assert!(from_comment(c, 1, 1.0, &USUAL).is_none(), "{c}");
+    }
+    // A given angle is still read, and a word that only starts with "tap" is not a tap.
+    let t = from_comment("(T4 T4 M6x1 tap drill 118deg - DRILL D5)", 1, 1.0, &USUAL).unwrap();
+    assert_eq!(t.shape, Shape::Drill(118.0));
+    assert!(from_comment("(T4 T4 tapered drill - DRILL D5)", 1, 1.0, &USUAL).is_some());
+}
+
+#[test]
 fn only_the_word_spot_makes_a_spot_drill() {
     assert!(is_spot("T231 1/4 spot drill - DRILL D0.25"));
     assert!(is_spot("T2 SPOT-DRILL - DRILL D6"));
