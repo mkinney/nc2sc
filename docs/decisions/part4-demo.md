@@ -11,6 +11,6 @@ There is no issue for this PR, so the file has no number. It follows [demos-gall
 
 **Why.** It is the first demo of a real, many-operation job, and it found two problems in gcode-sim itself (#45, #47).
 
-**Open for the owner.** The licence row says Apache-2.0 (this repository) for both files. The owner's comment allows publishing but does not name a licence.
+**Licence.** Both files are Apache-2.0, as the rest of this repository: approved by the owner on 2026-12-19 ([the comment](https://github.com/mkinney/nc2sc/pull/48#issuecomment-7877656322)).
 
 **Cost to change.** Removing the part is one folder, two rows in `examples/README.md` and three lines in `run-all.sh`.
