@@ -144,6 +144,48 @@ fn tormach_arc_exactly_at_the_limit_is_not_refused() {
 }
 
 #[test]
+fn tormach_arc_with_a_far_centre_is_refused_not_passed() {
+    // An arc 0.003 mm over the limit, its centre 1e12 mm away: refused (#52 review). With its
+    // centre inside the 1e6 mm cap, the same arc is refused by the radius check.
+    let issues = |i: &str| {
+        let p = format!(
+            "G21 G90 G17 G91.1\nT1 M6\nM3\nG0 X0 Y0 Z5\nG3 X0.003 Y10 I{i} J0 F100\nG0 Z5\n"
+        );
+        let o = run("tormach", &p, None);
+        (o.report.errors, rules(&o))
+    };
+    let (errors, found) = issues("-1000000000000");
+    assert!(errors > 0 && found.contains(&("arc", 5)), "{found:?}");
+    let (errors, found) = issues("-999000");
+    assert!(
+        errors > 0 && found.contains(&("arc-radius", 5)),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn tormach_arc_at_the_limit_after_incremental_moves_is_not_refused() {
+    // The start comes from G91 moves, whose sums are not exact in binary (#52 review): the radii
+    // differ by exactly 0.002 mm and the arc passes, as it does from an absolute start.
+    let refused = |moves: &str| {
+        let p =
+            format!("G21 G90 G17\nT1 M6\nM3\n{moves}G90 G90.1 G3 X0 Y0.102 I0 J0 F100\nG0 Z5\n");
+        rules(&run("tormach", &p, None)).contains(&("arc-radius", 4 + moves.lines().count()))
+    };
+    assert!(!refused("G0 X0.1 Y0 Z5\n"));
+    assert!(!refused("G0 X100.1 Y0 Z5\nG91 G0 X-100\n"));
+    assert!(!refused("G0 X900000.1 Y0 Z5\nG91 G0 X-900000\n"));
+    // Twenty steps out to the cap and back.
+    let mut chain = String::from("G0 X0.1 Y0 Z5\nG91\n");
+    chain.push_str(&"G0 X49999.9999\n".repeat(20));
+    chain.push_str(&"G0 X-49999.9999\n".repeat(20));
+    assert!(!refused(&chain));
+    // 0.003 mm over is still refused after the same moves.
+    let p = "G21 G90 G17\nT1 M6\nM3\nG0 X100.1 Y0 Z5\nG91 G0 X-100\nG90 G90.1 G3 X0 Y0.103 I0 J0 F100\n";
+    assert!(rules(&run("tormach", p, None)).contains(&("arc-radius", 6)));
+}
+
+#[test]
 fn tool_shapes_cut_their_profile() {
     // One plunge each at X0 Y0 to Z-4, then read the profile 2 mm off the axis.
     let one = |t: u32| format!("G21 G90 G17\nT{t} M6\nM3\nG0 X0 Y0 Z5\nG1 Z-4 F100\nG0 Z5\n");

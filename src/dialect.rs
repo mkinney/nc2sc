@@ -48,22 +48,24 @@ pub struct RadiusRule {
     pub inch_mm: Option<f64>,
 }
 
+/// The float rounding allowance of the arc radius check, as a part of the limit (#51).
+const ALLOW_PER_LIMIT: f64 = 1e-6;
+
 impl RadiusRule {
-    /// The difference of the two radii (mm) is an error on the control; `inch` is G20. `size_mm`
-    /// is the largest absolute coordinate of the arc's start, end and centre in its plane.
-    pub fn refuses(&self, r_start: f64, r_end: f64, inch: bool, size_mm: f64) -> bool {
-        // The rule is "more than" the limit, so a difference of exactly the limit passes. The
-        // program's decimals are not exact in binary, and are scaled to mm, offset to the centre
-        // and put through hypot, so `diff` carries a float error of a few units in the last place
-        // of the arc's coordinates: a few times f64::EPSILON * size_mm (#51). 16 times that is
-        // the allowance. At the 1e6 mm coordinate cap it is 3.6e-9 mm, under a millionth of the
-        // smallest limit (0.002 mm); the limits themselves do not change.
-        let allow = 16.0 * f64::EPSILON * size_mm.abs().max(r_start).max(r_end);
-        let diff = (r_start - r_end).abs() - allow;
+    /// The difference of the two radii (mm) is an error on the control; `inch` is G20. The arc's
+    /// start, end and centre must be within [`crate::motion::MAX_COORD_MM`] (the caller checks).
+    pub fn refuses(&self, r_start: f64, r_end: f64, inch: bool) -> bool {
         let (max, abs) = match self.inch_mm {
             Some(l) if inch => (l, l),
             _ => (self.max_mm, self.abs_mm),
         };
+        // The rule is "more than" the limit, so a difference of exactly the limit passes. The
+        // program's decimals are not exact in binary, so `diff` carries float error (#51). The
+        // allowance is fixed, a millionth of the smallest limit (2e-9 mm on Tormach, metric):
+        // no coordinate or centre makes it grow. It covers one arc anywhere within the 1e6 mm
+        // coordinate cap and short incremental chains; what it does not cover is refused, never
+        // passed (docs/decisions/51-arc-radius-rounding.md).
+        let diff = (r_start - r_end).abs() - abs * ALLOW_PER_LIMIT;
         diff > max || (diff > abs && diff > self.rel * r_start.max(r_end))
     }
 }
@@ -245,15 +247,15 @@ mod tests {
             inch_mm: None,
         };
         for inch in [false, true] {
-            assert!(!r.refuses(10.0, 10.004, inch, 10.0));
-            assert!(!r.refuses(10.0, 10.009, inch, 10.0)); // 0.009 < 0.1 % of 10 mm
-            assert!(r.refuses(10.0, 10.02, inch, 10.0));
-            assert!(r.refuses(1000.0, 1000.6, inch, 1000.0));
+            assert!(!r.refuses(10.0, 10.004, inch));
+            assert!(!r.refuses(10.0, 10.009, inch)); // 0.009 < 0.1 % of 10 mm
+            assert!(r.refuses(10.0, 10.02, inch));
+            assert!(r.refuses(1000.0, 1000.6, inch));
         }
     }
 
     #[test]
-    fn rounding_allowance_is_tiny_against_the_limit() {
+    fn rounding_allowance_is_fixed_and_tiny_against_the_limit() {
         // Tormach: 0.002 mm metric, 0.0002 in (0.00508 mm) inch.
         let r = RadiusRule {
             max_mm: 0.002,
@@ -261,14 +263,16 @@ mod tests {
             rel: 0.0,
             inch_mm: Some(0.00508),
         };
-        // Far out at the coordinate cap, a hundredth of a micron over the limit is still refused.
-        let far = crate::motion::MAX_COORD_MM;
-        assert!(r.refuses(10.0, 10.00201, false, far));
-        assert!(r.refuses(10.0, 10.00509, true, far));
-        // Clearly over (0.003 mm, 0.0003 in) is refused at any size.
-        for size in [0.0, 10.0, far] {
-            assert!(r.refuses(10.0, 10.003, false, size));
-            assert!(r.refuses(10.0, 10.0 + 0.0003 * 25.4, true, size));
+        // The allowance is 2e-9 mm metric, 5.08e-9 mm inch, at any radius: within it passes,
+        // twice it is refused, small arc or one at the coordinate cap.
+        for r0 in [0.1, 10.0, 999_999.0] {
+            assert!(!r.refuses(r0, r0 + 0.002 + 1e-9, false), "{r0}");
+            assert!(r.refuses(r0, r0 + 0.002 + 4e-9, false), "{r0}");
+            assert!(!r.refuses(r0, r0 + 0.00508 + 2e-9, true), "{r0}");
+            assert!(r.refuses(r0, r0 + 0.00508 + 1e-8, true), "{r0}");
+            // Clearly over (0.003 mm, 0.0003 in) is refused.
+            assert!(r.refuses(r0, r0 + 0.003, false));
+            assert!(r.refuses(r0, r0 + 0.0003 * 25.4, true));
         }
     }
 }
