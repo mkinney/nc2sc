@@ -1,0 +1,3 @@
+# coor broker of this repository (NeoTech/agent-swarm, docs/install.md "Owner checklist").
+# `coor join mkinney/nc2sc` reads this file. The channel is the repository name. No secret here.
+worker_url = "https://coor-broker.craftydevs.workers.dev"
