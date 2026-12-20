@@ -22,3 +22,4 @@ Each file under `fixtures/` also has its own row in [fixtures/PROVENANCE.md](fix
 | `fixtures/testpart/manifest.toml` | CamCraftLabs `support/testpart/reference/manifest.toml`, same commit, unchanged | Apache-2.0 (CamCraftLabs) |
 | `../data/ncfacts/*.jsonl` (read by `cutting.rs`) | see [data/ncfacts/README.md](../data/ncfacts/README.md) | Apache-2.0 (CamCraftLabs) |
 | `../examples/**/*.nc`, `tools.txt` and `compare-with-model/first-part.stl` (read by `demos.rs`) | written by us, or CamCraft output: see [examples/README.md](../examples/README.md#where-the-files-come-from) | Apache-2.0 (this repository; NeoTech/Camcraft for its output) |
+| `../examples/part4/part4-cut.nc`, `README.md` and `out/part4-cut.md` (read by `part4_demo.rs`) | test part 4: see [examples/README.md](../examples/README.md#where-the-files-come-from) | as in [examples/README.md](../examples/README.md#where-the-files-come-from) |
