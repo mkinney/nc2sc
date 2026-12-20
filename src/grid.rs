@@ -9,6 +9,9 @@ pub struct Grid<'a> {
     x0: f64,
     y0: f64,
     size: f64,
+    /// The bucket size before the entry limit grew it: the ray nudge of [`Grid::crossings`]
+    /// stays the same whether or not the buckets grew.
+    nudge: f64,
     nx: usize,
     ny: usize,
     buckets: Vec<Vec<u32>>,
@@ -45,12 +48,14 @@ impl<'a> Grid<'a> {
         while count(w, size) * count(h, size) > MAX_BUCKETS {
             size *= 2.0;
         }
+        let nudge = size;
         loop {
             let mut g = Grid {
                 model,
                 x0: model.min[0],
                 y0: model.min[1],
                 size,
+                nudge,
                 nx: count(w, size) as usize,
                 ny: count(h, size) as usize,
                 buckets: Vec::new(),
@@ -112,7 +117,7 @@ impl<'a> Grid<'a> {
         if self.outside(x, y, 0.0) {
             return Vec::new();
         }
-        let (x, y) = (x + 1.37e-7 * self.size, y + 2.71e-7 * self.size);
+        let (x, y) = (x + 1.37e-7 * self.nudge, y + 2.71e-7 * self.nudge);
         let (i, j) = self.cell_of(x, y);
         let mut zs: Vec<f64> = self.buckets[j * self.nx + i]
             .iter()
@@ -250,5 +255,9 @@ mod tests {
         let g = Grid::new(&over, 1.0).unwrap();
         assert!(held(&g) <= MAX_ENTRIES);
         assert_eq!(g.size, 2.0);
+        // The ray is nudged as before the buckets grew: this point, a hair under the edge of
+        // each triangle, is crossed by all of them at either bucket size.
+        let zs: Vec<f64> = (0..17).map(|k| k as f64).collect();
+        assert_eq!(g.crossings(500.0, 498.9999994), zs);
     }
 }
