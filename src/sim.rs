@@ -15,6 +15,13 @@ use crate::tools::{Shape, Tool};
 /// A cut shallower than this (mm) is taken as touching, not cutting (float noise of the levels).
 pub const TOUCH_MM: f64 = 0.001;
 
+/// The rule of a tool whose comments do not all say the same tool (#54).
+const DISAGREE: &str = "tool-comments-disagree";
+/// Most tools named one by one under [`DISAGREE`]; the rest are one more line (#54). A bound of
+/// the report's size, not of the check: every such tool is an error. With the last line it fits the
+/// converter's 20 items of one rule, so that line is not cut there.
+pub const MAX_DISAGREE: usize = 19;
+
 /// What the run removed and found.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct RunSummary {
@@ -41,21 +48,25 @@ pub struct AssumedAngle {
     pub angle_deg: f64,
 }
 
-/// Every tool of the program's comments that takes an assumed angle and that the table does not
-/// name, used or not.
+/// Every tool with an assumed angle, used or not: each tool of the table (`Config::tools`) and each
+/// tool of the program's comments that the table does not name, by its effective number: the key
+/// it is used under (the table's key, which [`crate::run`] checks is the tool's own number). The
+/// fact is the tool's own ([`Tool::assumed`]), so a tool made with an assumed angle
+/// (`tools::from_comment`) and given in the table is reported too.
 pub fn assumed_angles(prog: &Program, table: &BTreeMap<u32, Tool>) -> Vec<AssumedAngle> {
-    let not_in_table = prog
-        .comment_tools
-        .values()
-        .filter(|t| !table.contains_key(&t.number));
-    let assumed = not_in_table.filter_map(|t| match (t.assumed, t.shape) {
-        (Some(kind), Shape::Drill(angle_deg)) => Some(AssumedAngle {
-            tool: t.number,
-            kind,
-            angle_deg,
-        }),
-        _ => None,
-    });
+    let from_comments = (prog.comment_tools.iter()).filter(|(n, _)| !table.contains_key(n));
+    let mut all: Vec<(&u32, &Tool)> = table.iter().chain(from_comments).collect();
+    all.sort_by_key(|(n, _)| **n);
+    let assumed = all
+        .into_iter()
+        .filter_map(|(&n, t)| match (t.assumed, t.shape) {
+            (Some(kind), Shape::Drill(angle_deg)) => Some(AssumedAngle {
+                tool: n,
+                kind,
+                angle_deg,
+            }),
+            _ => None,
+        });
     assumed.collect()
 }
 
@@ -74,7 +85,7 @@ fn assumed_issue(all: &[AssumedAngle]) -> Option<Issue> {
         severity: Severity::Warning,
         rule: "assumed-angle",
         text: format!(
-            "{} an assumed point angle (the program gives none; set the angle in the tools list if it is different). {}.",
+            "{} an assumed point angle (not one that the program or the tools list states; set the angle in the tools list if it is different). {}.",
             match all.len() {
                 1 => "1 tool takes".to_string(),
                 n => format!("{n} tools take"),
@@ -183,18 +194,38 @@ pub fn run(
         }
     }
     issues.extend(assumed_issue(&sum.assumed_angles));
-    // A tool with no shape from its comments, and why; a tool that taps is named also when the
-    // tapping code made no move (G33.1, G174 and the other codes that are not run).
-    // The tools list wins over every comment.
+    // A tool with no shape from its comments, and why: each finding, when the tool moves or is in
+    // a cycle (also a code that made no move: G84 alone, G33.1, G174...). The tools list wins over
+    // every comment. At most MAX_DISAGREE tools are named one by one, then one line for the rest.
     let refused = (prog.refused_tools.iter()).filter(|(t, _)| !table.contains_key(t));
-    for (t, (rule, why)) in refused {
+    let mut more = Vec::new();
+    let mut disagree = 0;
+    for (t, r) in refused {
         let n = missing.remove(&Some(*t));
-        if n.is_some() || *rule == "assumed-angle-tapping" {
-            let n = n.unwrap_or(0);
+        if n.is_none() && !r.in_cycle {
+            continue;
+        }
+        let n = n.unwrap_or(0);
+        for (rule, why) in &r.findings {
+            if *rule == DISAGREE {
+                disagree += 1;
+                if disagree > MAX_DISAGREE {
+                    more.push(format!("T{t}"));
+                    continue;
+                }
+            }
             let text =
                 format!("{why} Its {n} moves are not simulated. Give T{t} in the tools list.");
             add(&mut issues, rule, Severity::Error, 0, text);
         }
+    }
+    if !more.is_empty() {
+        let text = format!(
+            "and {} more tools whose comments do not all say the same tool, none simulated: {}.",
+            more.len(),
+            more.join(", ")
+        );
+        add(&mut issues, DISAGREE, Severity::Error, 0, text);
     }
     for (t, n) in missing {
         let text = match t {

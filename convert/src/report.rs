@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 
 /// At most this many items of one rule; one more item gives the count.
 const PER_RULE: usize = 20;
+/// The line that names the rest of the tools whose comments disagree is listed, not cut (#54).
+const _: () = assert!(gcode_sim::sim::MAX_DISAGREE < PER_RULE);
 
 /// One item: severity (`info`, `degraded`, `dropped`), title, subject, message, code.
 pub fn item(severity: &str, title: &str, subject: &str, message: &str, code: &str) -> Value {

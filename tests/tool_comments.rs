@@ -235,4 +235,75 @@ fn a_size_or_unit_that_disagrees_with_d_assumes_nothing() {
     }
 }
 
+#[test]
+fn a_tool_number_in_any_written_form_or_a_tapping_comment_stops_the_assumption() {
+    // The review of d080822, finding 1: `TOOL8` and `T8M6` were not read as T8, so the drill
+    // comment took the assumed angle. The forms themselves: `src/tool_names.rs`.
+    for other in [
+        "(TOOL8 M6 tap - TAP D6)",
+        "(T8M6 tap - TAP D6)",
+        "(Tool No. 08 tap)",
+        "(T#8 M6)",
+        "(M6 tap T8)",
+        "(TAP D6 TOOL 8)",
+        "(T8 thread M6x1)",
+        "(OPERATION: 9 Tap T8 - TAP - G54)",
+    ] {
+        disagree(&[other, "(T8 drill - DRILL D6)"], "G81", USUAL);
+    }
+    // Part 4's operation headers name the tool and no tap or thread: the drill takes its angle.
+    for other in [
+        "(OPERATION: 13 Spot T8 - DRILL - G54)",
+        "(M6 tap T80)",
+        "(M6 tap T18)",
+    ] {
+        let o = run(&[other, "(T8 drill - DRILL D6)"], "G81", &cfg(USUAL, ""));
+        assert_eq!(o.report.errors, 0, "{other}: {:?}", o.report.issues);
+        assert_eq!(count(&o, "assumed-angle"), 1, "{other}");
+    }
+}
+
+#[test]
+fn a_fraction_agrees_with_one_d_only() {
+    // The review of d080822, finding 2: 3/2 took both D1 and D2. Half away from zero: D2.
+    let o = run(&["(T8 3/2 drill - DRILL D1)"], "G81", &cfg(USUAL, ""));
+    assert_eq!(count(&o, "tool-unknown"), 1, "{:?}", o.report.issues);
+    assert!(o.report.run.assumed_angles.is_empty());
+    let o = run(&["(T8 3/2 drill - DRILL D2)"], "G81", &cfg(USUAL, ""));
+    assert_eq!(o.report.errors, 0, "{:?}", o.report.issues);
+    assert_eq!(o.report.run.assumed_angles.len(), 1);
+}
+
+#[test]
+fn a_tool_with_an_assumed_angle_in_the_tools_list_is_reported() {
+    // The review of d080822, finding 3: a tool made by `tools::from_comment` with an assumed angle
+    // and given in `Config::tools` cut with no warning.
+    let t = tools::from_comment("(T8 drill - DRILL D6)", 1, 1.0, &USUAL).unwrap();
+    assert_eq!(t.assumed, Some("drill"));
+    let mut c = cfg(AssumedAngles::default(), "");
+    c.tools.insert(8, t);
+    let o = run(&[], "G81", &c);
+    assert_eq!(o.report.errors, 0, "{:?}", o.report.issues);
+    assert_eq!(o.report.run.assumed_angles.len(), 1);
+    assert_eq!(o.report.run.assumed_angles[0].tool, 8);
+    assert_eq!(count(&o, "assumed-angle"), 1);
+    assert!(h(&o.dexel, 0.05, 0.05) < -9.9);
+}
+
+#[test]
+fn the_review_of_1feda37_findings_1_to_3_assume_nothing() {
+    // Finding 1: main read these as T8, and 1feda37 did not, so the drill took its angle.
+    for other in ["(T/8 tap)", "(T\t8 tap)", "(-T8 tap)", "(TOOL/8 tap)"] {
+        disagree(&[other, "(T8 drill - DRILL D6)"], "G81", USUAL);
+    }
+    // Findings 2 and 3: 1.4999995 is not D2, and 309 places are too many to compare.
+    let long = format!("(T8 118/1 drill - DRILL D6.{})", "0".repeat(309));
+    for c in ["(T8 2999999/2000000 drill - DRILL D2)", long.as_str()] {
+        let o = run(&[c], "G81", &cfg(USUAL, ""));
+        assert_eq!(count(&o, "tool-unknown"), 1, "{c}: {:?}", o.report.issues);
+        assert!(o.report.run.assumed_angles.is_empty(), "{c}");
+        assert_eq!(h(&o.dexel, 0.05, 0.05), 0.0, "{c}");
+    }
+}
+
 // The tapping codes of each control: tests/tapping_lock.rs.

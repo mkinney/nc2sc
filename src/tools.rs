@@ -267,12 +267,25 @@ impl Said {
 /// unit `scale` (25.4 in G20): its tool number and what it says, or `None` when it is not a tool
 /// comment. A drill or chamfer angle is taken only from an `<N>deg` in the name.
 pub fn read_comment(text: &str, scale: f64) -> Option<(u32, Said)> {
+    read_comment_with(text, scale, crate::plain_drill::read)
+}
+
+/// The grammar of a plain drill: tool number, name, kind and G20 to its diameter and spot.
+pub(crate) type PlainDrill = fn(u32, &str, &str, bool) -> Option<(f64, bool)>;
+
+/// [`read_comment`] with the plain drill grammar `plain_drill` (main's, for
+/// [`crate::main_tapping`]).
+pub(crate) fn read_comment_with(
+    text: &str,
+    scale: f64,
+    plain_drill: PlainDrill,
+) -> Option<(u32, Said)> {
     let inner = text.trim().strip_prefix('(')?.strip_suffix(')')?;
     let number = inner.strip_prefix('T')?.split_whitespace().next()?;
     let number: u32 = number.parse().ok()?;
     let (name, spec) = inner.rsplit_once(" - ")?;
     let inch = scale > 1.0;
-    let plain = crate::plain_drill::read(number, name.trim(), spec.trim(), inch);
+    let plain = plain_drill(number, name.trim(), spec.trim(), inch);
     let said = match plain {
         Some((d, spot)) => Some(Said::NoAngle { d: d * scale, spot }),
         None => said(inner, name, spec, scale),

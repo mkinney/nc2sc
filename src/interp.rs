@@ -7,9 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use nc_lint::token::{Block, Code, tokenize};
 
+use crate::comments::{Reading, Refused};
 use crate::dialect::{self, Dialect};
 use crate::issue::{Issue, Severity, Units};
-use crate::tools::{AssumedAngles, Said, Tool};
+use crate::tools::{AssumedAngles, Tool};
 use crate::words::{has_axis, has_centre};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,9 +54,8 @@ pub struct Program {
     pub issues: Vec<Issue>,
     /// Tools described by the program's own comments (CamCraft posts write them).
     pub comment_tools: BTreeMap<u32, Tool>,
-    /// Tools that get no shape from their comments, with the rule and the reason (#54): their
-    /// comments differ, or a tool that taps would take an assumed angle.
-    pub refused_tools: BTreeMap<u32, (&'static str, String)>,
+    /// Tools that get no shape from their comments, with each rule and reason ([`Refused`], #54).
+    pub refused_tools: BTreeMap<u32, Refused>,
     pub units: Option<Units>,
     pub work_offsets: BTreeSet<String>,
     /// Z moves at an XY that is not known (after G28, G30 or G53): line and Z (mm).
@@ -94,14 +94,13 @@ pub(crate) struct Interp<'a> {
     pub st: State,
     pub out: Program,
     said: BTreeSet<String>,
-    /// Comments (line, text) read before the unit was known.
+    /// Blocks (line, text) whose comments were read before the unit was known.
     pub waiting: Vec<(usize, String)>,
-    /// What each tool comment says (line, text, reading), by tool number, until the end (#54).
-    pub tool_comments: BTreeMap<u32, Vec<(usize, String, Said)>>,
-    /// Other comments (line, text) that name a tool number, such as `( T8 tap)` (#54).
-    pub named: BTreeMap<u32, Vec<(usize, String)>>,
-    /// The tools used in a tapping cycle, with its first line and code (#54).
+    /// The comments read so far, by the reader of #62 and by main's (#54).
+    pub comments: Reading,
+    /// The tools used in a tapping cycle, with its first line and code; in any cycle (#54).
     pub tapping: BTreeMap<u32, (usize, String)>,
+    pub cycled: BTreeSet<u32>,
     /// Most moves to keep, and whether one more was asked for (which ends the run).
     pub max_moves: usize,
     pub full: bool,
@@ -146,9 +145,9 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         out: Program::default(),
         said: BTreeSet::new(),
         waiting: Vec::new(),
-        tool_comments: BTreeMap::new(),
-        named: BTreeMap::new(),
+        comments: Reading::default(),
         tapping: BTreeMap::new(),
+        cycled: BTreeSet::new(),
         max_moves,
         full: false,
     };
@@ -340,7 +339,7 @@ impl Interp<'_> {
                 g => self.once(b.line, Severity::Error, "code-not-interpreted", format!("G{} is not interpreted by gcode-sim: it may move the tool", fmt_code(g))),
             }
         }
-        self.note_tapping(b, &gs);
+        self.note_cycle(b, &gs);
         let dwell = self.dwell_with_x(b);
         if !dwell {
             self.check_whole_numbers(b);
