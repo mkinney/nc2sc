@@ -26,7 +26,7 @@ If you only have such a file, do not send it. Describe the problem in your own w
 
 ## Where
 
-Open an issue with the [G-code converter problem form](https://github.com/mkinney/nc2sc/issues/new?template=nc2sc-problem.yml). It adds the labels `nc2sc` and `bug`.
+Open an issue with the [G-code converter problem form](https://github.com/mkinney/nc2sc/issues/new?template=nc2sc-problem.yml). It adds the label `bug`.
 
 ## What the converter does not do (not bugs)
 
