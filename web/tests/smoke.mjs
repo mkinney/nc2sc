@@ -146,7 +146,7 @@ try {
   // the policy stops a request to another site.
   assert.deepEqual(await run("window.blocked"), []);
   const names = ["", "app.js", "camera.js", "config.js", "converter.js", "glue.js", "icon.svg", "nc2sc_web.wasm", "part4-cut.nc", "report.js", "style.css", "view.js", "worker.js"];
-  const seen = new Set(requests);
+  const seen = new Set(requests.map((r) => r.replace(/\?v=[\w.-]+(?= )/, "")));
   const allowed = new Set(names.map((n) => `GET /nc2sc/${n} 0`));
   assert.deepEqual([...seen].filter((r) => !allowed.has(r)), [], "only the page's own files");
   const elsewhere = events
