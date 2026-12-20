@@ -62,9 +62,13 @@ impl RadiusRule {
         // The rule is "more than" the limit, so a difference of exactly the limit passes. The
         // program's decimals are not exact in binary, so `diff` carries float error (#51). The
         // allowance is fixed, a millionth of the smallest limit (2e-9 mm on Tormach, metric):
-        // no coordinate or centre makes it grow. It covers one arc anywhere within the 1e6 mm
-        // coordinate cap and short incremental chains; what it does not cover is refused, never
-        // passed (docs/decisions/51-arc-radius-rounding.md).
+        // no coordinate or centre makes it grow. The positions checked here also carry the
+        // rounding of earlier G91 moves, which nothing takes off, so the total slack is the
+        // allowance plus that carried rounding: an arc over the limit by that much can pass.
+        // Measured near the 1e6 mm cap: 1.6e-9 mm after the 32 moves of the #52 review, 3.7e-9 mm
+        // after 1,000 random moves; at most 1.75e-10 mm per move and axis. That stays several
+        // orders of magnitude under a 0.001 mm programming step. Sizes and sources:
+        // docs/decisions/51-arc-radius-rounding.md.
         let diff = (r_start - r_end).abs() - abs * ALLOW_PER_LIMIT;
         diff > max || (diff > abs && diff > self.rel * r_start.max(r_end))
     }
