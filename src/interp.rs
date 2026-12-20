@@ -106,9 +106,7 @@ pub(crate) struct Interp<'a> {
     pub full: bool,
 }
 
-/// Most moves of a program: they are all kept until the sweep, about 100 bytes each (#38). A bound
-/// of the simulation, not a limit of a control.
-pub const MAX_MOVES: usize = 4_000_000;
+pub use crate::limits::MAX_MOVES;
 
 /// Codes that change nothing that gcode-sim models (dwell, exact stop, path mode, tool length,
 /// feed mode, spindle speed mode, smoothing). Any other code that is not interpreted is an error:
@@ -125,7 +123,11 @@ pub fn interpret(text: &str, d: &Dialect, o: &Options) -> Program {
 }
 
 /// [`interpret`] with a lower cap on the moves, for a caller with less memory (the web page, #23).
+/// A program over the [`crate::limits`] is not read: one error and no moves (#39).
 pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -> Program {
+    if let Some(refused) = crate::limits::refuse_program(text) {
+        return refused;
+    }
     let mut it = Interp {
         d,
         o,

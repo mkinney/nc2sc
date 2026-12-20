@@ -50,6 +50,28 @@ fn a_program_at_the_limit_is_read_and_a_larger_one_is_not() {
 }
 
 #[test]
+fn interpret_itself_refuses_a_program_over_the_limits() {
+    // A library caller that skips `run`: one error, no moves (#39 review).
+    use gcode_sim::interp::{Options, interpret};
+    let d = gcode_sim::dialect::Dialect::by_name("linuxcnc").unwrap();
+    let o = Options::default();
+    let long = format!("({})\n{CUT}M30\n", "x".repeat(MAX_LINE_BYTES + 1));
+    let mut big = format!("{CUT}M30\n");
+    big.push_str(&"\n".repeat(MAX_PROGRAM_BYTES + 1 - big.len()));
+    for (text, want) in [
+        (long, "line 1 of the program is longer than"),
+        (big, "the program is larger than 64 MiB"),
+    ] {
+        let p = interpret(&text, &d, &o);
+        assert!(p.moves.is_empty(), "{want}");
+        assert_eq!(p.issues.len(), 1, "{want}");
+        assert_eq!(p.issues[0].rule, "too-large");
+        assert!(p.issues[0].text.contains(want), "{}", p.issues[0].text);
+    }
+    assert!(!interpret(&format!("{CUT}M30\n"), &d, &o).moves.is_empty());
+}
+
+#[test]
 fn a_tool_table_at_the_limit_is_read_and_a_larger_one_is_not() {
     let mut text = String::from("1 flat 6\n#");
     text.push_str(&"x".repeat(MAX_TABLE_BYTES - text.len()));

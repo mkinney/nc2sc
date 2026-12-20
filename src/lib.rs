@@ -179,8 +179,7 @@ pub fn run(
     model: Option<&Model>,
     cfg: &Config,
 ) -> Result<Outcome, String> {
-    limits::check_size("the program", program.len(), limits::MAX_PROGRAM_BYTES)?;
-    limits::check_lines(program)?;
+    limits::check_program(program)?;
     cfg.assumed.check()?;
     check_tool_keys(&cfg.tools)?;
     let dialect = Dialect::by_name(&cfg.control)?;

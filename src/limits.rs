@@ -5,6 +5,9 @@
 use std::io::Read;
 use std::path::Path;
 
+use crate::interp::Program;
+use crate::issue::{Issue, Severity};
+
 /// The largest program (64 MiB).
 pub const MAX_PROGRAM_BYTES: usize = 64 << 20;
 /// The longest line of a program (64 KiB), its comments included.
@@ -34,6 +37,29 @@ pub fn check_lines(text: &str) -> Result<(), String> {
         )),
         None => Ok(()),
     }
+}
+
+/// Most moves of a program: they are all kept until the sweep, about 100 bytes each (#38).
+pub const MAX_MOVES: usize = 4_000_000;
+
+/// A program is within [`MAX_PROGRAM_BYTES`], and each of its lines within [`MAX_LINE_BYTES`].
+pub fn check_program(text: &str) -> Result<(), String> {
+    check_size("the program", text.len(), MAX_PROGRAM_BYTES)?;
+    check_lines(text)
+}
+
+/// For a program over the limits, what the interpreter gives instead of reading it: one error,
+/// `too-large`, and no moves.
+pub(crate) fn refuse_program(text: &str) -> Option<Program> {
+    let text = check_program(text).err()?;
+    let mut out = Program::default();
+    out.issues.push(Issue {
+        line: 0,
+        severity: Severity::Error,
+        rule: "too-large",
+        text,
+    });
+    Some(out)
 }
 
 /// Reads a file of at most `max` bytes; of a larger one, no more than that is read.
