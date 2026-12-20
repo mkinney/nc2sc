@@ -112,12 +112,17 @@ fn part4_says_what_its_readme_says() {
     let readme = text("examples/part4/README.md");
     assert_eq!(
         line,
-        "part4-cut.nc: 1 errors, 32 warnings, 15 passes that cut nothing, 0 tool length questions"
+        "part4-cut.nc: 1 errors, 31 warnings, 15 passes that cut nothing, 0 tool length questions"
     );
     assert!(readme.contains(&line), "the README does not print {line}");
-    // The 32 warnings: 30 feed plunges, and the drill and the spot drill with an assumed angle.
+    // The 31 warnings: 30 feed plunges, and one that names the drill and the spot drill with an
+    // assumed angle.
     let count = |rule: &str| c.report.issues.iter().filter(|i| i.rule == rule).count();
-    assert_eq!(count("assumed-angle"), 2);
+    assert_eq!(count("assumed-angle"), 1);
+    let assumed: Vec<(u32, &str, f64)> = (c.report.run.assumed_angles.iter())
+        .map(|a| (a.tool, a.kind, a.angle_deg))
+        .collect();
+    assert_eq!(assumed, [(4, "drill", 118.0), (231, "spot drill", 90.0)]);
     assert_eq!(count("feed-plunge"), 30);
     assert_eq!(
         rules(&c, Severity::Warning),

@@ -213,6 +213,25 @@ impl Dialect {
     }
 }
 
+/// The tapping cycles of a control, in tenths (G84.2 is 842), from `data/ncfacts` (#54): a tool
+/// used in one of them takes no assumed angle. G74 and G84 are in every list: the interpreter
+/// runs them as cycles on every control. The facts:
+/// - LinuxCNC: G84 (LinuxCNC Documentation 2.9.7 p.972), G33.1 rigid tapping (p.948); no G74 fact.
+/// - PathPilot: G84 (Tormach KB, Programming - 1100MX p.18), G33.1 rigid tapping (Tormach KB,
+///   PathPilot Post Processor Guidelines p.3); no G74 fact.
+/// - FANUC 0i-F Plus MC (B-64694EN-2/01): G74 and G84 p.37, G84.2 and G84.3 rigid tapping p.40.
+/// - Centroid CNC12 mill (V5.42+): G74 p.262, G84 p.268 (rigid with Q, p.259).
+/// - Haas NGC mill (96-8210 Rev V): G84 p.258, G74 p.259, G174 and G184 rigid tapping p.447;
+///   G155 and G164 (Haas Mill Programming Workbook 2015 p.23).
+pub fn tapping_codes(c: Control) -> &'static [i64] {
+    match c {
+        Control::LinuxCnc | Control::Tormach => &[740, 840, 331],
+        Control::Fanuc => &[740, 840, 842, 843],
+        Control::Centroid => &[740, 840],
+        Control::Haas => &[740, 840, 1740, 1840, 1550, 1640],
+    }
+}
+
 /// The G and M codes that the control's facts name, read from `<dir>/<facts_id>.jsonl`.
 pub fn known_codes(dir: &Path, dialect: &Dialect) -> Result<BTreeSet<Code>, String> {
     let path = dir.join(format!("{}.jsonl", dialect.facts_id));

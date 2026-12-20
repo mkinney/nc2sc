@@ -53,9 +53,9 @@ pub struct Program {
     pub issues: Vec<Issue>,
     /// Tools described by the program's own comments (CamCraft posts write them).
     pub comment_tools: BTreeMap<u32, Tool>,
-    /// Tools whose comments do not all say the same tool (#54), with those comments: they have no
-    /// shape from comments.
-    pub comment_conflicts: BTreeMap<u32, String>,
+    /// Tools that get no shape from their comments, with the rule and the reason (#54): their
+    /// comments differ, or a tool that taps would take an assumed angle.
+    pub refused_tools: BTreeMap<u32, (&'static str, String)>,
     pub units: Option<Units>,
     pub work_offsets: BTreeSet<String>,
     /// Z moves at an XY that is not known (after G28, G30 or G53): line and Z (mm).
@@ -98,6 +98,8 @@ pub(crate) struct Interp<'a> {
     pub waiting: Vec<(usize, String)>,
     /// What each tool comment says (line, text, reading), by tool number, until the end (#54).
     pub tool_comments: BTreeMap<u32, Vec<(usize, String, Said)>>,
+    /// The tools used in a tapping cycle, with its first line and code (#54).
+    pub tapping: BTreeMap<u32, (usize, String)>,
     /// Most moves to keep, and whether one more was asked for (which ends the run).
     pub max_moves: usize,
     pub full: bool,
@@ -143,6 +145,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         said: BTreeSet::new(),
         waiting: Vec::new(),
         tool_comments: BTreeMap::new(),
+        tapping: BTreeMap::new(),
         max_moves,
         full: false,
     };
@@ -333,6 +336,7 @@ impl Interp<'_> {
                 g => self.once(b.line, Severity::Error, "code-not-interpreted", format!("G{} is not interpreted by gcode-sim: it may move the tool", fmt_code(g))),
             }
         }
+        self.note_tapping(b, &gs);
         let dwell = self.dwell_with_x(b);
         if !dwell {
             self.check_whole_numbers(b);

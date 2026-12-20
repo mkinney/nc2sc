@@ -173,3 +173,56 @@ fn the_details_give_the_true_counts_when_a_list_is_cut() {
     assert_eq!(details["tools"].as_array().unwrap().len(), 100);
     assert_eq!(details["tools_count"], 101);
 }
+
+/// 101 drills named without an angle: each is in the one finding, and all are in
+/// `details.run.assumed_angles`, which is never cut (the review of dbba8eb, finding 5).
+#[test]
+fn every_assumed_angle_is_in_the_report_when_its_lists_are_cut() {
+    let mut text: String = (1..=101)
+        .map(|n| format!("(T{n} drill - DRILL D1)\n"))
+        .collect();
+    text.push_str("G21 G90 G17\n");
+    for n in 1..=101 {
+        let (x, y) = (-18.0 + (n % 11) as f64 * 3.5, -18.0 + (n / 11) as f64 * 3.5);
+        text.push_str(&format!(
+            "T{n} M6\nS2000 M3\nG0 X{x} Y{y} Z5\nG81 X{x} Y{y} Z-2 R1 F100\nG80\n"
+        ));
+    }
+    text.push_str("M30\n");
+    let params = json!({"control": "linuxcnc", "stock": "-20,-20,-10,20,20,0",
+        "drill_angle": 118, "spot_angle": 90});
+    let done = convert(&text, params).unwrap();
+    let details = &done.report["details"];
+    assert_eq!(details["errors"], 0, "{}", done.report["items"]);
+    assert_eq!(details["tools"].as_array().unwrap().len(), 100);
+    let all = details["run"]["assumed_angles"].as_array().unwrap();
+    assert_eq!(all.len(), 101);
+    let last = json!({"tool": 101, "kind": "drill", "angle_deg": 118.0});
+    assert_eq!(all[100], last);
+    let items = done.report["items"].as_array().unwrap();
+    let found: Vec<&Value> = (items.iter())
+        .filter(|i| i["code"] == "assumed-angle")
+        .collect();
+    assert_eq!(found.len(), 1);
+    let message = found[0]["message"].as_str().unwrap();
+    assert!(message.ends_with("T99, T100, T101."), "{message}");
+}
+
+/// A caller that fills the options itself gets the engine's refusal of an angle out of range.
+#[test]
+fn an_assumed_angle_out_of_range_is_refused_without_the_options_parser() {
+    let each = [
+        (Some(180.0), None, "drill_angle"),
+        (None, Some(0.0), "spot_angle"),
+    ];
+    for (drill, spot, field) in each {
+        let mut opts = options::parse(&json!({})).unwrap();
+        opts.assumed.drill = drill;
+        opts.assumed.spot = spot;
+        let mut host = MemoryHost::default();
+        match cut(&first_part_text(), "first-part.nc", &opts, &mut host) {
+            Err(Refusal::Invalid { field: f, .. }) => assert_eq!(f, field),
+            other => panic!("{:?}", other.map(|c| c.report)),
+        }
+    }
+}

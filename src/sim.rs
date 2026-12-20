@@ -1,6 +1,6 @@
 //! Runs the interpreted moves over the dexel stock with their tools and reports the moves that
 //! cut where they must not: a rapid that removes stock, a cut with the spindle stopped, and a
-//! steep feed plunge into stock with a tool that is not a drill, and each tool whose point angle
+//! steep feed plunge into stock with a tool that is not a drill, and the tools whose point angle
 //! was assumed (#54). Provenance: our own checks.
 
 use std::collections::BTreeMap;
@@ -28,6 +28,60 @@ pub struct RunSummary {
     pub tools: BTreeMap<u32, String>,
     /// Moves not simulated because their tool has no shape.
     pub moves_without_tool: usize,
+    /// Every tool with an assumed point angle (#54), in full: the issue lists are cut, this is not.
+    pub assumed_angles: Vec<AssumedAngle>,
+}
+
+/// A tool that takes an assumed point angle (#54).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AssumedAngle {
+    pub tool: u32,
+    /// `drill` or `spot drill`.
+    pub kind: &'static str,
+    pub angle_deg: f64,
+}
+
+/// Every tool of the program's comments that takes an assumed angle and that the table does not
+/// name, used or not.
+pub fn assumed_angles(prog: &Program, table: &BTreeMap<u32, Tool>) -> Vec<AssumedAngle> {
+    let not_in_table = prog
+        .comment_tools
+        .values()
+        .filter(|t| !table.contains_key(&t.number));
+    let assumed = not_in_table.filter_map(|t| match (t.assumed, t.shape) {
+        (Some(kind), Shape::Drill(angle_deg)) => Some(AssumedAngle {
+            tool: t.number,
+            kind,
+            angle_deg,
+        }),
+        _ => None,
+    });
+    assumed.collect()
+}
+
+/// One warning that names every tool with an assumed angle, grouped by kind and angle.
+fn assumed_issue(all: &[AssumedAngle]) -> Option<Issue> {
+    let mut groups: BTreeMap<(&str, String), Vec<String>> = BTreeMap::new();
+    for a in all {
+        let key = (a.kind, format!("{}", a.angle_deg));
+        groups.entry(key).or_default().push(format!("T{}", a.tool));
+    }
+    let said: Vec<String> = (groups.iter())
+        .map(|((kind, a), tools)| format!("{kind} {a} degrees: {}", tools.join(", ")))
+        .collect();
+    (!said.is_empty()).then(|| Issue {
+        line: 0,
+        severity: Severity::Warning,
+        rule: "assumed-angle",
+        text: format!(
+            "{} an assumed point angle (the program gives none; set the angle in the tools list if it is different). {}.",
+            match all.len() {
+                1 => "1 tool takes".to_string(),
+                n => format!("{n} tools take"),
+            },
+            said.join("; ")
+        ),
+    })
 }
 
 pub fn run(
@@ -37,6 +91,7 @@ pub fn run(
 ) -> (RunSummary, Vec<Issue>) {
     let mut sum = RunSummary {
         moves: prog.moves.len(),
+        assumed_angles: assumed_angles(prog, table),
         ..RunSummary::default()
     };
     let mut issues = Vec::new();
@@ -50,8 +105,6 @@ pub fn run(
             });
         };
     let mut missing: BTreeMap<Option<u32>, usize> = BTreeMap::new();
-    // Tools cut with an assumed point angle (the kind and the angle).
-    let mut assumed: BTreeMap<u32, (&str, f64)> = BTreeMap::new();
     for m in &prog.moves {
         let tool = m
             .tool
@@ -69,9 +122,6 @@ pub fn run(
             m.from[1].unwrap_or(m.to[1]),
             m.from[2].unwrap_or(dex.top.max(m.to[2])),
         ];
-        if let (Some(kind), Shape::Drill(a)) = (tool.assumed, tool.shape) {
-            assumed.entry(tool.number).or_insert((kind, a));
-        }
         let cut = dex.sweep(tool, from, m.to, m.line as u32);
         if cut.depth <= TOUCH_MM {
             continue;
@@ -132,33 +182,28 @@ pub fn run(
             add(&mut issues, "low-home-move", Severity::Error, line, text);
         }
     }
-    for (t, (kind, a)) in assumed {
-        let text = format!(
-            "T{t} is cut with an assumed point angle of {a} degrees ({kind}): the program gives none. Set its angle in the tools list if it is different."
-        );
-        add(&mut issues, "assumed-angle", Severity::Warning, 0, text);
+    issues.extend(assumed_issue(&sum.assumed_angles));
+    // A tool with no shape from its comments, and why; a tool that taps is named also when the
+    // tapping code made no move (G33.1, G84.2: not interpreted).
+    // The tools list wins over every comment.
+    let refused = (prog.refused_tools.iter()).filter(|(t, _)| !table.contains_key(t));
+    for (t, (rule, why)) in refused {
+        let n = missing.remove(&Some(*t));
+        if n.is_some() || *rule == "assumed-angle-tapping" {
+            let n = n.unwrap_or(0);
+            let text =
+                format!("{why} Its {n} moves are not simulated. Give T{t} in the tools list.");
+            add(&mut issues, rule, Severity::Error, 0, text);
+        }
     }
     for (t, n) in missing {
-        let conflict = t.and_then(|t| prog.comment_conflicts.get(&t).map(|c| (t, c)));
-        let (rule, text) = match (t, conflict) {
-            (_, Some((t, c))) => (
-                "tool-comments-disagree",
-                format!(
-                    "T{t}: the program's comments do not all say the same tool (kind, diameter and angle): {c}. None is used, and its {n} moves are not simulated. Give T{t} in the tools list."
-                ),
+        let text = match t {
+            Some(t) => format!(
+                "T{t} has no shape (no tool table entry and no usable tool comment): its {n} moves are not simulated"
             ),
-            (Some(t), None) => (
-                "tool-unknown",
-                format!(
-                    "T{t} has no shape (no tool table entry and no usable tool comment): its {n} moves are not simulated"
-                ),
-            ),
-            (None, _) => (
-                "tool-unknown",
-                format!("{n} moves before the first tool change are not simulated"),
-            ),
+            None => format!("{n} moves before the first tool change are not simulated"),
         };
-        add(&mut issues, rule, Severity::Error, 0, text);
+        add(&mut issues, "tool-unknown", Severity::Error, 0, text);
     }
     (sum, issues)
 }

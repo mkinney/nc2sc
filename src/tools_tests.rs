@@ -136,10 +136,11 @@ fn no_angle_is_assumed_for_a_drill_that_names_a_tap_or_a_thread() {
     ] {
         assert!(from_comment(c, 1, 1.0, &USUAL).is_none(), "{c}");
     }
-    // A given angle is still read, and a word that only starts with "tap" is not a tap.
+    // A given angle is still read as before #54, and a word that is not in the grammar, such as
+    // "tapered", assumes nothing.
     let t = from_comment("(T4 T4 M6x1 tap drill 118deg - DRILL D5)", 1, 1.0, &USUAL).unwrap();
     assert_eq!(t.shape, Shape::Drill(118.0));
-    assert!(from_comment("(T4 T4 tapered drill - DRILL D5)", 1, 1.0, &USUAL).is_some());
+    assert!(from_comment("(T4 T4 tapered drill - DRILL D5)", 1, 1.0, &USUAL).is_none());
 }
 
 #[test]
@@ -212,7 +213,7 @@ fn each_comment_says_one_of_three_things() {
 #[test]
 fn two_comments_say_the_same_tool_only_when_kind_diameter_and_angle_agree() {
     let a = said("(T1 T1 5mm drill - DRILL D5)");
-    assert!(a.same(&said("(T1 other name - DRILL D5.0)")));
+    assert_eq!(a, said("(T1 T1 drill - DRILL D5.0)"));
     for other in [
         "(T1 118deg drill - DRILL D5)",
         "(T1 spot drill - DRILL D5)",
@@ -221,30 +222,41 @@ fn two_comments_say_the_same_tool_only_when_kind_diameter_and_angle_agree() {
         "(T1 180deg drill - DRILL D5)",
         "(T1 M6 tap - TAP D6)",
     ] {
-        assert!(!a.same(&said(other)), "{other}");
-        assert!(!said(other).same(&a), "{other}");
+        assert_ne!(a, said(other), "{other}");
     }
     let spot_given = said("(T8 spot drill 90deg - DRILL D6)");
-    assert!(!spot_given.same(&said("(T8 90deg drill - DRILL D6)")));
-    assert!(!said("(T8 118deg drill - DRILL D6)").same(&said("(T8 135deg drill - DRILL D6)")));
+    assert_ne!(spot_given, said("(T8 90deg drill - DRILL D6)"));
+    assert_ne!(
+        said("(T8 118deg drill - DRILL D6)"),
+        said("(T8 135deg drill - DRILL D6)")
+    );
 }
 
 #[test]
-fn thread_sizes_are_seen_in_a_drill_name() {
-    for c in [
-        "(T4 1/4-20 drill - DRILL D0.201)",
-        "(T4 #10-32 drill - DRILL D0.159)",
-        "(T4 M6x1.0 drill - DRILL D5)",
-        "(T4 M6 drill - DRILL D5)",
-        "(T4 1/4 UNC drill - DRILL D0.201)",
-        "(T4 thread drill - DRILL D0.201)",
-    ] {
-        assert_eq!(said(c), Said::Unread, "{c}");
+fn comments_that_differ_below_the_rounding_are_one_value_in_any_order() {
+    // The review of dbba8eb, finding 3: each value is rounded once, so equality is transitive.
+    let d = |v: &str| said(&format!("(T8 drill - DRILL D{v})"));
+    let all = [d("6"), d("5.9999991"), d("6.0000009")];
+    for a in &all {
+        for b in &all {
+            assert_eq!(a == b, std::ptr::eq(a, b), "{a:?} {b:?}");
+        }
     }
-    for c in [
-        "(T4 0.201 drill - DRILL D0.201)",
-        "(T4 5-flute drill - DRILL D5)",
-    ] {
-        assert!(matches!(said(c), Said::NoAngle { .. }), "{c}");
+    assert_eq!(d("6"), d("6.0000004"));
+    assert_eq!(round(5.9999996), 6.0);
+}
+
+#[test]
+fn an_assumed_angle_out_of_range_gives_no_tool() {
+    // The review of dbba8eb, finding 4, at the lowest level: the engine refuses it first.
+    for bad in [0.0, 180.0, 200.0, f64::NAN] {
+        let a = AssumedAngles {
+            drill: Some(bad),
+            spot: Some(bad),
+        };
+        assert!(a.check().is_err(), "{bad}");
+        assert!(from_comment("(T8 drill - DRILL D6)", 1, 1.0, &a).is_none());
     }
+    assert_eq!(USUAL.check(), Ok(()));
+    assert_eq!(NONE.check(), Ok(()));
 }

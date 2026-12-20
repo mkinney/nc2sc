@@ -18,7 +18,7 @@ The stock is 4.000 x 2.500 x 0.750 in, and G54 is the centre of the raw stock's 
 It prints:
 
 ```
-part4-cut.nc: 1 errors, 32 warnings, 15 passes that cut nothing, 0 tool length questions
+part4-cut.nc: 1 errors, 31 warnings, 15 passes that cut nothing, 0 tool length questions
 ```
 
 [The page](out/part4-cut.md) has the sizes, the flat areas, the tools and every finding.
@@ -34,7 +34,7 @@ The drill (T4), the spot drill (T231) and the tap (T51) then have no shape, so t
 ## What it says
 
 - **1 error: the tap is not simulated.** The tap's comment (`T51 1/4-20 tap - TAP D0.25`) is read, but a tap has no shape in gcode-sim, so its 7 moves are not simulated and the run cannot pass. Checking a tap against the hole it goes into is [#59](https://github.com/mkinney/nc2sc/issues/59); the thread form itself is [#16](https://github.com/mkinney/nc2sc/issues/16).
-- **2 warnings: assumed angles.** `T4 ... DRILL D0.201` and `T231 1/4 spot drill - DRILL D0.25` give no point angle. T231's comment has the word "spot", so it is a spot drill (90 degrees); T4 is a drill (118 degrees). With these angles the three spots and the three drilled holes are cut. If your tools differ, give their angles in a tools list: `units inch`, then `4 drill 0.201 angle=<angle>` and `231 drill 0.25 angle=<angle>`.
+- **1 warning: assumed angles.** `T4 T4 0.201 drill - DRILL D0.201` and `T231 T231 1/4 spot drill - DRILL D0.25` give no point angle; both are plain drills ([the grammar](../../docs/usage.md)), and one warning names both. T231's comment has the word "spot", so it is a spot drill (90 degrees); T4 is a drill (118 degrees). With these angles the three spots and the three drilled holes are cut. If your tools differ, give their angles in a tools list: `units inch`, then `4 drill 0.201 angle=<angle>` and `231 drill 0.25 angle=<angle>`.
 - **30 warnings: feed plunges.** T31 enters some levels straight down at the feed rate. Each removes very little metal (0.064 mm³ at line 911). Check that these are the entries you meant.
 - **15 passes that cut nothing.** These are feed moves that remove no metal at this grid (0.1 mm). Eight are in the contour finishes (ops 02, 03, 04, 06, 07b, 08b, 10b, 11b). Four are in op 05, the adaptive rough of pocket A, at Z-0.020: the faced top, which op 01b already cut. The last three are in ops 08, 10 and 18. Each one costs cycle time, and a finish pass that cuts nothing at 0.1 mm can still be a spring pass. Look at each before you call it wasted.
 - **The milled parts match the job.** The faced top is 0.020 in down. The deck is at 0.370 in, the bosses and pockets are at their depths, and the bored hole is 0.312 in and goes through.

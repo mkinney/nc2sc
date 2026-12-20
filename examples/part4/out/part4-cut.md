@@ -54,15 +54,14 @@
 | T231 | drill, 0.250 in (6.35 mm), 90 degree point (assumed) | -0.118 in (-3.01 mm) | 0.05 cm3 | 16188 |
 | T4 | drill, 0.201 in (5.11 mm), 118 degree point (assumed) | -1.010 in (-25.66 mm) | 0.90 cm3 | 16220 |
 | T204 | ball end mill, 0.125 in (3.17 mm) | -0.060 in (-1.52 mm) | 0.06 cm3 | 16271 |
-| T16 | chamfer mill, 0.187 in (4.76 mm), 90 degrees | -0.040 in (-1.02 mm) | 0.05 cm3 | 16301 |
+| T16 | chamfer mill, 0.188 in (4.76 mm), 90 degrees | -0.040 in (-1.02 mm) | 0.05 cm3 | 16301 |
 
 ## Look at these before you run it
 
 | Line | | What |
 |---|---|---|
 | all | error | T51 has no shape (no tool table entry and no usable tool comment): its 7 moves are not simulated |
-| all | warning | T4 is cut with an assumed point angle of 118 degrees (drill): the program gives none. Set its angle in the tools list if it is different. |
-| all | warning | T231 is cut with an assumed point angle of 90 degrees (spot drill): the program gives none. Set its angle in the tools list if it is different. |
+| all | warning | 2 tools take an assumed point angle (the program gives none; set the angle in the tools list if it is different). drill 118 degrees: T4; spot drill 90 degrees: T231. |
 | 911 | warning | feed plunge (steeper than 45 degrees) into stock: T31 removes 0.064 mm3, up to 1.270 mm deep at X32.350 Y4.700 Z-1.778 (mm) |
 | 1926 | warning | feed plunge (steeper than 45 degrees) into stock: T31 removes 0.064 mm3, up to 1.270 mm deep at X32.350 Y4.700 Z-3.048 (mm) |
 | 2941 | warning | feed plunge (steeper than 45 degrees) into stock: T31 removes 0.064 mm3, up to 1.270 mm deep at X32.350 Y4.700 Z-4.318 (mm) |

@@ -45,11 +45,15 @@ test("the demo gives the numbers of its README, and both files", async () => {
   console.log(summary);
   assert.deepEqual([details.errors, details.warnings], [Number(errors), Number(warnings)]);
   assert.equal(details.operations.length, 26);
-  // Each tool with an assumed angle is a warning that names it (#54).
+  // One warning names every tool with an assumed angle, and the details list them all (#54).
   const assumed = done.report.items.filter((i) => i.code === "assumed-angle").map((i) => i.message);
-  assert.equal(assumed.length, 2);
-  assert.ok(assumed.some((m) => m.startsWith("T4 ") && m.includes("118 degrees")));
-  assert.ok(assumed.some((m) => m.startsWith("T231 ") && m.includes("90 degrees")));
+  assert.equal(assumed.length, 1);
+  assert.ok(assumed[0].includes("drill 118 degrees: T4;"), assumed[0]);
+  assert.ok(assumed[0].includes("spot drill 90 degrees: T231."), assumed[0]);
+  assert.deepEqual(
+    details.run.assumed_angles.map((a) => [a.tool, a.kind, a.angle_deg]),
+    [[4, "drill", 118], [231, "spot drill", 90]],
+  );
   // The one error is the tap, which has no shape (#59).
   const failed = done.report.items.filter((i) => i.severity === "degraded").map((i) => i.message);
   assert.equal(failed.length, 1, JSON.stringify(failed));

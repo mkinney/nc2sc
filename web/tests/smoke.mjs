@@ -81,7 +81,7 @@ try {
   console.log(await run(`${id("status")}.textContent`));
   // The usual drill angles (#54): the drill and the spot drill are cut, and each is a warning;
   // the tap has no shape, an error (#59).
-  assert.match(await run(`${id("report")}.textContent`), /1 error, 32 warnings/);
+  assert.match(await run(`${id("report")}.textContent`), /1 error, 31 warnings/);
   const shown = await pixels();
   console.log("pixels", shown);
   assert.ok(shown.drawn > 50_000 && shown.feed > 500 && shown.rapid > 100, JSON.stringify(shown));

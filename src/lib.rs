@@ -15,6 +15,7 @@ pub mod issue;
 pub mod mesh;
 pub mod model;
 pub mod motion;
+pub mod plain_drill;
 pub mod sim;
 pub mod tools;
 pub mod words;
@@ -161,6 +162,7 @@ pub fn run(
     model: Option<&Model>,
     cfg: &Config,
 ) -> Result<Outcome, String> {
+    cfg.assumed.check()?;
     let dialect = Dialect::by_name(&cfg.control)?;
     let known_codes = match &cfg.facts_dir {
         Some(dir) => Some(dialect::known_codes(dir, &dialect)?),

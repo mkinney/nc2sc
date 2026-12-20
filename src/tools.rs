@@ -26,6 +26,20 @@ pub struct AssumedAngles {
     pub spot: Option<f64>,
 }
 
+impl AssumedAngles {
+    /// Each angle that is given is above 0 and below 180 degrees. The engine checks this itself
+    /// ([`crate::run`]), so every caller gets the same refusal.
+    pub fn check(&self) -> Result<(), String> {
+        let each = [("drill angle", self.drill), ("spot drill angle", self.spot)];
+        for (what, a) in each {
+            if let Some(a) = a {
+                angle(what, a)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// An included angle (degrees) as an option gives it: above 0 and below 180.
 pub fn angle(what: &str, v: f64) -> Result<f64, String> {
     if v.is_finite() && v > 0.0 && v < 180.0 {
@@ -182,48 +196,29 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
     Ok(out)
 }
 
-/// What one tool comment says about its tool (#54).
+/// What one tool comment says about its tool (#54). Each number is rounded once to
+/// [`round`], so two comments say the same tool exactly when they are equal, in any order.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Said {
     /// A tool read in full: its shape, its diameter (mm), and whether the comment says `spot`.
     Tool { shape: Shape, d: f64, spot: bool },
-    /// A drill or spot drill with a diameter (mm) and no angle: no angle text (`deg`, `°`), and
-    /// no tap or thread named. Only such a tool may take an assumed angle.
+    /// A plain drill or spot drill with a diameter (mm) and no angle: the whole comment matches
+    /// the grammar of [`crate::plain_drill`]. Only such a tool may take an assumed angle.
     NoAngle { d: f64, spot: bool },
     /// Anything else: a kind that is not read (a tap), no diameter, an angle that is not read or
-    /// not valid, or a drill without an angle that names a tap or a thread.
+    /// not valid, or a drill without an angle that is not a plain drill.
     Unread,
 }
 
-/// Two diameters (mm) closer than this are the same (the rounding of the unit).
-const SAME_MM: f64 = 1e-6;
+/// `v` to the nearest 0.000001 (mm or degree): one canonical value for the comparison of
+/// comments.
+pub fn round(v: f64) -> f64 {
+    (v * 1e6).round() / 1e6
+}
 
 impl Said {
-    /// Whether two comments say the same tool: the same kind, diameter and angle.
-    pub fn same(&self, o: &Said) -> bool {
-        let near = |a: f64, b: f64| (a - b).abs() <= SAME_MM;
-        match (*self, *o) {
-            (
-                Said::Tool { shape, d, spot },
-                Said::Tool {
-                    shape: s,
-                    d: e,
-                    spot: p,
-                },
-            ) => {
-                let shapes = match (shape, s) {
-                    (Shape::Bull(a), Shape::Bull(b)) => near(a, b),
-                    _ => shape == s,
-                };
-                shapes && near(d, e) && spot == p
-            }
-            (Said::NoAngle { d, spot }, Said::NoAngle { d: e, spot: p }) => near(d, e) && spot == p,
-            (Said::Unread, Said::Unread) => true,
-            _ => false,
-        }
-    }
-
-    /// The tool, with an assumed angle only for [`Said::NoAngle`].
+    /// The tool, with an assumed angle only for [`Said::NoAngle`]. An assumed angle that is not
+    /// above 0 and below 180 gives no tool.
     pub fn tool(&self, number: u32, line: usize, assume: &AssumedAngles) -> Option<Tool> {
         let (shape, diameter, assumed) = match *self {
             Said::Tool { shape, d, .. } => (shape, d, None),
@@ -232,13 +227,14 @@ impl Said {
             Said::Unread => return None,
         };
         let origin = format!("program comment line {line}");
-        Some(Tool {
+        let tool = Tool {
             number,
             shape,
             diameter,
             origin,
             assumed,
-        })
+        };
+        check(&tool).ok().map(|()| tool)
     }
 }
 
@@ -250,44 +246,41 @@ pub fn read_comment(text: &str, scale: f64) -> Option<(u32, Said)> {
     let number = inner.strip_prefix('T')?.split_whitespace().next()?;
     let number: u32 = number.parse().ok()?;
     let (name, spec) = inner.rsplit_once(" - ")?;
-    Some((
-        number,
-        said(inner, name, spec, scale).unwrap_or(Said::Unread),
-    ))
+    let plain = crate::plain_drill::read(number, name.trim(), spec.trim());
+    let said = match plain {
+        Some((d, spot)) => Some(Said::NoAngle {
+            d: round(d * scale),
+            spot,
+        }),
+        None => said(inner, name, spec, scale),
+    };
+    Some((number, said.unwrap_or(Said::Unread)))
 }
 
+/// A comment read in full, as before #54: a drill or chamfer needs its `<N>deg`.
 fn said(inner: &str, name: &str, spec: &str, scale: f64) -> Option<Said> {
     let words: Vec<&str> = spec.split_whitespace().collect();
     let value = |p: char| {
-        words
+        let v = words
             .iter()
-            .find_map(|w| w.strip_prefix(p)?.parse::<f64>().ok())
+            .find_map(|w| w.strip_prefix(p)?.parse::<f64>().ok());
+        v.map(|v| round(v * scale))
     };
-    let d = value('D')? * scale;
+    let d = value('D')?;
     let angle = name.split_whitespace().find_map(|w| {
-        w.to_ascii_lowercase()
-            .strip_suffix("deg")?
-            .parse::<f64>()
-            .ok()
+        let a = w.to_ascii_lowercase().strip_suffix("deg")?.parse::<f64>();
+        a.ok().map(round)
     });
     let kind = spec.to_ascii_uppercase();
     let drill = kind.starts_with("DRILL") || kind.starts_with("SPOT");
-    let spot = drill && is_spot(inner);
     let shape = if kind.starts_with("BULL") {
-        Shape::Bull(value('R')? * scale)
+        Shape::Bull(value('R')?)
     } else if kind.starts_with("BALL") {
         Shape::Ball
     } else if kind.starts_with("FLAT") {
         Shape::Flat
     } else if drill {
-        match angle {
-            Some(a) => Shape::Drill(a),
-            None if angle_text(name) || names_thread(name) => return None,
-            None => {
-                let ok = d.is_finite() && d > 0.0;
-                return ok.then_some(Said::NoAngle { d, spot });
-            }
-        }
+        Shape::Drill(angle?)
     } else if kind.starts_with("CHAMFER") {
         Shape::Chamfer(angle?)
     } else {
@@ -301,6 +294,7 @@ fn said(inner: &str, name: &str, spec: &str, scale: f64) -> Option<Said> {
         assumed: None,
     };
     check(&tool).ok()?;
+    let spot = drill && is_spot(inner);
     Some(Said::Tool { shape, d, spot })
 }
 
@@ -309,38 +303,6 @@ fn said(inner: &str, name: &str, spec: &str, scale: f64) -> Option<Said> {
 pub fn from_comment(text: &str, line: usize, scale: f64, assume: &AssumedAngles) -> Option<Tool> {
     let (number, said) = read_comment(text, scale)?;
     said.tool(number, line, assume)
-}
-
-/// The name mentions an angle (`deg` or `°`) that is not read as `<N>deg`.
-fn angle_text(name: &str) -> bool {
-    let lower = name.to_lowercase();
-    lower.contains("deg") || lower.contains('°')
-}
-
-/// The name names a tap or a thread: the word `tap`, `thread`, `UNC`, `UNF` or `NPT`, or a size
-/// such as `1/4-20`, `#10-32`, `M6` or `M6x1`. Such a "drill" may be a tap, and a tap drawn as a
-/// drill would cut its own hole.
-fn names_thread(name: &str) -> bool {
-    let words = ["tap", "thread", "unc", "unf", "npt"];
-    words.iter().any(|w| has_word(name, w)) || name.split_whitespace().any(thread_size)
-}
-
-fn thread_size(word: &str) -> bool {
-    let w = word.trim_start_matches('#').to_ascii_lowercase();
-    let number = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit() || c == '.');
-    let metric = w
-        .strip_prefix('m')
-        .is_some_and(|r| match r.split_once('x') {
-            Some((d, p)) => number(d) && number(p),
-            None => number(r),
-        });
-    let inch = w.split_once('-').is_some_and(|(d, tpi)| {
-        let size = !d.is_empty()
-            && d.chars()
-                .all(|c| c.is_ascii_digit() || c == '/' || c == '.');
-        size && tpi.starts_with(|c: char| c.is_ascii_digit())
-    });
-    metric || inch
 }
 
 #[cfg(test)]

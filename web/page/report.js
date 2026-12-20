@@ -42,6 +42,12 @@ function tools(details) {
   return rest > 0 ? `${names}, and ${rest} more not listed` : names;
 }
 
+// Every tool with an assumed point angle (#54): this list is never cut, the findings may be.
+function assumed(run) {
+  const all = run.assumed_angles ?? [];
+  return all.map((a) => `T${a.tool} ${a.kind} ${a.angle_deg}°`).join(", ") || "none";
+}
+
 export function facts(details) {
   const size = details.stock_mm.max.map((v, k) => +(v - details.stock_mm.min[k]).toFixed(3));
   return [
@@ -53,6 +59,7 @@ export function facts(details) {
     ["Operations", operations(details)],
     ["Tools", tools(details)],
     ["Moves without a tool shape", String(details.run.moves_without_tool)],
+    ["Assumed point angles", assumed(details.run)],
   ];
 }
 

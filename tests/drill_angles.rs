@@ -92,26 +92,59 @@ fn the_spot_angle_is_assumed_for_a_spot_drill() {
 }
 
 #[test]
-fn the_report_names_each_tool_with_an_assumed_angle_as_a_warning() {
+fn the_report_names_every_tool_with_an_assumed_angle_in_one_warning() {
     let o = run(&cfg(USUAL, ""));
     assert_eq!(o.report.errors, 0);
     let warned = texts(&o, "assumed-angle");
-    assert_eq!(warned.len(), 2, "{warned:?}");
-    assert!(warned.iter().all(|(s, _)| *s == Severity::Warning));
-    assert!(warned[0].1.starts_with("T6 ") && warned[0].1.contains("90 degrees (spot drill)"));
-    assert!(warned[1].1.starts_with("T7 ") && warned[1].1.contains("118 degrees (drill)"));
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert_eq!(warned[0].0, Severity::Warning);
+    let text = &warned[0].1;
+    assert!(text.contains("drill 118 degrees: T7"), "{text}");
+    assert!(text.contains("spot drill 90 degrees: T6"), "{text}");
+    let listed: Vec<(u32, &str, f64)> = (o.report.run.assumed_angles.iter())
+        .map(|a| (a.tool, a.kind, a.angle_deg))
+        .collect();
+    assert_eq!(listed, [(6, "spot drill", 90.0), (7, "drill", 118.0)]);
 }
 
 #[test]
 fn the_tools_list_overrides_an_assumed_angle() {
     let o = run(&cfg(USUAL, "units mm\n7 drill 5 angle=135\n"));
     let warned = texts(&o, "assumed-angle");
-    assert_eq!(warned.len(), 1, "only T6 is assumed: {warned:?}");
-    assert!(warned[0].1.starts_with("T6 "));
+    assert_eq!(warned.len(), 1);
+    assert!(
+        warned[0].1.contains("spot drill 90 degrees: T6."),
+        "{warned:?}"
+    );
+    assert!(!warned[0].1.contains("T7"), "{warned:?}");
+    assert_eq!(o.report.run.assumed_angles.len(), 1);
     assert!(o.report.run.tools[&7].starts_with("tool table"));
     // 135 degrees: at 2.3 mm from the axis the cone is 2.3 / tan(67.5) above the tip.
     let rise = 2.3 / 67.5f64.to_radians().tan();
     assert!((h(&o.dexel, 10.0 + 2.3, 0.05) - (-8.0 + rise)).abs() < 0.1);
+}
+
+#[test]
+fn the_engine_refuses_an_assumed_angle_out_of_range() {
+    // The review of dbba8eb, finding 4: the Rust API, not only the command line and the page.
+    for bad in [0.0, -1.0, 180.0, 200.0, f64::NAN, f64::INFINITY] {
+        for assumed in [
+            AssumedAngles {
+                drill: Some(bad),
+                spot: None,
+            },
+            AssumedAngles {
+                drill: None,
+                spot: Some(bad),
+            },
+        ] {
+            let e = gcode_sim::run(PROGRAM, "angles.nc", None, &cfg(assumed, ""));
+            let e = e
+                .err()
+                .unwrap_or_else(|| panic!("{assumed:?} was accepted"));
+            assert!(e.contains("above 0 and below 180"), "{e}");
+        }
+    }
 }
 
 fn cli(extra: &[&str]) -> std::process::Output {

@@ -5,9 +5,11 @@ use std::collections::BTreeSet;
 
 use nc_lint::token::Block;
 
-use crate::interp::Interp;
+use crate::dialect;
+use crate::interp::{Interp, fmt_code};
 use crate::issue::Units;
 use crate::tools;
+use crate::words::has_axis;
 
 impl Interp<'_> {
     /// Sets the program unit and reads the tool comments that waited for it.
@@ -41,28 +43,59 @@ impl Interp<'_> {
         }
     }
 
+    /// Notes the tool of a block that taps: a tapping code in the block, or axis words while G74 or
+    /// G84 is in force ([`dialect::tapping_codes`]).
+    pub(crate) fn note_tapping(&mut self, b: &Block, gs: &[i64]) {
+        let codes = dialect::tapping_codes(self.d.control);
+        let code = gs.iter().find(|g| codes.contains(g)).copied();
+        let modal = self
+            .st
+            .motion
+            .filter(|m| matches!(m, 740 | 840) && has_axis(b));
+        if let (Some(t), Some(g)) = (self.st.tool, code.or(modal)) {
+            let first = (b.line, format!("G{}", fmt_code(g)));
+            self.tapping.entry(t).or_insert(first);
+        }
+    }
+
     /// Gives each tool its shape from its comments, by one rule (#54): every tool comment of that
-    /// number must say the same tool (the same kind, diameter and angle). Then the tool is what
-    /// they say, and an assumed angle is used only when they all name a drill or a spot drill with
-    /// no angle (see [`tools::Said::NoAngle`]). When any two differ, the tool has no shape from
-    /// its comments, and the run names the comments that differ.
+    /// number must say the same tool (the same kind, diameter and angle, each rounded once, see
+    /// [`tools::Said`]). Then the tool is what they say, and an angle is assumed only when they
+    /// all are the same plain drill ([`crate::plain_drill`]) and the tool does not tap. Else the
+    /// tool has no shape from its comments, and the run says why.
     pub(crate) fn settle_comment_tools(&mut self) {
         for (n, seen) in std::mem::take(&mut self.tool_comments) {
             let Some((line, _, first)) = seen.first() else {
                 continue;
             };
-            if seen.iter().all(|(_, _, s)| s.same(first)) {
-                if let Some(t) = first.tool(n, *line, &self.o.assumed) {
-                    self.out.comment_tools.insert(n, t);
-                }
+            if seen.iter().any(|(_, _, s)| s != first) {
+                let mut texts = BTreeSet::new();
+                let named: Vec<String> = (seen.iter())
+                    .filter(|(_, text, _)| texts.insert(text.as_str()))
+                    .map(|(l, text, _)| format!("line {l} `{text}`"))
+                    .collect();
+                let why = format!(
+                    "T{n}: the program's comments do not all say the same tool (kind, diameter and angle): {}. None is used.",
+                    named.join(", ")
+                );
+                self.out
+                    .refused_tools
+                    .insert(n, ("tool-comments-disagree", why));
                 continue;
             }
-            let mut texts = BTreeSet::new();
-            let named: Vec<String> = (seen.iter())
-                .filter(|(_, text, _)| texts.insert(text.as_str()))
-                .map(|(l, text, _)| format!("line {l} `{text}`"))
-                .collect();
-            self.out.comment_conflicts.insert(n, named.join(", "));
+            let Some(t) = first.tool(n, *line, &self.o.assumed) else {
+                continue;
+            };
+            if let (Some(kind), Some((l, g))) = (t.assumed, self.tapping.get(&n)) {
+                let why = format!(
+                    "T{n} is used in a tapping cycle ({g}, line {l}), and its comments name a {kind} without an angle: no angle is assumed for a tool that taps."
+                );
+                self.out
+                    .refused_tools
+                    .insert(n, ("assumed-angle-tapping", why));
+                continue;
+            }
+            self.out.comment_tools.insert(n, t);
         }
     }
 }

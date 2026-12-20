@@ -143,3 +143,71 @@ fn a_comment_that_cannot_be_read_alone_is_no_tool_as_before() {
         assert_eq!(h(&o.dexel, 0.05, 0.05), 0.0);
     }
 }
+
+#[test]
+fn the_review_of_dbba8eb_findings_1_and_2_fail_as_on_main() {
+    for c in [
+        "(T8 drill - DRILL-TAP D6)",
+        "(T8 M6x1-6H - DRILL D6)",
+        "(T8 drill - DRILL D6 180deg)",
+    ] {
+        let o = run(&[c], "G84", &cfg(USUAL, ""));
+        assert_eq!(count(&o, "tool-unknown"), 1, "{c}: {:?}", o.report.issues);
+        assert!(o.report.run.assumed_angles.is_empty(), "{c}");
+        assert_eq!(h(&o.dexel, 0.05, 0.05), 0.0, "{c}");
+    }
+}
+
+#[test]
+fn comments_that_differ_below_the_rounding_disagree_in_every_order() {
+    // The review of dbba8eb, finding 3: 6, 5.9999991 and 6.0000009 mm.
+    let d = [
+        "(T8 drill - DRILL D6)",
+        "(T8 drill - DRILL D5.9999991)",
+        "(T8 drill - DRILL D6.0000009)",
+    ];
+    for first in 0..3 {
+        let order = [d[first], d[(first + 1) % 3], d[(first + 2) % 3]];
+        let o = run(&order, "G81", &cfg(USUAL, ""));
+        assert_eq!(count(&o, "tool-comments-disagree"), 1, "{order:?}");
+        assert_eq!(h(&o.dexel, 0.05, 0.05), 0.0, "{order:?}");
+    }
+}
+
+#[test]
+fn a_plain_drill_in_each_tapping_code_of_each_control_takes_no_angle() {
+    // `gcode_sim::dialect::tapping_codes`, from data/ncfacts. The rigid tapping codes are not
+    // interpreted (an error of their own); the tool is still named.
+    let each = [
+        ("linuxcnc", "G33.1 Z-5 K1"),
+        ("tormach", "G33.1 Z-5 K1"),
+        ("fanuc", "G84.2 X0 Y0 Z-5 R1 F100"),
+        ("fanuc", "G84.3 X0 Y0 Z-5 R1 F100"),
+        ("haas", "G174 X0 Y0 Z-5 F100"),
+        ("haas", "G184 X0 Y0 Z-5 F100"),
+        ("centroid", "G84 X0 Y0 Z-5 R1 F100"),
+        ("haas", "G74 X0 Y0 Z-5 R1 F100"),
+    ];
+    for (control, block) in each {
+        let text = format!(
+            "(T8 drill - DRILL D6)\nG21 G90 G17\nT8 M6\nS500 M3\nG0 X0 Y0 Z5\n{block}\nG80\nM30\n"
+        );
+        let c = Config {
+            tools: Default::default(),
+            assumed: USUAL,
+            ..config(control)
+        };
+        let o = gcode_sim::run(&text, "tap.nc", None, &c).unwrap();
+        let named = (o.report.issues.iter())
+            .filter(|i| i.rule == "assumed-angle-tapping" && i.text.starts_with("T8 "));
+        assert_eq!(named.count(), 1, "{control} {block}: {:?}", o.report.issues);
+        assert!(o.report.run.assumed_angles.is_empty());
+        // The tools list wins: no tapping error then.
+        let table = Config {
+            tools: tools::parse_table("8 drill 6 angle=118").unwrap(),
+            ..c
+        };
+        let o = gcode_sim::run(&text, "tap.nc", None, &table).unwrap();
+        assert_eq!(count(&o, "assumed-angle-tapping"), 0, "{control} {block}");
+    }
+}
