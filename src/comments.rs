@@ -56,35 +56,28 @@ pub enum Kind {
 /// kinds: LinuxCNC (LinuxCNC Documentation 2.9.7 p.925), PathPilot (Tormach KB, Programming -
 /// 1100MX p.4) and Centroid (CNC12 mill manual p.237) document `;` comments; on any other control
 /// the text after `;` is not run either, and reading it can only assume less. A `(...)` after a
-/// `;` is also read as a bracketed comment, as main read it; the `;` comment is the rest.
+/// `;` is also read as a bracketed comment, as main read it; the `;` comment is still the whole
+/// text to the end of the line, so no word or number is joined or lost (the review of ad5d9b5).
 pub fn of_line(text: &str) -> Vec<(Kind, String)> {
     let mut out = Vec::new();
-    let mut semi: Option<String> = None;
+    let mut semi = None;
     let mut rest = text;
-    loop {
-        let stop = match semi {
-            Some(_) => rest.find('('),
-            None => rest.find(['(', ';']),
-        };
-        let at = stop.unwrap_or(rest.len());
-        if let Some(s) = semi.as_mut() {
-            s.push_str(&rest[..at]);
-        }
+    while let Some(at) = rest.find(|c| c == '(' || (c == ';' && semi.is_none())) {
         rest = &rest[at..];
         if let Some(after) = rest.strip_prefix(';') {
-            semi = Some(";".to_string());
+            semi = Some((Kind::Semicolon, rest.to_string()));
             rest = after;
-        } else if rest.is_empty() {
-            break;
         } else if let Some(close) = rest.find(')') {
             out.push((Kind::Paren, rest[..=close].to_string()));
             rest = &rest[close + 1..];
         } else {
-            out.push((Kind::Open, rest.to_string()));
+            if semi.is_none() {
+                out.push((Kind::Open, rest.to_string()));
+            }
             break;
         }
     }
-    out.extend(semi.map(|s| (Kind::Semicolon, s)));
+    out.extend(semi);
     out
 }
 
@@ -291,13 +284,10 @@ mod tests {
         );
         assert_eq!(
             kinds("; T8 (x) tap"),
-            [k(Kind::Paren, "(x)"), k(Kind::Semicolon, "; T8  tap")]
+            [k(Kind::Paren, "(x)"), k(Kind::Semicolon, "; T8 (x) tap")]
         );
         assert_eq!(kinds("G0 (T8 M6 tap"), [k(Kind::Open, "(T8 M6 tap")]);
-        assert_eq!(
-            kinds("; (T8 tap"),
-            [k(Kind::Open, "(T8 tap"), k(Kind::Semicolon, "; ")]
-        );
+        assert_eq!(kinds("; (T8 tap"), [k(Kind::Semicolon, "; (T8 tap")]);
         assert!(kinds("G0 X1").is_empty());
     }
 
