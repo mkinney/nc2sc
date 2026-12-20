@@ -1,0 +1,54 @@
+## #1 - Cutter compensation (G41/G42) is applied in G17, and refused where it is not followed
+
+**Decided.** gcode-sim offsets the tool centre from the programmed path while G41 (left of the travel) or G42 (right) is on, in the XY plane (G17) only. `src/comp.rs` has the geometry and `src/comp_run.rs` the rules. This replaces the line "cutter compensation" under "Can pass a bad program" in [668-gcode-sim.md](668-gcode-sim.md).
+
+- **The radius** is that of tool `D` of the tool table (`Options::tools`, the `--tools` table): half its diameter, or half of its `comp=` diameter, or half its diameter plus its `wear=`. A `D` that is not in the table is an error, also when the program's comments describe that tool. `D0` is no offset on Haas and FANUC and an error on the other controls. Without `D`, LinuxCNC and PathPilot take the loaded tool; on the other controls it is an error.
+- **A line** moves sideways by the radius. **An arc** keeps its centre and gets a larger or smaller radius. An arc that curves towards the tool with a radius not larger than the compensation radius is an error.
+- **An outside corner** (the path turns away from the tool): the first offset runs to its end, the tool centre goes around the corner on an arc of the compensation radius, and the second offset starts at its start. The tool stays on the corner.
+- **An inside corner** (the path turns towards the tool): both offsets end where they cross. When they do not cross on both elements, or an element is used up by the joints at its two ends, it is an error: the tool does not fit.
+- **A nearly tangent joint** (the directions differ by less than 0.005 rad): the tool goes straight from the end of the first offset to the start of the second. At an inside joint this cuts at most 0.0000125 of the radius too deep (0.04 micrometre for a 6 mm tool).
+- **Lookahead** is one move: a move is cut when the next move, G40 or the end of the program shows where it ends.
+- **The lead-in** is the first move in X or Y after G41/G42. It must be straight. It goes from where the tool is to the point beside the start of the next move, at a right angle to it.
+- **The lead-out** is the first move after G40. It must be straight and travel in X or Y. The last compensated move ends beside its programmed end, at a right angle to it, and the lead-out goes from there to its programmed end.
+- **Every other case is the error `cutter-comp`**, and from there the path is simulated as programmed until G40, as before this change: G18 or G19, G41/G42 while it is on, a move in Z only, a canned cycle, G28, G30, G53 or a tool change while it is on, I, J or K on a straight move, a path that turns back on itself, and on LinuxCNC and PathPilot a lead-in shorter than the radius or a lead-out shorter than the tool diameter. An error always fails the run.
+
+**Why.** Finishing passes are often posted with G41/G42, so that the operator can trim the size at the control. Before this change each such program failed, and its walls were off by the tool radius (#1). The Prime Directive of CamCraft holds here too: the output is correct or it is visibly refused. So the handled case is small and exact, and each other case keeps the error.
+
+The control facts, from `data/ncfacts/` in our own words (the page is the PDF page):
+
+| Rule | Fact |
+|---|---|
+| G41 is left and G42 right of the travel | `linuxcnc` G41/G42 p.950; `haas-ngc-mill` G41/G42 p.249; `fanuc-0if-mc` G41/G42 p.128 |
+| D names a tool of the tool table; another value is an alarm | `linuxcnc` G41 p.951 |
+| Without D: the loaded tool | `linuxcnc` G41 p.950; `tormach-pathpilot` G41 mill, KB 1100MX p.12 |
+| D is needed, or modal | `haas-ngc-mill` G41 p.249; `fanuc-0if-mc` D p.131; `centroid-cnc12` D p.192 |
+| D0 is no offset | `haas-ngc-mill` D p.252; `fanuc-0if-mc` G41 p.129 (only a D that is not zero starts the offset) |
+| D0 is the spindle tool or tool 0, by the kind of tool changer; or an alarm | `linuxcnc` G41 p.950; `tormach-pathpilot` G41 mill, KB 1100MX p.12 |
+| The offset is half the D diameter | `centroid-cnc12` G41 p.247 |
+| G41/G42 while it is on is an alarm | `linuxcnc` G41 p.951; `tormach-pathpilot` G41 mill, KB 1100MX p.12 |
+| Not in G19; arcs in G17 only | `linuxcnc` G41 p.951; `haas-ngc-mill` G41 p.371 |
+| The start is a straight move, not an arc | `fanuc-0if-mc` G41 p.129; `tormach-pathpilot` G41, KB Post Processor Guidelines p.1 |
+| The lead-in is at least the tool radius long | `linuxcnc` G41 p.951; `tormach-pathpilot` G41, KB Post Processor Guidelines p.1 |
+| The move after G40 is straight, and at least the tool diameter long | `linuxcnc` G40 p.950; `tormach-pathpilot` G40, KB 1100MX p.12; `fanuc-0if-mc` G02 p.129 |
+| The last compensated move ends at a right angle to its path | `fanuc-0if-mc` G40 p.140 |
+| I, J or K on G0 or G1 sets the offset vector | `fanuc-0if-mc` G41 p.165 |
+
+The offset geometry is plane geometry (a parallel line, a concentric circle, the crossing of lines and circles), written by us. No control's code or output was read.
+
+**Tests.** `tests/cutter_comp.rs`: a rectangle (outside, G41 and G42), a round pocket, a square pocket and a half disc (inside corners between lines and between a line and an arc), each once with compensation on the programmed wall and once as the tool-centre path written by hand; the two stocks match within one grid cell each way, and the same comparison fails for the uncompensated path. The negative cases: an inside arc smaller than the tool, an inside corner with no room, G41 on an arc, and thirteen more, each exactly one `cutter-comp` error. `src/comp_tests.rs` has the geometry with values worked by hand, and `src/tools_tests.rs` the table fields.
+
+**What it does not check.**
+- A wall on the far side of the tool: a slot narrower than the tool, or two corners closer than the tool. Only the two elements of each joint are compared. The cut is still simulated with the true tool, so such a gouge shows in the stock and against a model.
+- The value in the control's D register. The simulation takes the tool table; the machine cuts with what the operator entered.
+- That `D` is the number of the loaded tool. Any tool of the table may be named.
+- The lead-in and lead-out are not checked against the part. They are simulated as they are, so a lead that cuts the part shows in the stock.
+- A control that follows a case that is an error here (compensation in G18 on LinuxCNC, a change of side on FANUC and Centroid, a modal D) still gets the error. That is on the safe side.
+
+**Dropped.**
+- *The crossing of the extended offsets at an outside corner.* It needs a limit for sharp corners, where the crossing is far away, and the tool leaves the corner. The arc is exact and has no special case. Controls differ here (FANUC has both, `fanuc-0if-mc` G40 p.172-175), and both keep the corner sharp, so the stock is the same on the part.
+- *A zero offset for a missing D or for D0 on every control.* On FANUC and Centroid D is modal, and on LinuxCNC D0 is a tool: a zero offset there would be a wrong cut with no error.
+- *The radius from a tool comment.* The table is what the user states about the offset; a comment gives a diameter and no wear.
+- *More lookahead* (moves in Z only between two XY moves). It is not clear where on the corner each control makes the Z move. It stays an error until a fact settles it.
+- *No simulation after an error.* The run already fails; the programmed path keeps the later positions known, so one error does not become many.
+
+**Cost to change.** `src/comp.rs` (one joint rule each for inside and outside), `src/comp_run.rs` (one branch for each refused case) and their tests. A new field in the tool table needs `parse_table` and `docs/usage.md`. `Options::tools` is a new public field: each caller that builds `Options` by hand names it.

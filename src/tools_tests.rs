@@ -26,6 +26,36 @@ fn table_reads_all_kinds() {
 }
 
 #[test]
+fn table_reads_the_compensation_radius_of_a_d_number() {
+    // #1: half the diameter by default, half of `comp=`, or half the diameter plus `wear=`.
+    let t = parse_table(
+        "1 flat 6\n2 flat 6 comp=6.1\n3 flat 6 wear=-0.02\n4 bull 10 r=1 wear=0.05\nunits inch\n5 flat 0.5 comp=0.51\n6 flat 0.5 wear=0.001\n7 flat 0.5 wear=-0.25\n",
+    )
+    .unwrap();
+    let radius = |n: u32| t[&n].comp_radius();
+    assert_eq!((t[&1].comp, radius(1)), (None, 3.0));
+    assert!((radius(2) - 3.05).abs() < 1e-12);
+    assert!((radius(3) - 2.98).abs() < 1e-12);
+    assert!((radius(4) - 5.05).abs() < 1e-12);
+    assert!((radius(5) - 0.255 * 25.4).abs() < 1e-12);
+    assert!((radius(6) - 0.251 * 25.4).abs() < 1e-12);
+    assert_eq!(radius(7), 0.0);
+    // The cut keeps the tool's own diameter.
+    assert_eq!((t[&2].diameter, t[&2].radius()), (6.0, 3.0));
+    for bad in [
+        "1 flat 6 comp=6 wear=0.1",
+        "1 flat 6 wear=0.1 wear=0.1",
+        "1 flat 6 comp=-1",
+        "1 flat 6 wear=-3.5",
+        "1 flat 6 comp=x",
+        "1 flat 6 wear=inf",
+        "1 flat 6 comp",
+    ] {
+        assert!(parse_table(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn profiles() {
     let ball = Tool {
         number: 1,
@@ -33,6 +63,7 @@ fn profiles() {
         diameter: 10.0,
         origin: String::new(),
         assumed: None,
+        comp: None,
     };
     assert_eq!(ball.profile(0.0), Some(0.0));
     assert!((ball.profile(5.0).unwrap() - 5.0).abs() < 1e-12);

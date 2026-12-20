@@ -6,6 +6,7 @@ use std::f64::consts::TAU;
 
 use nc_lint::token::Block;
 
+use crate::comp::Path;
 use crate::dialect::Control;
 use crate::interp::{CycleState, Interp, Move, MoveKind};
 use crate::issue::Severity;
@@ -18,6 +19,17 @@ pub const MAX_COORD_MM: f64 = 1e6;
 /// The coordinate is a number, and within [`MAX_COORD_MM`].
 fn in_range(v: f64) -> bool {
     v.abs() <= MAX_COORD_MM
+}
+
+/// The number of chords for `sweep` (rad) of an arc of radius `r` (mm), each at most `chord_mm`
+/// from the arc.
+pub(crate) fn chords(sweep: f64, r: f64, chord_mm: f64) -> usize {
+    let step = if r <= chord_mm {
+        TAU / 8.0
+    } else {
+        2.0 * (1.0 - chord_mm / r).acos()
+    };
+    ((sweep / step).ceil() as usize).clamp(1, 100_000)
 }
 
 impl Interp<'_> {
@@ -106,7 +118,9 @@ impl Interp<'_> {
                 } else {
                     MoveKind::Feed
                 };
-                self.emit(b.line, kind, t, false);
+                if !self.comp_move(b, kind, None, t) {
+                    self.emit(b.line, kind, t, false);
+                }
             }
             Err(e) => {
                 self.issue(b.line, Severity::Error, "position", e);
@@ -259,13 +273,17 @@ impl Interp<'_> {
             );
         }
         let signed = if ccw { sweep } else { -sweep };
-        let rmax = r0.max(r1);
-        let step = if rmax <= self.o.chord_mm {
-            TAU / 8.0
-        } else {
-            2.0 * (1.0 - self.o.chord_mm / rmax).acos()
+        let round = Path::Arc {
+            c: [c[0], c[1]],
+            r0,
+            r1,
+            a0,
+            sweep: signed,
         };
-        let count = ((sweep / step).ceil() as usize).clamp(1, 100_000);
+        if self.comp_move(b, MoveKind::Feed, Some(round), end) {
+            return Ok(());
+        }
+        let count = chords(sweep, r0.max(r1), self.o.chord_mm);
         for k in 1..=count {
             let f = k as f64 / count as f64;
             let ang = a0 + signed * f;

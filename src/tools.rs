@@ -75,11 +75,19 @@ pub struct Tool {
     pub origin: String,
     /// The point angle was assumed (`"drill"` or `"spot drill"`), not given (#54).
     pub assumed: Option<&'static str>,
+    /// The radius (mm) that G41/G42 offset by when D names this tool, where the table gives a
+    /// `comp=` diameter or a `wear=`; `None` is half the diameter (#1).
+    pub comp: Option<f64>,
 }
 
 impl Tool {
     pub fn radius(&self) -> f64 {
         self.diameter / 2.0
+    }
+
+    /// The radius (mm) that cutter compensation offsets by for this tool's number as D.
+    pub fn comp_radius(&self) -> f64 {
+        self.comp.unwrap_or(self.radius())
     }
 
     /// Height of the lower envelope above the tip at distance `d` from the axis, or `None` beyond
@@ -127,9 +135,13 @@ fn check(t: &Tool) -> Result<(), String> {
     }
 }
 
-/// Reads a tool table. One tool per line: `<T> <kind> <diameter> [r=<corner>] [angle=<deg>]`,
-/// kinds `flat`, `ball`, `bull`, `drill`, `chamfer`. A line `units mm` or `units inch` sets the
-/// unit of the lines after it (mm by default). `#` starts a comment.
+/// Reads a tool table. One tool per line: `<T> <kind> <diameter> [r=<corner>] [angle=<deg>]
+/// [comp=<diameter>] [wear=<radius>]`, kinds `flat`, `ball`, `bull`, `drill`, `chamfer`. A line
+/// `units mm` or `units inch` sets the unit of the lines after it (mm by default). `#` starts a
+/// comment. `comp` and `wear` are for G41/G42 with this number as D (#1): `comp` is the diameter in
+/// the D register (Centroid offsets by half the D diameter, CNC12 mill manual p.247), `wear` is
+/// added to half the tool diameter and may be negative. One of them at most; the cut itself
+/// always has the tool diameter.
 pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
     let mut scale = 1.0;
     let mut out = BTreeMap::new();
@@ -162,13 +174,30 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
                 .map_err(|_| at(format!("bad number `{s}`")))
         };
         let diameter = num(f[2])? * scale;
-        let (mut corner, mut angle) = (None, None);
+        let (mut corner, mut angle, mut comp) = (None, None, None);
         for kv in &f[3..] {
-            match kv.split_once('=') {
-                Some(("r", v)) => corner = Some(num(v)? * scale),
-                Some(("angle", v)) => angle = Some(num(v)?),
+            let radius = match kv.split_once('=') {
+                Some(("r", v)) => {
+                    corner = Some(num(v)? * scale);
+                    continue;
+                }
+                Some(("angle", v)) => {
+                    angle = Some(num(v)?);
+                    continue;
+                }
+                Some(("comp", v)) => num(v)? * scale / 2.0,
+                Some(("wear", v)) => diameter / 2.0 + num(v)? * scale,
                 _ => return Err(at(format!("unknown field `{kv}`"))),
+            };
+            if comp.is_some() {
+                return Err(at("give `comp=` or `wear=` once, not both".into()));
             }
+            if !(radius.is_finite() && radius >= 0.0) {
+                return Err(at(format!(
+                    "`{kv}`: the compensation radius must be 0 or more"
+                )));
+            }
+            comp = Some(radius);
         }
         let need_angle = |k: &str| angle.ok_or_else(|| at(format!("a {k} needs angle=<deg>")));
         let shape = match f[1].to_ascii_lowercase().as_str() {
@@ -189,6 +218,7 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
             diameter,
             origin: format!("tool table line {}", i + 1),
             assumed: None,
+            comp,
         };
         check(&tool).map_err(at)?;
         out.insert(number, tool);
@@ -258,6 +288,7 @@ impl Said {
             diameter,
             origin,
             assumed,
+            comp: None,
         };
         check(&tool).ok().map(|()| tool)
     }
@@ -330,6 +361,7 @@ fn said(inner: &str, name: &str, spec: &str, scale: f64) -> Option<Said> {
         diameter: d,
         origin: String::new(),
         assumed: None,
+        comp: None,
     };
     check(&tool).ok()?;
     let spot = drill && is_spot(inner);
