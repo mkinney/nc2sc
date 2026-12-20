@@ -2,6 +2,8 @@
 
 The converter is `gcode-sim` ([usage](usage.md)). Thank you for reporting.
 
+**nc2sc is an independent project.** It is not made, reviewed or endorsed by Tangency Labs, the makers of SolidCraft. Report problems with nc2sc here, not to them. If you are not sure which of the two has the problem, report it here first.
+
 This project is built "clean room": its authors may not read certain G-code (the clean-room rules in [AGENTS.md](../AGENTS.md#clean-room-the-same-as-camcraft-and-camcraftlabs)). Please follow the rules below, or we have to delete the report unread. This repository is public, so anyone can read what you post.
 
 Before you report, check [what the converter does not do](../README.md#what-the-converter-does-not-do-not-bugs).

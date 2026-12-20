@@ -13,6 +13,7 @@ body:
         certain G-code. Do not send G-code or post files from Autodesk Fusion, HSMWorks or Inventor CAM (also not in a
         screenshot), probing macros, customer drawings, part numbers, company names or anything you may not share.
         If you only have such a file, describe the problem in your own words and make a small example by hand.
+        nc2sc is not made by Tangency Labs, the makers of SolidCraft: report problems with nc2sc here, not to them.
         This repository is public. [The full rules](https://github.com/mkinney/nc2sc/blob/main/docs/REPORTING.md).
   - type: checkboxes
     id: clean-room
