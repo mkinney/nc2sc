@@ -25,6 +25,23 @@ export function verdict({ errors, warnings }) {
   };
 }
 
+// The details list at most 100 operations and tools, and give their true counts (#49). The page
+// never shows a list's length as a count.
+function operations(details) {
+  const count = details.operations_count ?? details.operations.length;
+  let text = details.operations_merged ? `more than ${count}` : String(count);
+  if (details.moves_stopped_at_line != null) {
+    text += ` (to line ${details.moves_stopped_at_line}, where the run was cut short)`;
+  }
+  return text;
+}
+
+function tools(details) {
+  const names = details.tools.map((t) => t.name).join(", ") || "none described";
+  const rest = (details.tools_count ?? details.tools.length) - details.tools.length;
+  return rest > 0 ? `${names}, and ${rest} more not listed` : names;
+}
+
 export function facts(details) {
   const size = details.stock_mm.max.map((v, k) => +(v - details.stock_mm.min[k]).toFixed(3));
   return [
@@ -33,8 +50,8 @@ export function facts(details) {
     ["Program units", details.units ?? "not set"],
     ["Grid", `${details.cell_mm} mm`],
     ["Metal removed", `${(details.run.removed_mm3 / 1000).toFixed(2)} cm³`],
-    ["Operations", String(details.operations.length)],
-    ["Tools", details.tools.map((t) => t.name).join(", ") || "none described"],
+    ["Operations", operations(details)],
+    ["Tools", tools(details)],
     ["Moves without a tool shape", String(details.run.moves_without_tool)],
   ];
 }

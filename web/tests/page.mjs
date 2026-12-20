@@ -13,7 +13,7 @@ const dir = resolve(process.argv[2] ?? "target/web-page");
 const save = process.argv[3];
 const { DESIGN, PART, PATH, STL, load } = await import(pathToFileURL(join(dir, "glue.js")));
 const { Camera } = await import(pathToFileURL(join(dir, "camera.js")));
-const { verdict } = await import(pathToFileURL(join(dir, "report.js")));
+const { facts, verdict } = await import(pathToFileURL(join(dir, "report.js")));
 const module = await WebAssembly.compile(await readFile(join(dir, "nc2sc_web.wasm")));
 const converter = await load(module);
 
@@ -79,6 +79,16 @@ test("a program over the limit is refused before it is copied", () => {
   const { max_program_bytes: max } = converter.about();
   const done = converter.convert("big.nc", {}, new Uint8Array(max + (64 << 10) + 1));
   assert.deepEqual(done, { ok: false, error: "the program is too large" });
+});
+
+test("a program with 101 operations is shown with 101, not the 100 listed (#49)", () => {
+  let text = "G21 G90\nT1 M6\nS1000 M3\n";
+  for (let k = 0; k < 101; k += 1) text += `(OPERATION ${k})\nG0 X0 Y0 Z5\nG1 Z-1. F100\n`;
+  const options = { control: "haas", tools: "1 flat 4", stock: "-10,-10,-5,10,10,0" };
+  const done = converter.convert("ops.nc", options, new TextEncoder().encode(`${text}M30\n`));
+  assert.equal(done.ok, true, done.error);
+  assert.equal(done.report.details.operations.length, 100);
+  assert.equal(new Map(facts(done.report.details)).get("Operations"), "101");
 });
 
 test("errors are never shown as a good result", () => {

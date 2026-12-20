@@ -27,7 +27,8 @@ use crate::{Host, Refusal, facts};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The design properties key of our own data (reverse DNS, as SolidCraft asks).
 pub const METADATA_KEY: &str = "io.github.mkinney.nc2sc";
-/// At most this many operations and tools are listed in the design properties and the details.
+/// At most this many operations and tools are listed in the design properties and the details;
+/// the details give the true counts as `operations_count` and `tools_count`.
 const LISTED: usize = 100;
 
 /// A program cut from its stock: everything the design, the STL and a view are made from.
@@ -259,8 +260,9 @@ pub fn cut(
     } else {
         ""
     };
+    let more = if ops_merged { "more than " } else { "" };
     let summary = format!(
-        "{short}{} on {}: {} operations, {} moves, {errors} errors, {warnings} warnings. Simulated on a {} stock{guess_note}.",
+        "{short}{} on {}: {more}{} operations, {} moves, {errors} errors, {warnings} warnings. Simulated on a {} stock{guess_note}.",
         clip(file_name, 60),
         dialect.name,
         ops.len(),
@@ -277,6 +279,7 @@ pub fn cut(
             "errors": errors, "warnings": warnings, "run": s.run,
             "moves_stopped_at_line": moves_cut, "operations_merged": ops_merged,
             "operations": ops_list, "tools": tools_list,
+            "operations_count": ops.len(), "tools_count": tools.len(),
         }
     });
     let tool_names = tools.values().map(|t| (t.number, tool_name(t))).collect();

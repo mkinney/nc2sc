@@ -153,3 +153,22 @@ fn a_program_that_cannot_be_shown_is_refused_with_the_reason() {
     assert!(why(no_shape).contains("guess the stock"));
     assert!(why(&" ".repeat(MAX_PROGRAM_BYTES + 1)).contains("larger than 16 MiB"));
 }
+
+/// The details list at most 100 operations and tools, and give the true counts beside the lists:
+/// a page that counts a list would show 100 for 101 (#49).
+#[test]
+fn the_details_give_the_true_counts_when_a_list_is_cut() {
+    let mut text = String::from("G21 G90\nT1 M6\nS1000 M3\n");
+    for k in 0..101 {
+        text.push_str(&format!("(OPERATION {k})\nG0 X0 Y0 Z5\nG1 Z-1. F100\n"));
+    }
+    text.push_str("M30\n");
+    let tools: Vec<String> = (1..=101).map(|n| format!("T{n} flat 6")).collect();
+    let params = json!({"tools": tools.join("; "), "stock": "-10,-10,-5,10,10,0"});
+    let done = convert(&text, params).unwrap();
+    let details = &done.report["details"];
+    assert_eq!(details["operations"].as_array().unwrap().len(), 100);
+    assert_eq!(details["operations_count"], 101);
+    assert_eq!(details["tools"].as_array().unwrap().len(), 100);
+    assert_eq!(details["tools_count"], 101);
+}

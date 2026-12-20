@@ -34,6 +34,7 @@ jobs:
           mkdir -p target/demo
           node web/tests/page.mjs target/web-page target/demo
           node web/tests/app.mjs target/web-page
+          node web/tests/report.mjs target/web-page
       - name: SolidCraft opens the design that the page saves
         run: sh web/tests/solidcraft.sh target/demo
       - name: Test the page in headless Chrome
