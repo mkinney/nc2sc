@@ -167,19 +167,23 @@ fn tormach_arc_with_a_far_centre_is_refused_not_passed() {
 fn tormach_arc_at_the_limit_after_incremental_moves_is_not_refused() {
     // The start comes from G91 moves, whose sums are not exact in binary (#52 review): the radii
     // differ by exactly 0.002 mm and the arc passes, as it does from an absolute start.
-    let refused = |moves: &str| {
+    // The whole program must be clean, not only free of `arc-radius`: an error elsewhere (a
+    // move past the coordinate cap, say) would hide whether the arc was checked at all.
+    let clean = |moves: &str| {
         let p =
             format!("G21 G90 G17\nT1 M6\nM3\n{moves}G90 G90.1 G3 X0 Y0.102 I0 J0 F100\nG0 Z5\n");
-        rules(&run("tormach", &p, None)).contains(&("arc-radius", 4 + moves.lines().count()))
+        let o = run("tormach", &p, None);
+        assert_eq!(o.report.errors, 0, "{moves}{:?}", rules(&o));
     };
-    assert!(!refused("G0 X0.1 Y0 Z5\n"));
-    assert!(!refused("G0 X100.1 Y0 Z5\nG91 G0 X-100\n"));
-    assert!(!refused("G0 X900000.1 Y0 Z5\nG91 G0 X-900000\n"));
-    // Twenty steps out to the cap and back.
+    clean("G0 X0.1 Y0 Z5\n");
+    clean("G0 X100.1 Y0 Z5\nG91 G0 X-100\n");
+    clean("G0 X900000.1 Y0 Z5\nG91 G0 X-900000\n");
+    // Twelve steps out to X900000.0988, inside the 1e6 mm cap, and back. The sums end 8.1e-11 mm
+    // under X0.1, so the radii differ by 8.1e-11 mm more than the limit in f64.
     let mut chain = String::from("G0 X0.1 Y0 Z5\nG91\n");
-    chain.push_str(&"G0 X49999.9999\n".repeat(20));
-    chain.push_str(&"G0 X-49999.9999\n".repeat(20));
-    assert!(!refused(&chain));
+    chain.push_str(&"G0 X74999.9999\n".repeat(12));
+    chain.push_str(&"G0 X-74999.9999\n".repeat(12));
+    clean(&chain);
     // 0.003 mm over is still refused after the same moves.
     let p = "G21 G90 G17\nT1 M6\nM3\nG0 X100.1 Y0 Z5\nG91 G0 X-100\nG90 G90.1 G3 X0 Y0.103 I0 J0 F100\n";
     assert!(rules(&run("tormach", p, None)).contains(&("arc-radius", 6)));
