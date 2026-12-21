@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use nc_lint::token::{Block, Code};
 
 use crate::comments::{Reading, Refused, quote};
+use crate::cycles::CycleState;
 use crate::dialect::{self, Dialect};
 use crate::issue::{Issue, Severity, Units};
 use crate::tools::{AssumedAngles, Tool};
@@ -65,14 +66,6 @@ pub struct Program {
     /// Moves of X or Y to a machine position (G28, G30, G53) with Z at a known level: line and
     /// that Z (mm).
     pub low_home: Vec<(usize, f64)>,
-}
-
-#[derive(Debug, Clone, Default)]
-pub(crate) struct CycleState {
-    /// Z before the first hole of the cycle (`Some(None)`: above the stock, not known).
-    pub initial: Option<Option<f64>>,
-    pub z: Option<f64>,
-    pub r: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -304,19 +297,20 @@ impl Interp<'_> {
             );
         }
         let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
+        // The plane is set before G40 to G42, in any word order (LinuxCNC p.927).
+        if let Some(g) = gs.iter().rfind(|g| matches!(g, 170 | 180 | 190)) {
+            self.st.plane = (g / 10) as u8;
+        }
         let mut non_modal = None;
         for &g in &gs {
             match g {
-                170 => self.st.plane = 17,
-                180 => self.st.plane = 18,
-                190 => self.st.plane = 19,
-                200 | 210 => {} // set at the start of the block
+                170 | 180 | 190 | 200 | 210 => {} // set above
                 900 => self.st.absolute = true,
                 910 => self.st.absolute = false,
                 901 | 911 if self.d.arc_centre_modes => self.st.arc_absolute = g == 901,
                 980 => self.st.retract_r = false,
                 990 => self.st.retract_r = true,
-                400 => self.comp_off(b.line),
+                400 => self.comp_cancel(b),
                 410 | 420 => self.comp_on(b, g == 410),
                 540..=599 => {
                     let p = b.word('P').and_then(|w| w.value).filter(|_| g == 541);

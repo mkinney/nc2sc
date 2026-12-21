@@ -1,11 +1,12 @@
-//! Cutter compensation in the interpreter (G40, G41 and G42 in G17): the D word, the lead-in, one
-//! move of lookahead, the lead-out, and one error for each case that is not followed.
+//! Cutter compensation in the interpreter (G40, G41 and G42 in G17): the lead-in, one move of
+//! lookahead, the lead-out, and one error for each case that is not followed.
 //! Provenance: what the controls do, from ncfacts in our own words (the manual page is beside each
 //! rule; the manuals are named in `dialect.rs`); the geometry is `comp.rs`. Our own code (#1).
 
 use nc_lint::token::Block;
 
 use crate::comp::{Joint, P2, Path, Side, dist, joint};
+use crate::comp_words::{NO_MOVE, VECTOR};
 use crate::dialect::Control;
 use crate::interp::{Interp, MoveKind};
 use crate::issue::Severity;
@@ -76,6 +77,7 @@ impl Interp<'_> {
         let side = if left { Side::Left } else { Side::Right };
         match self.comp_radius(b) {
             Ok((d, 0.0)) => (self.comp.d, self.comp.mode) = (d, Mode::Zero),
+            Ok(_) if self.comp_lacks_move(b) => self.comp_fail(b.line, NO_MOVE.into()),
             Ok((d, r)) => {
                 self.comp.d = d;
                 let (tool, held) = ([None; 3], None);
@@ -87,40 +89,6 @@ impl Interp<'_> {
                 }));
             }
             Err(e) => self.comp_fail(b.line, e),
-        }
-    }
-
-    /// The number of the D word of the block, and the radius of that tool of the tool table.
-    fn comp_radius(&self, b: &Block) -> Result<(u32, f64), String> {
-        // LinuxCNC refuses G19 (p.951) and Haas takes arcs in G17 only (p.371); G18 is not
-        // followed here.
-        if self.st.plane != 17 {
-            return Err("compensation is followed in G17 only, not in G18 or G19".into());
-        }
-        let family = self.d.linuxcnc_family();
-        let zero_is_off = matches!(self.d.control, Control::Haas | Control::Fanuc);
-        let n = match b.word('D').map(|w| w.value) {
-            // LinuxCNC p.950, PathPilot KB 1100MX p.12: without D, the tool in the spindle.
-            None if family => self.st.tool.ok_or("no D word and no tool loaded")?,
-            // Haas needs D (p.249); on FANUC (p.131) and Centroid (p.192) it is modal, and the
-            // number of an earlier block is not kept here.
-            None => return Err("no D word in the G41/G42 block".into()),
-            // Haas: D0 is no offset (p.252). FANUC: only a D that is not zero starts the offset
-            // (p.129).
-            Some(Some(v)) if v == 0.0 && zero_is_off => return Ok((0, 0.0)),
-            // LinuxCNC: D0 depends on the tool changer (p.950). PathPilot: an alarm (p.12).
-            Some(Some(0.0)) => {
-                return Err(format!("D0 is not followed for {}", self.d.name));
-            }
-            Some(Some(v)) if v > 0.0 && v.fract() == 0.0 && v <= f64::from(u32::MAX) => v as u32,
-            Some(_) => return Err("the D word is not a tool number".into()),
-        };
-        // LinuxCNC p.951: D is a tool of the tool table.
-        match self.o.tools.get(&n) {
-            Some(tool) => Ok((n, tool.comp_radius())),
-            None => Err(format!(
-                "D{n} is not a tool of the tool table (--tools), so its radius is not known"
-            )),
         }
     }
 
@@ -145,6 +113,16 @@ impl Interp<'_> {
             let to = std::mem::replace(&mut self.st.pos, at);
             self.emit(line, MoveKind::Feed, to, false);
         }
+    }
+
+    /// G40 in a block.
+    pub(crate) fn comp_cancel(&mut self, b: &Block) {
+        if matches!(self.comp.mode, Mode::On(_))
+            && let Some(why) = self.comp_cancel_fault(b)
+        {
+            self.comp_fail(b.line, why.into());
+        }
+        self.comp_off(b.line);
     }
 
     /// G40, and the end of the program: the last move ends beside its programmed end, at a right
@@ -228,6 +206,8 @@ impl Interp<'_> {
             // The first two also stop when the move is shorter than the tool diameter.
             let why = if arc.is_some() {
                 "the move after G40 is an arc"
+            } else if has_centre(b) {
+                VECTOR
             } else if length < 1e-9 {
                 "the move after G40 has no travel in X or Y"
             } else if self.d.linuxcnc_family() && length < 2.0 * r - 1e-9 {
@@ -253,7 +233,11 @@ impl Interp<'_> {
         };
         let path = arc.unwrap_or(Path::Line { a: p, b: q });
         if act.held.is_none() && path.length() < 1e-9 {
-            // A Z move before the lead-in: as programmed.
+            // A Z move before the lead-in: as programmed. On FANUC it is in the block of G41, or
+            // that block is already refused.
+            if self.d.control == Control::Fanuc {
+                self.comp_fail(b.line, NO_MOVE.into());
+            }
             return false;
         }
         let mut act = act.clone();
@@ -298,7 +282,15 @@ impl Interp<'_> {
             if matches!(path, Path::Arc { .. }) {
                 return Err("compensation is engaged on an arc".into());
             }
-            if self.d.linuxcnc_family() && path.length() < r - 1e-9 {
+            // PathPilot (the same page) needs G1, and a move longer than the radius.
+            if self.d.control == Control::Tormach {
+                if kind == MoveKind::Rapid {
+                    return Err("the lead-in move is G0, and PathPilot needs G1".into());
+                }
+                if path.length() < r + 1e-9 {
+                    return Err("the lead-in move is not longer than the tool radius".into());
+                }
+            } else if self.d.linuxcnc_family() && path.length() < r - 1e-9 {
                 return Err("the lead-in move is shorter than the tool radius".into());
             }
             act.tool = self.st.pos;

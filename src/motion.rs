@@ -7,8 +7,9 @@ use std::f64::consts::TAU;
 use nc_lint::token::Block;
 
 use crate::comp::Path;
+use crate::cycles::CycleState;
 use crate::dialect::Control;
-use crate::interp::{CycleState, Interp, Move, MoveKind};
+use crate::interp::{Interp, Move, MoveKind};
 use crate::issue::Severity;
 use crate::words::has_axis;
 

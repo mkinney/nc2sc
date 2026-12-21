@@ -6,6 +6,7 @@
 pub mod comments;
 pub mod comp;
 mod comp_run;
+mod comp_words;
 pub mod cycles;
 pub mod deviation;
 pub mod dexel;
