@@ -13,6 +13,19 @@ use crate::issue::Severity;
 /// Most holes one cycle block may repeat (a bound on the run time, not a control limit).
 const MAX_REPEATS: usize = 10_000;
 
+/// The words of the cycle in force.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CycleState {
+    /// Z before the first hole of the cycle (`Some(None)`: above the stock, not known).
+    pub initial: Option<Option<f64>>,
+    pub z: Option<f64>,
+    pub r: Option<f64>,
+    /// The cycle code that the words are of, its peck Q and its dwell P. Kept for grblHAL only.
+    pub code: Option<i64>,
+    pub q: Option<f64>,
+    pub p: Option<f64>,
+}
+
 impl Interp<'_> {
     pub(crate) fn cycle(&mut self, b: &Block, m: i64) {
         if self.st.plane != 17 {
@@ -26,6 +39,11 @@ impl Interp<'_> {
         }
         let scale = self.scale(b.line);
         let word = |l: char| b.word(l).and_then(|w| w.value);
+        if let Some(fault) = self.hal_cycle_fault(b, m) {
+            self.issue(b.line, Severity::Error, "cycle", fault);
+            self.unknown_axes(b);
+            return;
+        }
         if let Some(z) = word('Z') {
             self.st.cycle.z = Some(z * scale);
         }

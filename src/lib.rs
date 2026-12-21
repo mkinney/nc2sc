@@ -10,6 +10,7 @@ pub mod dexel;
 pub mod dialect;
 mod grbl;
 mod grbl_block;
+mod grblhal;
 pub mod grid;
 pub mod guess;
 pub mod interp;

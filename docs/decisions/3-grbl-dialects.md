@@ -7,7 +7,10 @@
 | I/J/K | incremental only; G91.1 is accepted, G90.1 is an error (p.2) | G90.1 and G91.1 (p.2, p.25) |
 | Canned cycles | none: each is an error | G73, G81, G82, G83, G85, G86 and G89 (p.12, p.13); G98 returns to the Z before the cycle (p.15) |
 | Tool change | none: M6 is an error | M6 changes to the tool of T (p.17) |
-| Codes | a closed list; a block with another code or word letter is one error and is not run | as on the other controls: a code that is not interpreted is an error |
+| Codes | a closed list; a block with another code or word letter is one error and is not run | a code that is not interpreted is an error, and so is one that no claim gives to a mill without a plugin (`not-on-control`: M999, G54.9, G97, M42) |
+| Words of a cycle | - | Z and R, with Q for G73 and G83 and P for G82 and G89 (p.12); the same cycle keeps them, another cycle code needs its own |
+| G53 | needs G0 or G1 in force (p.27) | needs G0 or G1 and an axis word in its block (p.11) |
+| Motion mode at the start | G0 (p.2) | none: no claim gives one |
 | G5.1, M72 | not on the control | a spline (p.5) and a restore of the modes (p.21): errors |
 | Invalid block | one error (`block-refused`), and nothing of the block runs, not even its unit or its modes (p.25, p.27) | as on the other controls |
 | G43.1 | sets the tool length offset and moves nothing; an offset that is not zero is an error | the same, also for the axis words of G43.2, G10, G51 and G92 |
@@ -33,4 +36,4 @@
 - No arc radius check, as on FANUC: an arc whose end is far off its circle would pass.
 - Grbl's chord error for arcs (`$12`, p.14): a machine setting that the program does not hold.
 
-**Cost to change.** The lists `GRBL_G` and `GRBL_M` and the two dialects in `src/grbl.rs`, the block checks in `src/grbl_block.rs`, `Dialect::runs_cycle` for a grblHAL cycle, and `tests/grbl.rs` and `tests/grbl_blocks.rs`. A fact that gives a number for the arc check, or the meaning of P or L, changes one line each.
+**Cost to change.** The lists `GRBL_G` and `GRBL_M` and the two dialects in `src/grbl.rs`, the block checks in `src/grbl_block.rs`, the grblHAL checks in `src/grblhal.rs`, `Dialect::runs_cycle` for a grblHAL cycle, and `tests/grbl.rs`, `tests/grbl_blocks.rs` and `tests/grblhal.rs`. A fact that gives a number for the arc check, or the meaning of P or L, changes one line each.

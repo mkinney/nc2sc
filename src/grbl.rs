@@ -148,7 +148,7 @@ impl Interp<'_> {
             && let Some(t) = t
         {
             match self.st.tool {
-                None => self.grbl_spindle_tool(t),
+                None => self.st.tool = Some(t),
                 Some(old) if old != t => {
                     let text = format!(
                         "T{t} after T{old}: Grbl has no tool change, so T{old} stays in the spindle and cuts on; use one program for each tool"
@@ -160,18 +160,18 @@ impl Interp<'_> {
         }
     }
 
-    /// The tool that is in the spindle of a Grbl machine from the start of the program.
-    fn grbl_spindle_tool(&mut self, t: u32) {
-        self.st.tool = Some(t);
-        for m in self.out.moves.iter_mut().filter(|m| m.tool.is_none()) {
-            m.tool = Some(t);
-        }
-    }
-
-    /// A Grbl program with no T cuts with tool 0, the active tool number after a reset (wiki p.2).
+    /// At the end of a Grbl program: the moves before the first T were cut by its tool too, which is
+    /// in the spindle from the start. A program with no T cuts with tool 0, the active tool number
+    /// after a reset (wiki p.2). Not done at the T itself, whose block may still be refused.
     pub(crate) fn settle_grbl_tool(&mut self) {
-        if self.d.control == Control::Grbl && self.st.tool.is_none() {
-            self.grbl_spindle_tool(0);
+        if self.d.control != Control::Grbl {
+            return;
+        }
+        let first = self.out.moves.iter().find_map(|m| m.tool);
+        let tool = first.or(self.st.tool).unwrap_or(0);
+        self.st.tool = self.st.tool.or(Some(tool));
+        for m in self.out.moves.iter_mut().filter(|m| m.tool.is_none()) {
+            m.tool = Some(tool);
         }
     }
 }

@@ -147,6 +147,26 @@ fn a_refused_block_changes_no_mode_and_no_unit() {
 }
 
 #[test]
+fn grbl_starts_in_g0() {
+    let p = "G21 G90\nT1\nM3\nX0 Y0 Z5\nG1 Z-1 F100\nG0 Z5\nM30\n";
+    let o = run("grbl", p, None);
+    assert_eq!(errors(&o), [], "{:?}", o.report.issues);
+    assert_eq!(h(&o.dexel, 0.05, 0.05), -1.0);
+    // G80 leaves no motion mode in force.
+    let p = "G21 G90\nT1\nM3\nG80\nX0 Y0 Z5\nM30\n";
+    assert_eq!(errors(&run("grbl", p, None)), [("block-refused", 5)]);
+}
+
+#[test]
+fn the_tool_of_a_refused_block_does_not_cut_the_moves_before_it() {
+    // T2 is a 6 mm ball, T1 a 6 mm flat: the plunge before the first T is by T1.
+    let p = "G21 G90\nM3\nF100\nG0 X0 Y0 Z5\nG1 Z-1\nT2 G2 X10 R1\nT1\nG0 Z5\nM30\n";
+    let o = run("grbl", p, None);
+    assert_eq!(errors(&o), [("arc", 6)]);
+    assert_eq!(h(&o.dexel, 2.05, 0.05), -1.0);
+}
+
+#[test]
 fn an_axis_that_is_not_there_stops_the_whole_block() {
     let p = format!("{GRBL}G1 Z-1\nG1 X0 A1\nG0 Z5\nM30\n");
     let o = run("grbl", &p, None);

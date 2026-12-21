@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use nc_lint::token::{Block, Code};
 
 use crate::comments::{Reading, Refused, quote};
+use crate::cycles::CycleState;
 use crate::dialect::{self, Control, Dialect};
 use crate::grbl_block::Feed;
 use crate::issue::{Issue, Severity, Units};
@@ -66,14 +67,6 @@ pub struct Program {
     pub low_home: Vec<(usize, f64)>,
 }
 
-#[derive(Debug, Clone, Default)]
-pub(crate) struct CycleState {
-    /// Z before the first hole of the cycle (`Some(None)`: above the stock, not known).
-    pub initial: Option<Option<f64>>,
-    pub z: Option<f64>,
-    pub r: Option<f64>,
-}
-
 #[derive(Debug, Clone)]
 pub(crate) struct State {
     pub units: Option<Units>,
@@ -115,7 +108,7 @@ pub use crate::limits::MAX_MOVES;
 /// feed mode, spindle speed mode, smoothing). Any other code that is not interpreted is an error:
 /// it may move the tool (a pocket cycle, a macro call), so the run would prove nothing.
 /// The numbers are the code times ten (`G61.1` is 611).
-const NO_GEOMETRY: &[i64] = &[
+pub(crate) const NO_GEOMETRY: &[i64] = &[
     40, 80, 90, 150, 400, 430, 431, 490, 500, 501, 610, 611, 640, 690, 930, 940, 950, 960, 970,
     1030, 1870,
 ];
@@ -139,7 +132,8 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
             absolute: true,
             arc_absolute: false,
             plane: 17,
-            motion: None,
+            // Grbl starts in G0 (wiki p.2).
+            motion: (d.control == Control::Grbl).then_some(0),
             pos: [None; 3],
             spindle_on: false,
             tool_sel: None,
@@ -277,6 +271,7 @@ impl Interp<'_> {
         if refused {
             return true;
         }
+        self.check_hal_codes(b);
         let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
         self.select_tool(b, ms.contains(&60));
         if ms.iter().any(|m| matches!(m, 30 | 40)) {
