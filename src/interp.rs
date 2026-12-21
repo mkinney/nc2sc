@@ -253,7 +253,8 @@ impl Interp<'_> {
             );
         }
         for w in &b.words {
-            if matches!(w.letter, 'A' | 'B' | 'C' | 'U' | 'V' | 'W') {
+            let time = w.letter == 'U' && self.mach4_dwell(b);
+            if matches!(w.letter, 'A' | 'B' | 'C' | 'U' | 'V' | 'W') && !time {
                 self.issue(
                     b.line,
                     Severity::Error,

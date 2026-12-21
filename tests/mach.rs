@@ -139,9 +139,18 @@ fn what_the_facts_do_not_cover_is_an_error() {
             assert!(found.iter().any(|r| r.0 == rule), "{control} {line}");
         }
     }
-    for line in ["G74 Z-2 R1 F100", "G76 Z-2 R1 F100", "G98 G83 Z-2 R1 F100"] {
+    for line in ["G74 Z-2 R1 F100", "G98 G83 Z-2 R1 F100"] {
         assert!(!errors_of("mach3", line).is_empty(), "{line}");
         assert!(errors_of("mach4", line).is_empty(), "{line}");
+    }
+    // Fine boring moves the tool aside at the bottom (Mach4 p.68), so no straight retract stands
+    // for it, and the holes of the next blocks are not run either.
+    for control in BOTH {
+        for line in ["G98 G76 X1 Y1 Z-3 R1 I2 J0 F100", "G98 G76 Z-3 R1 F100"] {
+            let o = run(control, &format!("{HEAD}{line}\nX3\nG80\nM30\n"), None);
+            assert_eq!(errors(&o), [("code-not-interpreted", 5)], "{control}");
+            assert_eq!(o.report.run.moves, 1, "{control} {line}");
+        }
     }
     // Rigid tapping is a cycle of Mach4 (p.67), and G81.5 is a cycle of neither.
     assert_eq!(errors_of("mach4", "G98 G84.2 Z-2 R1 F100"), []);
@@ -205,9 +214,21 @@ fn slash_comments_are_comments_on_mach3_and_an_error_on_mach4() {
 
 #[test]
 fn the_x_of_a_mach4_dwell_is_a_time() {
-    let o = run("mach4", &format!("{HEAD}G4 X500\nM30\n"), None);
-    assert_eq!(errors(&o), []);
-    assert_eq!(o.report.run.moves, 1);
+    for time in ["X500", "U500", "P500"] {
+        let o = run("mach4", &format!("{HEAD}G4 {time}\nM30\n"), None);
+        assert_eq!(errors(&o), [], "{time}");
+        assert_eq!(o.report.run.moves, 1);
+    }
+    // U is an axis in each other block, and on Mach3.
+    assert_eq!(
+        errors_of("mach4", "G1 U5 F100"),
+        [("axis-not-simulated", 5)]
+    );
+    assert_eq!(errors_of("mach3", "G4 U500"), [("axis-not-simulated", 5)]);
+    // Another G code in the block is not allowed, so its move is not dropped in silence.
+    for line in ["G4 G1 X10 F100", "G1 G4 P500", "G4 P500 G91"] {
+        assert_eq!(errors_of("mach4", line), [("not-simulated", 5)], "{line}");
+    }
 }
 
 #[test]

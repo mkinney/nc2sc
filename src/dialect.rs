@@ -109,10 +109,11 @@ impl Dialect {
 
     /// The canned cycle (times ten) is one that gcode-sim runs for this control. On Mach3 and Mach4
     /// those of the facts (p.129 to p.134, and p.59 to p.75), but not G87, back boring, which cuts
-    /// upwards (p.133, p.72). Mach4 has more: G74, G76, and the rigid tapping of G84.2 and G84.3.
+    /// upwards (p.133, p.72). Mach4 has more: G74, and the rigid tapping of G84.2 and G84.3. Its G76
+    /// moves the tool aside before it goes up (p.68), which is not simulated.
     pub fn runs_cycle(&self, g: i64) -> bool {
         match self.control {
-            Control::Mach4 if matches!(g, 740 | 760 | 842 | 843) => true,
+            Control::Mach4 if matches!(g, 740 | 842 | 843) => true,
             Control::Mach3 | Control::Mach4 => {
                 matches!(g, 730 | 810 | 820 | 830 | 840 | 850 | 860 | 880 | 890)
             }

@@ -100,6 +100,10 @@ impl Interp<'_> {
             let text = "Y or Z in a dwell block (G4): not simulated, it may move the tool".into();
             self.issue(b.line, Severity::Error, "not-simulated", text);
             self.unknown_axes(b);
+        } else if self.mach4_dwell(b) && b.codes('G').count() > 1 {
+            let text = "G4 with another G code in its block: mach4 does not allow it (p.17), and gcode-sim runs no move of it";
+            self.issue(b.line, Severity::Error, "not-simulated", text.into());
+            self.unknown_axes(b);
         }
         dwell
     }

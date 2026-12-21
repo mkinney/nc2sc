@@ -7,13 +7,13 @@
 | I/J/K | G90.1 and G91.1 (p.134). Neither stated before the first centre arc: an error | the same (p.52) |
 | Arc words | R with I, J or K is an error | the same (p.15), and both end points of the plane are needed (p.15) |
 | Units | G20, G21, and also G70 and G71 (p.128) | G20 and G21 |
-| Cycles that run | G73, G81 to G86, G88, G89 (p.129 to p.134) | the same, and G74, G76, G84.2 and G84.3 (p.59 to p.75) |
+| Cycles that run | G73, G81 to G86, G88, G89 (p.129 to p.134) | the same, and G74, G84.2 and G84.3 (p.59 to p.75) |
 | G98 | the higher of the start level and R (p.136) | the initial level (p.55) |
-| X of G4 | no fact: as on the other controls | a time (p.17) |
+| X or U of G4 | no fact: as on the other controls | a time, and another G code in the block is an error (p.17) |
 | T beside M6 | this tool (p.140) | a setting decides (p.83): an error when it is not the tool selected before |
 | Comments | also `//`, and % at the start of a line (p.116) | no fact: `//` is an error |
 
-- **Errors on both:** M98, M99 and M47; G87; a cycle in G91; G10, G51, G52, G68 and G92 (their axis words are no move); G12, G13, G28.1, G31, G32, G65 and G66 (not run, and the axes that they name are not known afterwards); a G90.1 arc without both centre words; P on an arc; G59 P0.
+- **Errors on both:** M98, M99 and M47; G76 and G87; a cycle in G91; G10, G51, G52, G68 and G92 (their axis words are no move); G12, G13, G28.1, G31, G32, G65 and G66 (not run, and the axes that they name are not known afterwards); a G90.1 arc without both centre words; P on an arc; G59 P0.
 - **A cycle before any G98 or G99** runs as G98, with a warning.
 - **Z and R of a cycle** are kept for the later blocks of the same cycle only (Mach3 p.129).
 - **G73 and G83 on Mach3** need a positive Q (p.129, p.131).
@@ -25,6 +25,7 @@
 - *A cycle in G91.* Mach4 measures Z from R (p.57). No fact for either control says where R is measured from. A wrong R moves the whole hole.
 - *The return level.* The other dialects also start in G98. A warning keeps a usual program readable and tells the user what was assumed.
 - *G87* is back boring (Mach3 p.133, Mach4 p.72): it goes in beside the hole and cuts upwards. A straight feed to Z is not its cut.
+- *G76* on Mach4 moves the tool aside at the bottom before it goes up (p.68). gcode-sim does not make that move, and it can go into a wall, so the cycle is refused.
 - *T beside M6 on Mach4.* With no other tool selected before, only one reading is possible, so the usual `T1 M6` passes.
 - *Offsets that are no move.* Run as the motion in force, `G92 Z-5` after a G0 would be a rapid into the stock that the machine does not make.
 - *`//` on Mach3.* Read as a block delete, `//G0 Z-5` would run a move that is commented out.

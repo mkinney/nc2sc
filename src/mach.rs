@@ -77,7 +77,7 @@ pub(crate) fn mach4() -> Dialect {
             format!(
                 "{MACH4_DOC} p.15: an arc has both end points of its plane, and R or I/J/K, not both"
             ),
-            format!("{MACH4_DOC} p.17: the X of G4 is a time"),
+            format!("{MACH4_DOC} p.17: the X or U of G4 is a time, and G4 has a block of its own"),
             format!("{MACH4_DOC} p.55: G98 returns to the initial level, G99 to R"),
             format!("{MACH4_DOC} p.59 to p.75: the canned cycles; L repeats a cycle"),
             format!(
@@ -131,6 +131,11 @@ fn plane_words(plane: u8) -> ([char; 2], [char; 2]) {
 impl Interp<'_> {
     fn mach(&self) -> bool {
         matches!(self.d.control, Control::Mach3 | Control::Mach4)
+    }
+
+    /// The block is a dwell of Mach4: its P, X or U is the time (p.17).
+    pub(crate) fn mach4_dwell(&self, b: &Block) -> bool {
+        self.d.control == Control::Mach4 && b.has_code(('G', 40))
     }
 
     /// The unit that the block sets: G20 and G21, and on Mach3 also G70 and G71 (p.128).
