@@ -166,7 +166,8 @@ impl Interp<'_> {
     /// Notes the tool of a block in a cycle, by one test for every code: the codes of the block,
     /// and the interpreter's own motion in force when the block moves, after this block's codes
     /// have set it (a cycle kept from an earlier block, through a tool change too). A canned cycle
-    /// or a code of [`dialect::tapping_codes`] puts the tool in `cycled`; a tapping code also in
+    /// or a code of [`dialect::tapping_codes`] puts the tool in `cycled_tools`, also when the block
+    /// moves nothing (`G84` alone: [`crate::sim::run`] reports it, #63); a tapping code also in
     /// `tapping`, with its first line and code.
     pub(crate) fn note_cycle(&mut self, b: &Block, gs: &[i64]) {
         let Some(t) = self.st.tool else {
@@ -178,9 +179,9 @@ impl Interp<'_> {
             if taps.contains(&g) {
                 let first = (b.line, format!("G{}", fmt_code(g)));
                 self.tapping.entry(t).or_insert(first);
-                self.cycled.insert(t);
+                self.out.cycled_tools.insert(t);
             } else if matches!(g, 730 | 740 | 760 | 810..=890) {
-                self.cycled.insert(t);
+                self.out.cycled_tools.insert(t);
             }
         }
     }
@@ -248,7 +249,7 @@ impl Interp<'_> {
                 ));
             }
             if !findings.is_empty() {
-                let in_cycle = self.cycled.contains(&n);
+                let in_cycle = self.out.cycled_tools.contains(&n);
                 let refused = Refused { findings, in_cycle };
                 self.out.refused_tools.insert(n, refused);
             } else if let Some((line, first)) = first

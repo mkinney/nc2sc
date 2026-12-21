@@ -194,6 +194,13 @@ pub fn run(
         }
     }
     issues.extend(assumed_issue(&sum.assumed_angles));
+    // A tool with no shape that is in a cycle or a tapping code is an error even when it made no
+    // move (a G84 alone): the facts do not all say that such a block moves nothing (#63).
+    for &t in &prog.cycled_tools {
+        if !table.contains_key(&t) && !prog.comment_tools.contains_key(&t) {
+            missing.entry(Some(t)).or_insert(0);
+        }
+    }
     // A tool with no shape from its comments, and why: each finding, when the tool moves or is in
     // a cycle (also a code that made no move: G84 alone, G33.1, G174...). The tools list wins over
     // every comment. At most MAX_DISAGREE tools are named one by one, then one line for the rest.

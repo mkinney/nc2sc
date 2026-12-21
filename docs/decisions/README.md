@@ -30,6 +30,7 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | CamCraftLabs#668 | A STEP model is meshed to a tenth of the tolerance, so facets neither fail a correct round wall nor hide a gouge; the pages and plugins of CamCraftLabs keep their mesh | [668-step-mesh.md](668-step-mesh.md) |
 | CamCraftLabs#668 | Clean-room problem reports: the reporting page, the issue form with a required clean-room box, the fixture rule | [668-nc2sc-reporting.md](668-nc2sc-reporting.md) |
 | CamCraftLabs#668 | The move to this repository: history kept, Apache-2.0, CamCraftLabs crates as pinned git dependencies, data copied with provenance | [668-nc2sc-move.md](668-nc2sc-move.md) |
+| #63 | A tool with no shape in a cycle or tapping code is `tool-unknown` even when it makes no move (a `G84` alone), once per tool; a bare cycle block stays no move, with what each control's facts say | [63-cycle-no-move.md](63-cycle-no-move.md) |
 | #71 | The `nc2sc` label is dropped; the problem form adds only `bug` | [71-drop-nc2sc-label.md](71-drop-nc2sc-label.md) |
 | #69 | Each new issue gets exactly one kind label; the problem form adds `bug` next to `nc2sc` | [69-kind-labels.md](69-kind-labels.md) |
 | #23 | The web page: GitHub Pages, conversion in the browser with nothing uploaded, what is published, one converter for the page and the plugin, its limits | [23-web-page.md](23-web-page.md) |

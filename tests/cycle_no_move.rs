@@ -1,0 +1,105 @@
+//! #63: a tool with no shape that is only in a cycle block that moves nothing (a `G84` with no
+//! axis word) is an error, as it is when it moves, once per tool. Each shapeless case failed on
+//! main (0f04ffe) with `verdict: PASS`. Provenance: our own programs and checks.
+
+mod common;
+
+use common::config;
+use gcode_sim::tools::AssumedAngles;
+use gcode_sim::{Config, Outcome, StockSpec};
+
+const CONTROLS: &[&str] = &["linuxcnc", "tormach", "centroid", "fanuc", "haas"];
+
+/// The issue's run: no tools list, a 20 x 20 x 15 stock, a 118 degree drill angle.
+fn run(program: &str, control: &str) -> Outcome {
+    let cfg = Config {
+        stock: StockSpec::Size([20.0, 20.0, 15.0]),
+        tools: Default::default(),
+        assumed: AssumedAngles {
+            drill: Some(118.0),
+            spot: None,
+        },
+        ..config(control)
+    };
+    gcode_sim::run(program, "cycle_no_move.nc", None, &cfg).unwrap()
+}
+
+fn unknown(o: &Outcome) -> Vec<&str> {
+    (o.report.issues.iter())
+        .filter(|i| i.rule == "tool-unknown")
+        .map(|i| i.text.as_str())
+        .collect()
+}
+
+#[test]
+fn a_shapeless_tool_in_a_cycle_that_moves_nothing_is_an_error() {
+    // The issue's reproduction: no comment at all.
+    let program = "G21 G90 G17\nT8 M6\nG84\nG80\nM30\n";
+    for control in CONTROLS {
+        let o = run(program, control);
+        assert!(o.report.errors > 0, "{control}: {:?}", o.report.issues);
+        assert_eq!(
+            unknown(&o),
+            [
+                "T8 has no shape (no tool table entry and no usable tool comment): its 0 moves are not simulated"
+            ],
+            "{control}"
+        );
+    }
+}
+
+#[test]
+fn a_tool_with_an_unreadable_comment_in_a_cycle_that_moves_nothing_is_an_error() {
+    for comment in ["(T8 something)", "(T8 M6x1)", "; T8 drill - DRILL D6"] {
+        let program = format!("{comment}\nG21 G90 G17\nT8 M6\nG81 R1 F100\nG80\nM30\n");
+        for control in CONTROLS {
+            let o = run(&program, control);
+            assert!(o.report.errors > 0, "{comment} {control}");
+            assert_eq!(
+                unknown(&o).len(),
+                1,
+                "{comment} {control}: {:?}",
+                o.report.issues
+            );
+            assert!(
+                unknown(&o)[0].starts_with("T8 has no shape"),
+                "{comment} {control}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_shapeless_tool_is_reported_once_however_many_cycle_blocks() {
+    let program = "G21 G90 G17\nT8 M6\nG84\nG81\nG80\nG83 R1\nG80\nT9 M6\nG84\nG80\nM30\n";
+    let o = run(program, "linuxcnc");
+    assert_eq!(
+        unknown(&o),
+        [
+            "T8 has no shape (no tool table entry and no usable tool comment): its 0 moves are not simulated",
+            "T9 has no shape (no tool table entry and no usable tool comment): its 0 moves are not simulated",
+        ]
+    );
+}
+
+#[test]
+fn a_tool_with_a_shape_in_a_cycle_that_moves_nothing_still_passes() {
+    // From the tools list, and from a comment that states the whole drill.
+    let listed = Config {
+        tools: gcode_sim::tools::parse_table("units mm\n8 drill 6 angle=118\n").unwrap(),
+        ..config("linuxcnc")
+    };
+    let program = "G21 G90 G17\nT8 M6\nG81\nG80\nM30\n";
+    let o = gcode_sim::run(program, "cycle_no_move.nc", None, &listed).unwrap();
+    assert_eq!(o.report.errors, 0, "{:?}", o.report.issues);
+    let commented = format!("(T8 118deg drill - DRILL D6)\n{program}");
+    let o = run(&commented, "linuxcnc");
+    assert_eq!(o.report.errors, 0, "{:?}", o.report.issues);
+}
+
+#[test]
+fn a_shapeless_tool_that_never_enters_a_cycle_is_not_reported() {
+    // Selected and changed, but no move and no cycle: nothing of it is run.
+    let o = run("G21 G90 G17\nT8 M6\nM30\n", "linuxcnc");
+    assert!(unknown(&o).is_empty(), "{:?}", o.report.issues);
+}
