@@ -26,12 +26,8 @@ pub struct Check {
     pub not_rebuilt: Vec<String>,
 }
 
-/// The first cell whose centre is at or past `v` along one axis (from `origin`, `n` cells). The
-/// cells before it are the ones that a cut ending at `v` takes: the features are cut to this rule,
-/// so the check counts the stock to it as well.
-fn first_at(origin: f64, cell: f64, n: usize, v: f64) -> usize {
-    ((v - origin) / cell - 0.5).ceil().clamp(0.0, n as f64) as usize
-}
+/// A stock side this near one cell (in cells) is a full cell: the rounding of `max - min`.
+const FULL_CELL: f64 = 1e-6;
 
 /// An error unless `cfg` gives the grid of the simulation: the check compares them cell by cell.
 pub fn same_grid(sim: &Dexel, cfg: &Config) -> Result<(), String> {
@@ -56,17 +52,19 @@ fn cut(d: &mut Dexel, f: &Floor) {
         for (n, a) in ring.iter().enumerate() {
             let b = ring[(n + 1) % ring.len()];
             let (lo, hi) = if a[1] <= b[1] { (*a, b) } else { (b, *a) };
-            let row = |y: f64| first_at(d.y0, d.cell, d.ny, y);
+            let row = |y: f64| d.first_at(y, 1);
             for (j, row) in xs.iter_mut().enumerate().take(row(hi[1])).skip(row(lo[1])) {
                 let y = d.y0 + (j as f64 + 0.5) * d.cell;
-                row.push(lo[0] + (hi[0] - lo[0]) * (y - lo[1]) / (hi[1] - lo[1]));
+                // The rounding margin of `first_at` can put `y` just off the end of the edge.
+                let t = ((y - lo[1]) / (hi[1] - lo[1])).clamp(0.0, 1.0);
+                row.push(lo[0] + (hi[0] - lo[0]) * t);
             }
         }
     }
     for (j, row) in xs.iter_mut().enumerate() {
         row.sort_by(f64::total_cmp);
         for pair in row.as_chunks::<2>().0 {
-            let col = |x: f64| first_at(d.x0, d.cell, d.nx, x);
+            let col = |x: f64| d.first_at(x, 0);
             for k in j * d.nx + col(pair[0])..j * d.nx + col(pair[1]) {
                 d.h[k] = d.h[k].min(z);
             }
@@ -95,9 +93,21 @@ pub fn compare(
 ) -> Result<Check, String> {
     let sim = &out.dexel;
     same_grid(sim, cfg)?;
-    let mut d = Dexel::new(&out.report.stock_mm, cfg.resolution)?;
-    if (d.nx, d.ny, d.x0, d.y0) != (sim.nx, sim.ny, sim.x0, sim.y0) {
+    let stock = &out.report.stock_mm;
+    let mut d = Dexel::new(stock, cfg.resolution)?;
+    if (d.nx, d.ny, d.x0, d.y0, d.inside) != (sim.nx, sim.ny, sim.x0, sim.y0, sim.inside) {
         return Err("the report stock is not the grid of the simulation".into());
+    }
+    // The columns that the simulation's own grid has inside the stock.
+    let (nx, [last_i, last_j]) = (sim.nx, sim.inside);
+    // In a stock narrower than a cell, one column or none stands for all of it: a cut beside its
+    // centre would not show, and with no column to compare every program would match.
+    let narrow = |a: usize| stock.max[a] - stock.min[a] < d.cell * (1.0 - FULL_CELL);
+    if narrow(0) || narrow(1) || last_i == 0 || last_j == 0 {
+        return Err(format!(
+            "the stock is less than one full cell wide at the resolution {} mm, so the rebuilt model cannot be checked: use a finer --res",
+            d.cell
+        ));
     }
     for f in floors {
         cut(&mut d, f);
@@ -107,24 +117,8 @@ pub fn compare(
             d.h[k] = d.h[k].min(z);
         }
     }
-    // When the cell does not divide the stock, the centre of the last column can lie outside it,
-    // or on its side. The cut of the features stops before that column: so does the check.
-    let max = out.report.stock_mm.max;
-    let (nx, ny) = (d.nx, d.ny);
-    let (last_i, last_j) = (
-        first_at(d.x0, d.cell, nx, max[0]),
-        first_at(d.y0, d.cell, ny, max[1]),
-    );
-    // With no column to compare, every program would match.
-    if last_i == 0 || last_j == 0 {
-        return Err(format!(
-            "no cell centre is inside the stock at the resolution {} mm, so the rebuilt model cannot be checked: use a finer --res",
-            d.cell
-        ));
-    }
-    let in_stock = |i: usize, j: usize| i < last_i && j < last_j;
     let removed = |d: &Dexel| {
-        let columns = (0..nx * ny).filter(|k| in_stock(k % nx, k / nx));
+        let columns = (0..last_j).flat_map(|j| j * nx..j * nx + last_i);
         columns.map(|k| d.top - d.h[k]).sum::<f64>() * d.cell * d.cell
     };
     let mut c = Check {
@@ -133,11 +127,11 @@ pub fn compare(
         ..Check::default()
     };
     let mut lines: BTreeMap<u32, usize> = BTreeMap::new();
-    for j in 0..ny {
-        for i in 0..nx {
-            let k = j * d.nx + i;
+    for j in 0..last_j {
+        for i in 0..last_i {
+            let k = j * nx + i;
             let off = d.h[k] - sim.h[k];
-            if off.abs() <= cfg.tolerance || !in_stock(i, j) {
+            if off.abs() <= cfg.tolerance {
                 continue;
             }
             // A wall is placed to a cell: any height between those of the cells round this one.

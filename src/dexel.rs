@@ -24,12 +24,26 @@ pub struct Dexel {
     pub cell: f64,
     pub nx: usize,
     pub ny: usize,
+    /// How many columns along X and Y have their centre inside the stock. When the cell does not
+    /// divide the stock, the last column can be outside it, or have its centre on its side.
+    pub inside: [usize; 2],
     pub bottom: f64,
     pub top: f64,
     /// Top of the material of each column (row-major, `j * nx + i`).
     pub h: Vec<f64>,
     /// The program line that last cut the column (0: never cut).
     pub line: Vec<u32>,
+}
+
+/// A cell centre this near a limit (in cells) is on it: the rounding of `(v - origin) / cell`.
+const ON_LIMIT: f64 = 1e-6;
+
+/// The first of `n` cells from `origin` whose centre is at or past `v`: the one rule for which
+/// cells are before a limit. The sweep, the features and the check all use it.
+fn first_at(origin: f64, cell: f64, n: usize, v: f64) -> usize {
+    ((v - origin) / cell - 0.5 - ON_LIMIT)
+        .ceil()
+        .clamp(0.0, n as f64) as usize
 }
 
 /// What one sweep removed.
@@ -63,6 +77,10 @@ impl Dexel {
             cell,
             nx,
             ny,
+            inside: [
+                first_at(stock.min[0], cell, nx, stock.max[0]),
+                first_at(stock.min[1], cell, ny, stock.max[1]),
+            ],
             bottom: stock.min[2],
             top: stock.max[2],
             h: vec![stock.max[2]; nx * ny],
@@ -77,19 +95,22 @@ impl Dexel {
         )
     }
 
-    /// The cell index range whose centres lie within [lo, hi] along X (`axis` 0) or Y (1).
-    fn span(&self, lo: f64, hi: f64, axis: usize) -> Option<(usize, usize)> {
+    /// The first cell whose centre is at or past `v` along X (`axis` 0) or Y (1): the cells before
+    /// it are the ones that a cut ending at `v` takes.
+    pub fn first_at(&self, v: f64, axis: usize) -> usize {
         let (origin, n) = if axis == 0 {
             (self.x0, self.nx)
         } else {
             (self.y0, self.ny)
         };
-        let a = ((lo - origin) / self.cell - 0.5).ceil().max(0.0);
-        let b = ((hi - origin) / self.cell - 0.5).floor();
-        if b < 0.0 || a > b || a >= n as f64 {
-            return None;
-        }
-        Some((a as usize, (b as usize).min(n - 1)))
+        first_at(origin, self.cell, n, v)
+    }
+
+    /// The cells that a tool from `lo` to `hi` along one axis can reach. The cell at `hi` is one of
+    /// them, because its centre can be on the limit; `lowest` decides for each column.
+    fn span(&self, lo: f64, hi: f64, axis: usize) -> std::ops::Range<usize> {
+        let n = if axis == 0 { self.nx } else { self.ny };
+        self.first_at(lo, axis)..(self.first_at(hi, axis) + 1).min(n)
     }
 
     /// The part of the move from `p0` to `p1`, as fractions of it, where a tool of radius `r` can
@@ -139,17 +160,13 @@ impl Dexel {
             if q0[2].min(q1[2]) >= self.top {
                 continue;
             }
-            let Some((i0, i1)) = self.span(q0[0].min(q1[0]) - r, q0[0].max(q1[0]) + r, 0) else {
-                continue;
-            };
-            let Some((j0, j1)) = self.span(q0[1].min(q1[1]) - r, q0[1].max(q1[1]) + r, 1) else {
-                continue;
-            };
+            let columns = self.span(q0[0].min(q1[0]) - r, q0[0].max(q1[0]) + r, 0);
+            let rows = self.span(q0[1].min(q1[1]) - r, q0[1].max(q1[1]) + r, 1);
             // No point of the tool gets below its tip, so a column that is already this low cannot
             // be cut: most columns under the tool in a pocket, and the test is much cheaper.
             let floor = q0[2].min(q1[2]).max(self.bottom);
-            for j in j0..=j1 {
-                for i in i0..=i1 {
+            for j in rows {
+                for i in columns.clone() {
                     let k = j * self.nx + i;
                     let old = self.h[k];
                     if old <= floor {
