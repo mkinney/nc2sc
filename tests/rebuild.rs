@@ -55,12 +55,9 @@ fn extent(pieces: &[Piece]) -> [f64; 4] {
 
 #[test]
 fn the_labs_test_part_has_its_drawing_sizes() {
-    // support/testpart/reference/SETUP.md: face 0.010 in, pad 1.250 x 0.750 in with R0.125
-    // corners, bore 0.375 in; both 0.100 in deep from the faced top.
-    let dir = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../support/testpart/reference"
-    );
+    // CamCraftLabs support/testpart/reference/SETUP.md: face 0.010 in, pad 1.250 x 0.750 in with
+    // R0.125 corners, bore 0.375 in; both 0.100 in deep from the faced top.
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/testpart");
     for control in ["linuxcnc", "haas", "fanuc"] {
         let text = std::fs::read_to_string(format!("{dir}/{control}/{control}.nc")).unwrap();
         let mut cfg = config(control);
@@ -177,7 +174,7 @@ fn a_cell_that_does_not_divide_the_stock_is_no_difference() {
     assert!(near(r.check.simulated_mm3, 40.0 * 6.0 * 2.0, 3.0));
 }
 
-/// From the review of PR #706: where the circle crosses the slot, a sliver of a few cells stands at
+/// From the review of CamCraftLabs PR #706: where the circle crosses the slot, a sliver of a few cells stands at
 /// the tip of the cusp, with all its points on the arc beside it. It is not a whole circle.
 #[test]
 fn a_sliver_beside_an_arc_is_no_circle() {
@@ -201,7 +198,7 @@ fn a_sliver_beside_an_arc_is_no_circle() {
 /// The case of the SolidCraft lane (tools/gcode-rebuild): one of each feature.
 #[test]
 fn the_plate_of_the_solidcraft_lane_matches() {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/gcode-rebuild");
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tools/gcode-rebuild");
     let read = |f: &str| std::fs::read_to_string(format!("{dir}/{f}")).unwrap();
     let mut cfg = config("linuxcnc");
     cfg.tools = gcode_sim::tools::parse_table(&read("plate.tools")).unwrap();

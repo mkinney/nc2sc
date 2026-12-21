@@ -196,10 +196,15 @@ fn save(dir: &Path, file: String, bytes: &[u8]) -> Result<(), String> {
     std::fs::write(&p, bytes).map_err(|e| format!("{}: {e}", p.display()))
 }
 
+/// The whole run passes: the simulation, and the rebuilt model when one was asked for.
+fn passes(r: &gcode_sim::Report) -> bool {
+    r.pass && r.rebuild.as_ref().is_none_or(|b| b.matches)
+}
+
 /// The run's verdict for the brief output: PASS only when the whole run passes, else what failed
-/// it (#43).
+/// it (#43). With `--rebuild`, a model that is not the whole cut fails the run too (#75).
 fn verdict(r: &gcode_sim::Report) -> String {
-    if r.pass {
+    if passes(r) {
         return "PASS".into();
     }
     let mut why = Vec::new();
@@ -210,6 +215,9 @@ fn verdict(r: &gcode_sim::Report) -> String {
     }
     if r.deviation.as_ref().is_some_and(|d| !d.pass) {
         why.push("out of tolerance".into());
+    }
+    if r.rebuild.as_ref().is_some_and(|b| !b.matches) {
+        why.push("the rebuilt model differs".into());
     }
     if why.is_empty() {
         "FAIL".into()
@@ -314,7 +322,7 @@ fn go(a: &Args) -> Result<bool, String> {
     } else {
         println!("{json}");
     }
-    Ok(r.pass && r.rebuild.as_ref().is_none_or(|b| b.matches))
+    Ok(passes(r))
 }
 
 fn main() -> ExitCode {

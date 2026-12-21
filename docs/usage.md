@@ -23,7 +23,26 @@ cargo run --release --features step -- part.nc --control haas --stock model,2,0.
 - `--other-setup xmin,ymin,xmax,ymax` (mm, repeatable): another setup removes the uncut stock in this rectangle. See below.
 - `--probe X,Y`: prints the top of that column and the program line that last cut it.
 
-Exit status 0: no error and the deviation within tolerance; 1: an error or out of tolerance; 2: a usage or input error.
+Exit status 0: no error and the deviation within tolerance; 1: an error or out of tolerance, or a rebuilt model that is not the whole cut; 2: a usage or input error.
+
+## Rebuild an editable model
+
+```sh
+cargo run --release -- part.nc --control linuxcnc --stock 0,0,-9.525,50.8,38.1,0 \
+    --rebuild --out sim/ --format brief
+solidcraft-cli run sim/part.solidcraft.json --save part.sc --out part.step
+```
+
+`--rebuild` turns a 2.5D program back into features and writes them as a SolidCraft command script. The second command makes the design (`.sc`), where each feature can be edited, and a STEP file. The features are:
+
+- *Floors*: each flat floor is a sketch and a cut (`Face`, `Step` or `Pocket`), with lines and true arcs and the islands that stay standing. The outline comes from the tool paths, not from the grid, so it has the exact sizes of the program. A round pocket is a `Bore`.
+- *Holes*: each place that a drill or a cone tool goes straight down, with its point angle. Pecks are one hole.
+
+Each name has the program lines that cut the feature. Curves that differ by less than 0.4 of `--tol` become one, so the rounding of a program does not make extra corners.
+
+The features are then compared with the simulation, column by column. A column may differ by the width of one cell at a wall and by `--tol` in Z. What does not fit in these features is listed with its tool and lines ("not rebuilt"), in the output, in the report (`rebuild`) and in the script's note; the verdict is then FAIL and the exit status 1. Ball-nose surfaces, chamfers along an edge, the corner radius of a bull-nose tool and ramps that stay in the part are in this group. So is a floor smaller than four cells: it gets no feature, but its columns still count, so the run fails; use a finer `--res` to rebuild it. A program with errors is rebuilt too, with a warning in the script's note.
+
+A CI lane runs the scripts of three programs in SolidCraft and compares the STEP files with the programs (`tools/gcode-rebuild/check.sh`). The decision is in [docs/decisions/75-rebuild-port.md](decisions/75-rebuild-port.md).
 
 ## How the deviation is measured
 
