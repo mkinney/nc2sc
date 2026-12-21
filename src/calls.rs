@@ -1,6 +1,5 @@
-//! Subprogram calls as written: the words of an M97 or M98 block, the O-words `sub`, `endsub`,
-//! `call` and `return` of LinuxCNC and PathPilot, what each control allows, and where the called
-//! subprograms start in the program (#9).
+//! Subprogram calls as written: the words of an M97 or M98 block, what each control allows, and
+//! where the called subprograms start in the program (#9). The O-word lines are in `oword.rs`.
 //! Provenance: the ncfacts claims named in [`rules`], in our own words; our own code.
 
 use std::collections::{HashMap, HashSet};
@@ -9,6 +8,7 @@ use std::fmt;
 use nc_lint::token::{Block, Word, tokenize};
 
 use crate::dialect::{Control, Dialect};
+use crate::oword::{Keyword, oword};
 
 /// Most different subprograms that one program may call. A bound of the simulation (it keeps the
 /// place of each), not a limit of a control.
@@ -264,72 +264,6 @@ fn read_call(b: &Block, d: &Dialect, local: bool) -> Result<Call, String> {
         Target::Program(n)
     };
     Ok(Call { target, repeats })
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Keyword {
-    Sub,
-    EndSub,
-    Call,
-    Return,
-}
-
-/// An O-word line of a subroutine.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct OWord {
-    /// The number without leading zeros, or `<name>`.
-    pub name: String,
-    pub keyword: Keyword,
-    /// The line has a comment too, which LinuxCNC leaves undefined (p.989).
-    pub comment: bool,
-}
-
-/// Reads `o<name> sub`, `endsub`, `call` or `return`; spaces and case do not count. Any other
-/// O-word (`if`, `while`, `repeat`, a computed `o[..]`) is `None`, and stays a macro statement.
-/// The values after `call`, `return` and `endsub` are not read: each `#` that would use one is a
-/// macro statement, so an error of its own.
-pub(crate) fn oword(text: &str) -> Option<OWord> {
-    let mut code = String::new();
-    let (mut depth, mut comment) = (false, false);
-    for c in text.chars() {
-        match c {
-            ';' if !depth => {
-                comment = true;
-                break;
-            }
-            '(' => (depth, comment) = (true, true),
-            ')' => depth = false,
-            c if depth || c.is_whitespace() => {}
-            c => code.push(c.to_ascii_lowercase()),
-        }
-    }
-    let mut rest = code.trim_start_matches('/');
-    if let Some(after) = rest.strip_prefix('n') {
-        rest = after.trim_start_matches(|c: char| c.is_ascii_digit());
-    }
-    let rest = rest.strip_prefix('o')?;
-    let (name, rest) = if rest.starts_with('<') {
-        let end = rest.find('>')? + 1;
-        (rest[..end].to_string(), &rest[end..])
-    } else {
-        let end = rest.find(|c: char| !c.is_ascii_digit())?;
-        let n: u64 = rest[..end].parse().ok()?;
-        (n.to_string(), &rest[end..])
-    };
-    let words = [
-        ("sub", Keyword::Sub),
-        ("endsub", Keyword::EndSub),
-        ("call", Keyword::Call),
-        ("return", Keyword::Return),
-    ];
-    let (after, keyword) = words
-        .into_iter()
-        .find_map(|(w, k)| Some((rest.strip_prefix(w)?, k)))?;
-    (after.is_empty() || after.starts_with('[')).then_some(OWord {
-        name,
-        keyword,
-        comment,
-    })
 }
 
 /// Where the called subprograms start, and how many lines start each of them.

@@ -1,4 +1,4 @@
-//! Tests of `calls.rs`: the words of a call on each control, and the O-word lines.
+//! Tests of `calls.rs` and `oword.rs`: the words of a call on each control, and the O-word lines.
 //! Provenance: our own short lines.
 
 use super::{Call, Keyword, Target, call_of, oword};
@@ -70,12 +70,27 @@ fn o_word_lines_are_read_in_any_case_and_spacing() {
     assert_eq!(read("o100call [1.5] [#2]"), k("100", Keyword::Call, false));
     assert_eq!(read("o1 return ; done"), k("1", Keyword::Return, true));
     assert_eq!(read("o1 sub (a)"), k("1", Keyword::Sub, true));
+    assert_eq!(read("o1 endsub [-.5]"), k("1", Keyword::EndSub, false));
+    assert_eq!(read("o1 call [#<my depth>]"), k("1", Keyword::Call, false));
+    let many = |n| format!("o1 call{}", " [1]".repeat(n));
+    assert!(read(&many(30)).is_some() && read(&many(31)).is_none());
     for other in [
         "o100 if [#1 gt 2]",
         "o100 repeat [5]",
         "o[#1] call",
         "o100",
         "o100 subs",
+        "o1 call [1] G0 Z-9.",
+        "o1 call G0 Z-9.",
+        "o1 call [1",
+        "o1 call []",
+        "o1 call [1 G0 Z-9.]",
+        "o1 call [1.2.3]",
+        "o1 call [inf]",
+        "o1 call [[1]]",
+        "o1 sub [1]",
+        "o1 return [1] [2]",
+        "o1 endsub [1] G0 Z-9.",
         "#1=2",
         "o<x sub",
         "(o100 sub)",

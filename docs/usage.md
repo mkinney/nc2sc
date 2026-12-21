@@ -37,7 +37,9 @@ A subprogram in the same program is run where it is called, as often as the call
 | PathPilot | `M98 P100 L3`, also `Q3` or `O100`, or `o100 call` | from 1 | 10 | as LinuxCNC |
 | Centroid | `M98 P9100 L3` (9100 to 9999) | from 0 (skipped) | 20 | before the call |
 
-The manual pages are in the report (`control_sources`). These are errors (`subprogram`), and the run cannot pass: a subprogram that is not in the program or is there twice, one that calls itself, too deep a nesting, a subprogram with no `M99` (or `endsub`), an axis word or another M code in the block of a call, `M99` in the main program, `M99 P` (a jump), and a main program that runs on into the next `O` number. The lines run in subprograms may have 64 MiB in all.
+The manual pages are in the report (`control_sources`). These are errors (`subprogram`), and the run cannot pass: a subprogram that is not in the program or is there twice, one that calls itself, too deep a nesting, a subprogram with no `M99` (or `endsub`), an `M2` or `M30` in a subprogram, an axis word or another M code in the block of a call, `M99` in the main program, `M99 P` (a jump), and a main program that runs on into the next `O` number. The lines run in subprograms may have 64 MiB in all.
+
+After `o100 call` only values in brackets are read, each a number or a parameter (`[1.5] [#2]`). Any other text there, a formula too, makes the line a `macro` error, and the call is not run.
 
 Two things are warnings: a Haas `M98` (`subprogram-file`: the control runs a program of its own with that number, so check that it is the same one), and a G code in the block of a call (`call-with-modes`: it is taken to hold in the subprogram).
 

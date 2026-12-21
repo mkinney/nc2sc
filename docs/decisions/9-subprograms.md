@@ -11,6 +11,8 @@
 | FANUC P with more than four digits and an L | An error: the two program formats of the control read it differently |
 | L0 on FANUC, Haas and PathPilot | An error; only LinuxCNC and Centroid have a fact that L0 skips the call |
 | A subroutine that calls itself | An error. LinuxCNC allows it, but without conditions it never ends |
+| M2 or M30 in a subprogram | An error: the subprogram has no return, and the moves after its call would be left out of the check |
+| Text after `o100 call`, `return` or `endsub` | Only values in brackets, a number or a parameter each. Anything else (a formula too) is a macro error, and the line is not run |
 | M99 in the main program | An error: the control runs the program again without end. It is simulated once |
 
 A main program that runs on into a second `O` number with no M30 is now an error too. Before, both programs were run as one.

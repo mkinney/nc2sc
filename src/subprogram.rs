@@ -6,13 +6,13 @@
 use nc_lint::token::Block;
 
 use crate::calls::{
-    Call, Cursor, Index, Keyword, OWord, Order, Rules, Target, call_of, centroid_own_file, label,
-    oword, read, rules,
+    Call, Cursor, Index, Order, Rules, Target, call_of, centroid_own_file, label, read, rules,
 };
 use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::Severity;
 use crate::limits::MAX_PROGRAM_BYTES;
+use crate::oword::{Keyword, OWord, oword};
 
 /// A subprogram that is open.
 struct Frame {
@@ -117,7 +117,9 @@ impl Interp<'_> {
             r.main = Some(n);
         }
         r.started |= b.is_macro || !b.words.is_empty();
-        if !self.block(b) || self.full {
+        // An M2 or M30 ends the run, but not before the call and the return in its block are checked.
+        let goes_on = self.block(b);
+        if self.full {
             return false;
         }
         match call_of(b, self.d) {
@@ -136,8 +138,16 @@ impl Interp<'_> {
             let text = "M73 in a subprogram (the modes come back at its end) not simulated: later moves may be wrong";
             self.issue(b.line, Severity::Error, "not-simulated", text.into());
         }
+        if !goes_on && let Some(f) = r.frames.last() {
+            let text = format!(
+                "M2 or M30 inside {}: it has no return, and what comes after the call is not run",
+                f.target
+            );
+            self.sub_error(b.line, text);
+            return false;
+        }
         if b.is_macro || !b.has_code(('M', 990)) {
-            return true;
+            return goes_on;
         }
         if b.has('P') || b.has('L') || b.has('Q') {
             let text = "M99 with a P, L or Q word (a jump or a count) not simulated: taken as a plain return";
