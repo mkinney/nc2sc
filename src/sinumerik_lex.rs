@@ -115,6 +115,27 @@ fn after_brackets(s: &str) -> Option<&str> {
     None
 }
 
+/// The arguments of a call are only texts in quotes, and numbers when `numbers`: a variable or an
+/// expression in them is not read. `call` is the text with its brackets.
+fn literals(call: &str, numbers: bool) -> bool {
+    let inner = call.trim_end();
+    let Some(inner) = inner.strip_prefix('(').and_then(|c| c.strip_suffix(')')) else {
+        return false;
+    };
+    let mut quoted = false;
+    let arguments = inner.split(|c| {
+        quoted ^= c == '"';
+        c == ',' && !quoted
+    });
+    let mut all = arguments.map(str::trim);
+    all.all(|a| {
+        let text = a.strip_prefix('"').and_then(|t| t.strip_suffix('"'));
+        a.is_empty()
+            || text.is_some_and(|t| !t.contains('"'))
+            || (numbers && number(a).is_some_and(|(_, rest)| rest.is_empty()))
+    })
+}
+
 /// The word at the start of `s` (not empty, no space first), and the text after it.
 fn word(s: &str) -> Option<(Word, &str)> {
     let letters = run(s, |c| c.is_ascii_alphabetic());
@@ -146,7 +167,12 @@ fn word(s: &str) -> Option<(Word, &str)> {
             let (v, rest) = assigned(rest.strip_prefix('=')?)?;
             with(Some(v), rest)
         }
-        _ if NO_MOVE_CALLS.contains(&name.as_str()) => with(None, after_brackets(rest)?),
+        _ if NO_MOVE_CALLS.contains(&name.as_str()) => {
+            let after = after_brackets(rest)?;
+            let call = &rest[..rest.len() - after.len()];
+            literals(call, name == "WORKPIECE").then_some(())?;
+            with(None, after)
+        }
         _ => None,
     }
 }
@@ -224,6 +250,13 @@ mod tests {
         assert_eq!(words(":20 T1 M6").len(), 2);
         assert_eq!(words("MSG(\"a ; (b\") M3").len(), 2);
         assert_eq!(read("MSG(\"a;b\") ; c").comment, "; c");
+        for call in [
+            "MSG()",
+            "MSG( \"a, b\" )",
+            "WORKPIECE(,\"\",,\"BOX\",112,0,-20.5,-80,0,0,100,100)",
+        ] {
+            assert_eq!(words(call).len(), 1, "{call}");
+        }
     }
 
     #[test]
@@ -251,6 +284,12 @@ mod tests {
             ("CR5", "CR5"),
             ("T=\"DRILL\" M6", "T=\"DRILL\" M6"),
             ("MSG(\"a\"", "MSG(\"a\""),
+            ("G1 X20 MSG(R1+R2)", "MSG(R1+R2)"),
+            ("MSG(\"X\"<<R1)", "MSG(\"X\"<<R1)"),
+            ("MSG(\"a\" \"b\")", "MSG(\"a\" \"b\")"),
+            ("MSG(5)", "MSG(5)"),
+            ("WORKPIECE(,,,\"BOX\",R1)", "WORKPIECE(,,,\"BOX\",R1)"),
+            ("WORKPIECE(1+2)", "WORKPIECE(1+2)"),
             ("/1 G0 X5", "1 G0 X5"),
             ("LABEL: G0", "LABEL: G0"),
             ("G0 X5 é", "X5 é"),

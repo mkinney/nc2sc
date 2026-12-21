@@ -15,6 +15,9 @@ use crate::words::has_axis;
 /// it is a mistake. A bound of the simulation, not a limit of a control (#35).
 pub const MAX_COORD_MM: f64 = 1e6;
 
+/// Most chords of one arc, its full turns included. More is an error, not a coarser arc.
+const MAX_CHORDS: usize = 100_000;
+
 /// The coordinate is a number, and within [`MAX_COORD_MM`].
 fn in_range(v: f64) -> bool {
     v.abs() <= MAX_COORD_MM
@@ -239,6 +242,9 @@ impl Interp<'_> {
                 if chord < 1e-9 {
                     return Err("an R arc cannot be a full circle (end equals start)".into());
                 }
+                if r.abs() < 1e-9 {
+                    return Err("arc of zero radius".into());
+                }
                 let half = chord / 2.0;
                 let h2 = r * r - half * half;
                 if h2 < -(1e-4 * r.abs()).max(1e-6) {
@@ -296,7 +302,14 @@ impl Interp<'_> {
         } else {
             2.0 * (1.0 - self.o.chord_mm / rmax).acos()
         };
-        let count = ((sweep / step).ceil() as usize).clamp(1, 100_000);
+        let count = (sweep / step).ceil().max(1.0);
+        if count > MAX_CHORDS as f64 {
+            return Err(format!(
+                "the arc needs more than {MAX_CHORDS} chords for the tolerance of {} mm: not simulated",
+                self.o.chord_mm
+            ));
+        }
+        let count = count as usize;
         for k in 1..=count {
             let f = k as f64 / count as f64;
             let ang = a0 + signed * f;

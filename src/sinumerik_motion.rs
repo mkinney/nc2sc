@@ -98,7 +98,7 @@ impl Interp<'_> {
             ),
             (
                 self.st.plane != 17,
-                "a move in G18 or G19: the control applies the tool length along Y or X there, unless a setting keeps it along Z; gcode-sim took Z",
+                "a move in G18 (the plane at power-on) or G19: the control applies the tool length along Y or X there, unless a setting keeps it along Z; gcode-sim took Z",
             ),
         ] {
             if on {

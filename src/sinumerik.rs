@@ -46,7 +46,9 @@ pub(crate) fn dialect() -> Dialect {
             format!(
                 "{DOC} p.67: M6 loads the tool that T selected, with the offset that D selected; p.1098: D0 turns the tool offsets off"
             ),
-            format!("{DOC} p.63: the plane (G17 to G19) decides the axis of the tool length"),
+            format!(
+                "{DOC} p.63: the plane (G17 to G19) decides the axis of the tool length, and it is G18 at power-on"
+            ),
             format!(
                 "{DOC}: no fact gives a number for the arc radius check; gcode-sim takes LinuxCNC's limits (0.5 mm, or 0.005 mm and 0.1 % of the radius)"
             ),
@@ -145,6 +147,8 @@ impl Interp<'_> {
     /// Runs the whole program.
     pub(crate) fn run_sinumerik(&mut self, text: &str) {
         let mut modes = Modes::default();
+        // The plane at power-on (p.63), until the program selects one.
+        self.st.plane = 18;
         for (i, line) in text.lines().enumerate() {
             // The name of the program in a file, such as `%_N_PART_MPF`.
             if !modes.begun && line.trim_start().starts_with('%') {

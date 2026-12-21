@@ -178,6 +178,7 @@ fn arcs_that_no_fact_covers_or_that_cannot_be_are_errors() {
         "G1 X0 Y10 I-10",
         "G1 X0 Y10 CR=10",
         "G3 I0 J0",
+        "G3 X10.001 CR=0",
     ] {
         let p = read(&format!("G0 X10 Y0 Z1\n{arc}\nG1 X=IC(1)\n"));
         // The position is not known after it, so an incremental move is an error too.
@@ -230,6 +231,7 @@ fn every_word_outside_the_subset_is_an_error() {
                 "%_N_NEXT_MPF",
                 "EXTCALL \"BIG\"",
                 "G3 X5 AR=30 I5",
+                "G1 X20 MSG(R1+R2)",
             ][..],
         ),
         (
@@ -311,6 +313,35 @@ fn a_refused_block_ends_the_motion_mode() {
     let p = read("G1 X1 Y1 Z1 F100\nCYCLE800()\nX5 Y5 Z5\n");
     assert_eq!(errors(&p), [("macro", 5), ("no-motion-mode", 6)]);
     assert_eq!(errors(&read("X5\n")), [("no-motion-mode", 4)]);
+}
+
+#[test]
+fn the_plane_at_power_on_is_g18() {
+    let d = Dialect::by_name("sinumerik").unwrap();
+    let of = |plane: &str| {
+        let p =
+            format!("G710 G90 {plane}\nT1 M6 D1\nS5000 M3\nG0 X10 Y0 Z5\nG3 X0 Y10 I-10 J0\nM30\n");
+        errors(&interpret(
+            &p,
+            &d,
+            &Options {
+                chord_mm: 0.002,
+                ..Options::default()
+            },
+        ))
+    };
+    assert_eq!(of("G17"), []);
+    // The tool length is along another axis, and J is no centre word of the plane.
+    assert_eq!(of(""), [("tool-place", 4), ("arc", 5)]);
+}
+
+#[test]
+fn an_arc_with_too_many_chords_is_refused_and_not_made_coarser() {
+    let start = "G0 X100 Y0 Z5\n";
+    let p = read(&format!("{start}G3 X0 Y100 I-100 TURN=999\n"));
+    assert_eq!((errors(&p), p.moves.len()), (vec![("arc", 5)], 1));
+    let p = read(&format!("{start}G3 X0 Y100 I-100 TURN=9\n"));
+    assert_eq!(errors(&p), []);
 }
 
 #[test]
