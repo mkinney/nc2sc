@@ -42,6 +42,7 @@ impl Interp<'_> {
         };
         if self.st.cycle.initial.is_none() {
             self.st.cycle.initial = Some(self.st.pos[2]);
+            self.reach.cycle_starts(self.st.pos[2]);
         }
         let initial = self.st.cycle.initial.flatten();
         // The repeat count is K on FANUC (0i-F Plus MC manual p.48), L on the others
@@ -73,14 +74,6 @@ impl Interp<'_> {
                 "cycle",
                 "a repeat count in absolute mode drills the same hole again".into(),
             );
-        }
-        if self.st.absolute {
-            for (axis, l) in ['X', 'Y'].into_iter().enumerate() {
-                if b.has(l) {
-                    self.reach.written(axis);
-                }
-            }
-            self.reach.written(2);
         }
         // R and the bottom: absolute levels, or R from the start level and Z from R (G91).
         let (r, bottom) = if self.st.absolute {
@@ -131,6 +124,7 @@ impl Interp<'_> {
             if let Some(z) = self.st.pos[2]
                 && z < r
             {
+                self.reach_levels(initial);
                 self.emit(
                     b.line,
                     MoveKind::Rapid,
@@ -138,8 +132,16 @@ impl Interp<'_> {
                     true,
                 );
             }
+            if self.st.absolute {
+                for (axis, l) in ['X', 'Y'].into_iter().enumerate() {
+                    if b.has(l) {
+                        self.reach.written(axis);
+                    }
+                }
+            }
             let z_now = self.st.pos[2];
             self.emit(b.line, MoveKind::Rapid, [Some(x), Some(y), z_now], true);
+            self.reach_levels(initial);
             self.emit(b.line, MoveKind::Rapid, [Some(x), Some(y), Some(r)], true);
             self.emit(
                 b.line,
@@ -160,9 +162,30 @@ impl Interp<'_> {
                 MoveKind::Rapid
             };
             self.emit(b.line, kind, [Some(x), Some(y), Some(r)], true);
+            if self.st.absolute
+                && !self.st.retract_r
+                && let Some(back) = back
+            {
+                let higher = self.d.g98_higher_of_initial_and_r;
+                self.reach.returns(r, back, higher);
+            }
             if back != Some(r) {
                 self.emit(b.line, MoveKind::Rapid, [Some(x), Some(y), back], true);
+            } else {
+                // The same number, but it can be one of another work offset.
+                self.reach
+                    .see(b.line, [Some(x), Some(y), back], self.st.tool);
             }
+        }
+    }
+
+    /// The travel check takes R and the bottom as levels of the work offset in force, or in G91 as
+    /// distances from the Z that the cycle started from.
+    fn reach_levels(&mut self, initial: Option<f64>) {
+        if self.st.absolute {
+            self.reach.written(2);
+        } else if let Some(z) = initial {
+            self.reach.count_from_initial(z);
         }
     }
 }

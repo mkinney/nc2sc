@@ -68,6 +68,11 @@ pub(crate) struct Reach {
     now: usize,
     /// The work offset that the current position of each axis was written in.
     written_in: [usize; 3],
+    /// What to add to the current position of each axis for its number in that work offset. Not
+    /// zero only after a cycle whose return level is one of another offset.
+    delta: [f64; 3],
+    /// The Z before the first hole of a cycle, in the work offset it was written in.
+    initial: Option<(f64, usize)>,
     /// The last position of each axis, with its work offset and tool: an axis that stays there on
     /// the next lines is not reported again.
     last: [Option<(f64, usize, u32)>; 3],
@@ -85,6 +90,8 @@ impl Reach {
             names: vec!["G54".into()],
             now: 0,
             written_in: [0; 3],
+            delta: [0.0; 3],
+            initial: None,
             last: [None; 3],
             spans: BTreeMap::new(),
             outside: BTreeMap::new(),
@@ -106,15 +113,59 @@ impl Reach {
     /// axis that the block does not name stays where it was, a position of the offset before.
     pub(crate) fn written(&mut self, axis: usize) {
         self.written_in[axis] = self.now;
+        self.delta[axis] = 0.0;
+    }
+
+    /// The current number of this axis is not one of the work offset in force, so it cannot be
+    /// taken together with a new one (the start and the end of an arc).
+    pub(crate) fn of_another_offset(&self, axis: usize) -> bool {
+        self.travel.is_some() && (self.written_in[axis] != self.now || self.delta[axis] != 0.0)
+    }
+
+    /// The axis goes to a place that is not known: what comes after it is a new move.
+    pub(crate) fn left(&mut self, axis: usize) {
+        self.last[axis] = None;
+    }
+
+    /// A cycle starts from this Z.
+    pub(crate) fn cycle_starts(&mut self, z: Option<f64>) {
+        self.initial = z.map(|z| (z + self.delta[2], self.written_in[2]));
+    }
+
+    /// An incremental cycle counts its levels from `z`, the Z it started from.
+    pub(crate) fn count_from_initial(&mut self, z: f64) {
+        if let Some((at, offset)) = self.initial {
+            (self.written_in[2], self.delta[2]) = (offset, at - z);
+        }
+    }
+
+    /// G98: an absolute cycle goes from R back to `back`: the Z it started from, or with `higher`
+    /// the higher of that and R. The two can be numbers of different work offsets.
+    pub(crate) fn returns(&mut self, r: f64, back: f64, higher: bool) {
+        let Some((at, offset)) = self.initial else {
+            return;
+        };
+        let zero = |o: usize| self.travel.as_ref()?.zero(&self.names[o], 2);
+        let to_r = higher
+            && match (zero(offset), zero(self.now)) {
+                (Some(a), Some(b)) => at + a < r + b,
+                _ => at < r,
+            };
+        let (at, offset) = if to_r { (r, self.now) } else { (at, offset) };
+        (self.written_in[2], self.delta[2]) = (offset, at - back);
     }
 
     /// The tool goes to `to` (program positions, mm; `None` is not known).
     pub(crate) fn see(&mut self, line: usize, to: [Option<f64>; 3], tool: Option<u32>) {
-        let Some(travel) = &self.travel else {
+        if self.travel.is_none() {
             return;
-        };
+        }
         for (axis, v) in to.into_iter().enumerate() {
-            let Some(v) = v else { continue };
+            let Some(v) = v else {
+                self.left(axis);
+                continue;
+            };
+            let v = v + self.delta[axis];
             let offset = self.written_in[axis];
             let tool = if axis == 2 { tool.unwrap_or(0) } else { 0 };
             if self.last[axis].replace((v, offset, tool)) == Some((v, offset, tool)) {
@@ -132,7 +183,9 @@ impl Reach {
             if v > s.max {
                 (s.max, s.max_line) = (v, line);
             }
-            if let Some(shift) = travel.shift(&self.names[offset], axis, tool) {
+            if let Some(travel) = &self.travel
+                && let Some(shift) = travel.shift(&self.names[offset], axis, tool)
+            {
                 past(&mut self.outside, travel, line, axis, v + shift);
             }
         }

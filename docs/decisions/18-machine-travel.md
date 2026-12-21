@@ -8,6 +8,9 @@
 - Z needs the length of each tool, because the machine moves the spindle and the program gives the tip. An offset without a Z leaves Z to the check by size.
 - A number that is needed and missing is an error: a work offset of the program that has no position when another one has it, or a tool with no length when the offset has a Z.
 - Each work offset is measured apart, and Z also for each tool. A position belongs to the offset in force when the program wrote it.
+- The levels of a cycle keep their work offsets too: G98 returns to the Z of the offset that it was written in. Where the higher of that Z and R counts, the two are compared as machine positions.
+- An arc that starts at a position of one work offset and names its end or centre in another is refused when a travel is given. Its shape follows from the distance between the two zeros, and the simulation takes them as one.
+- An arc that needs more than 100,000 chords is an error, with and without a travel. Before, its chords became longer than the tolerance.
 - G53 positions are checked against the limits as they are.
 - The JSON report gets `travel`, only when `--travel` is given. No other field changes.
 
@@ -22,6 +25,6 @@ G54 with a P is a separate offset on Centroid (`G54 P1` to `P12`, ncfacts `centr
 - The travel as an option of the web page: the page has no place for work offsets yet. It says in `limits` that the travel is not checked.
 - The extent of all work offsets together: the distance between two fixtures is not in the program.
 
-**Limits.** An arc is checked at the points of its chords, so it can go past a limit by at most `--chord` (0.002 mm) without an error. The tool length is taken as in force in the whole program.
+**Limits.** An arc is checked at the points of its chords, so it can go past a limit by at most `--chord` (0.002 mm) without an error. The tool length is taken as in force in the whole program. When the Z of the work offsets is not given, a cycle that starts at a Z of another offset compares that Z with R by their numbers; Z is then checked by size only, and a note says so.
 
 **Cost to change.** `src/travel.rs` reads the options and `src/reach.rs` has the check. The report field `travel` is a format that others can depend on.

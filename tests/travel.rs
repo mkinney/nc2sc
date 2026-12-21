@@ -189,3 +189,106 @@ fn extended_work_offsets_have_their_own_names() {
     assert_eq!(found(&o), []);
     assert_eq!(o.report.work_offsets, ["G54"]);
 }
+
+#[test]
+fn an_arc_across_two_work_offsets_is_refused() {
+    let on = || travel("0,0,0,100,100,100", &["G54=0,30", "G55=80,30"], &[]);
+    let arc_error = |body: &str, t| {
+        let o = run(body, t);
+        assert_eq!(o.report.pass, said(&o, "arc").is_empty());
+        said(&o, "arc")
+    };
+    // On the machine this arc starts at X0, not at X80, and goes down to Y-15.
+    let body = "G0 X0 Y0 Z5\nG55\nG3 X10 Y0 R45 F100\n";
+    assert!(arc_error(body, on()).contains("X of another work offset"));
+    // The offsets by size only: the distance between them is not known at all.
+    assert!(!arc_error(body, travel("100,100,100", &[], &[])).is_empty());
+    // A Z that is left from the other offset does not hurt an arc that does not name Z.
+    let placed = "G0 X0 Y0 Z5\nG55\nG0 X0 Y0\nG3 X10 Y0 R45 F100\n";
+    assert_eq!(arc_error(placed, on()), "");
+    let helix = "G0 X0 Y0 Z5\nG55\nG0 X0 Y0\nG3 X10 Y0 Z4 R45 F100\n";
+    assert!(arc_error(helix, on()).contains("Z of another work offset"));
+    // An incremental arc goes on from where the tool is.
+    let steps = "G0 X0 Y0 Z5\nG55 G91\nG3 X10 Y0 R45 F100\n";
+    assert_eq!(arc_error(steps, on()), "");
+    // Without a travel, all work offsets are one zero, as before.
+    assert_eq!(arc_error(body, None), "");
+}
+
+#[test]
+fn a_cycle_returns_to_the_level_of_the_work_offset_it_started_in() {
+    let on = |g54: &str, g55: &str| {
+        let (a, b) = (format!("G54=0,0,{g54}"), format!("G55=0,0,{g55}"));
+        travel("0,0,0,100,100,100", &[&a, &b], &["T1=10"])
+    };
+    // Z10 in G54 is 90 on the machine. The cycle in G55 returns there, and 20 more is 110.
+    let cycle = |g: &str, r: &str, up: &str| {
+        format!("G0 X0 Y0 Z10\nG55\n{g} G81 X1 Z1 R{r} F100\nG80\nG91 G0 Z{up}\n")
+    };
+    for control in ["linuxcnc", "fanuc"] {
+        let g98 = |up: &str| run_on(control, &cycle("G98", "2.", up), on("70", "0"));
+        assert_eq!(found_travel(&g98("20.")), [8], "{control}");
+        assert_eq!(found_travel(&g98("10.")), NONE, "{control}");
+        // G99 stays at R: 12 on the machine.
+        let o = run_on(control, &cycle("G99", "2.", "20."), on("70", "0"));
+        assert_eq!(found_travel(&o), NONE, "{control}");
+    }
+    // The higher of the two levels, on the machine: the number 10 is above 2, but R is at 72 + 10
+    // and the start at 20.
+    let o = run(&cycle("G98", "2.", "17."), on("0", "70"));
+    assert_eq!(found_travel(&o), NONE);
+    let o = run(&cycle("G98", "2.", "19."), on("0", "70"));
+    assert_eq!(found_travel(&o), [8]);
+    // The other way: the number 12 is above 10, but the start is at 90 and R at 22.
+    let o = run(&cycle("G98", "12.", "11."), on("70", "0"));
+    assert_eq!(found_travel(&o), [8]);
+    let o = run(&cycle("G98", "12.", "9."), on("70", "0"));
+    assert_eq!(found_travel(&o), NONE);
+    // An incremental cycle counts R from the start level, in the offset of that level.
+    let body = "G0 X0 Y0 Z10\nG55 G91\nG99 G81 X1 Z-1 R11 F100\nG80\n";
+    assert_eq!(found_travel(&run(body, on("70", "0"))), [6]);
+    assert_eq!(found_travel(&run(body, on("60", "0"))), NONE);
+}
+
+const NONE: [usize; 0] = [];
+
+/// The lines past a limit; no other travel finding is expected.
+fn found_travel(o: &Outcome) -> Vec<usize> {
+    let all = o.report.issues.iter();
+    let of_travel = all.filter(|i| i.rule.starts_with("travel") && i.severity != Severity::Note);
+    of_travel
+        .map(|i| {
+            assert_eq!(i.rule, "travel");
+            i.line
+        })
+        .collect()
+}
+
+#[test]
+fn an_arc_of_too_many_turns_is_refused_not_made_coarse() {
+    // The circle goes to Y-100, past the limit of -99.9.
+    let body = |p: &str| format!("G0 X100 Y0 Z5\nG3 I-100 J0 P{p} F100\n");
+    let on = || travel("-100,-99.9,0,100,100,100", &["G54=0,0"], &[]);
+    assert_eq!(found(&run(&body("2"), on())), [("travel", 5)]);
+    let o = run(&body("2000"), on());
+    assert!(!o.report.pass);
+    assert!(said(&o, "arc").contains("more than 100000 chords"));
+    // Without a travel too: the cut would be as coarse.
+    assert!(!run(&body("2000"), None).report.pass);
+}
+
+#[test]
+fn a_position_is_reported_again_after_a_move_to_a_machine_position() {
+    let on = || travel("0,0,0,100,100,100", &["G54=0,0"], &[]);
+    // The same line without a move between is one finding.
+    let body = "G0 X110 Y0 Z5\nG0 X110\n";
+    assert_eq!(found(&run(body, on())), [("travel", 4)]);
+    for between in ["G53 G0 X50", "G28", "G28 X50"] {
+        let body = format!("G0 X110 Y0 Z5\n{between}\nG0 X110\n");
+        let want = [("travel", 4), ("travel", 6)];
+        assert_eq!(found(&run(&body, on())), want, "{between}");
+    }
+    let body = "G0 X0 Y0 Z110\nT1 M6\nG0 Z110\n";
+    let on = travel("0,0,0,100,100,100", &["G54=0,0,0"], &["T1=0"]);
+    assert_eq!(found(&run(body, on)), [("travel", 4), ("travel", 6)]);
+}

@@ -15,6 +15,10 @@ use crate::words::has_axis;
 /// it is a mistake. A bound of the simulation, not a limit of a control (#35).
 pub const MAX_COORD_MM: f64 = 1e6;
 
+/// Most chords of one arc. An arc that needs more (a helix of hundreds of turns) is refused: longer
+/// chords would leave the arc by more than the chord tolerance.
+const MAX_CHORDS: usize = 100_000;
+
 /// The coordinate is a number, and within [`MAX_COORD_MM`].
 fn in_range(v: f64) -> bool {
     v.abs() <= MAX_COORD_MM
@@ -147,7 +151,7 @@ impl Interp<'_> {
             self.out.low_home.push((b.line, z));
         }
         if all {
-            self.st.pos = [None; 3];
+            (0..3).for_each(|axis| self.forget(axis));
         } else {
             self.unknown_axes(b);
         }
@@ -161,8 +165,23 @@ impl Interp<'_> {
         }
     }
 
+    /// With a travel to check, an arc cannot start at a number of one work offset and take its end
+    /// or its centre from another: the shape of the arc is not known from the two.
+    fn check_arc_start(&self, b: &Block) -> Result<(), String> {
+        for (axis, (l, centre)) in [('X', 'I'), ('Y', 'J'), ('Z', 'K')].into_iter().enumerate() {
+            let named = (self.st.absolute && b.has(l)) || (self.st.arc_absolute && b.has(centre));
+            if named && self.reach.of_another_offset(axis) {
+                return Err(format!(
+                    "the arc starts at a {l} of another work offset, so its path is not known and its travel is not checked: move {l} in the new work offset before the arc"
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn arc_inner(&mut self, b: &Block, ccw: bool) -> Result<(), String> {
         let scale = self.scale(b.line);
+        self.check_arc_start(b)?;
         let end = self.target(b)?;
         let (Some(sx), Some(sy), Some(sz)) = (self.st.pos[0], self.st.pos[1], self.st.pos[2])
         else {
@@ -274,7 +293,13 @@ impl Interp<'_> {
         } else {
             2.0 * (1.0 - self.o.chord_mm / rmax).acos()
         };
-        let count = ((sweep / step).ceil() as usize).clamp(1, 100_000);
+        let count = ((sweep / step).ceil() as usize).max(1);
+        if count > MAX_CHORDS {
+            return Err(format!(
+                "the arc needs more than {MAX_CHORDS} chords to stay within {} mm of it: not simulated",
+                self.o.chord_mm
+            ));
+        }
         for k in 1..=count {
             let f = k as f64 / count as f64;
             let ang = a0 + signed * f;

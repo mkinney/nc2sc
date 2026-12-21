@@ -291,7 +291,7 @@ impl Interp<'_> {
         let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
         if ms.contains(&60) {
             self.st.tool = self.st.tool_sel;
-            self.st.pos[2] = None;
+            self.forget(2);
         }
         if ms.iter().any(|m| matches!(m, 30 | 40)) {
             self.st.spindle_on = true;

@@ -54,9 +54,15 @@ impl Interp<'_> {
     pub(crate) fn unknown_axes(&mut self, b: &Block) {
         for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
             if b.has(l) {
-                self.st.pos[i] = None;
+                self.forget(i);
             }
         }
+    }
+
+    /// The position of the axis is not known from here on.
+    pub(crate) fn forget(&mut self, axis: usize) {
+        self.st.pos[axis] = None;
+        self.reach.left(axis);
     }
 
     /// FANUC and Haas may read `Z-5` as 5 of the smallest unit (0.005 mm), not as 5 mm. The
