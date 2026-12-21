@@ -221,7 +221,7 @@ pub fn run(
     }
     if !more.is_empty() {
         let text = format!(
-            "and {} more tools whose comments do not all say the same tool, none simulated: {}.",
+            "and {} more tools whose comments cannot all be read as the same tool, none simulated: {}.",
             more.len(),
             more.join(", ")
         );
