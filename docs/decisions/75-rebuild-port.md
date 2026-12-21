@@ -28,8 +28,9 @@ Two commits touch only the lane or the documents: `53b2c0e5` moved the lane into
 - *The result is checked.* The features are cut into a new stock and compared with the full simulation. What differs is listed with its tool and its lines, and the exit status is 1. A column at a wall may have any height between those of the nine simulated cells there. A cut that no feature makes in any of its nine cells is always a difference, also when it is one cell wide.
 - *The check is as fine as the grid.* It takes each arc as a polygon within a tenth of a cell (0.002 mm at most), so a grid finer than 0.002 mm gives no false difference.
 - *The search grid of the tool paths has a limit.* It has at most 513 buckets along a side; a stock longer than 1024 mm gets buckets larger than 2 mm.
+- *No column to compare is an error.* A stock at most half a cell wide has no cell centre inside it, so every program would match. The run stops and asks for a finer `--res`.
 
-**Can be wrong without notice.** The check is as coarse as the grid: a rib thinner than about two cells, or a cut of that width beside a deeper one, can be missed, so use a fine `--res` for small details. The check compares the features, not SolidCraft's solid; only the lane compares that, for its three programs.
+**Can be wrong without notice.** The check is as coarse as the grid: a rib thinner than about two cells, or a cut of that width beside a deeper one, can be missed, so use a fine `--res` for small details. When the cell does not divide the stock, a strip of at most half a cell at its +X or +Y side is not compared. The check compares the features, not SolidCraft's solid; only the lane compares that, for its three programs.
 
 **Sources.** SolidCraft's public command documentation and parameter schemas (MIT OR Apache-2.0); none of its text or code was copied. The lane's programs are CamCraft's posted test part and `plate.nc`, written by hand.
 

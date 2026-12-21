@@ -115,6 +115,13 @@ pub fn compare(
         first_at(d.x0, d.cell, nx, max[0]),
         first_at(d.y0, d.cell, ny, max[1]),
     );
+    // With no column to compare, every program would match.
+    if last_i == 0 || last_j == 0 {
+        return Err(format!(
+            "no cell centre is inside the stock at the resolution {} mm, so the rebuilt model cannot be checked: use a finer --res",
+            d.cell
+        ));
+    }
     let in_stock = |i: usize, j: usize| i < last_i && j < last_j;
     let removed = |d: &Dexel| {
         let columns = (0..nx * ny).filter(|k| in_stock(k % nx, k / nx));

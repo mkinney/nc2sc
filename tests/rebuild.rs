@@ -201,6 +201,32 @@ fn a_resolution_other_than_the_simulation_is_an_error() {
     assert!(e.contains("resolution"), "{e}");
 }
 
+/// From the review of #80: in a stock half a cell wide no column has its centre inside, so there is
+/// nothing to compare. That is an error, not a match.
+#[test]
+fn a_stock_with_no_column_centre_inside_is_an_error() {
+    let mut cfg = config("linuxcnc");
+    cfg.tools = gcode_sim::tools::parse_table("units mm\n1 ball 6\n").unwrap();
+    for (max, ramp) in [
+        ([0.05, 10.0, 0.0], "G0 X0 Y-4\nG1 Z-1 F100\nG1 Y15 Z-3"),
+        ([10.0, 0.05, 0.0], "G0 X-4 Y0\nG1 Z-1 F100\nG1 X15 Z-3"),
+    ] {
+        cfg.stock = StockSpec::Box(Stock {
+            min: [0.0, 0.0, -5.0],
+            max,
+        });
+        cfg.resolution = 0.1;
+        let p = format!("{HEAD}{ramp}\nG0 Z5\nM30\n");
+        let o = gcode_sim::run(&p, "t.nc", None, &cfg).unwrap();
+        assert!(o.report.run.removed_mm3 > 1.0);
+        let e = rebuild(&o, &cfg).err().unwrap();
+        assert!(e.contains("finer --res"), "{e}");
+        // With a finer grid the ramp is compared, and it is not rebuilt.
+        cfg.resolution = 0.01;
+        assert!(!go(&p, &cfg).0.matches);
+    }
+}
+
 /// From the review of CamCraftLabs PR #706: where the circle crosses the slot, a sliver of a few cells stands at
 /// the tip of the cusp, with all its points on the arc beside it. It is not a whole circle.
 #[test]
