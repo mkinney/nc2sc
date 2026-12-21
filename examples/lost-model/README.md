@@ -28,7 +28,7 @@ cargo run --release --example job-card -- examples/lost-model/bracket.nc \
     --control fanuc --tools examples/lost-model/tools.txt --out bracket-out
 ```
 
-Use the control that the program was made for: `fanuc`, `haas`, `tormach`, `linuxcnc` or `centroid`. Open `bracket-out/bracket.md`. The stock on that page is a guess from the tool paths: 131 x 84 x 12.5 mm. It is too large here, because the tool starts outside the part and cuts 0.5 mm below it.
+Use the control that the program was made for: `fanuc`, `haas`, `tormach`, `linuxcnc`, `centroid` or `okuma`. Open `bracket-out/bracket.md`. The stock on that page is a guess from the tool paths: 131 x 84 x 12.5 mm. It is too large here, because the tool starts outside the part and cuts 0.5 mm below it.
 
 **3. Run it again with the real stock.** The comment on line 3 of the program gives it: 120 x 84 x 12, X0 Y0 in the centre, Z0 on top. Without such a comment, take the next standard size under the guess.
 

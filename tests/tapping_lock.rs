@@ -15,7 +15,7 @@ const USUAL: AssumedAngles = AssumedAngles {
     spot: Some(90.0),
 };
 
-const CONTROLS: [&str; 5] = ["linuxcnc", "tormach", "fanuc", "centroid", "haas"];
+const CONTROLS: [&str; 6] = ["linuxcnc", "tormach", "fanuc", "centroid", "haas", "okuma"];
 
 fn cfg(control: &str, table: &str) -> Config {
     Config {
@@ -94,8 +94,8 @@ fn every_tapping_code_of_every_control_locks_at_each_position() {
             tested += 1;
         }
     }
-    // LinuxCNC 3, PathPilot 3, FANUC 4, Centroid 2, Haas 6.
-    assert_eq!(tested, 18);
+    // LinuxCNC 3, PathPilot 3, FANUC 4, Centroid 2, Haas 6, Okuma 11.
+    assert_eq!(tested, 29);
 }
 
 fn count(o: &Outcome, rule: &str) -> usize {

@@ -15,6 +15,8 @@ pub enum Control {
     Fanuc,
     Centroid,
     Haas,
+    /// Okuma OSP for machining centers, read by its own closed reader (`okuma.rs`, #8).
+    Okuma,
 }
 
 /// What one control does with the words that change the cut.
@@ -87,7 +89,7 @@ const FANUC_0IF: &str =
     "FANUC Series 0i-MODEL F Plus For Machining Center System Operator's Manual, B-64694EN-2/01";
 
 /// The names that `--control` accepts.
-pub const NAMES: &str = "linuxcnc, tormach, fanuc, centroid, haas";
+pub const NAMES: &str = "linuxcnc, tormach, fanuc, centroid, haas, okuma";
 
 impl Dialect {
     /// LinuxCNC, and PathPilot, which is built on it.
@@ -207,6 +209,16 @@ impl Dialect {
                     ),
                 ],
             },
+            "okuma" | "osp" => Dialect {
+                control: Control::Okuma,
+                name: "okuma",
+                facts_id: "okuma-osp-p300",
+                arc_centre_modes: false,
+                g98_higher_of_initial_and_r: false,
+                arc_radius_rule: Some(crate::okuma_motion::ARC_RULE),
+                whole_number_is_smallest_unit: true,
+                sources: crate::okuma::sources(),
+            },
             other => return Err(format!("unknown control `{other}`; use one of: {NAMES}")),
         };
         Ok(d)
@@ -226,12 +238,17 @@ impl Dialect {
 /// - Centroid CNC12 mill (V5.42+): G74 p.262, G84 p.268 (rigid with Q, p.259).
 /// - Haas NGC mill (96-8210 Rev V): G84 p.258, G74 p.259, G174 and G184 rigid tapping p.447;
 ///   G155 and G164 (Haas Mill Programming Workbook 2015 p.23).
+/// - Okuma OSP-P300M (Pocketbook ME30-004-R1): G74 and G84 p.33, G272 to G274 and G282 to G284
+///   (deep-hole and synchronized tapping) p.36; and thread cutting, G33 p.31, G178 and G179 p.35.
 pub fn tapping_codes(c: Control) -> &'static [i64] {
     match c {
         Control::LinuxCnc | Control::Tormach => &[740, 840, 331],
         Control::Fanuc => &[740, 840, 842, 843],
         Control::Centroid => &[740, 840],
         Control::Haas => &[740, 840, 1740, 1840, 1550, 1640],
+        Control::Okuma => &[
+            740, 840, 330, 1780, 1790, 2720, 2730, 2740, 2820, 2830, 2840,
+        ],
     }
 }
 
@@ -271,7 +288,7 @@ mod tests {
 
     #[test]
     fn names_resolve() {
-        for n in ["linuxcnc", "tormach", "fanuc", "centroid", "haas", "Haas"] {
+        for n in NAMES.split(", ").chain(["Haas", "OSP"]) {
             assert!(Dialect::by_name(n).is_ok(), "{n}");
         }
         assert!(Dialect::by_name("sinumerik").is_err());

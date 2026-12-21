@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use gcode_sim::dexel::{Dexel, Stock};
+use gcode_sim::dialect::Control;
 use gcode_sim::interp::{MoveKind, Program};
 use gcode_sim::sim::TOUCH_MM;
 use gcode_sim::tools::{Shape, Tool};
@@ -147,10 +148,12 @@ fn add_hole(holes: &mut Vec<Hole>, t: &Tool, angle: f64, to: [f64; 3], line: usi
     }
 }
 
-/// Tool length words that do not fit the tool in the spindle: a G43 with an H that is not the
-/// tool's number, and a tool that goes down in Z with no G43 after its M6. Some shops use other H
-/// numbers on purpose, so this is a question to the reader, not an error.
-pub fn length_words(text: &str) -> Vec<(usize, String)> {
+/// Tool length words that do not fit the tool in the spindle: a G43 (G56 on Okuma) with an H that
+/// is not the tool's number, and a tool that goes down in Z with no G43 after its M6. Some shops
+/// use other H numbers on purpose, so this is a question to the reader, not an error.
+pub fn length_words(text: &str, control: Control) -> Vec<(usize, String)> {
+    let okuma = control == Control::Okuma;
+    let (length, name) = if okuma { (560, "G56") } else { (430, "G43") };
     let mut out = Vec::new();
     let (mut selected, mut tool, mut waiting) = (None, None, false);
     for b in tokenize(text) {
@@ -162,23 +165,29 @@ pub fn length_words(text: &str) -> Vec<(usize, String)> {
             waiting = tool.is_some();
         }
         let Some(t) = tool else { continue };
-        if b.codes('G').any(|c| c.1 == 430) {
+        if b.codes('G').any(|c| c.1 == length) {
             waiting = false;
             if let Some(h) = b.word('H').and_then(|w| w.value)
                 && h != t
             {
                 out.push((
                     b.line,
-                    format!("T{t} is in the spindle, but G43 takes the length of tool H{h}"),
+                    format!("T{t} is in the spindle, but {name} takes the length of tool H{h}"),
                 ));
             }
         }
-        let machine = b.codes('G').any(|c| matches!(c.1, 280 | 300 | 530));
+        // Machine positions; on Okuma that is G16 H0, and G53 cancels the length offset.
+        let h0 = b.word('H').is_some_and(|w| w.value == Some(0.0));
+        let machine = b.codes('G').any(|c| match c.1 {
+            280 | 530 => !okuma,
+            160 => okuma && h0,
+            g => g == 300,
+        });
         if waiting && !machine && b.has('Z') {
             waiting = false;
             out.push((
                 b.line,
-                format!("T{t} moves in Z with no G43 after its tool change"),
+                format!("T{t} moves in Z with no {name} after its tool change"),
             ));
         }
     }

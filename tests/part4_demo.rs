@@ -15,7 +15,7 @@ mod passes;
 use std::path::PathBuf;
 
 use gcode_sim::dexel::{Dexel, Stock};
-use gcode_sim::dialect::Dialect;
+use gcode_sim::dialect::{Control, Dialect};
 use gcode_sim::interp::{Options, interpret};
 use gcode_sim::issue::Severity;
 use gcode_sim::tools::AssumedAngles;
@@ -71,7 +71,7 @@ fn card(assumed: AssumedAngles) -> card::Card {
         stem: "part4-cut".into(),
         title: "Test part 4, from its program".into(),
         guessed_stock: false,
-        length_words: passes::length_words(&program),
+        length_words: passes::length_words(&program, Control::Tormach),
         regions: measure::regions(&d),
         outline: measure::outline(&d),
         part_volume: measure::volume(&d),

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use nc_lint::token::{Block, Code};
 
 use crate::comments::{Reading, Refused, quote};
-use crate::dialect::{self, Dialect};
+use crate::dialect::{self, Control, Dialect};
 use crate::issue::{Issue, Severity, Units};
 use crate::tools::{AssumedAngles, Tool};
 use crate::words::{blocks, has_axis, has_centre};
@@ -159,9 +159,13 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         "the tool is taken to be above the stock at the start and after G53, G28, G30 and a tool change"
             .into(),
     );
-    for b in blocks(text) {
-        if !it.block(&b) || it.full {
-            break;
+    if d.control == Control::Okuma {
+        it.run_okuma(text);
+    } else {
+        for b in blocks(text) {
+            if !it.block(&b) || it.full {
+                break;
+            }
         }
     }
     it.settle_comment_tools();
@@ -194,28 +198,6 @@ impl Interp<'_> {
         if self.said.insert(format!("{rule}:{text}")) {
             self.issue(line, sev, rule, text);
         }
-    }
-
-    /// Millimetres per program unit; a program that moves before G20/G21 takes the default.
-    pub(crate) fn scale(&mut self, line: usize) -> f64 {
-        if let Some(u) = self.st.units {
-            return u.scale();
-        }
-        let (u, sev, text) = match self.o.default_units {
-            Some(u) => (
-                u,
-                Severity::Note,
-                format!("no G20/G21 before the first move: {u:?} assumed (--units)"),
-            ),
-            None => (
-                Units::Mm,
-                Severity::Error,
-                "no G20/G21 before the first move and no --units: mm assumed".to_string(),
-            ),
-        };
-        self.set_units(u);
-        self.once(line, sev, "units-unset", text);
-        u.scale()
     }
 
     /// One block; false ends the run (M2, M30).

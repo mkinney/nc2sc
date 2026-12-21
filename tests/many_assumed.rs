@@ -15,7 +15,7 @@ mod passes;
 
 use common::config;
 use gcode_sim::dexel::Dexel;
-use gcode_sim::dialect::Dialect;
+use gcode_sim::dialect::{Control, Dialect};
 use gcode_sim::interp::{Options, interpret};
 use gcode_sim::tools::AssumedAngles;
 use gcode_sim::{Config, StockSpec};
@@ -97,7 +97,7 @@ fn every_one_of_101_assumed_angles_is_in_the_report_and_on_the_job_card() {
         stem: "many".into(),
         title: "101 drills".into(),
         guessed_stock: false,
-        length_words: passes::length_words(&text),
+        length_words: passes::length_words(&text, Control::LinuxCnc),
         regions: measure::regions(&d),
         outline: measure::outline(&d),
         part_volume: measure::volume(&d),

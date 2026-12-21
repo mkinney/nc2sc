@@ -7,7 +7,7 @@ use nc_lint::token::{Block, tokenize};
 use crate::comments::quote;
 use crate::dialect::Control;
 use crate::interp::Interp;
-use crate::issue::Severity;
+use crate::issue::{Severity, Units};
 
 /// The blocks of a program, one line at a time: the words of a whole program take many times the
 /// memory of its text (#39).
@@ -19,6 +19,28 @@ pub(crate) fn blocks(text: &str) -> impl Iterator<Item = Block> {
 }
 
 impl Interp<'_> {
+    /// Millimetres per program unit; a program that moves before G20/G21 takes the default.
+    pub(crate) fn scale(&mut self, line: usize) -> f64 {
+        if let Some(u) = self.st.units {
+            return u.scale();
+        }
+        let (u, sev, text) = match self.o.default_units {
+            Some(u) => (
+                u,
+                Severity::Note,
+                format!("no G20/G21 before the first move: {u:?} assumed (--units)"),
+            ),
+            None => (
+                Units::Mm,
+                Severity::Error,
+                "no G20/G21 before the first move and no --units: mm assumed".to_string(),
+            ),
+        };
+        self.set_units(u);
+        self.once(line, sev, "units-unset", text);
+        u.scale()
+    }
+
     /// The end point of a move: the given words in the distance mode, the others unchanged.
     pub(crate) fn target(&mut self, b: &Block) -> Result<[Option<f64>; 3], String> {
         self.end_point(b, false)
