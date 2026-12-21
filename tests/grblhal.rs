@@ -41,6 +41,16 @@ fn a_cycle_without_a_word_that_it_needs_makes_no_hole() {
 }
 
 #[test]
+fn a_cycle_that_g0_cancels_does_not_keep_its_words() {
+    for cancel in ["G0 X5", "G0", "G80"] {
+        let p = format!("{HEAD}G83 Z-2 R1 Q1 F100\n{cancel}\nG83 X10 Z-2 R1\nM30\n");
+        let o = run("grblhal", &p, None);
+        assert_eq!(errors(&o), [("cycle", 7)], "{cancel}");
+        assert_eq!(h(&o.dexel, 10.05, 0.05), 0.0, "{cancel}");
+    }
+}
+
+#[test]
 fn a_cycle_that_goes_on_keeps_its_words() {
     for cycle in ["G83 Z-2 R1 Q1 F100", "G82 Z-2 R1 P0.5 F100"] {
         let code = &cycle[..3];

@@ -5,6 +5,7 @@
 
 use nc_lint::token::Block;
 
+use crate::cycles::CycleState;
 use crate::dialect::Control;
 use crate::interp::{Interp, NO_GEOMETRY, fmt_code};
 use crate::issue::Severity;
@@ -62,6 +63,17 @@ impl Interp<'_> {
                 bad.join(", ")
             );
             self.issue(b.line, Severity::Error, "not-on-control", text);
+        }
+        // G0 to G3 cancel a cycle, also with no axis word (p.13), so its words do not stay.
+        if b.codes('G').any(|c| matches!(c.1, 0 | 10 | 20 | 30)) {
+            self.st.cycle = CycleState::default();
+        }
+        // No hole for a cycle code without an axis word, unless its cycle is in force.
+        let starts = |g: &i64| self.d.runs_cycle(*g) && self.st.cycle.code != Some(*g);
+        let cycle = b.codes('G').map(|c| c.1).find(starts);
+        if let Some(g) = cycle.filter(|_| !has_axis(b)) {
+            let text = format!("G{} needs Z and R on grblHAL", fmt_code(g));
+            self.issue(b.line, Severity::Error, "cycle", text);
         }
         if b.has_code(('G', 530)) {
             let motion: Vec<i64> = b
