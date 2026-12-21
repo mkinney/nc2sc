@@ -343,8 +343,7 @@ impl Interp<'_> {
                     self.unknown_axes(b);
                     return true;
                 }
-                // Cancels a G92 offset; the G92 itself is already an error.
-                921 => {}
+                921 => {} // cancels a G92 offset; the G92 itself is already an error
                 // Smoothing on FANUC; a spline move on LinuxCNC (p.938) and PathPilot.
                 51 if !self.d.linuxcnc_family() => {}
                 g if dialect::tapping_codes(self.d.control).contains(&g) => {
@@ -363,16 +362,15 @@ impl Interp<'_> {
             }
         }
         self.note_cycle(b, &gs);
-        let dwell = self.dwell_with_x(b);
-        if !dwell {
+        let axes = !self.dwell_with_x(b);
+        if axes {
             self.check_whole_numbers(b);
-            self.comp_gate(b, &ms, non_modal.is_some());
         }
-        if dwell {
-            // Its X is a time, not a move.
-        } else if let Some(g) = non_modal {
+        self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
+        let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
+        if let Some(g) = non_modal.filter(|_| axes) {
             self.home_or_machine(b, g);
-        } else if has_axis(b) || (matches!(self.st.motion, Some(20 | 30)) && has_centre(b)) {
+        } else if axes && (has_axis(b) || arc) {
             match self.st.motion {
                 Some(m @ (0 | 10)) => self.linear(b, m),
                 Some(m @ (20 | 30)) => self.arc(b, m == 30),

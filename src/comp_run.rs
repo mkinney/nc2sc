@@ -18,6 +18,8 @@ type Pos = [Option<f64>; 3];
 #[derive(Debug, Clone, Default)]
 pub(crate) struct CompState {
     mode: Mode,
+    /// The number that the D word of G41/G42 named (or the loaded tool).
+    d: u32,
     /// After G40: where the tool centre is, and the radius it was offset by, until the next move
     /// (the lead-out) starts there.
     leaving: Option<(Pos, f64)>,
@@ -54,6 +56,9 @@ struct Held {
     off: Option<(Path, f64)>,
     /// The programmed Z at its end.
     z: Option<f64>,
+    /// The spindle state and the tool of its own block: it is cut after later blocks are read.
+    spindle_on: bool,
+    tool: Option<u32>,
 }
 
 /// The smallest part of an offset element (as its parameter) that the tool must still travel.
@@ -70,8 +75,9 @@ impl Interp<'_> {
         }
         let side = if left { Side::Left } else { Side::Right };
         match self.comp_radius(b) {
-            Ok(0.0) => self.comp.mode = Mode::Zero,
-            Ok(r) => {
+            Ok((d, 0.0)) => (self.comp.d, self.comp.mode) = (d, Mode::Zero),
+            Ok((d, r)) => {
+                self.comp.d = d;
                 let (tool, held) = ([None; 3], None);
                 self.comp.mode = Mode::On(Box::new(Active {
                     side,
@@ -84,8 +90,8 @@ impl Interp<'_> {
         }
     }
 
-    /// The radius for the D word of the block: that of tool D of the tool table.
-    fn comp_radius(&self, b: &Block) -> Result<f64, String> {
+    /// The number of the D word of the block, and the radius of that tool of the tool table.
+    fn comp_radius(&self, b: &Block) -> Result<(u32, f64), String> {
         // LinuxCNC refuses G19 (p.951) and Haas takes arcs in G17 only (p.371); G18 is not
         // followed here.
         if self.st.plane != 17 {
@@ -101,7 +107,7 @@ impl Interp<'_> {
             None => return Err("no D word in the G41/G42 block".into()),
             // Haas: D0 is no offset (p.252). FANUC: only a D that is not zero starts the offset
             // (p.129).
-            Some(Some(v)) if v == 0.0 && zero_is_off => return Ok(0.0),
+            Some(Some(v)) if v == 0.0 && zero_is_off => return Ok((0, 0.0)),
             // LinuxCNC: D0 depends on the tool changer (p.950). PathPilot: an alarm (p.12).
             Some(Some(0.0)) => {
                 return Err(format!("D0 is not followed for {}", self.d.name));
@@ -111,7 +117,7 @@ impl Interp<'_> {
         };
         // LinuxCNC p.951: D is a tool of the tool table.
         match self.o.tools.get(&n) {
-            Some(tool) => Ok(tool.comp_radius()),
+            Some(tool) => Ok((n, tool.comp_radius())),
             None => Err(format!(
                 "D{n} is not a tool of the tool table (--tools), so its radius is not known"
             )),
@@ -170,16 +176,29 @@ impl Interp<'_> {
     }
 
     /// Before the motion of a block: what compensation cannot follow ends it with the error.
-    pub(crate) fn comp_gate(&mut self, b: &Block, ms: &[i64], non_modal: bool) {
-        if !matches!(self.comp.mode, Mode::On(_)) && self.comp.leaving.is_none() {
+    /// `axes` is false when the axis words of the block are no move (a dwell).
+    pub(crate) fn comp_gate(&mut self, b: &Block, ms: &[i64], gs: &[i64], home: bool, axes: bool) {
+        // FANUC p.131: D is modal, and another D changes the offset. Not followed. That holds
+        // for an offset of zero also.
+        let same = |v: Option<f64>| v == Some(f64::from(self.comp.d));
+        let on = matches!(self.comp.mode, Mode::On(_));
+        if (on || matches!(self.comp.mode, Mode::Zero))
+            && b.words.iter().any(|w| w.letter == 'D' && !same(w.value))
+        {
+            return self.comp_fail(b.line, "another D word while compensation is on".into());
+        }
+        if !on && self.comp.leaving.is_none() {
             return;
         }
         let moves = matches!(self.st.motion, Some(0 | 10 | 20 | 30));
         let what = if ms.contains(&60) {
             "a tool change"
-        } else if non_modal {
+        } else if gs.iter().any(|g| matches!(g, 180 | 190)) {
+            // An alarm on FANUC (p.129), also when G17 is back before the next move.
+            "a change from G17 to G18 or G19"
+        } else if home && axes {
             "G28, G30 or G53"
-        } else if has_axis(b) && !moves {
+        } else if axes && has_axis(b) && !moves {
             "a move that is not G0, G1, G2 or G3"
         } else {
             return;
@@ -272,6 +291,7 @@ impl Interp<'_> {
             return Err("compensation is followed in G17 only, not in G18 or G19".into());
         }
         let (side, r) = (act.side, act.r);
+        let (spindle_on, tool) = (self.st.spindle_on, self.st.tool);
         let Some(h) = act.held.take() else {
             // The lead-in. FANUC p.129 and PathPilot (KB Post Processor Guidelines p.1): an arc
             // there is an alarm. LinuxCNC p.951: so is a move shorter than the tool radius.
@@ -289,6 +309,8 @@ impl Interp<'_> {
                 path,
                 off,
                 z,
+                spindle_on,
+                tool,
             });
             return Ok(());
         };
@@ -334,6 +356,8 @@ impl Interp<'_> {
             path,
             off,
             z,
+            spindle_on,
+            tool,
         });
         Ok(())
     }
@@ -350,6 +374,8 @@ impl Interp<'_> {
         };
         let z0 = act.tool[2];
         let programmed = std::mem::replace(&mut self.st.pos, act.tool);
+        let now = (self.st.spindle_on, self.st.tool);
+        (self.st.spindle_on, self.st.tool) = (h.spindle_on, h.tool);
         for k in 1..=count {
             let f = k as f64 / count as f64;
             let (p, z) = match (z0, h.z) {
@@ -361,6 +387,7 @@ impl Interp<'_> {
             };
             self.emit(h.line, h.kind, [Some(p[0]), Some(p[1]), z], false);
         }
+        (self.st.spindle_on, self.st.tool) = now;
         act.tool = std::mem::replace(&mut self.st.pos, programmed);
     }
 }

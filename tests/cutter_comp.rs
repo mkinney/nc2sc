@@ -214,7 +214,8 @@ fn g41_engaged_on_an_arc_is_refused() {
 fn each_case_that_is_not_followed_is_one_error() {
     let start = "G0 X0 Y0\nG1 Z-1 F200\n";
     let on = "G41 D1 G1 X10 Y0\nG1 X10 Y10\n";
-    let cases: [(&str, String, &str); 13] = [
+    let dotted = "G41 D1 G1 X10. Y0.\nG1 X10. Y10.\n";
+    let cases: [(&str, String, &str); 19] = [
         (
             "linuxcnc",
             format!("G18\n{start}{on}G40 G1 X0 Y0\n"),
@@ -223,7 +224,7 @@ fn each_case_that_is_not_followed_is_one_error() {
         (
             "linuxcnc",
             format!("{start}{on}G18\nG1 X0 Y10\n"),
-            "G17 only",
+            "G17 to G18 or G19",
         ),
         (
             "linuxcnc",
@@ -276,6 +277,36 @@ fn each_case_that_is_not_followed_is_one_error() {
             format!("{start}G41 D1 G1 X10. Y0. I1. J0.\n"),
             "I, J or K on a straight",
         ),
+        (
+            "fanuc",
+            format!("{start}{dotted}D99\nG1 X0.\nG40 Y0.\n"),
+            "another D word",
+        ),
+        (
+            "fanuc",
+            format!("{start}{dotted}G1 X0. D2\nG40 Y0.\n"),
+            "another D word",
+        ),
+        (
+            "fanuc",
+            format!("{start}{dotted}G4 X1. D2\nG1 X0.\nG40 Y0.\n"),
+            "another D word",
+        ),
+        (
+            "fanuc",
+            format!("{start}G41 D0 G1 X10. Y0.\nD1\nG1 Y10.\nG40 X0.\n"),
+            "another D word",
+        ),
+        (
+            "fanuc",
+            format!("{start}{dotted}G18\nG17\nG1 X0.\nG40 Y0.\n"),
+            "G17 to G18 or G19",
+        ),
+        (
+            "linuxcnc",
+            format!("{start}{on}G19\nG17\nG1 X0\nG40 Y0\n"),
+            "G17 to G18 or G19",
+        ),
     ];
     for (control, body, text) in cases {
         let o = run_with(control, common::TABLE, &format!("{body}G0 Z5\nM30\n"));
@@ -289,4 +320,36 @@ fn each_case_that_is_not_followed_is_one_error() {
     assert!(refused(&o)[0].1.contains("right after the lead-in"));
     let o = run(&format!("{start}{on}T5 M6\nG40\nM30\n"));
     assert!(refused(&o)[0].1.contains("a tool change"));
+}
+
+#[test]
+fn a_held_move_keeps_the_spindle_state_of_its_own_block() {
+    // The move to X0 cuts with the spindle stopped; M3 comes after it, and before the next move.
+    let cut_off = |o: &Outcome| -> Vec<usize> {
+        let found = o.report.issues.iter();
+        let found = found.filter(|i| i.rule == "cut-spindle-off");
+        found.map(|i| i.line).collect()
+    };
+    let late = "M5\nG0 X-40 Y0\nG1 Z-1 F200\nG41 D1 G1 X-30\nX0\nM3\nX10\nG40 X30\nG0 Z5\nM30\n";
+    let o = run(late);
+    assert_eq!(refused(&o), vec![]);
+    assert_eq!(cut_off(&o), vec![9]);
+    assert!(!o.report.pass);
+    // The other way round: M5 after the last cut does not stop the spindle of that cut.
+    let early = "G0 X-40 Y0\nG1 Z-1 F200\nG41 D1 G1 X-30\nX30\nM5\nG40 X40\nG0 Z5\nM30\n";
+    let o = run(early);
+    assert_eq!((refused(&o), cut_off(&o)), (vec![], vec![]));
+    assert_eq!(o.report.errors, 0, "{:?}", o.report.issues);
+    // A tool change is refused, and the held move is still cut by the tool that made it.
+    let o = run("G0 X-40 Y0\nG1 Z-1 F200\nG41 D1 G1 X-30\nX0\nT5 M6\nG40\nM30\n");
+    assert!(refused(&o)[0].1.contains("a tool change"));
+    // Near its end the tool centre is on Y0.1: T1 reaches Y3.1, and T5 would reach Y5.1.
+    assert_eq!(h(&o.dexel, -1.05, 2.05), -1.0);
+    assert_eq!(h(&o.dexel, -1.05, 4.05), 0.0);
+}
+
+#[test]
+fn the_same_d_and_g17_again_change_nothing() {
+    let again = POCKET.replace("G3 I-10", "G17 D1\nG3 I-10 D1");
+    same_stock(&run(&again), &run(POCKET));
 }

@@ -7,10 +7,10 @@
 - **An outside corner** (the path turns away from the tool): the first offset runs to its end, the tool centre goes around the corner on an arc of the compensation radius, and the second offset starts at its start. The tool stays on the corner.
 - **An inside corner** (the path turns towards the tool): both offsets end where they cross. When they do not cross on both elements, or an element is used up by the joints at its two ends, it is an error: the tool does not fit.
 - **A nearly tangent joint** (the directions differ by less than 0.005 rad): the tool goes straight from the end of the first offset to the start of the second. At an inside joint this cuts at most 0.0000125 of the radius too deep (0.04 micrometre for a 6 mm tool).
-- **Lookahead** is one move: a move is cut when the next move, G40 or the end of the program shows where it ends.
+- **Lookahead** is one move: a move is cut when the next move, G40 or the end of the program shows where it ends. It is cut with the spindle state and the tool of its own block, so an M3, M5 or M6 after it does not change it.
 - **The lead-in** is the first move in X or Y after G41/G42. It must be straight. It goes from where the tool is to the point beside the start of the next move, at a right angle to it.
 - **The lead-out** is the first move after G40. It must be straight and travel in X or Y. The last compensated move ends beside its programmed end, at a right angle to it, and the lead-out goes from there to its programmed end.
-- **Every other case is the error `cutter-comp`**, and from there the path is simulated as programmed until G40, as before this change: G18 or G19, G41/G42 while it is on, a move in Z only, a canned cycle, G28, G30, G53 or a tool change while it is on, I, J or K on a straight move, a path that turns back on itself, and on LinuxCNC and PathPilot a lead-in shorter than the radius or a lead-out shorter than the tool diameter. An error always fails the run.
+- **Every other case is the error `cutter-comp`**, and from there the path is simulated as programmed until G40, as before this change: G18 or G19 (also when G17 is back before the next move), G41/G42 while it is on, a `D` word with another number while it is on, a move in Z only, a canned cycle, G28, G30, G53 or a tool change while it is on, I, J or K on a straight move, a path that turns back on itself, and on LinuxCNC and PathPilot a lead-in shorter than the radius or a lead-out shorter than the tool diameter. An error always fails the run.
 
 **Why.** Finishing passes are often posted with G41/G42, so that the operator can trim the size at the control. Before this change each such program failed, and its walls were off by the tool radius (#1). The Prime Directive of CamCraft holds here too: the output is correct or it is visibly refused. So the handled case is small and exact, and each other case keeps the error.
 
@@ -26,6 +26,8 @@ The control facts, from `data/ncfacts/` in our own words (the page is the PDF pa
 | D0 is the spindle tool or tool 0, by the kind of tool changer; or an alarm | `linuxcnc` G41 p.950; `tormach-pathpilot` G41 mill, KB 1100MX p.12 |
 | The offset is half the D diameter | `centroid-cnc12` G41 p.247 |
 | G41/G42 while it is on is an alarm | `linuxcnc` G41 p.951; `tormach-pathpilot` G41 mill, KB 1100MX p.12 |
+| Another D while it is on changes the offset (an error here) | `fanuc-0if-mc` D p.131 |
+| No plane change while it is on | `fanuc-0if-mc` G17 p.129 |
 | Not in G19; arcs in G17 only | `linuxcnc` G41 p.951; `haas-ngc-mill` G41 p.371 |
 | The start is a straight move, not an arc | `fanuc-0if-mc` G41 p.129; `tormach-pathpilot` G41, KB Post Processor Guidelines p.1 |
 | The lead-in is at least the tool radius long | `linuxcnc` G41 p.951; `tormach-pathpilot` G41, KB Post Processor Guidelines p.1 |
@@ -35,7 +37,7 @@ The control facts, from `data/ncfacts/` in our own words (the page is the PDF pa
 
 The offset geometry is plane geometry (a parallel line, a concentric circle, the crossing of lines and circles), written by us. No control's code or output was read.
 
-**Tests.** `tests/cutter_comp.rs`: a rectangle (outside, G41 and G42), a round pocket, a square pocket and a half disc (inside corners between lines and between a line and an arc), each once with compensation on the programmed wall and once as the tool-centre path written by hand; the two stocks match within one grid cell each way, and the same comparison fails for the uncompensated path. The negative cases: an inside arc smaller than the tool, an inside corner with no room, G41 on an arc, and thirteen more, each exactly one `cutter-comp` error. `src/comp_tests.rs` has the geometry with values worked by hand, and `src/tools_tests.rs` the table fields.
+**Tests.** `tests/cutter_comp.rs`: a rectangle (outside, G41 and G42), a round pocket, a square pocket and a half disc (inside corners between lines and between a line and an arc), each once with compensation on the programmed wall and once as the tool-centre path written by hand; the two stocks match within one grid cell each way, and the same comparison fails for the uncompensated path. The negative cases: an inside arc smaller than the tool, an inside corner with no room, G41 on an arc, and nineteen more, each exactly one `cutter-comp` error. `src/comp_tests.rs` has the geometry with values worked by hand, and `src/tools_tests.rs` the table fields.
 
 **What it does not check.**
 - A wall on the far side of the tool: a slot narrower than the tool, or two corners closer than the tool. Only the two elements of each joint are compared. The cut is still simulated with the true tool, so such a gouge shows in the stock and against a model.
