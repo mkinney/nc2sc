@@ -4,6 +4,7 @@
 //! control facts of `dialect.rs`; our own code.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use nc_lint::token::{Block, Code};
 
@@ -11,7 +12,7 @@ use crate::comments::{Reading, Refused, quote};
 use crate::dialect::{self, Dialect};
 use crate::issue::{Issue, Severity, Units};
 use crate::tools::{AssumedAngles, Tool};
-use crate::words::{blocks, has_axis, has_centre};
+use crate::words::{has_axis, has_centre};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MoveKind {
@@ -63,6 +64,8 @@ pub struct Program {
     /// Moves of X or Y to a machine position (G28, G30, G53) with Z at a known level: line and
     /// that Z (mm).
     pub low_home: Vec<(usize, f64)>,
+    /// The moves of each call of the main program, and the line of that call (#9).
+    pub subs: Vec<(Range<usize>, usize)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -159,11 +162,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         "the tool is taken to be above the stock at the start and after G53, G28, G30 and a tool change"
             .into(),
     );
-    for b in blocks(text) {
-        if !it.block(&b) || it.full {
-            break;
-        }
-    }
+    it.run_program(text);
     it.settle_comment_tools();
     it.out.units = it.st.units;
     it.out
@@ -219,7 +218,7 @@ impl Interp<'_> {
     }
 
     /// One block; false ends the run (M2, M30).
-    fn block(&mut self, b: &Block) -> bool {
+    pub(crate) fn block(&mut self, b: &Block) -> bool {
         // The unit of a block holds for the whole block, its comments included.
         match b.codes('G').filter(|c| matches!(c.1, 200 | 210)).last() {
             Some((_, 200)) => self.set_units(Units::Inch),
@@ -279,14 +278,10 @@ impl Interp<'_> {
         if ms.contains(&50) {
             self.st.spindle_on = false;
         }
-        // M97 is the local subprogram call of Haas, M198 an external one.
-        if ms.iter().any(|m| matches!(m, 970 | 980 | 990 | 1980)) {
-            self.issue(
-                b.line,
-                Severity::Error,
-                "subprogram",
-                "subprogram call or return (M97/M98/M99/M198) not simulated".into(),
-            );
+        // M97, M98 and M99 are in `subprogram.rs`; M198 calls a file.
+        if ms.contains(&1980) {
+            let text = "M198 (a call to a file) not simulated".into();
+            self.issue(b.line, Severity::Error, "subprogram", text);
         }
         // M72 restores the units and modes that M70 saved (LinuxCNC p.985).
         if self.d.linuxcnc_family() && ms.contains(&720) {

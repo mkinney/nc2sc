@@ -65,9 +65,17 @@ pub fn operations(text: &str, prog: &Program) -> (Vec<Operation>, bool) {
     let marks = marks(text);
     let (mut ops, mut more) = (Vec::<Operation>::new(), false);
     let (mut next, mut fed) = (0, false);
+    let mut subs = prog.subs.iter().peekable();
     for (k, m) in prog.moves.iter().enumerate() {
+        // A move in a subprogram belongs where the main program calls it: its own line can be
+        // below every operation comment.
+        while subs.next_if(|(moves, _)| moves.end <= k).is_some() {}
+        let at = match subs.peek() {
+            Some((moves, call)) if moves.contains(&k) => *call,
+            _ => m.line,
+        };
         let mut named = None;
-        while next < marks.len() && marks[next].0 <= m.line {
+        while next < marks.len() && marks[next].0 <= at {
             named = Some(marks[next].1.clone());
             next += 1;
         }
@@ -274,5 +282,25 @@ mod tests {
                 (3, "pocket".to_string())
             ]
         );
+    }
+
+    #[test]
+    fn moves_in_a_subprogram_are_in_the_operation_that_calls_it() {
+        use gcode_sim::dialect::Dialect;
+        use gcode_sim::interp::{Options, interpret};
+        // The subprogram is below both operation comments.
+        let text = "O1\nG21 G90\nT1 M6\n(OPERATION: Left)\nG0 X0. Y0. Z5.\nM98 P9\n\
+                    (OPERATION: Right)\nG0 X9.\nM98 P9\nM30\nO9\nG1 Z-1. F100\nG0 Z5.\nM99\n";
+        let options = Options {
+            chord_mm: 0.01,
+            ..Options::default()
+        };
+        let prog = interpret(text, &Dialect::by_name("fanuc").unwrap(), &options);
+        let (ops, more) = operations(text, &prog);
+        let got: Vec<_> = (ops.iter())
+            .map(|o| (o.name.as_str(), o.first_line, o.moves.clone()))
+            .collect();
+        assert_eq!(got, [("Left", 5, 0..3), ("Right", 8, 3..6)]);
+        assert!(!more);
     }
 }

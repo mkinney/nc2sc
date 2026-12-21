@@ -1,0 +1,24 @@
+## #9 - Subprograms in the same program are run
+
+**Decided.** gcode-sim follows M98 and M99, the Haas M97, and the O-words `sub`, `endsub`, `call` and `return` of LinuxCNC and PathPilot. The table of rules for each control is in [usage.md](../usage.md#subprograms); the manual pages are in `src/calls.rs` and in each report. What the facts do not cover is an error, and the call is not run. Some choices the facts leave open:
+
+| Question | Choice |
+|---|---|
+| Haas M98 to an `O` number in the same program | Run, with a warning: the manual calls it a program of its own (96-8210 p.261), so the control may have another one |
+| G codes in the block of a call (`G90 G54 M98 P1000`) | Taken to hold in the subprogram, with a warning. An axis word or another M code there is an error |
+| Nesting of M97 and M98 on Haas | 9, the limit that the facts give for G65 (p.345) |
+| Centroid mill: where a subprogram is, and 20 levels | From the T-Series manual (p.35); the mill manual gives 20 levels for G65 (p.234) |
+| FANUC P with more than four digits and an L | An error: the two program formats of the control read it differently |
+| L0 on FANUC, Haas and PathPilot | An error; only LinuxCNC and Centroid have a fact that L0 skips the call |
+| A subroutine that calls itself | An error. LinuxCNC allows it, but without conditions it never ends |
+| M99 in the main program | An error: the control runs the program again without end. It is simulated once |
+
+A main program that runs on into a second `O` number with no M30 is now an error too. Before, both programs were run as one.
+
+**Limits of the simulation.** The lines run in subprograms have at most 64 MiB in all, counted each time they run: the size limit of a program (#39), so a repeat of a repeat cannot run without end. A program calls at most 10,000 different subprograms.
+
+**Why.** Hole patterns, depth steps and several parts in one program are normally written as subprograms, and none of them could be checked. A program with calls must cut the same part as the same moves written out: the tests compare the two, move by move.
+
+**Dropped.** Writing the calls out into one long text first: the line numbers of the findings would be lost, and the memory is that of the long text. A call to a file: the simulation reads one program. Values in an `o100 call [1]` line: each `#` that uses one is a macro statement, an error of its own.
+
+**Cost to change.** One row for each control in `rules` (`src/calls.rs`). A new control has no row until its facts are read, and each of its calls is an error until then.

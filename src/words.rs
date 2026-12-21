@@ -2,21 +2,12 @@
 //! X word of a dwell. Provenance: RS-274/NGC distance modes (NIST RS274NGC v3, public) and the
 //! ncfacts claims named below, in our own words.
 
-use nc_lint::token::{Block, tokenize};
+use nc_lint::token::Block;
 
 use crate::comments::quote;
 use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::Severity;
-
-/// The blocks of a program, one line at a time: the words of a whole program take many times the
-/// memory of its text (#39).
-pub(crate) fn blocks(text: &str) -> impl Iterator<Item = Block> {
-    text.lines().enumerate().flat_map(|(i, line)| {
-        let numbered = move |b| Block { line: i + 1, ..b };
-        tokenize(line).into_iter().map(numbered)
-    })
-}
 
 impl Interp<'_> {
     /// The end point of a move: the given words in the distance mode, the others unchanged.

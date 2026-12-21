@@ -25,6 +25,22 @@ cargo run --release --features step -- part.nc --control haas --stock model,2,0.
 
 Exit status 0: no error and the deviation within tolerance; 1: an error or out of tolerance; 2: a usage or input error.
 
+## Subprograms
+
+A subprogram in the same program is run where it is called, as often as the call says. Modes, cycles and the position go on through a call and a return. A move or a finding in a subprogram has the line number of the subprogram.
+
+| Control | Call | Repeats | Nesting | Place |
+|---|---|---|---|---|
+| FANUC | `M98 P1000 L3` or `M98 P31000` | 1 to 9999 | 5 | anywhere |
+| Haas | `M97 P100 L3` (block `N100`), `M98 P1000 L3` | 1 to 99 | 9 | anywhere |
+| LinuxCNC | `M98 P100 L3`, or `o100 call` | from 0 (skipped) | 10 | M98: below the call; `sub`: before the call |
+| PathPilot | `M98 P100 L3`, also `Q3` or `O100`, or `o100 call` | from 1 | 10 | as LinuxCNC |
+| Centroid | `M98 P9100 L3` (9100 to 9999) | from 0 (skipped) | 20 | before the call |
+
+The manual pages are in the report (`control_sources`). These are errors (`subprogram`), and the run cannot pass: a subprogram that is not in the program or is there twice, one that calls itself, too deep a nesting, a subprogram with no `M99` (or `endsub`), an axis word or another M code in the block of a call, `M99` in the main program, `M99 P` (a jump), and a main program that runs on into the next `O` number. The lines run in subprograms may have 64 MiB in all.
+
+Two things are warnings: a Haas `M98` (`subprogram-file`: the control runs a program of its own with that number, so check that it is the same one), and a G code in the block of a call (`call-with-modes`: it is taken to hold in the subprogram).
+
 ## How the deviation is measured
 
 The stock is a Z-dexel grid: one material column for each XY cell. For each column, gcode-sim takes the top of its material and measures the distance to the nearest model surface. The point is an over-cut when it lies inside the model and material left when it lies outside. Model material that is gone above the top is an over-cut too, so a deep gouge is found when its floor is near another surface of the model. A wall is found to within half a cell, so use a resolution no larger than the tolerance.
@@ -35,4 +51,4 @@ Material over the model that the program never cut fails the run, because a miss
 
 ## Limits
 
-3 axes with a vertical tool only (no undercut, T-slot or side cutter); cutter compensation, G10, G52, G68, G92, scaling, polar coordinates, subprograms, macro statements, probing moves and any other G code that gcode-sim does not interpret are not applied, and each is an error where it appears, so the run cannot pass; on FANUC and Haas a length without a decimal point is an error, because the control may read `Z-5` as 0.005 mm; a G28, G30 or G53 move of X or Y with Z below the stock top is an error; all work offsets are taken as one zero; the tool holder and shank are not checked. A STEP model read with `--features step` is meshed to within a tenth of `--tol` of its curved faces, so a round wall reads right at the tolerance; the number of mesh steps each way is limited on a freeform, cone, sphere or torus face, so a very large one can be further off. An STL model is compared as it is: export it with a chord error well below `--tol`, because coarse facets show as a false deviation on round walls and can hide a real one.
+3 axes with a vertical tool only (no undercut, T-slot or side cutter); cutter compensation, G10, G52, G68, G92, scaling, polar coordinates, calls to a program in another file, macro statements, probing moves and any other G code that gcode-sim does not interpret are not applied, and each is an error where it appears, so the run cannot pass; on FANUC and Haas a length without a decimal point is an error, because the control may read `Z-5` as 0.005 mm; a G28, G30 or G53 move of X or Y with Z below the stock top is an error; all work offsets are taken as one zero; the tool holder and shank are not checked. A STEP model read with `--features step` is meshed to within a tenth of `--tol` of its curved faces, so a round wall reads right at the tolerance; the number of mesh steps each way is limited on a freeform, cone, sphere or torus face, so a very large one can be further off. An STL model is compared as it is: export it with a chord error well below `--tol`, because coarse facets show as a false deviation on round walls and can hide a real one.

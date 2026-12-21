@@ -103,7 +103,7 @@ impl Dialect {
             rel: 0.001,
             inch_mm: None,
         };
-        let d = match name.to_ascii_lowercase().as_str() {
+        let mut d = match name.to_ascii_lowercase().as_str() {
             "linuxcnc" => Dialect {
                 control: Control::LinuxCnc,
                 name: "linuxcnc",
@@ -209,6 +209,8 @@ impl Dialect {
             },
             other => return Err(format!("unknown control `{other}`; use one of: {NAMES}")),
         };
+        let calls = crate::calls::rules(d.control);
+        d.sources.extend(calls.map(|r| r.source.to_string()));
         Ok(d)
     }
 }

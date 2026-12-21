@@ -3,6 +3,7 @@
 //! machined part as a mesh and compares it with the model (CamCraftLabs#668, level 1).
 //! Provenance: our own code; control facts from ncfacts (manual and page in dialect.rs).
 
+mod calls;
 pub mod comments;
 pub mod cycles;
 pub mod deviation;
@@ -19,6 +20,7 @@ pub mod model;
 pub mod motion;
 pub mod plain_drill;
 pub mod sim;
+mod subprogram;
 pub mod tool_names;
 pub mod tools;
 pub mod words;
@@ -105,7 +107,8 @@ pub struct Report {
 pub const LIMITS: &[&str] = &[
     "3 axes with a vertical tool; one material column per XY cell (Z-dexel): no undercut, T-slot or side cutter",
     "walls are placed to within half a cell: use a resolution at most the tolerance",
-    "cutter compensation (G41/G42), G10, G52, G68, G92, scaling, polar, macros, probing and subprograms are not applied; each is an error",
+    "cutter compensation (G41/G42), G10, G52, G68, G92, scaling, polar, macros, probing and calls to a program in another file are not applied; each is an error",
+    "a subprogram in the same program is run (M98, Haas M97, O-word sub); a finding or a move in it has the line of the subprogram",
     "all work offsets are taken as one zero (the program's work coordinates)",
     "the tool is taken to be above the stock after G53, G28, G30 and a tool change; a move of X or Y to a machine position with Z below the stock top is an error",
     "FANUC and Haas may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",
