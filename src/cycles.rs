@@ -74,6 +74,14 @@ impl Interp<'_> {
                 "a repeat count in absolute mode drills the same hole again".into(),
             );
         }
+        if self.st.absolute {
+            for (axis, l) in ['X', 'Y'].into_iter().enumerate() {
+                if b.has(l) {
+                    self.reach.written(axis);
+                }
+            }
+            self.reach.written(2);
+        }
         // R and the bottom: absolute levels, or R from the start level and Z from R (G91).
         let (r, bottom) = if self.st.absolute {
             (rw, zw)

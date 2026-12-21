@@ -43,6 +43,7 @@ impl Interp<'_> {
                 );
             }
         }
+        self.reach.see(line, to, self.st.tool);
         let from = self.st.pos;
         self.st.pos = to;
         let [Some(x), Some(y), Some(z)] = to else {
@@ -121,6 +122,14 @@ impl Interp<'_> {
     pub(crate) fn home_or_machine(&mut self, b: &Block, g: i64) {
         self.st.cycle = CycleState::default();
         let all = g != 530 && !has_axis(b);
+        if g == 530 {
+            let scale = self.scale(b.line);
+            for (axis, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
+                if let Some(v) = b.word(l).and_then(|w| w.value) {
+                    self.reach.see_machine(b.line, axis, v * scale);
+                }
+            }
+        }
         if g != 530 && !all {
             // G28/G30 first go to the intermediate point, at rapid.
             match self.home_target(b) {

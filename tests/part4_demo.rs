@@ -52,6 +52,7 @@ fn card(assumed: AssumedAngles) -> card::Card {
         tolerance: 0.05,
         chord: 0.002,
         other_setup: Vec::new(),
+        travel: None,
         assumed,
     };
     let opts = Options {

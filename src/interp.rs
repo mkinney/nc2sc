@@ -10,7 +10,9 @@ use nc_lint::token::{Block, Code};
 use crate::comments::{Reading, Refused, quote};
 use crate::dialect::{self, Dialect};
 use crate::issue::{Issue, Severity, Units};
+use crate::reach::{Reach, TravelReport};
 use crate::tools::{AssumedAngles, Tool};
+use crate::travel::Travel;
 use crate::words::{blocks, has_axis, has_centre};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +65,8 @@ pub struct Program {
     /// Moves of X or Y to a machine position (G28, G30, G53) with Z at a known level: line and
     /// that Z (mm).
     pub low_home: Vec<(usize, f64)>,
+    /// The program's extent against the travel, when one is given (#18).
+    pub travel: Option<TravelReport>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -104,6 +108,7 @@ pub(crate) struct Interp<'a> {
     /// Most moves to keep, and whether one more was asked for (which ends the run).
     pub max_moves: usize,
     pub full: bool,
+    pub reach: Reach,
 }
 
 pub use crate::limits::MAX_MOVES;
@@ -125,6 +130,17 @@ pub fn interpret(text: &str, d: &Dialect, o: &Options) -> Program {
 /// [`interpret`] with a lower cap on the moves, for a caller with less memory (the web page, #23).
 /// A program over the [`crate::limits`] is not read: one error and no moves (#39).
 pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -> Program {
+    interpret_on(text, d, o, max_moves, None)
+}
+
+/// [`interpret_up_to`] that also checks the moves against the travel of a machine (#18).
+pub fn interpret_on(
+    text: &str,
+    d: &Dialect,
+    o: &Options,
+    max_moves: usize,
+    travel: Option<&Travel>,
+) -> Program {
     if let Some(refused) = crate::limits::refuse_program(text) {
         return refused;
     }
@@ -152,6 +168,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         cycled: BTreeSet::new(),
         max_moves,
         full: false,
+        reach: Reach::new(travel),
     };
     it.note_once(
         0,
@@ -166,6 +183,9 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
     }
     it.settle_comment_tools();
     it.out.units = it.st.units;
+    let (travel, found) = it.reach.finish();
+    it.out.travel = travel;
+    it.out.issues.extend(found);
     it.out
 }
 
@@ -311,14 +331,7 @@ impl Interp<'_> {
                 980 => self.st.retract_r = false,
                 990 => self.st.retract_r = true,
                 410 | 420 => self.issue(b.line, Severity::Error, "cutter-comp", "cutter compensation (G41/G42) is not applied: the path is simulated as programmed".into()),
-                540..=599 => {
-                    let p = if g == 541 {
-                        b.word('P').and_then(|w| w.value).map(|p| format!(" P{p}")).unwrap_or_default()
-                    } else {
-                        String::new()
-                    };
-                    self.out.work_offsets.insert(format!("G{}{p}", fmt_code(g)));
-                }
+                540..=599 => self.work_offset(b, g),
                 100 | 160 | 510 | 511 | 520 | 680 | 920 => {
                     self.issue(b.line, Severity::Error, "not-simulated", format!("G{} (offsets, rotation, scaling, mirror or polar) not simulated: later moves may be shifted", fmt_code(g)));
                 }
@@ -367,25 +380,6 @@ impl Interp<'_> {
             }
         }
         !ms.iter().any(|m| matches!(m, 20 | 300))
-    }
-
-    fn check_known(&mut self, b: &Block) {
-        let Some(known) = &self.o.known_codes else {
-            return;
-        };
-        let missing: Vec<Code> = b
-            .codes('G')
-            .chain(b.codes('M'))
-            .filter(|c| !known.contains(c))
-            .collect();
-        for (l, n) in missing {
-            let text = format!(
-                "{l}{} is not in the ncfacts of {}",
-                fmt_code(n),
-                self.d.facts_id
-            );
-            self.once(b.line, Severity::Warning, "code-not-in-facts", text);
-        }
     }
 }
 

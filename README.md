@@ -82,7 +82,7 @@ These are known limits of this version (level 1).
 - **Cutter compensation (G41/G42) is not applied.** The path is simulated as programmed, and this is an error, so the run cannot pass.
 - **Not simulated, each an error:** macros and variables (`#`, `[`, IF, WHILE, G65), subprograms (M97, M98, M99, M198, O-words), probing, G10, G52 and G92 offsets, coordinate rotation (G68), scaling and mirroring (G51), polar coordinates (G16), and any other G code that the converter does not interpret (for example the Haas pocket and bolt-hole cycles).
 - **Canned cycles:** G73, G74, G76 and G81 to G89, in the XY plane (G17) only. Each hole is cut as one straight feed to the bottom, with the diameter of the tool: no pecks, dwells, thread form (tapping), fine-boring shift (G76) or back boring (G87). Thread milling shows only the tool's motion.
-- **Work offsets:** G54 to G59 and the others are all taken as one zero.
+- **Work offsets:** G54 to G59 and the others are all taken as one zero for the cut. The travel check keeps them apart.
 - **Start position:** at the start, and after a tool change, G28, G30 or G53, the tool is taken to be above the stock. A move of X or Y to a machine position with Z below the stock top is an error.
 - **Units:** if a program moves before G20 or G21, the converter takes the unit from `--units` (a note). Without `--units` it takes mm and reports an error.
 - **Decimal points:** for FANUC and Haas, a length without a decimal point (`Z-5`) is an error, because the control may read it in the smallest unit.
@@ -92,7 +92,8 @@ These are known limits of this version (level 1).
 - **Size:** a program of more than 4,000,000 moves is an error and is not simulated from there. An arc is many moves.
 - **Models:** a STEP model (builds with `--features step`) is meshed to within a tenth of `--tol`, but a very large freeform, cone, sphere or torus face can be further off (the number of mesh steps each way is limited). An STL model is compared as it is: export it with a chord error well below `--tol`, or its facets show as a false deviation on round walls and can hide a real one. A model with a corner more than 1 km (1,000,000 mm) from zero, or with more than 2,000,000 triangles, is refused.
 - **Comparison:** the stock bottom, and the sides below the cut, are not compared with the model.
-- **Not checked:** tool holder, shank and flute length, fixtures and vises, feeds and speeds, cycle time and machine travel limits.
+- **Not checked:** tool holder, shank and flute length, fixtures and vises, feeds and speeds, and cycle time.
+- **Machine travel is checked only when you give it** (`--travel`, command line only). With the travel alone, the program's extent is compared with it. With the machine position of each work offset too (`--work-offset`, `--tool-length`), each move is checked. No machine is built in. Rotary axes, the tool changer and what is on the table are not part of the check.
 
 **A pass is not a safety certificate.** Check every program with the control's own graphics and an air cut before you cut a part.
 

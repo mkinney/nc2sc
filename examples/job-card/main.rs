@@ -173,6 +173,7 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
         tolerance: job.tol.unwrap_or(0.05),
         chord: 0.002,
         other_setup: Vec::new(),
+        travel: None,
         assumed: job.assumed,
     };
     let run = gcode_sim::run(&text, &name, model.as_ref(), &cfg)?;

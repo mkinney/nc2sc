@@ -18,9 +18,11 @@ pub mod mesh;
 pub mod model;
 pub mod motion;
 pub mod plain_drill;
+pub mod reach;
 pub mod sim;
 pub mod tool_names;
 pub mod tools;
+pub mod travel;
 pub mod words;
 pub mod write;
 pub mod zip;
@@ -36,8 +38,10 @@ use crate::dialect::Dialect;
 use crate::interp::Options;
 use crate::issue::{Issue, Severity, Units};
 use crate::model::Model;
+use crate::reach::TravelReport;
 use crate::sim::RunSummary;
 use crate::tools::{AssumedAngles, Tool};
+use crate::travel::Travel;
 
 /// How the stock is given.
 #[derive(Debug, Clone, PartialEq)]
@@ -67,6 +71,8 @@ pub struct Config {
     /// Point angles for drills and spot drills that the program names without one (#54). The
     /// command line assumes none unless it is asked to.
     pub assumed: AssumedAngles,
+    /// The travel of the machine; `None` does not check it (#18).
+    pub travel: Option<Travel>,
 }
 
 /// What the run gives back.
@@ -89,6 +95,9 @@ pub struct Report {
     pub stock_mm: Stock,
     pub resolution_mm: f64,
     pub work_offsets: Vec<String>,
+    /// The program's extent and the check of the travel, when one is given (#18).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub travel: Option<TravelReport>,
     pub run: RunSummary,
     pub errors: usize,
     pub warnings: usize,
@@ -109,7 +118,8 @@ pub const LIMITS: &[&str] = &[
     "all work offsets are taken as one zero (the program's work coordinates)",
     "the tool is taken to be above the stock after G53, G28, G30 and a tool change; a move of X or Y to a machine position with Z below the stock top is an error",
     "FANUC and Haas may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",
-    "tool holder, shank and flute length are not checked; feeds, speeds and machine limits are not checked",
+    "tool holder, shank and flute length are not checked; feeds and speeds are not checked",
+    "machine travel is checked only when it is given (--travel); rotary axes, the tool changer and what is on the table are not part of it",
     "the stock bottom and the sides below the cut are not compared with the model",
 ];
 
@@ -193,7 +203,8 @@ pub fn run(
         known_codes,
         assumed: cfg.assumed,
     };
-    let prog = interp::interpret(program, &dialect, &opts);
+    let travel = cfg.travel.as_ref();
+    let prog = interp::interpret_on(program, &dialect, &opts, limits::MAX_MOVES, travel);
     let stock = match &cfg.stock {
         StockSpec::Box(s) => *s,
         StockSpec::Size(s) => Stock {
@@ -244,6 +255,7 @@ pub fn run(
         stock_mm: stock,
         resolution_mm: cfg.resolution,
         work_offsets: prog.work_offsets.into_iter().collect(),
+        travel: prog.travel,
         run: summary,
         errors,
         warnings,

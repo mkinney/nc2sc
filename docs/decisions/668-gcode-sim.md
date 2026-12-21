@@ -67,7 +67,7 @@ Two conventions too: the tool is taken to be above the stock at the start and af
 - stock in an `--other-setup` rectangle that no other setup removes;
 - different work offsets (all are taken as one zero);
 - holder, shank and flute length;
-- feeds, speeds and machine travel;
+- feeds and speeds, and machine travel unless it is given (#18 of this repository, [18-machine-travel.md](18-machine-travel.md));
 - the stock bottom and the sides below the cut.
 
 A STEP model read with the `step` feature has its curved faces meshed with chords of up to 0.3 rad (`machinability-web` `mesh::ANGLE`). A hole then reads 1.12 % of its radius too small: on the owner's test plate, 0.085 mm on a 7.62 mm wall radius and 0.062 mm on a 5.56 mm one, the same ratio. So the cause is the model's mesh, not the program. Use a fine STL for tight walls.

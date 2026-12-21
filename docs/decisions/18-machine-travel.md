@@ -1,0 +1,27 @@
+## #18 - Machine travel: checked when it is given, and closed when a number is missing
+
+**Decided.**
+
+- `--travel` gives the travel of the machine. gcode-sim has no table of machines.
+- With the travel alone, the program's extent is compared with its length. A note says that this is a check by size only.
+- With `--work-offset`, each position is checked against the limits. This needs the limits as machine positions (6 numbers). The length alone does not say where machine zero is, so the two together are refused.
+- Z needs the length of each tool, because the machine moves the spindle and the program gives the tip. An offset without a Z leaves Z to the check by size.
+- A number that is needed and missing is an error: a work offset of the program that has no position when another one has it, or a tool with no length when the offset has a Z.
+- Each work offset is measured apart, and Z also for each tool. A position belongs to the offset in force when the program wrote it.
+- G53 positions are checked against the limits as they are.
+- The JSON report gets `travel`, only when `--travel` is given. No other field changes.
+
+**Why.** An over-travel alarm in the middle of a job costs a setup, and a program with `G0 X500. Y500.` passed. A machine's travel must come from a source that the user can check, and a wrong table would pass a bad program. A check that leaves out one fixture or one tool without an error would look like a pass for the whole program.
+
+G54 with a P is a separate offset on Centroid (`G54 P1` to `P12`, ncfacts `centroid-cnc12`, CNC12 mill manual p.253). gcode-sim takes it as separate on FANUC too: ncfacts has G54.1 with a P there and does not say what a P on G54 does, so this is the careful reading, not a fact. If the control ignores the P, the result is an error that asks for the position, not a wrong pass.
+
+**Dropped.**
+
+- One guess for machine zero (the high end of each axis, as on many mills): it is not true for every machine.
+- `--work-offset` with one Z for all tools: the result would be wrong for every tool but one.
+- The travel as an option of the web page: the page has no place for work offsets yet. It says in `limits` that the travel is not checked.
+- The extent of all work offsets together: the distance between two fixtures is not in the program.
+
+**Limits.** An arc is checked at the points of its chords, so it can go past a limit by at most `--chord` (0.002 mm) without an error. The tool length is taken as in force in the whole program.
+
+**Cost to change.** `src/travel.rs` reads the options and `src/reach.rs` has the check. The report field `travel` is a format that others can depend on.
