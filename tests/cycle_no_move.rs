@@ -98,6 +98,45 @@ fn a_tool_with_a_shape_in_a_cycle_that_moves_nothing_still_passes() {
 }
 
 #[test]
+fn a_block_with_only_r_in_a_cycle_reports_a_shapeless_tool() {
+    // FANUC drills on a block with R and no other axis word (B-64694EN-2/01 p.48), so T8 drills
+    // at X0 Y0 under the G81 kept from T9: the verifier of 3e4ebe7 found it passed.
+    let program = "G21 G90 G17\nT9 M6\nM3 S1000\nG0 X0. Y0. Z5.\nG81 X0. Y0. Z-5. R1. F100.\nT8 M6\nR2.\nG80\nM30\n";
+    for control in CONTROLS {
+        let cfg = Config {
+            stock: StockSpec::Size([20.0, 20.0, 15.0]),
+            tools: gcode_sim::tools::parse_table("units mm\n9 drill 6 angle=118\n").unwrap(),
+            ..config(control)
+        };
+        let o = gcode_sim::run(program, "cycle_no_move.nc", None, &cfg).unwrap();
+        assert_eq!(
+            unknown(&o),
+            [
+                "T8 has no shape (no tool table entry and no usable tool comment): its 0 moves are not simulated"
+            ],
+            "{control}"
+        );
+    }
+}
+
+#[test]
+fn a_cycle_with_no_tool_loaded_is_an_error() {
+    // T8 is selected, never changed in: as the moves before the first tool change (#63).
+    for cycle in ["G84", "G81 R1 F100"] {
+        let program = format!("G21 G90 G17\nT8\n{cycle}\nG80\nM30\n");
+        for control in CONTROLS {
+            let o = run(&program, control);
+            assert!(o.report.errors > 0, "{cycle} {control}");
+            assert_eq!(
+                unknown(&o),
+                ["0 moves before the first tool change are not simulated"],
+                "{cycle} {control}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_shapeless_tool_that_never_enters_a_cycle_is_not_reported() {
     // Selected and changed, but no move and no cycle: nothing of it is run.
     let o = run("G21 G90 G17\nT8 M6\nM30\n", "linuxcnc");

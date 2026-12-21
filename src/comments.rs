@@ -167,18 +167,20 @@ impl Interp<'_> {
     /// and the interpreter's own motion in force when the block moves, after this block's codes
     /// have set it (a cycle kept from an earlier block, through a tool change too). A canned cycle
     /// or a code of [`dialect::tapping_codes`] puts the tool in `cycled_tools`, also when the block
-    /// moves nothing (`G84` alone: [`crate::sim::run`] reports it, #63); a tapping code also in
-    /// `tapping`, with its first line and code.
+    /// moves nothing (`G84` alone: [`crate::sim::run`] reports it, #63), and `None` when no tool
+    /// is loaded; a tapping code also in `tapping`, with its first line and code. A block with
+    /// only R counts: FANUC drills on it (B-64694EN-2/01 p.48), and on any control counting it can
+    /// only report more.
     pub(crate) fn note_cycle(&mut self, b: &Block, gs: &[i64]) {
-        let Some(t) = self.st.tool else {
-            return;
-        };
+        let t = self.st.tool;
         let taps = dialect::tapping_codes(self.d.control);
-        let modal = self.st.motion.filter(|_| has_axis(b));
+        let modal = self.st.motion.filter(|_| has_axis(b) || b.has('R'));
         for g in gs.iter().copied().chain(modal) {
             if taps.contains(&g) {
-                let first = (b.line, format!("G{}", fmt_code(g)));
-                self.tapping.entry(t).or_insert(first);
+                if let Some(t) = t {
+                    let first = (b.line, format!("G{}", fmt_code(g)));
+                    self.tapping.entry(t).or_insert(first);
+                }
                 self.out.cycled_tools.insert(t);
             } else if matches!(g, 730 | 740 | 760 | 810..=890) {
                 self.out.cycled_tools.insert(t);
@@ -249,7 +251,7 @@ impl Interp<'_> {
                 ));
             }
             if !findings.is_empty() {
-                let in_cycle = self.out.cycled_tools.contains(&n);
+                let in_cycle = self.out.cycled_tools.contains(&Some(n));
                 let refused = Refused { findings, in_cycle };
                 self.out.refused_tools.insert(n, refused);
             } else if let Some((line, first)) = first

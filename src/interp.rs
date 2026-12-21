@@ -56,8 +56,8 @@ pub struct Program {
     pub comment_tools: BTreeMap<u32, Tool>,
     /// Tools that get no shape from their comments, with each rule and reason ([`Refused`], #54).
     pub refused_tools: BTreeMap<u32, Refused>,
-    /// Tools in a canned cycle or a tapping code, also one that moved nothing (`G84` alone, #63).
-    pub cycled_tools: BTreeSet<u32>,
+    /// Tools in a canned cycle or a tapping code, also with no move (`G84` alone); `None`: no tool.
+    pub cycled_tools: BTreeSet<Option<u32>>,
     pub units: Option<Units>,
     pub work_offsets: BTreeSet<String>,
     /// Z moves at an XY that is not known (after G28, G30 or G53): line and Z (mm).
