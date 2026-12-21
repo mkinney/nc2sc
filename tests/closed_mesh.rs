@@ -156,6 +156,77 @@ fn a_film_thinner_than_half_a_rounding_step_is_cut_through() {
 }
 
 #[test]
+fn the_material_decides_what_is_cut_through_not_its_rounded_top() {
+    // The bottom is no whole number of rounding steps, so the rounded top is nearer or farther.
+    for (bottom, top, stays) in [
+        (-19.0504, -19.0496, true),
+        (-19.0506, -19.0503, false),
+        (-19.0504, -19.0500, false),
+        (-19.0496, -19.0490, true),
+        (-0.0010, -0.00049, true),
+        (0.0, 0.0006, true),
+    ] {
+        let d = grid(1, 1, bottom, 1.0, vec![top]);
+        check(&d);
+        let m = mesh::part(&d, QUANT);
+        assert_eq!(!m.t.is_empty(), stays, "{bottom} to {top}");
+        let high = m.v.iter().map(|p| p[2]).fold(bottom, f64::max);
+        assert!((high - top).abs() <= QUANT, "{bottom} to {top}: {high}");
+    }
+}
+
+#[test]
+fn the_stl_is_closed_far_from_zero() {
+    let stl_open = |d: &Dexel| {
+        let m = mesh::part(d, QUANT);
+        // Far from zero in Z too, a film of 0.0006 mm is less than half a step: no part is left.
+        if m.t.is_empty() {
+            assert!(d.h.iter().all(|z| z - d.bottom < 0.001), "{:?}", d.h);
+            return 0;
+        }
+        let tris = model::read_stl(&write::stl(&m)).unwrap().tris;
+        open_edges(&tris, |p| p.map(f64::to_bits))
+    };
+    for far in [40_000.0, -40_000.0, 65_535.0, 262_143.0, 1e6 - 4.0] {
+        for bottom in [0.0, far] {
+            // The finest cell that is taken there, and a usual one.
+            let size = f64::abs(far) as f32 + 4.0;
+            let finest = 8.0 * f64::from(size.next_up() - size);
+            for cell in [finest, 1.0] {
+                for n in 1..5usize.pow(4) {
+                    let h = [n % 5, n / 5 % 5, n / 25 % 5, n / 125]
+                        .map(|k| bottom + [0.0, 0.0006, 1.0, 1.0011, 3.0][k])
+                        .to_vec();
+                    let stock = Stock {
+                        min: [far, far, bottom],
+                        max: [far + 1.5 * cell, far + 1.5 * cell, bottom + 3.0],
+                    };
+                    let mut d = Dexel::new(&stock, cell).unwrap();
+                    d.h = h;
+                    assert_eq!(stl_open(&d), 0, "{far} {bottom} {cell} {:?}", d.h);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn cells_too_fine_for_the_stl_are_refused() {
+    let at = |x: f64, cell: f64| {
+        let stock = Stock {
+            min: [x, 0.0, 0.0],
+            max: [x + 2.0, 2.0, 1.0],
+        };
+        Dexel::new(&stock, cell)
+    };
+    assert!(at(0.0, 0.01).is_ok());
+    assert!(at(39_300.0, 0.05).is_ok());
+    let e = at(40_000.0, 0.02).unwrap_err();
+    assert!(e.contains("--res of 0.03125 or more"), "{e}");
+    assert!(at(40_000.0, 0.03125).is_ok());
+}
+
+#[test]
 fn the_stl_of_a_program_is_closed() {
     // A round pocket through the stock and one that is not, so round walls at two depths.
     let p = "G21 G90 G17\nT5 M6\nM3\nG0 X-8 Y0 Z5\nG1 Z-10 F300\nG1 X-6\nG0 Z5\nG0 X9 Y3\nG1 Z-4\nG1 X11 Y5\nG0 Z5\nM30\n";

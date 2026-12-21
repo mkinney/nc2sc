@@ -4,10 +4,11 @@
 //! in opposite directions: that is what a slicer or a CAD program takes as a solid (#50).
 //! Provenance: our own code.
 
-use crate::dexel::Dexel;
+use crate::dexel::{Dexel, stl_step};
 
 /// How far a corner moves into its column (mm), where two columns touch along one upright edge
-/// only. That edge would have four walls; with one end moved it is two edges of two walls.
+/// only. That edge would have four walls; with one end moved it is two edges of two walls. It is
+/// more where an STL number is too coarse for this.
 const APART_MM: f64 = 0.001;
 /// The bit of a node for a corner at the stock's bottom; bits 0 to 3 are for the heights of the
 /// four columns around the node.
@@ -37,19 +38,18 @@ pub struct Surface<'a> {
 }
 
 impl<'a> Surface<'a> {
-    /// Heights are rounded to `quant` mm so that near-equal tops merge; a column of less than half
-    /// of that is taken as cut through.
+    /// Heights are rounded to `quant` mm so that near-equal tops merge (to a wider step where an
+    /// STL number is coarser than that). A column with less than half a step of material is taken
+    /// as cut through; any other keeps a top at least half a step above the bottom.
     pub fn new(d: &'a Dexel, quant: f64) -> Surface<'a> {
+        let quant = quant.max(4.0 * stl_step(d.bottom.abs().max(d.top.abs())));
+        let lowest = (d.bottom / quant + 0.5).ceil();
         let level = |&z: &f64| {
-            let q = if quant > 0.0 {
-                (z / quant).round() * quant
-            } else {
-                z
-            };
-            if z <= d.bottom + 1e-9 || q - d.bottom < (quant / 2.0).max(1e-9) {
+            // The material itself decides, not its rounded top: the bottom is not rounded.
+            if z - d.bottom < quant / 2.0 {
                 d.bottom
             } else {
-                q
+                (z / quant).round().max(lowest) * quant
             }
         };
         let nodes = (d.nx + 1) * (d.ny + 1);
@@ -135,7 +135,9 @@ impl<'a> Surface<'a> {
     /// Hands over the points, in the order of their numbers from 0.
     pub fn each_point(&self, mut out: impl FnMut([f64; 3])) {
         let d = self.d;
-        let apart = APART_MM.min(d.cell / 4.0);
+        // Two STL steps at least, so that the STL has the moved corner apart too. The grid's cells
+        // are eight steps or more (see [`Dexel::new`]), so it stays in its column.
+        let apart = APART_MM.max(2.0 * d.stl_step()).min(d.cell / 4.0);
         for j in 0..=d.ny {
             for i in 0..=d.nx {
                 let bits = self.bits[self.node(i, j)];
