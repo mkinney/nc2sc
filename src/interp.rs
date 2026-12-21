@@ -9,9 +9,10 @@ use nc_lint::token::{Block, Code};
 
 use crate::comments::{Reading, Refused, quote};
 use crate::dialect::{self, Control, Dialect};
+use crate::grbl_block::Feed;
 use crate::issue::{Issue, Severity, Units};
 use crate::tools::{AssumedAngles, Tool};
-use crate::words::{blocks, has_axis, has_centre};
+use crate::words::{blocks, has_axis, has_centre, is_other_axis};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MoveKind {
@@ -86,6 +87,8 @@ pub(crate) struct State {
     pub tool: Option<u32>,
     pub retract_r: bool,
     pub cycle: CycleState,
+    /// Kept for Grbl only.
+    pub feed: Feed,
 }
 
 pub(crate) struct Interp<'a> {
@@ -143,6 +146,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
             tool: None,
             retract_r: false,
             cycle: CycleState::default(),
+            feed: Feed::default(),
         },
         out: Program::default(),
         said: BTreeSet::new(),
@@ -221,8 +225,12 @@ impl Interp<'_> {
 
     /// One block; false ends the run (M2, M30).
     fn block(&mut self, b: &Block) -> bool {
+        // Grbl runs all of a block or nothing of it, so its check comes before the unit.
+        let before = self.st.clone();
+        let refused = self.grbl_refuses(b);
         // The unit of a block holds for the whole block, its comments included.
         match b.codes('G').filter(|c| matches!(c.1, 200 | 210)).last() {
+            _ if refused => {}
             Some((_, 200)) => self.set_units(Units::Inch),
             Some(_) => self.set_units(Units::Mm),
             None => {}
@@ -252,7 +260,7 @@ impl Interp<'_> {
             );
         }
         for w in &b.words {
-            if matches!(w.letter, 'A' | 'B' | 'C' | 'U' | 'V' | 'W') {
+            if is_other_axis(w.letter) {
                 self.issue(
                     b.line,
                     Severity::Error,
@@ -266,7 +274,7 @@ impl Interp<'_> {
             }
         }
         self.check_known(b);
-        if self.grbl_refuses(b) {
+        if refused {
             return true;
         }
         let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
@@ -347,14 +355,19 @@ impl Interp<'_> {
         if !dwell {
             self.check_whole_numbers(b);
         }
-        if dwell {
-            // Its X is a time, not a move.
+        if dwell || self.only_sets_offset(b, &gs) {
+            // The X of a dwell is a time, and the axis words of an offset are no move.
         } else if let Some(g) = non_modal {
             self.home_or_machine(b, g);
         } else if has_axis(b) || (matches!(self.st.motion, Some(20 | 30)) && has_centre(b)) {
             match self.st.motion {
                 Some(m @ (0 | 10)) => self.linear(b, m),
-                Some(m @ (20 | 30)) => self.arc(b, m == 30),
+                Some(m @ (20 | 30)) => {
+                    if !self.arc(b, m == 30) {
+                        self.st = before;
+                        return true;
+                    }
+                }
                 Some(m @ (730 | 740 | 760 | 810..=890)) if self.d.runs_cycle(m) => self.cycle(b, m),
                 // A tapping code or cycle that is not run (`tapping_not_run`): its axes are not known after.
                 Some(_) => self.unknown_axes(b),
@@ -367,25 +380,6 @@ impl Interp<'_> {
             }
         }
         !ms.iter().any(|m| matches!(m, 20 | 300))
-    }
-
-    fn check_known(&mut self, b: &Block) {
-        let Some(known) = &self.o.known_codes else {
-            return;
-        };
-        let missing: Vec<Code> = b
-            .codes('G')
-            .chain(b.codes('M'))
-            .filter(|c| !known.contains(c))
-            .collect();
-        for (l, n) in missing {
-            let text = format!(
-                "{l}{} is not in the ncfacts of {}",
-                fmt_code(n),
-                self.d.facts_id
-            );
-            self.once(b.line, Severity::Warning, "code-not-in-facts", text);
-        }
     }
 }
 

@@ -144,15 +144,24 @@ impl Interp<'_> {
         }
     }
 
-    pub(crate) fn arc(&mut self, b: &Block, ccw: bool) {
+    /// False: Grbl refuses the arc, and with it the whole block (wiki p.25 and p.27).
+    pub(crate) fn arc(&mut self, b: &Block, ccw: bool) -> bool {
         self.st.cycle = CycleState::default();
-        if let Err(e) = self.arc_inner(b, ccw) {
-            self.issue(b.line, Severity::Error, "arc", e);
-            self.unknown_axes(b);
+        // From a known position, an arc that fails before its first chord is one that cannot be made.
+        let known = self.st.pos.iter().all(Option::is_some);
+        let moves = self.out.moves.len();
+        match self.arc_inner(b, ccw) {
+            Ok(cut) => cut,
+            Err(e) => {
+                self.issue(b.line, Severity::Error, "arc", e);
+                self.unknown_axes(b);
+                self.d.control != Control::Grbl || !known || self.out.moves.len() > moves
+            }
         }
     }
 
-    fn arc_inner(&mut self, b: &Block, ccw: bool) -> Result<(), String> {
+    /// False: the radius check refuses the arc on Grbl, and nothing is cut.
+    fn arc_inner(&mut self, b: &Block, ccw: bool) -> Result<bool, String> {
         let scale = self.scale(b.line);
         let end = self.target(b)?;
         let (Some(sx), Some(sy), Some(sz)) = (self.st.pos[0], self.st.pos[1], self.st.pos[2])
@@ -230,6 +239,9 @@ impl Interp<'_> {
                 self.d.name
             );
             self.issue(b.line, Severity::Error, "arc-radius", text);
+            if self.d.control == Control::Grbl {
+                return Ok(false);
+            }
         }
         let a0 = (start[bb] - c[bb]).atan2(start[a] - c[a]);
         let a1 = (e[bb] - c[bb]).atan2(e[a] - c[a]);
@@ -286,7 +298,7 @@ impl Interp<'_> {
             }
             self.emit(b.line, MoveKind::Feed, p.map(Some), false);
         }
-        Ok(())
+        Ok(true)
     }
 }
 

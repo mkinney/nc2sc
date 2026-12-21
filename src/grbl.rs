@@ -8,6 +8,7 @@ use nc_lint::token::{Block, Code};
 use crate::dialect::{Control, Dialect, LCNC_RADIUS};
 use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
+use crate::words::{has_axis, is_other_axis};
 
 const GRBL_WIKI: &str = "Grbl v1.1 wiki (github.com/gnea/grbl)";
 const GRBLHAL_DOC: &str = "grblHAL documentation";
@@ -71,12 +72,22 @@ pub(crate) fn grblhal() -> Dialect {
 }
 
 impl Interp<'_> {
-    /// On Grbl, reports the codes and words that it does not have. True: Grbl refuses the block and
-    /// runs nothing of it (wiki p.25 and p.27), so gcode-sim does not either. M6 is an error too,
-    /// but the rest of its block is read, so that the report still shows what its tool cuts.
+    /// On Grbl, reports what is wrong in the block. True: Grbl refuses the block and runs nothing
+    /// of it (wiki p.25 and p.27), so gcode-sim does not either, not even its unit. M6 is an error
+    /// too, but its tool is taken as changed, so that the report still shows what the tool cuts.
+    /// The caller reports a macro, a malformed word and an axis past Z.
     pub(crate) fn grbl_refuses(&mut self, b: &Block) -> bool {
-        if self.d.control != Control::Grbl {
+        if self.d.control != Control::Grbl || b.is_percent {
             return false;
+        }
+        if b.is_macro || !b.format_issues.is_empty() {
+            return true;
+        }
+        let change = b.has_code(('M', 60));
+        if change {
+            let text = "Grbl has no tool change (M6): it refuses the block; gcode-sim shows the program as if the tool was changed".into();
+            self.issue(b.line, Severity::Error, "not-on-control", text);
+            self.select_tool(b, true);
         }
         let known = |c: &Code| match c.0 {
             'G' => GRBL_G.contains(&c.1),
@@ -94,11 +105,35 @@ impl Interp<'_> {
             self.issue(b.line, Severity::Error, "not-on-control", text);
             return true;
         }
-        if b.has_code(('M', 60)) {
-            let text = "Grbl has no tool change (M6): it refuses the block; gcode-sim shows the program as if the tool was changed".into();
-            self.issue(b.line, Severity::Error, "not-on-control", text);
+        if change || b.words.iter().any(|w| is_other_axis(w.letter)) {
+            return true;
         }
+        if let Some(fault) = self.grbl_fault(b) {
+            let text =
+                format!("{fault}: Grbl refuses the whole block, and gcode-sim does not run it");
+            self.issue(b.line, Severity::Error, "block-refused", text);
+            return true;
+        }
+        self.note_grbl_feed(b);
         false
+    }
+
+    /// On Grbl and grblHAL, the axis words of G10, G43.1, G43.2, G51 and G92 are offsets or scales:
+    /// true, the block moves nothing. The interpreter reports each of these codes but G43.1, whose
+    /// offset is an error here unless it is zero: the later moves may be shifted by it.
+    pub(crate) fn only_sets_offset(&mut self, b: &Block, gs: &[i64]) -> bool {
+        if !matches!(self.d.control, Control::Grbl | Control::GrblHal)
+            || !gs.iter().any(|g| matches!(g, 100 | 431 | 432 | 510 | 920))
+        {
+            return false;
+        }
+        let axes = b.words.iter().filter(|w| matches!(w.letter, 'X'..='Z'));
+        let zero = has_axis(b) && axes.into_iter().all(|w| w.value == Some(0.0));
+        if gs.contains(&431) && (!zero || gs.iter().any(|g| matches!(g, 0 | 10 | 20 | 30))) {
+            let text = "G43.1 sets the tool length offset and moves nothing; gcode-sim takes only an offset of zero, with no motion code in the block: later moves may be shifted".into();
+            self.issue(b.line, Severity::Error, "not-simulated", text);
+        }
+        true
     }
 
     /// The tool of the block: T selects and M6 (`change`) changes. Grbl changes no tool: the first T
