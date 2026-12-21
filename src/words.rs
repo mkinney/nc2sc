@@ -7,7 +7,7 @@ use nc_lint::token::{Block, tokenize};
 use crate::comments::quote;
 use crate::dialect::Control;
 use crate::interp::Interp;
-use crate::issue::Severity;
+use crate::issue::{Severity, Units};
 
 /// The blocks of a program, one line at a time: the words of a whole program take many times the
 /// memory of its text (#39).
@@ -19,6 +19,28 @@ pub(crate) fn blocks(text: &str) -> impl Iterator<Item = Block> {
 }
 
 impl Interp<'_> {
+    /// Millimetres per program unit; a program that moves before G20/G21 takes the default.
+    pub(crate) fn scale(&mut self, line: usize) -> f64 {
+        if let Some(u) = self.st.units {
+            return u.scale();
+        }
+        let (u, sev, text) = match self.o.default_units {
+            Some(u) => (
+                u,
+                Severity::Note,
+                format!("no G20/G21 before the first move: {u:?} assumed (--units)"),
+            ),
+            None => (
+                Units::Mm,
+                Severity::Error,
+                "no G20/G21 before the first move and no --units: mm assumed".to_string(),
+            ),
+        };
+        self.set_units(u);
+        self.once(line, sev, "units-unset", text);
+        u.scale()
+    }
+
     /// The end point of a move: the given words in the distance mode, the others unchanged.
     pub(crate) fn target(&mut self, b: &Block) -> Result<[Option<f64>; 3], String> {
         self.end_point(b, false)
@@ -58,7 +80,7 @@ impl Interp<'_> {
         }
     }
 
-    /// FANUC and Haas may read `Z-5` as 5 of the smallest unit (0.005 mm), not as 5 mm. The
+    /// FANUC, Haas and Mazak may read `Z-5` as 5 of the smallest unit (0.005 mm), not as 5 mm. The
     /// simulation takes whole units, so its path may not be the path of the machine: an error.
     pub(crate) fn check_whole_numbers(&mut self, b: &Block) {
         if !self.d.whole_number_is_smallest_unit {
@@ -87,10 +109,14 @@ impl Interp<'_> {
     }
 
     /// G4 on a control where its X is the dwell time, not a move: FANUC (ncfacts `fanuc-0id` and
-    /// `fanuc-0if-mc`, G04) and Centroid (ncfacts `centroid-cnc12`, G04).
+    /// `fanuc-0if-mc`, G04), Centroid (ncfacts `centroid-cnc12`, G04) and Mazak (ncfacts
+    /// `mazak-eia-iso`, G04, p.113).
     pub(crate) fn dwell_with_x(&mut self, b: &Block) -> bool {
-        let dwell = b.codes('G').any(|c| c.1 == 40)
-            && matches!(self.d.control, Control::Fanuc | Control::Centroid);
+        let x_is_time = matches!(
+            self.d.control,
+            Control::Fanuc | Control::Centroid | Control::Mazak
+        );
+        let dwell = x_is_time && b.codes('G').any(|c| c.1 == 40);
         if dwell && (b.has('Y') || b.has('Z')) {
             let text = "Y or Z in a dwell block (G4): not simulated, it may move the tool".into();
             self.issue(b.line, Severity::Error, "not-simulated", text);
@@ -106,4 +132,34 @@ pub(crate) fn has_axis(b: &Block) -> bool {
 
 pub(crate) fn has_centre(b: &Block) -> bool {
     b.has('I') || b.has('J') || b.has('K')
+}
+
+/// The block has a comma outside a comment. The tokenizer skips it, so `,R5.` would read as a plain
+/// R word.
+pub(crate) fn has_comma(text: &str) -> bool {
+    let mut comment = false;
+    for c in text.chars() {
+        match c {
+            '(' => comment = true,
+            ')' => comment = false,
+            ';' if !comment => return false,
+            ',' if !comment => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::has_comma;
+
+    #[test]
+    fn a_comma_counts_only_outside_comments() {
+        assert!(has_comma("G1 X10.,R5."));
+        assert!(has_comma("(a) G1 X10. ,C2. (b)"));
+        for text in ["G1 X10. (a, b)", "G1 X10. ; a, b", "G1 X10. R5.", "(a, b"] {
+            assert!(!has_comma(text), "{text}");
+        }
+    }
 }

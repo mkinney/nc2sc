@@ -8,8 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use nc_lint::token::{Block, Code};
 
 use crate::comments::{Reading, Refused, quote};
-use crate::dialect::{self, Dialect};
+use crate::dialect::{self, Control, Dialect};
 use crate::issue::{Issue, Severity, Units};
+use crate::mazak::Seen;
 use crate::tools::{AssumedAngles, Tool};
 use crate::words::{blocks, has_axis, has_centre};
 
@@ -101,6 +102,8 @@ pub(crate) struct Interp<'a> {
     /// The tools used in a tapping cycle, with its first line and code; in any cycle (#54).
     pub tapping: BTreeMap<u32, (usize, String)>,
     pub cycled: BTreeSet<u32>,
+    /// The modes that a Mazak program has set (#7).
+    pub seen: Seen,
     /// Most moves to keep, and whether one more was asked for (which ends the run).
     pub max_moves: usize,
     pub full: bool,
@@ -150,6 +153,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         comments: Reading::default(),
         tapping: BTreeMap::new(),
         cycled: BTreeSet::new(),
+        seen: Seen::default(),
         max_moves,
         full: false,
     };
@@ -196,28 +200,6 @@ impl Interp<'_> {
         }
     }
 
-    /// Millimetres per program unit; a program that moves before G20/G21 takes the default.
-    pub(crate) fn scale(&mut self, line: usize) -> f64 {
-        if let Some(u) = self.st.units {
-            return u.scale();
-        }
-        let (u, sev, text) = match self.o.default_units {
-            Some(u) => (
-                u,
-                Severity::Note,
-                format!("no G20/G21 before the first move: {u:?} assumed (--units)"),
-            ),
-            None => (
-                Units::Mm,
-                Severity::Error,
-                "no G20/G21 before the first move and no --units: mm assumed".to_string(),
-            ),
-        };
-        self.set_units(u);
-        self.once(line, sev, "units-unset", text);
-        u.scale()
-    }
-
     /// One block; false ends the run (M2, M30).
     fn block(&mut self, b: &Block) -> bool {
         // The unit of a block holds for the whole block, its comments included.
@@ -239,6 +221,13 @@ impl Interp<'_> {
             );
             return true;
         }
+        let checked;
+        let b = if self.d.control == Control::Mazak {
+            checked = self.mazak_block(b);
+            &checked
+        } else {
+            b
+        };
         if b.is_percent || b.words.is_empty() {
             return true;
         }

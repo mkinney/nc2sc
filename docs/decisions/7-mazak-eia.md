@@ -1,0 +1,24 @@
+## #7 - The Mazak EIA/ISO dialect
+
+**Decided.**
+
+- `--control mazak` uses the shared reader, behind a check of each block (`src/mazak.rs`). The G and M codes are a closed list, in `docs/usage.md`; every other code is an error. The block of a refused G code is not run, and the axes that it names are not known after it. After a refused motion or cycle code, no block runs until the next motion code. A refused M code is an error, and the moves go on.
+- Only EIA/ISO is read. MAZATROL programs are refused: their lines are not blocks of words, and a line of bare numbers, which the shared reader skips, is an error here.
+- What a parameter sets is not guessed: a move before G90 or G91, an arc or a cycle before G17 to G19, and a length without a decimal point are errors.
+- What the facts leave open is an error: Z or R in a cycle with no X or Y (p.203 says that it drills, p.204 that it only stores the data), L0 with X or Y, a cycle that starts below R, G28 with no axis word, two motion codes in one block.
+- What the facts give but the reader cannot do is an error: `,R` and `,C`, G90 and G91 words mixed in one block, D and K in a cycle, M0 or M1 in a cycle block, G53 in G91, G87, a T word with more than 3 digits.
+- The arc radius check uses LinuxCNC's limits (0.5 mm, or 0.005 mm and 0.1 % of the radius). Parameter F19 sets the limit on this control, and no fact gives a number; the report's sources say so.
+- G49 is a warning: with MAZATROL tool data it moves Z down by the tool length (p.128).
+- `data/ncfacts/mazak-eia-iso.jsonl` and `mazak-eia-iso-640m.jsonl` are selections of unchanged lines from CamCraftLabs. The second one is there because the MATRIX facts do not name M3 to M9 and M19.
+
+**Why.** Most of the language is the shared one, so a second reader would repeat it. The differences are in what a block may hold, and that can be checked before the block runs. On the shared path, G5.1 passes with no message, the comma of `,R5.` is skipped and the corner stays sharp, and `G91 G53 Z0.` is taken as a safe retract although it moves nothing here. The pages are in the dialect's `sources`.
+
+**Dropped.**
+
+- The FANUC dialect under another name: it lets the three cases above pass.
+- No radius check (as for FANUC): an arc with a wrong centre would then pass with no message.
+- Reading T0101 as tool 1 with offset 1: the number of digits depends on the machine (p.121).
+- Taking G90 and G17 as the power-on state: a parameter decides.
+- The whole fact files (1.5 MB): only the lines of the codes and rules that are used are here.
+
+**Cost to change.** One more code is one number in `READ_G` or `READ_M`, its fact line and a test; a test compares the lists with the facts. The radius limit is one constant, to replace when a fact gives the control's own.
