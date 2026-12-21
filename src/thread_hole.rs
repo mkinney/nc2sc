@@ -8,7 +8,7 @@ use crate::threads::Tapped;
 use crate::tools::{Shape, Tool};
 
 /// How far the thread of a 60 degree profile reaches in from the major diameter, in pitches.
-const DEPTH_PER_PITCH: f64 = 0.541_266;
+pub(crate) const DEPTH_PER_PITCH: f64 = 0.541_266;
 
 impl Tool {
     /// The pitch (mm) of a tap or a thread mill.
@@ -58,7 +58,7 @@ pub(crate) fn coarse_text(tool: &Tool, dex: &Dexel) -> String {
 }
 
 /// Whether the hole under a tap takes its thread: cut at least as wide as the thread's minor
-/// diameter down to the tap's bottom, wholly in the stock, with metal left for the thread.
+/// diameter down to the tap's bottom, the whole thread in the stock, with metal left for the thread.
 pub(crate) fn hole_fits(
     t: &Tapped,
     tool: &Tool,
@@ -74,8 +74,8 @@ pub(crate) fn hole_fits(
     if too_coarse(core, dex) {
         return Err(("thread-hole", coarse_text(tool, dex)));
     }
-    if !dex.holds(t.at, core) {
-        let why = "the hole is not wholly inside the stock".to_string();
+    if !dex.holds(t.at, tool.radius()) {
+        let why = "the thread is not wholly inside the stock".to_string();
         return Err(("thread-hole", why));
     }
     let inner = meets(dex, tool, core, path);

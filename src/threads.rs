@@ -13,11 +13,11 @@ use crate::interp::{CycleState, Interp, MoveKind};
 use crate::issue::{Severity, Units};
 use crate::words::has_axis;
 
-/// Two pitches are the same when they differ by at most this part of the larger one: our own bound,
+/// A pitch is the tool's when it differs by at most this part of the tool's pitch: our own bound,
 /// wide enough for an F rounded to a whole number at usual speeds.
 pub const PITCH_TOL: f64 = 0.01;
 /// Arcs with centres and radii this near (mm) are one helix: posts round I and J.
-const SAME_AXIS_MM: f64 = 0.01;
+pub(crate) const SAME_AXIS_MM: f64 = 0.01;
 
 /// One hole that a tapping code threads. All lengths in mm.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,7 +35,18 @@ pub struct Tapped {
     pub moves: Range<usize>,
 }
 
-/// One helix in the XY plane, its arcs joined. All lengths in mm.
+/// One arc of a helix.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Arc {
+    pub line: usize,
+    /// Both without a sign.
+    pub turn: f64,
+    pub rise: f64,
+    /// The end of its moves, in `Program::moves`.
+    pub end: usize,
+}
+
+/// One helix in the XY plane, its arcs joined. They can differ in pitch, and can be flat. All lengths in mm.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Helix {
     pub line: usize,
@@ -47,14 +58,31 @@ pub struct Helix {
     /// The angle it turns through (radians), positive counter-clockwise.
     pub turn: f64,
     pub moves: Range<usize>,
+    pub arcs: Vec<Arc>,
+    /// How far a rise can be off because the program rounds Z: one unit of the third decimal in mm,
+    /// of the fourth in inch.
+    pub round: f64,
 }
 
 impl Helix {
+    /// The mean pitch of the arcs that are not flat (0 when all are).
     pub fn pitch(&self) -> f64 {
-        (self.z[1] - self.z[0]).abs() * TAU / self.turn.abs()
+        let turn = self.rising_turn();
+        if turn > 0.0 {
+            (self.z[1] - self.z[0]).abs() * TAU / turn
+        } else {
+            0.0
+        }
     }
 
-    /// `next` goes on where this helix ends, about the same axis at the same pitch.
+    /// The angle (radians) that the arcs turn through while they move in Z.
+    pub fn rising_turn(&self) -> f64 {
+        let rising = self.arcs.iter().filter(|a| a.rise > 0.0);
+        rising.map(|a| a.turn).sum()
+    }
+
+    /// `next` goes on where this helix ends, about the same axis and not back in Z. The pitch may
+    /// change: each arc is checked by itself.
     fn goes_on(&self, next: &Helix) -> bool {
         let near = |a: f64, b: f64| (a - b).abs() <= SAME_AXIS_MM;
         self.tool == next.tool
@@ -63,14 +91,22 @@ impl Helix {
             && near(self.centre[1], next.centre[1])
             && near(self.radius, next.radius)
             && self.turn.signum() == next.turn.signum()
-            && (self.z[1] - self.z[0]).signum() == (next.z[1] - next.z[0]).signum()
-            && same_pitch(self.pitch(), next.pitch())
+            && (self.z[1] - self.z[0]) * (next.z[1] - next.z[0]) >= 0.0
     }
 }
 
-/// The pitches differ by at most [`PITCH_TOL`].
-pub fn same_pitch(a: f64, b: f64) -> bool {
-    (a - b).abs() <= PITCH_TOL * a.max(b)
+/// The pitch `given` is the tool's pitch `want`, within [`PITCH_TOL`] of `want`.
+pub fn same_pitch(given: f64, want: f64) -> bool {
+    // The last term is for the rounding of F over S, far below any real difference.
+    (given - want).abs() <= PITCH_TOL * want + 1e-9
+}
+
+/// An arc through `turn` that goes `rise` in Z has the pitch `want`. Less than a full turn may also
+/// be off by `round`: its rise is so small that the last decimal of Z can be more than 1% of it.
+pub(crate) fn rises_at(want: f64, rise: f64, turn: f64, round: f64) -> bool {
+    let expected = want * turn / TAU;
+    let slack = if turn >= TAU - 1e-6 { 0.0 } else { round };
+    (rise - expected).abs() <= (PITCH_TOL * expected).max(slack) + 1e-9
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -245,16 +281,25 @@ impl Interp<'_> {
         Ok(())
     }
 
-    /// Notes an arc of the XY plane that also moves in Z, joined to the one before it.
-    pub(crate) fn note_helix(&mut self, h: Helix) {
-        if h.z[0] == h.z[1] || h.moves.is_empty() {
+    /// Notes an arc of the XY plane, joined to the one before it when it goes on from there.
+    pub(crate) fn note_helix(&mut self, mut h: Helix) {
+        if h.moves.is_empty() {
             return;
         }
+        let inch = self.st.units.is_some_and(|u| u.scale() > 1.0);
+        h.round = if inch { 0.000_1 * 25.4 } else { 0.001 };
+        h.arcs = vec![Arc {
+            line: h.line,
+            turn: h.turn.abs(),
+            rise: (h.z[1] - h.z[0]).abs(),
+            end: h.moves.end,
+        }];
         match self.out.helices.last_mut() {
             Some(last) if last.goes_on(&h) => {
                 last.z[1] = h.z[1];
                 last.turn += h.turn;
                 last.moves.end = h.moves.end;
+                last.arcs.append(&mut h.arcs);
             }
             _ => self.out.helices.push(h),
         }

@@ -21,6 +21,7 @@ pub mod plain_drill;
 pub mod sim;
 pub mod thread_check;
 pub mod thread_hole;
+pub mod thread_mill;
 pub mod threads;
 pub mod tool_names;
 pub mod tools;

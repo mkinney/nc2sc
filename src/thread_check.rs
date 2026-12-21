@@ -4,7 +4,6 @@
 //! Provenance: our own checks.
 
 use std::collections::BTreeMap;
-use std::f64::consts::TAU;
 
 use serde::Serialize;
 
@@ -12,8 +11,9 @@ use crate::dexel::{Cut, Dexel};
 use crate::interp::{Move, MoveKind, Program};
 use crate::issue::{Issue, Severity};
 use crate::sim::{RunSummary, TOUCH_MM};
-use crate::thread_hole::{coarse_text, hole_fits, meets, metal_text, too_coarse};
-use crate::threads::{Helix, Tapped, same_pitch};
+use crate::thread_hole::{hole_fits, meets, metal_text};
+use crate::thread_mill::Mill;
+use crate::threads::{Tapped, same_pitch};
 use crate::tools::{Shape, Tool};
 
 /// Most threads listed in the report; `threads_count` has them all.
@@ -40,26 +40,15 @@ pub struct Thread {
     pub diameter_mm: Option<f64>,
 }
 
-/// What one threading tool did.
-#[derive(Debug, Default)]
-struct Use {
-    threads: usize,
-    cut_line: Option<usize>,
-}
-
 /// The checks of one run, fed with the moves in order.
 pub(crate) struct Checks<'a> {
-    prog: &'a Program,
+    pub prog: &'a Program,
     next_tapped: usize,
-    next_helix: usize,
-    /// Of the helix in progress: the highest metal that its thread cuts.
-    helix_top: Option<f64>,
-    uses: BTreeMap<u32, Use>,
+    pub mill: Mill,
+    /// The threads of each threading tool.
+    pub uses: BTreeMap<u32, usize>,
     /// Tools of another kind in a tapping code, with the first line and code.
     not_taps: BTreeMap<u32, (usize, &'static str)>,
-    coarse: bool,
-    /// The last line with a `thread-hole` error of a thread mill: an arc is many moves.
-    hole_line: Option<usize>,
     pub issues: Vec<Issue>,
 }
 
@@ -68,17 +57,14 @@ impl<'a> Checks<'a> {
         Checks {
             prog,
             next_tapped: 0,
-            next_helix: 0,
-            helix_top: None,
+            mill: Mill::default(),
             uses: BTreeMap::new(),
             not_taps: BTreeMap::new(),
-            coarse: false,
-            hole_line: None,
             issues: Vec::new(),
         }
     }
 
-    fn error(&mut self, line: usize, rule: &'static str, text: String) {
+    pub fn error(&mut self, line: usize, rule: &'static str, text: String) {
         self.issues.push(Issue {
             line,
             severity: Severity::Error,
@@ -99,6 +85,7 @@ impl<'a> Checks<'a> {
     ) -> bool {
         let prog = self.prog;
         let m = &prog.moves[i];
+        self.leave_pass(m);
         while prog
             .tapped
             .get(self.next_tapped)
@@ -157,7 +144,7 @@ impl<'a> Checks<'a> {
             return;
         }
         let name = format!("T{} at X{:.3} Y{:.3}", tool.number, t.at[0], t.at[1]);
-        self.uses.entry(tool.number).or_default().threads += 1;
+        *self.uses.entry(tool.number).or_default() += 1;
         self.check_pitch(t.line, &name, tool, t.pitch);
         if cuts {
             sum.cutting_moves += 1;
@@ -170,19 +157,26 @@ impl<'a> Checks<'a> {
 
     fn check_pitch(&mut self, line: usize, name: &str, tool: &Tool, given: Option<f64>) {
         let want = tool.pitch().unwrap_or(0.0);
-        let why = match given {
-            Some(p) if same_pitch(p, want) => return,
-            Some(p) => format!(
-                "the program moves {p:.4} mm for each turn, and the tool's pitch is {want:.4} mm"
-            ),
-            None => format!(
-                "the program does not give the pitch (F and S must be in force), so it is not checked against the tool's {want:.4} mm"
-            ),
-        };
-        self.error(line, "thread-pitch", format!("{name}: {why}"));
+        match given {
+            Some(p) if same_pitch(p, want) => {}
+            Some(p) => self.wrong_pitch(line, name, p, want),
+            None => {
+                let text = format!(
+                    "{name}: the program does not give the pitch (F and S must be in force), so it is not checked against the tool's {want:.4} mm"
+                );
+                self.error(line, "thread-pitch", text);
+            }
+        }
     }
 
-    fn check_spindle(&mut self, m: &Move, tool: &Tool, metal: &Cut, sum: &mut RunSummary) {
+    pub fn wrong_pitch(&mut self, line: usize, name: &str, given: f64, want: f64) {
+        let text = format!(
+            "{name}: the program moves {given:.4} mm for each turn, and the tool's pitch is {want:.4} mm"
+        );
+        self.error(line, "thread-pitch", text);
+    }
+
+    pub fn check_spindle(&mut self, m: &Move, tool: &Tool, metal: &Cut, sum: &mut RunSummary) {
         if m.spindle_on {
             return;
         }
@@ -192,7 +186,7 @@ impl<'a> Checks<'a> {
     }
 
     /// Metal that a threading tool meets at rapid. True when it is one.
-    fn rapid(&mut self, m: &Move, tool: &Tool, metal: &Cut, sum: &mut RunSummary) -> bool {
+    pub fn rapid(&mut self, m: &Move, tool: &Tool, metal: &Cut, sum: &mut RunSummary) -> bool {
         if m.kind != MoveKind::Rapid {
             return false;
         }
@@ -228,109 +222,18 @@ impl<'a> Checks<'a> {
         self.error(m.line, "tap-no-cycle", text);
     }
 
-    fn mill_move(
-        &mut self,
-        i: usize,
-        path: [[f64; 3]; 2],
-        tool: &Tool,
-        dex: &mut Dexel,
-        sum: &mut RunSummary,
-    ) {
-        let m = &self.prog.moves[i];
-        let use_ = self.uses.entry(tool.number).or_default();
-        let metal = meets(dex, tool, tool.radius(), path);
-        if metal.depth > TOUCH_MM {
-            use_.cut_line.get_or_insert(m.line);
-            sum.cutting_moves += 1;
-            if !self.rapid(m, tool, &metal, sum) {
-                self.check_spindle(m, tool, &metal, sum);
-                let core = tool.core_radius();
-                let inner = meets(dex, tool, core, path);
-                if too_coarse(core, dex) {
-                    if !std::mem::replace(&mut self.coarse, true) {
-                        self.error(m.line, "thread-hole", coarse_text(tool, dex));
-                    }
-                } else if inner.depth > TOUCH_MM && self.hole_line.replace(m.line) != Some(m.line) {
-                    let text = format!(
-                        "a thread mill meets metal deeper than its thread: the hole is missing, too small or too shallow (or the boss too large): {}",
-                        metal_text(tool, &inner)
-                    );
-                    self.error(m.line, "thread-hole", text);
-                }
-            }
-        }
-        // The helices of every tool are in order; only those of thread mills are threads.
-        let helices = &self.prog.helices;
-        while helices
-            .get(self.next_helix)
-            .is_some_and(|h| h.moves.end <= i)
-        {
-            self.next_helix += 1;
-            self.helix_top = None;
-        }
-        let Some(h) = (helices.get(self.next_helix)).filter(|h| h.moves.contains(&i)) else {
-            return;
-        };
-        if metal.depth > TOUCH_MM {
-            let top = metal.at[2] + metal.depth;
-            self.helix_top = Some(self.helix_top.map_or(top, |t| t.max(top)));
-        }
-        if i + 1 == h.moves.end && h.turn.abs() >= TAU - 1e-6 {
-            self.milled(h, tool, dex, sum);
-        }
-    }
-
-    /// A helix of a full turn or more of a thread mill, at its end.
-    fn milled(&mut self, h: &Helix, tool: &Tool, dex: &Dexel, sum: &mut RunSummary) {
-        let bottom = h.z[0].min(h.z[1]);
-        let boss = dex
-            .column(h.centre[0], h.centre[1])
-            .is_some_and(|k| dex.h[k] > bottom.max(dex.bottom) + TOUCH_MM);
-        list(
-            sum,
-            Thread {
-                line: h.line,
-                tool: h.tool,
-                code: "helix",
-                x_mm: h.centre[0],
-                y_mm: h.centre[1],
-                bottom_z_mm: bottom,
-                depth_mm: self.helix_top.map(|t| t - bottom.max(dex.bottom)),
-                pitch_mm: Some(h.pitch()),
-                diameter_mm: (!boss).then_some(2.0 * h.radius + tool.diameter),
-            },
-        );
-        self.uses.entry(tool.number).or_default().threads += 1;
-        let name = format!(
-            "T{} around X{:.3} Y{:.3}",
-            tool.number, h.centre[0], h.centre[1]
-        );
-        self.check_pitch(h.line, &name, tool, Some(h.pitch()));
-        if self.helix_top.is_none() {
-            let text = format!("{name}: the thread mill meets no metal, so it cuts no thread");
-            self.error(h.line, "thread-no-metal", text);
-        }
-    }
-
     /// The findings that are one for each tool.
     pub fn finish(mut self) -> Vec<Issue> {
-        for (n, u) in std::mem::take(&mut self.uses) {
-            if u.threads > 0 {
-                self.issues.push(Issue {
-                    line: 0,
-                    severity: Severity::Warning,
-                    rule: "thread-not-shown",
-                    text: format!(
-                        "T{n}: {} threads are checked but not shown: the metal keeps the size it had before the thread.",
-                        u.threads
-                    ),
-                });
-            } else if let Some(line) = u.cut_line {
-                let text = format!(
-                    "thread mill T{n} cuts metal, but with no helix of a full turn in the XY plane: its thread is not checked"
-                );
-                self.error(line, "thread-pitch", text);
-            }
+        self.finish_mills();
+        for (n, threads) in std::mem::take(&mut self.uses) {
+            self.issues.push(Issue {
+                line: 0,
+                severity: Severity::Warning,
+                rule: "thread-not-shown",
+                text: format!(
+                    "T{n}: {threads} threads are checked but not shown: the metal keeps the size it had before the thread."
+                ),
+            });
         }
         for (n, (line, code)) in std::mem::take(&mut self.not_taps) {
             self.issues.push(Issue {
@@ -346,7 +249,7 @@ impl<'a> Checks<'a> {
     }
 }
 
-fn list(sum: &mut RunSummary, t: Thread) {
+pub(crate) fn list(sum: &mut RunSummary, t: Thread) {
     sum.threads_count += 1;
     if sum.threads.len() < MAX_THREADS {
         sum.threads.push(t);

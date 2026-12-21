@@ -295,6 +295,8 @@ impl Interp<'_> {
                 z: [start[2], e[2]],
                 turn: signed,
                 moves: first..self.out.moves.len(),
+                arcs: Vec::new(),
+                round: 0.0,
             });
         }
         Ok(())

@@ -4,7 +4,9 @@
 
 - Two tool kinds, `tap` and `threadmill`, each with a pitch, from the tools list only. A tool comment that names a tap still gives no shape (an error, as before): reading it is #59.
 - Both remove nothing. They are checked against the stock as cut so far: no metal inside the thread's minor diameter (D - 1.0825 P, the 60 degree basic profile of ISO 68-1 and ASME B1.1), some metal inside its major diameter.
-- These are errors, so the run cannot pass: no hole, a hole too shallow or too small, a hole not wholly inside the stock, no metal for the thread, a pitch that is not the tool's (more than 1% off) or that the program does not give, a tap that feeds into metal outside a tapping cycle, a grid too coarse to see the hole.
+- These are errors, so the run cannot pass: no hole, a hole too shallow or too small, a thread not wholly inside the stock out to its major diameter (for a boss, out to its crest), no metal for the thread, a pitch that is not the tool's (more than 1% off) or that the program does not give, a tap that feeds into metal outside a tapping cycle, a grid too coarse to see the hole.
+- A thread mill is checked arc by arc where it cuts metal: each arc about the axis of a thread must rise at the tool's pitch, a flat one included. Each entry into metal needs a full turn, and a move straight along Z in metal is an error. An arc about another axis is a lead-in or a lead-out, so its pitch is not checked.
+- An arc of less than a turn may be off by one unit of the last usual decimal of Z (0.001 mm, 0.0001 inch), because that can be more than 1% of a small rise. All the arcs of a helix together must still be within 1%.
 - A good thread gives one warning for its tool, because the shown part has no thread.
 - G33.1 (LinuxCNC p.947 and p.948, and PathPilot) runs as a feed down and back to the start, at the pitch K. Any form that is not straight down is an error. No fact says whether it stays in force, so a block with axis words and no motion code after it is an error too.
 - A tool of another shape in a tapping cycle is cut as that shape, as before, now with a warning.
@@ -21,4 +23,4 @@ The pitch rules, from `data/ncfacts`: F over S in feed per minute (LinuxCNC p.97
 - A tap at plain feed (G1) taken as a thread: nothing in the program says that it is in step with the spindle.
 - Checking the spindle's direction and the hand of the thread: no tool field gives the hand.
 
-**Cost to change.** The bounds are constants in `src/threads.rs` and `src/thread_check.rs`. The report fields are read by others once released.
+**Cost to change.** The bounds are constants in `src/threads.rs`, `src/thread_hole.rs` and `src/thread_check.rs`. The report fields are read by others once released.

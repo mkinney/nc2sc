@@ -29,6 +29,9 @@ fn bored(r: f64, z: f64, mill: &str) -> String {
 /// Three turns up from Z-6, in and out along X.
 const HELIX: &str = "G1 Z-6 F300\nG1 X2\nG3 X2 Y0 Z-4.5 I-2\nG3 X2 Y0 Z-3 I-2\nG3 X-2 Y0 Z-2.25 I-2\nG3 X2 Y0 Z-1.5 I2\nG1 X0";
 
+/// T5 leaves a boss of 10 mm; T6 goes round it at radius 7.25, two turns up.
+const BOSS: &str = "G21 G90 G17\nT5 M6\nS5000 M3\nG0 X26 Y0 Z5\nG1 Z-6 F200\nG1 X10\nG2 I-10\nG0 Z5\nT6 M6\nS3000 M3\nG0 X14 Y0 Z5\nG0 Z-5\nG1 X7.25 F300\nG2 Z-3.5 I-7.25\nG2 Z-2 I-7.25\nG1 X12\nG0 Z5\nM30\n";
+
 fn errors(o: &Outcome) -> Vec<&'static str> {
     (o.report.issues.iter())
         .filter(|i| i.severity == Severity::Error)
@@ -82,6 +85,89 @@ fn the_helix_must_have_the_pitch_of_the_mill() {
 }
 
 #[test]
+fn every_arc_that_cuts_the_thread_must_have_the_pitch() {
+    let wrong = |mill: &str| {
+        let o = run(&bored(1.25, -8.0, mill));
+        assert_eq!(errors(&o), ["thread-pitch"], "{mill}");
+        assert!(!o.report.pass);
+    };
+    // Two good turns, then half turns of pitch 1 and 2.
+    wrong(&HELIX.replace("Z-2.25", "Z-2.5"));
+    // The same half turn apart from the full ones, and a flat turn in the metal.
+    wrong(&HELIX.replace(
+        "G3 X-2 Y0 Z-2.25 I-2\nG3 X2 Y0 Z-1.5 I2",
+        "G1 X0\nG1 X2\nG3 X-2 Y0 Z-2.5 I-2",
+    ));
+    wrong(&HELIX.replace("\nG1 X0", "\nG3 X2 Y0 I-2\nG1 X0"));
+    // One turn 2% long among good ones: the mean pitch is still within 1%.
+    wrong("G1 Z-6 F300\nG1 X2\nG3 Z-4.5 I-2\nG3 Z-2.97 I-2\nG3 Z-1.47 I-2\nG1 X0");
+    // Straight up along the wall.
+    wrong(&HELIX.replace("G1 Z-6 F300\nG1 X2", "G1 Z-6.5 F300\nG1 X2\nG1 Z-6"));
+}
+
+#[test]
+fn each_hole_needs_a_full_turn() {
+    // A good thread at X0, then a half turn alone in a second hole at X-12.
+    let p = "G21 G90 G17\nT1 M6\nS5000 M3\nG0 X0 Y0 Z5\nG1 Z-8 F200\nG1 X1.25\nG3 I-1.25\nG0 Z5\nG0 X-12\nG1 Z-8\nG1 X-10.75\nG3 I-1.25\nG0 Z5\nT6 M6\nS3000 M3\nG0 X0 Y0 Z5\nMILL\nG0 Z5\nG0 X-12\nG1 Z-6\nG1 X-10\nG3 X-14 Z-5.25 I-2\nG1 X-12\nG0 Z5\nM30\n";
+    let o = run(&p.replace("MILL", HELIX));
+    assert_eq!(errors(&o), ["thread-pitch"], "{:?}", o.report.issues);
+    assert_eq!(o.report.run.threads_count, 1);
+}
+
+#[test]
+fn a_lead_arc_and_rounded_arcs_pass() {
+    // A half turn in from the axis, with a rise that is not the pitch, and one out.
+    let leads = HELIX
+        .replace("G1 X2\n", "G3 X2 Y0 Z-6 I1\n")
+        .replace("\nG1 X0", "\nG3 X0 Y0 Z-1.3 I-1");
+    // Eighths of a turn, whose rise of 0.1875 mm is written with three decimals.
+    let mut eighths = String::from("G1 Z-6 F300\nG1 X2");
+    for k in 1..=16 {
+        let a = std::f64::consts::FRAC_PI_4 * f64::from(k);
+        let b = a - std::f64::consts::FRAC_PI_4;
+        eighths += &format!(
+            "\nG3 X{:.4} Y{:.4} Z{:.3} I{:.4} J{:.4}",
+            2.0 * a.cos(),
+            2.0 * a.sin(),
+            -6.0 + 0.1875 * f64::from(k),
+            -2.0 * b.cos(),
+            -2.0 * b.sin()
+        );
+    }
+    eighths += "\nG1 X0 Y0";
+    for mill in [leads, eighths] {
+        let o = run(&bored(1.25, -8.0, &mill));
+        assert!(o.report.pass, "{mill}: {:?}", o.report.issues);
+        assert_eq!(o.report.run.threads_count, 1);
+    }
+}
+
+/// The program with every X moved by `dx`.
+fn moved(text: &str, dx: f64) -> String {
+    let word = |w: &str| match w.strip_prefix('X') {
+        Some(x) => format!("X{:.4}", x.parse::<f64>().unwrap() + dx),
+        None => w.to_string(),
+    };
+    let line = |l: &str| l.split(' ').map(word).collect::<Vec<_>>().join(" ");
+    text.lines().map(line).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn a_milled_thread_over_the_edge_of_the_stock_is_an_error() {
+    // The stock ends at X20. The hole's thread is 10 mm across, the crest of the boss 10.12 mm.
+    let hole = bored(1.25, -8.0, HELIX);
+    for (text, good, bad) in [(hole.as_str(), 15.0, 15.4), (BOSS, 14.9, 15.1)] {
+        let o = run(&moved(text, good));
+        assert!(o.report.pass, "{good}: {:?}", o.report.issues);
+        for dx in [bad, 19.0] {
+            let o = run(&moved(text, dx));
+            assert_eq!(errors(&o), ["thread-hole"], "{dx}");
+            assert!(!o.report.pass);
+        }
+    }
+}
+
+#[test]
 fn a_rapid_into_the_thread_is_an_error() {
     let rapid = HELIX.replace("G1 X2", "G0 X2");
     assert_eq!(
@@ -92,9 +178,7 @@ fn a_rapid_into_the_thread_is_an_error() {
 
 #[test]
 fn a_thread_around_a_boss_has_no_major_diameter() {
-    // T5 leaves a boss of 10 mm; T6 goes round it at radius 7.25, two turns up.
-    let p = "G21 G90 G17\nT5 M6\nS5000 M3\nG0 X26 Y0 Z5\nG1 Z-6 F200\nG1 X10\nG2 I-10\nG0 Z5\nT6 M6\nS3000 M3\nG0 X14 Y0 Z5\nG0 Z-5\nG1 X7.25 F300\nG2 Z-3.5 I-7.25\nG2 Z-2 I-7.25\nG1 X12\nG0 Z5\nM30\n";
-    let o = run(p);
+    let o = run(BOSS);
     assert!(o.report.pass, "{:?}", o.report.issues);
     let t = &o.report.run.threads[0];
     assert_eq!((o.report.run.threads_count, t.diameter_mm), (1, None));

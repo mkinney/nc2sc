@@ -103,12 +103,11 @@ fn a_through_hole_is_tapped_to_the_stock_bottom() {
 
 #[test]
 fn a_tap_over_the_edge_of_the_stock_is_an_error() {
-    // The stock ends at X20: the thread's core at X18 reaches X20.46, at X22 it is all outside.
-    for x in ["18.", "22."] {
-        let o = run(
-            "linuxcnc",
-            &drilled(4, "-9.", &format!("G84 X{x} Y0. Z-6. R1. F500.")),
-        );
+    // The stock ends at X20: the thread at X17.4 reaches X20.4 (its hole does not), at X22 it is
+    // all outside.
+    for x in ["17.4", "18.", "22."] {
+        let p = drilled(4, "-9.", G84).replace("X0.", &format!("X{x}"));
+        let o = run("linuxcnc", &p);
         assert_eq!(errors(&o), ["thread-hole"], "{x}");
         assert!(text(&o, "thread-hole").contains("inside the stock"));
     }
@@ -119,6 +118,16 @@ fn the_pitch_of_the_program_must_be_the_taps() {
     let wrong = run("haas", &drilled(4, "-9.", "G84 X0. Y0. Z-6. R1. F400."));
     assert_eq!(errors(&wrong), ["thread-pitch"]);
     assert!((wrong.report.run.threads[0].pitch_mm.unwrap() - 0.8).abs() < 1e-12);
+    // The bound is 1% of the tap's pitch, not of the larger one.
+    for (f, want) in [
+        ("504.95", vec![]),
+        ("505.04", vec!["thread-pitch"]),
+        ("495.05", vec![]),
+        ("494.95", vec!["thread-pitch"]),
+    ] {
+        let p = drilled(4, "-9.", G84).replace("F500.", &format!("F{f}"));
+        assert_eq!(errors(&run("haas", &p)), want, "{f}");
+    }
     // Feed per turn: F is the pitch; the old F is dropped with the mode, so it must come again.
     let turn = run(
         "haas",
