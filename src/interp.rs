@@ -13,11 +13,7 @@ use crate::issue::{Issue, Severity, Units};
 use crate::tools::{AssumedAngles, Tool};
 use crate::words::{blocks, has_axis, has_centre};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MoveKind {
-    Rapid,
-    Feed,
-}
+pub use crate::motion::{Arc, MoveKind};
 
 /// One straight tool move. Arcs arrive here as short chords.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,18 +28,6 @@ pub struct Move {
     /// The move is part of a canned drilling cycle.
     pub cycle: bool,
     pub spindle_on: bool,
-}
-
-/// An arc in the XY plane, kept whole beside its chords (a helix when its moves change Z).
-#[derive(Debug, Clone, PartialEq)]
-pub struct Arc {
-    /// Its chords in [`Program::moves`].
-    pub moves: std::ops::Range<usize>,
-    pub centre: [f64; 2],
-    pub radius: f64,
-    /// Start angle and signed sweep (radians, counter-clockwise positive).
-    pub start: f64,
-    pub sweep: f64,
 }
 
 /// What the caller decides about the run.

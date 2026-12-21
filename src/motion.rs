@@ -7,9 +7,27 @@ use std::f64::consts::TAU;
 use nc_lint::token::Block;
 
 use crate::dialect::Control;
-use crate::interp::{Arc, CycleState, Interp, Move, MoveKind};
+use crate::interp::{CycleState, Interp, Move};
 use crate::issue::Severity;
 use crate::words::has_axis;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveKind {
+    Rapid,
+    Feed,
+}
+
+/// An arc in the XY plane, kept whole beside its chords (a helix when its moves change Z).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Arc {
+    /// Its chords in [`crate::interp::Program::moves`].
+    pub moves: std::ops::Range<usize>,
+    pub centre: [f64; 2],
+    pub radius: f64,
+    /// Start angle and signed sweep (radians, counter-clockwise positive).
+    pub start: f64,
+    pub sweep: f64,
+}
 
 /// Farthest coordinate that gcode-sim follows (mm, 1 km): far past any machine, so a number beyond
 /// it is a mistake. A bound of the simulation, not a limit of a control (#35).
