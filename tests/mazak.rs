@@ -136,7 +136,7 @@ fn g54_1_offsets_are_named_in_the_report() {
         assert_eq!(o.report.work_offsets, ["G54", offset], "{block}");
         assert_eq!(h(&o.dexel, 0.05, 0.05), -1.0);
     }
-    for block in ["G54.1 P301", "G54.1 P-1", "G54.1 P1.5"] {
+    for block in ["G54.1 P301", "G54.1 P-1", "G54.1 P1.5", "G54.1 P7 P301"] {
         refused(block, "work-offset", NEXT);
     }
 }
@@ -200,6 +200,18 @@ fn a_code_outside_the_list_is_an_error_and_its_block_does_not_move() {
 }
 
 #[test]
+fn a_code_with_more_than_one_decimal_is_not_rounded_to_one_that_is_read() {
+    // G1.04 is not G1, and M30.01 does not end the program: the next block still runs.
+    let o = refused("G1.04 Z-2.\nX0.", "code-not-interpreted", NEXT);
+    assert_eq!(h(&o.dexel, 10.05, 0.05), 0.0);
+    assert_eq!(h(&o.dexel, 0.05, 0.05), 0.0);
+    let o = refused("M30.01\nG1 Z-1. F100.", "code-not-interpreted", NEXT);
+    assert_eq!(h(&o.dexel, 10.05, 0.05), -1.0);
+    refused("G54.12 P7", "code-not-interpreted", NEXT);
+    clean("G01 Z-1.0 F100.\nG00 Z5.\nM05");
+}
+
+#[test]
 fn a_refused_motion_code_is_not_run_as_the_motion_before_it() {
     // G87 and G2.1 stay in force: the X block after them is not a G1.
     for code in ["G87 X5. Z-3. R-5.", "G2.1 X5. Y5. I2. P1", "G120 X5."] {
@@ -222,6 +234,14 @@ fn what_the_facts_leave_open_is_an_error() {
         ("G1 G81 X0. Y0. Z-1. R1.", "motion-codes"),
         ("G0 G1 X0.", "motion-codes"),
         ("G50.1 G0 X0.", "motion-codes"),
+        // Two machine moves, or a dwell with a code that moves.
+        ("G28 G53 Z-2.", "motion-codes"),
+        ("G28 G30 Z6.", "motion-codes"),
+        ("G4 G0 G1 X2.", "motion-codes"),
+        ("G4 G1 X2.", "motion-codes"),
+        ("G4 G91 G53 X5.", "motion-codes"),
+        ("G4 G28 Z6.", "motion-codes"),
+        ("G4 G50.1 X0.", "motion-codes"),
         ("G91 G53 G0 Z0.", "machine-move"),
         ("G28", "machine-move"),
         ("G81 X0. Y0. Z-1. R1. K2.", "cycle"),

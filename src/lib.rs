@@ -15,6 +15,7 @@ pub mod issue;
 pub mod limits;
 mod main_tapping;
 mod mazak;
+mod mazak_words;
 pub mod mesh;
 pub mod model;
 pub mod motion;
