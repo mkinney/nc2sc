@@ -1,0 +1,329 @@
+//! The core for 2D cutting programs (plasma, laser, waterjet): reads where the head cuts, takes
+//! the kerf out of the sheet and gives the parts, the skeleton and what is wrong with the cuts
+//! (#24). One control is one table in `codes.rs`; the first is the Tormach plasma table.
+//! Provenance: our own code; control facts from ncfacts (manual and page in codes.rs).
+
+pub mod checks;
+pub mod codes;
+pub mod comp;
+pub mod cuts;
+pub mod field;
+pub mod geom;
+pub mod join;
+pub mod outline;
+pub mod pieces;
+pub mod read;
+pub mod script;
+pub mod svg;
+
+use std::collections::BTreeMap;
+
+use gcode_sim::issue::{Issue, Severity, Units};
+use serde::Serialize;
+
+use crate::codes::Table;
+use crate::cuts::Cut;
+use crate::field::{Field, Sheet};
+use crate::geom::P;
+use crate::join::Join;
+use crate::pieces::{Kind, Piece};
+
+/// What the run needs besides the program.
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub control: String,
+    /// The sheet (mm). Without it, a sheet round the cuts is taken.
+    pub sheet: Option<Sheet>,
+    /// The thickness of the sheet (mm).
+    pub thickness: f64,
+    /// The kerf width (mm); it wins over the program's tool comments.
+    pub kerf: Option<f64>,
+    /// The distance between the points of the grid (mm); without it, a tenth of the kerf, or more
+    /// when that is too fine.
+    pub resolution: Option<f64>,
+    /// The program's path is the middle of the kerf already.
+    pub offset_path: bool,
+}
+
+/// One cut, for the report.
+#[derive(Debug, Clone, Serialize)]
+pub struct CutReport {
+    pub number: usize,
+    /// The lines where the cutting goes on and off.
+    pub lines: [usize; 2],
+    pub pierce_mm: Option<P>,
+    pub length_mm: f64,
+    pub kerf_mm: f64,
+    /// G41 or G42 is on in it.
+    pub kerf_offset: bool,
+    /// It parts at least one piece from the rest.
+    pub parts_a_piece: bool,
+    /// The pierce and height values that the program sets.
+    pub values: BTreeMap<&'static str, f64>,
+    /// The control looks the other values up in its own table.
+    pub values_from_table: bool,
+}
+
+/// The JSON report.
+#[derive(Debug, Clone, Serialize)]
+pub struct Report {
+    pub tool: &'static str,
+    pub version: &'static str,
+    pub program: String,
+    pub control: String,
+    pub process: &'static str,
+    /// The manual pages behind the control's rules.
+    pub control_sources: Vec<String>,
+    pub units: Option<Units>,
+    pub sheet_mm: Sheet,
+    pub thickness_mm: f64,
+    pub resolution_mm: f64,
+    pub cuts: Vec<CutReport>,
+    pub cut_length_mm: f64,
+    /// The area that the kerf takes away (mm2).
+    pub kerf_area_mm2: f64,
+    pub pieces: Vec<Piece>,
+    pub errors: usize,
+    pub warnings: usize,
+    pub issues: Vec<Issue>,
+    /// No error.
+    pub pass: bool,
+    pub limits: Vec<&'static str>,
+}
+
+/// What the run gives back.
+#[derive(Debug)]
+pub struct Outcome {
+    pub report: Report,
+    pub cuts: Vec<Cut>,
+}
+
+/// What the run does not model (also in the decision file).
+pub const LIMITS: &[&str] = &[
+    "the kerf is a slot of one width with upright walls: no taper, no wider pierce hole, no rounding of the path by the control (G64)",
+    "straight edges and arcs are placed to within a twentieth of the resolution, sharp corners to within one step of it",
+    "which piece is a part and which is scrap comes from how the pieces lie in each other, not from the program",
+    "feeds, power, gas, heights and pierce values are listed, not checked",
+    "all work offsets are taken as one zero (the program's work coordinates)",
+];
+
+/// The report lists at most this many issues of one rule; the counts have them all.
+const LIST_MAX: usize = 50;
+/// Most cuts of a program.
+const MAX_CUTS: usize = 100_000;
+/// Most points of all the paths together.
+const MAX_POINTS: usize = 4_000_000;
+
+/// The box round the cuts with room for the kerf.
+fn sheet_round(cuts: &[Cut]) -> Option<Sheet> {
+    let mut s = Sheet {
+        min: [f64::MAX; 2],
+        max: [f64::MIN; 2],
+    };
+    let mut wide: f64 = 0.0;
+    for c in cuts {
+        wide = wide.max(c.kerf);
+        for p in &c.pts {
+            for k in 0..2 {
+                s.min[k] = s.min[k].min(p[k]);
+                s.max[k] = s.max[k].max(p[k]);
+            }
+        }
+    }
+    let m = 5.0 + 2.0 * wide;
+    (s.min[0] <= s.max[0]).then(|| Sheet {
+        min: s.min.map(|v| v - m),
+        max: s.max.map(|v| v + m),
+    })
+}
+
+/// The grid with the cuts in it: at the given resolution, else at the finest of three that fits.
+fn grid(sheet: Sheet, cuts: &[Cut], thin: f64, res: Option<f64>) -> Result<Field, String> {
+    let tries = res.map_or(vec![thin / 10.0, thin / 6.0, thin / 4.0], |r| vec![r]);
+    let mut why = String::new();
+    for cell in tries {
+        let made = Field::new(sheet, cell).and_then(|mut f| {
+            for (k, c) in cuts.iter().enumerate() {
+                f.cut(k as u32, c)?;
+            }
+            Ok(f)
+        });
+        match made {
+            Ok(f) => return Ok(f),
+            Err(e) => why = e,
+        }
+    }
+    Err(why)
+}
+
+fn above_zero(name: &str, v: f64) -> Result<(), String> {
+    if v.is_finite() && v > 0.0 {
+        return Ok(());
+    }
+    Err(format!("{name} must be above 0"))
+}
+
+fn cap(issues: Vec<Issue>) -> Vec<Issue> {
+    let mut seen: BTreeMap<&'static str, usize> = BTreeMap::new();
+    let mut out = Vec::new();
+    for i in issues {
+        let n = seen.entry(i.rule).or_default();
+        *n += 1;
+        if *n <= LIST_MAX {
+            out.push(i);
+        }
+    }
+    for (rule, n) in seen.into_iter().filter(|(_, n)| *n > LIST_MAX) {
+        out.push(Issue {
+            line: 0,
+            severity: Severity::Note,
+            rule,
+            text: format!("{n} issues of this rule; the first {LIST_MAX} are listed"),
+        });
+    }
+    out
+}
+
+/// Reads the program and cuts the sheet. An error here is one of the options or the size; what is
+/// wrong with the program is in the report.
+pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
+    gcode_sim::limits::check_program(program)?;
+    above_zero("the thickness", cfg.thickness)?;
+    if let Some(k) = cfg.kerf {
+        above_zero("the kerf", k)?;
+    }
+    if let Some(r) = cfg.resolution {
+        above_zero("the resolution", r)?;
+    }
+    let table = Table::by_name(&cfg.control)?;
+    let read = read::read(program, &table, cfg.kerf);
+    let mut issues = read.issues;
+    let (paths, bad) = comp::apply(&read.items);
+    issues.extend(bad.into_iter().map(|(line, text)| Issue {
+        line,
+        severity: Severity::Error,
+        rule: "kerf-offset",
+        text,
+    }));
+    let cuts = cuts::cuts(&read.items, &paths, &mut issues);
+    drop(paths);
+    if cuts.len() > MAX_CUTS || cuts.iter().map(|c| c.pts.len()).sum::<usize>() > MAX_POINTS {
+        return Err(format!(
+            "the program has more than {MAX_CUTS} cuts, or more than {MAX_POINTS} points in them"
+        ));
+    }
+    if cuts.iter().all(|c| c.pts.len() < 2) {
+        issues.push(Issue {
+            line: 0,
+            severity: Severity::Error,
+            rule: "no-cut",
+            text: "the program cuts nothing".into(),
+        });
+    }
+    let sheet = match cfg.sheet {
+        Some(s) => s,
+        None => {
+            let s = sheet_round(&cuts).unwrap_or(Sheet {
+                min: [0.0; 2],
+                max: [10.0; 2],
+            });
+            let text = format!(
+                "no --sheet given: taken as X{:.1} to {:.1}, Y{:.1} to {:.1} mm, a margin round the cuts",
+                s.min[0], s.max[0], s.min[1], s.max[1]
+            );
+            issues.push(Issue {
+                line: 0,
+                severity: Severity::Note,
+                rule: "sheet-assumed",
+                text,
+            });
+            s
+        }
+    };
+    let thin = cuts
+        .iter()
+        .map(|c| c.kerf)
+        .filter(|k| *k > 0.0)
+        .min_by(f64::total_cmp)
+        .unwrap_or(1.0);
+    if cfg.resolution.is_some_and(|r| r > thin / 3.0) {
+        return Err(format!(
+            "the resolution must be at most a third of the kerf ({:.3} mm)",
+            thin / 3.0
+        ));
+    }
+    let field = grid(sheet, &cuts, thin, cfg.resolution)?;
+    let mut join = Join::new(&field);
+    // Smaller than a square of one kerf: dust between cuts, not a piece.
+    let dust = thin * thin;
+    let (mut pieces, slivers) = pieces::pieces(&field, &mut join, dust);
+    if slivers > 0 {
+        issues.push(Issue {
+            line: 0,
+            severity: Severity::Note,
+            rule: "slivers",
+            text: format!("{slivers} pieces smaller than {dust:.2} mm2 are left out"),
+        });
+    }
+    let beside = checks::look(&field, &mut join, &pieces, &cuts);
+    let points = (dust / (field.step[0] * field.step[1])).max(1.0) as u32;
+    let roots: Vec<u32> = pieces.iter().map(|p| p.root).collect();
+    let effects = join.undo(&field, cuts.len(), &roots, points);
+    for (k, e) in effects.iter().enumerate() {
+        for p in pieces.iter_mut().filter(|p| p.kind != Kind::Sheet) {
+            if e.frees.contains(&p.root) {
+                p.freed_by_cut = Some(k + 1);
+            }
+        }
+    }
+    issues.extend(checks::check(
+        &cuts,
+        &beside,
+        &effects,
+        &sheet,
+        cfg.offset_path,
+    ));
+    issues.sort_by_key(|i| (i.severity, i.line));
+    let count = |s| issues.iter().filter(|i| i.severity == s).count();
+    let (errors, warnings) = (count(Severity::Error), count(Severity::Warning));
+    let whole = (sheet.max[0] - sheet.min[0]) * (sheet.max[1] - sheet.min[1]);
+    let left: f64 = pieces.iter().map(|p| p.area_mm2).sum();
+    let list = cuts
+        .iter()
+        .zip(&effects)
+        .enumerate()
+        .map(|(k, (c, e))| CutReport {
+            number: k + 1,
+            lines: c.lines,
+            pierce_mm: c.pts.first().copied(),
+            length_mm: c.length(),
+            kerf_mm: c.kerf,
+            kerf_offset: c.offset(),
+            parts_a_piece: e.parts,
+            values: c.values.set.clone(),
+            values_from_table: c.values.from_table,
+        })
+        .collect();
+    let report = Report {
+        tool: "sheet-sim",
+        version: env!("CARGO_PKG_VERSION"),
+        program: name.to_string(),
+        control: table.name.to_string(),
+        process: table.process.name(),
+        control_sources: table.sources,
+        units: read.units,
+        sheet_mm: sheet,
+        thickness_mm: cfg.thickness,
+        resolution_mm: field.cell(),
+        cuts: list,
+        cut_length_mm: cuts.iter().map(Cut::length).sum(),
+        kerf_area_mm2: whole - left,
+        pieces,
+        errors,
+        warnings,
+        issues: cap(issues),
+        pass: errors == 0,
+        limits: LIMITS.to_vec(),
+    };
+    Ok(Outcome { report, cuts })
+}

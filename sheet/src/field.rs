@@ -1,0 +1,179 @@
+//! The kerf on a grid of points over the sheet: for each point near a cut, the distance to the
+//! edge of the kerf (below zero in the kerf) and the first cut that takes it away. Points are kept
+//! in tiles of 64 by 64, only where a cut passes, so a large sheet with a thin kerf stays small.
+//! Provenance: distance to a line segment and union-find, both elementary; our own code.
+
+use std::collections::HashMap;
+
+use crate::cuts::Cut;
+use crate::geom::{P, seg_dist};
+
+/// The sheet (mm): its lower left and upper right corners.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct Sheet {
+    pub min: P,
+    pub max: P,
+}
+
+/// Points along one side of a tile.
+pub const T: usize = 64;
+const TT: usize = T * T;
+/// Most tiles with points, about 70 kB each with the region search.
+const MAX_TILES: usize = 8_000;
+/// Most tiles of the sheet, kept or not.
+const MAX_SHEET_TILES: usize = 16_000_000;
+/// No cut takes the point away.
+pub const NEVER: u32 = u32::MAX;
+
+/// A grid point; one step outside of the sheet is allowed, and is never material.
+pub type Node = (i64, i64);
+
+pub struct Field {
+    pub sheet: Sheet,
+    /// The last point in X and in Y.
+    pub last: [usize; 2],
+    /// The steps between points (mm), whole numbers of them on each side of the sheet.
+    pub step: P,
+    /// Tiles in X and in Y.
+    pub tiles: [usize; 2],
+    pub kept: HashMap<u32, usize>,
+    pub edge: Vec<f32>,
+    pub first: Vec<u32>,
+}
+
+impl Field {
+    pub fn new(sheet: Sheet, cell: f64) -> Result<Field, String> {
+        let size = [0, 1].map(|k| sheet.max[k] - sheet.min[k]);
+        if !size.iter().all(|s| s.is_finite() && *s > 0.0) {
+            return Err("the sheet has no size".into());
+        }
+        let last = size.map(|s| (s / cell).ceil().max(1.0));
+        let tiles = last.map(|n| ((n + 1.0) / T as f64).ceil());
+        if tiles[0] * tiles[1] > MAX_SHEET_TILES as f64 {
+            return Err(format!(
+                "a sheet of {:.0} by {:.0} mm at a resolution of {cell:.3} mm is too large: use a larger --res",
+                size[0], size[1]
+            ));
+        }
+        Ok(Field {
+            sheet,
+            last: last.map(|n| n as usize),
+            step: [size[0] / last[0], size[1] / last[1]],
+            tiles: tiles.map(|n| n as usize),
+            kept: HashMap::new(),
+            edge: Vec::new(),
+            first: Vec::new(),
+        })
+    }
+
+    pub fn cell(&self) -> f64 {
+        self.step[0].max(self.step[1])
+    }
+
+    pub fn point(&self, n: Node) -> P {
+        [
+            self.sheet.min[0] + n.0 as f64 * self.step[0],
+            self.sheet.min[1] + n.1 as f64 * self.step[1],
+        ]
+    }
+
+    /// The grid point nearest to `p`.
+    pub fn nearest(&self, p: P) -> Node {
+        let at = |k: usize| ((p[k] - self.sheet.min[k]) / self.step[k]).round() as i64;
+        (at(0), at(1))
+    }
+
+    pub fn on_sheet(&self, n: Node) -> bool {
+        n.0 >= 0 && n.1 >= 0 && n.0 as usize <= self.last[0] && n.1 as usize <= self.last[1]
+    }
+
+    /// The number of the tile of a point on the sheet, and the place of the point in it.
+    pub fn place(&self, n: Node) -> (u32, usize) {
+        let (i, j) = (n.0 as usize, n.1 as usize);
+        let t = (j / T) * self.tiles[0] + i / T;
+        (t as u32, (j % T) * T + i % T)
+    }
+
+    /// The index in [`Field::edge`] of a point on the sheet, when its tile is kept.
+    pub fn index(&self, n: Node) -> Option<usize> {
+        let (t, k) = self.place(n);
+        self.kept.get(&t).map(|s| s * TT + k)
+    }
+
+    /// The distance to the kerf's edge; far away when no cut passes near.
+    pub fn value(&self, n: Node) -> f64 {
+        self.index(n)
+            .map_or(f64::from(f32::MAX), |i| f64::from(self.edge[i]))
+    }
+
+    pub fn material(&self, n: Node) -> bool {
+        self.on_sheet(n) && self.value(n) > 0.0
+    }
+
+    /// Takes the kerf of cut number `k` away.
+    pub fn cut(&mut self, k: u32, cut: &Cut) -> Result<(), String> {
+        let half = cut.kerf / 2.0;
+        // The points beside the kerf need their distance too: the edge is found between points.
+        let reach = half + 2.5 * self.cell();
+        let longest = 32.0 * self.cell();
+        for w in cut.pts.windows(2) {
+            let n = (crate::geom::dist(w[0], w[1]) / longest).ceil().max(1.0) as usize;
+            let at = |i: usize| {
+                let f = i as f64 / n as f64;
+                [0, 1].map(|c| w[0][c] + (w[1][c] - w[0][c]) * f)
+            };
+            for i in 0..n {
+                self.piece(k, at(i), at(i + 1), half, reach)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn piece(&mut self, k: u32, a: P, b: P, half: f64, reach: f64) -> Result<(), String> {
+        let lim = |c: usize| {
+            let (lo, hi) = (a[c].min(b[c]) - reach, a[c].max(b[c]) + reach);
+            let at = |v: f64| (v - self.sheet.min[c]) / self.step[c];
+            (
+                at(lo).ceil().max(0.0) as i64,
+                at(hi).floor().min(self.last[c] as f64) as i64,
+            )
+        };
+        let ((i0, i1), (j0, j1)) = (lim(0), lim(1));
+        for j in j0..=j1 {
+            for i in i0..=i1 {
+                let d = seg_dist(self.point((i, j)), a, b);
+                if d > reach {
+                    continue;
+                }
+                let at = self.keep((i, j))?;
+                let e = (d - half) as f32;
+                self.edge[at] = self.edge[at].min(e);
+                if e <= 0.0 && self.first[at] == NEVER {
+                    self.first[at] = k;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn keep(&mut self, n: Node) -> Result<usize, String> {
+        let (t, k) = self.place(n);
+        let slots = self.kept.len();
+        let slot = match self.kept.get(&t) {
+            Some(s) => *s,
+            None if slots >= MAX_TILES => {
+                return Err(format!(
+                    "the cuts need more points than fit at a resolution of {:.3} mm: use a larger --res",
+                    self.cell()
+                ));
+            }
+            None => {
+                self.kept.insert(t, slots);
+                self.edge.resize((slots + 1) * TT, f32::MAX);
+                self.first.resize((slots + 1) * TT, NEVER);
+                slots
+            }
+        };
+        Ok(slot * TT + k)
+    }
+}

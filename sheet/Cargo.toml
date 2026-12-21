@@ -1,0 +1,23 @@
+[package]
+name = "nc2sc-sheet"
+description = "Reads a 2D cutting program (plasma first; laser and waterjet share the core): the parts, the skeleton and the kerf, with checks (nc2sc, #24)"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# No new dependency: the tokenizer and the JSON crates are the ones of gcode-sim.
+[dependencies]
+gcode-sim = { path = ".." }
+nc-lint = { git = "https://github.com/mkinney/CamCraftLabs", rev = "d026dabd6b08cdb663280bbdb535befd0ff83b30" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# The control facts behind the code tables are checked against data/ncfacts.
+[dev-dependencies]
+ncfacts = { git = "https://github.com/mkinney/CamCraftLabs", rev = "d026dabd6b08cdb663280bbdb535befd0ff83b30" }
+
+[[bin]]
+name = "sheet-sim"
+path = "src/main.rs"

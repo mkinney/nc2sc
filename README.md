@@ -60,6 +60,8 @@ cargo build --release --features step
 ./target/release/gcode-sim part.nc --control haas --stock model,2,0.5 --model part.step
 ```
 
+Plasma cutting programs: `sheet-sim` gives the cut parts and the skeleton as a SolidCraft design, and checks the cuts ([docs/sheet.md](docs/sheet.md)).
+
 All options, the exit status and how the deviation is measured: [docs/usage.md](docs/usage.md).
 
 `--facts data/ncfacts` points at the control facts copied from CamCraftLabs ([data/ncfacts/README.md](data/ncfacts/README.md)); with it, a G or M code that the control's facts do not name is reported.
@@ -70,7 +72,7 @@ The crates `nc-lint` (its G-code tokenizer), `ncfacts` (the facts loader) and, f
 
 These are known limits of this version (level 1).
 
-- **3-axis milling with a vertical tool only.** No lathe or turning, no 4th or 5th axis, no mill-turn, no wire EDM, laser or plasma. An A, B, C, U, V or W word is an error, and so is G43.4.
+- **3-axis milling with a vertical tool only.** No lathe or turning, no 4th or 5th axis, no mill-turn, no wire EDM. Plasma programs have their own tool, [`sheet-sim`](docs/sheet.md); laser and waterjet are not here yet. An A, B, C, U, V or W word is an error, and so is G43.4.
 - **It is not 2D only, and it does not make an editable model.** It follows 3D tool paths, and the result is a mesh (STL, 3MF), with no features or sketches.
 - **No SolidCraft plugin yet** ([#22](https://github.com/mkinney/nc2sc/issues/22)). Use the command line or the [web page](docs/web-page.md), and open the file in SolidCraft. The web page has lower limits and does not compare with a model.
 - **Controls:** LinuxCNC, Tormach PathPilot, FANUC, Centroid CNC12 and Haas, chosen with `--control`. There is no setting for any other control (for example Siemens SINUMERIK, HEIDENHAIN, Okuma OSP, Mazak, Mach3/4 or GRBL); its program may give errors or be read wrongly.
