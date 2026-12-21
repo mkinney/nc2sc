@@ -1,6 +1,6 @@
 # data/ncfacts: the control facts that gcode-sim reads
 
-These five files are copied unchanged from [CamCraftLabs](https://github.com/mkinney/CamCraftLabs) `data/ncfacts/` at commit `290a96c359582db597227cd9b3f6ef08a7147450` (Apache-2.0). Each line is one claim about a control, in our own words, with the manual and page it comes from; the format is ncfacts v0 (CamCraftLabs `docs/ncfacts.md`).
+The first five files are copied unchanged from [CamCraftLabs](https://github.com/mkinney/CamCraftLabs) `data/ncfacts/` at commit `290a96c359582db597227cd9b3f6ef08a7147450` (Apache-2.0). Each line is one claim about a control, in our own words, with the manual and page it comes from; the format is ncfacts v0 (CamCraftLabs `docs/ncfacts.md`).
 
 | File | `--control` |
 |---|---|
@@ -9,6 +9,9 @@ These five files are copied unchanged from [CamCraftLabs](https://github.com/mki
 | `fanuc-0if-mc.jsonl` | `fanuc` |
 | `centroid-cnc12.jsonl` | `centroid` |
 | `haas-ngc-mill.jsonl` | `haas` |
+| `sinumerik-828d-mill.jsonl` | `sinumerik` |
+
+`sinumerik-828d-mill.jsonl` is a **selection**: 82 lines of the 6,399 of that file at the same commit, each line unchanged. They are the facts of the words that gcode-sim reads or names for this control (#5). To read more of its language, copy the lines (or the whole file) from CamCraftLabs.
 
 The file for each control is named by `facts_id` in `src/dialect.rs`. CamCraftLabs is where facts are added and checked: fix a fact there first, then copy the file here again with the new commit in this README. Do not edit these copies.
 

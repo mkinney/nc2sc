@@ -8,7 +8,7 @@ use nc_lint::token::Block;
 
 use crate::dialect::Control;
 use crate::interp::{CycleState, Interp, Move, MoveKind};
-use crate::issue::Severity;
+use crate::issue::{Severity, Units};
 use crate::words::has_axis;
 
 /// Farthest coordinate that gcode-sim follows (mm, 1 km): far past any machine, so a number beyond
@@ -18,6 +18,21 @@ pub const MAX_COORD_MM: f64 = 1e6;
 /// The coordinate is a number, and within [`MAX_COORD_MM`].
 fn in_range(v: f64) -> bool {
     v.abs() <= MAX_COORD_MM
+}
+
+/// What gives the circle of an arc: its signed radius, or its centre (mm).
+pub(crate) enum ArcBy {
+    Radius(f64),
+    Centre([f64; 3]),
+}
+
+/// In-plane axes (a, b) and the normal axis n, right-handed.
+fn plane_axes(plane: u8) -> (usize, usize, usize) {
+    match plane {
+        17 => (0, 1, 2),
+        18 => (2, 0, 1),
+        _ => (1, 2, 0),
+    }
 }
 
 impl Interp<'_> {
@@ -164,51 +179,86 @@ impl Interp<'_> {
         for i in 0..3 {
             e[i] = end[i].ok_or("arc to a position that is not known")?;
         }
-        // In-plane axes (a, b) and the normal axis n, right-handed.
-        let (a, bb, n) = match self.st.plane {
-            17 => (0, 1, 2),
-            18 => (2, 0, 1),
-            _ => (1, 2, 0),
-        };
+        let (a, bb, _) = plane_axes(self.st.plane);
         let word = |l: char| b.word(l).and_then(|w| w.value);
         let offs = [word('I'), word('J'), word('K')];
-        let mut c = [0.0; 3];
-        let full;
-        if let Some(r) = word('R') {
-            let r = r * scale;
-            let (dx, dy) = (e[a] - start[a], e[bb] - start[bb]);
-            let chord = dx.hypot(dy);
-            if chord < 1e-9 {
-                return Err("an R arc cannot be a full circle (end equals start)".into());
-            }
-            let half = chord / 2.0;
-            let h2 = r * r - half * half;
-            if h2 < -(1e-4 * r.abs()).max(1e-6) {
-                return Err(format!(
-                    "R{:.4} is smaller than half the chord ({half:.4} mm)",
-                    r.abs()
-                ));
-            }
-            let h = h2.max(0.0).sqrt();
-            // Centre left of the chord for a CCW minor arc; a negative R or CW flips it.
-            let side = if ccw == (r > 0.0) { 1.0 } else { -1.0 };
-            c[a] = start[a] + dx / 2.0 - side * h * dy / chord;
-            c[bb] = start[bb] + dy / 2.0 + side * h * dx / chord;
-            full = false;
+        let by = if let Some(r) = word('R') {
+            ArcBy::Radius(r * scale)
         } else {
             if offs[a].is_none() && offs[bb].is_none() {
                 return Err("arc with neither R nor a centre word of the plane".into());
             }
+            let mut c = start;
             for axis in [a, bb] {
-                let v = offs[axis].map(|v| v * scale);
-                c[axis] = if self.st.arc_absolute {
-                    v.unwrap_or(start[axis])
-                } else {
-                    start[axis] + v.unwrap_or(0.0)
-                };
+                match offs[axis].map(|v| v * scale) {
+                    Some(v) if self.st.arc_absolute => c[axis] = v,
+                    Some(v) => c[axis] += v,
+                    None => {}
+                }
             }
-            full = (e[a] - start[a]).hypot(e[bb] - start[bb]) < 1e-9;
+            ArcBy::Centre(c)
+        };
+        let turns = word('P').filter(|p| self.d.arc_centre_modes && *p >= 1.0);
+        let more = turns.map_or(0.0, |p| p.round() - 1.0);
+        self.arc_path(b.line, ccw, start, e, by, more)?;
+        if b.has('P') && turns.is_none() {
+            self.issue(
+                b.line,
+                Severity::Error,
+                "arc-turns",
+                "P on an arc not simulated for this control".into(),
+            );
         }
+        if b.has('L') {
+            self.issue(
+                b.line,
+                Severity::Error,
+                "arc-turns",
+                "L (repeat) on an arc not simulated".into(),
+            );
+        }
+        Ok(())
+    }
+
+    /// An arc in the plane from the position `start` to `e` (mm), with `turns` full circles more.
+    pub(crate) fn arc_path(
+        &mut self,
+        line: usize,
+        ccw: bool,
+        start: [f64; 3],
+        e: [f64; 3],
+        by: ArcBy,
+        turns: f64,
+    ) -> Result<(), String> {
+        let (a, bb, n) = plane_axes(self.st.plane);
+        let mut c = [0.0; 3];
+        let full = match by {
+            ArcBy::Radius(r) => {
+                let (dx, dy) = (e[a] - start[a], e[bb] - start[bb]);
+                let chord = dx.hypot(dy);
+                if chord < 1e-9 {
+                    return Err("an R arc cannot be a full circle (end equals start)".into());
+                }
+                let half = chord / 2.0;
+                let h2 = r * r - half * half;
+                if h2 < -(1e-4 * r.abs()).max(1e-6) {
+                    return Err(format!(
+                        "R{:.4} is smaller than half the chord ({half:.4} mm)",
+                        r.abs()
+                    ));
+                }
+                let h = h2.max(0.0).sqrt();
+                // Centre left of the chord for a CCW minor arc; a negative R or CW flips it.
+                let side = if ccw == (r > 0.0) { 1.0 } else { -1.0 };
+                c[a] = start[a] + dx / 2.0 - side * h * dy / chord;
+                c[bb] = start[bb] + dy / 2.0 + side * h * dx / chord;
+                false
+            }
+            ArcBy::Centre(at) => {
+                (c[a], c[bb]) = (at[a], at[bb]);
+                (e[a] - start[a]).hypot(e[bb] - start[bb]) < 1e-9
+            }
+        };
         let r0 = (start[a] - c[a]).hypot(start[bb] - c[bb]);
         let r1 = (e[a] - c[a]).hypot(e[bb] - c[bb]);
         if r0 < 1e-9 {
@@ -222,14 +272,14 @@ impl Interp<'_> {
             ));
         }
         if let Some(rule) = self.d.arc_radius_rule
-            && rule.refuses(r0, r1, scale > 1.0)
+            && rule.refuses(r0, r1, self.st.units == Some(Units::Inch))
         {
             let text = format!(
                 "start and end radii differ by {:.4} mm: the control refuses the arc ({})",
                 (r0 - r1).abs(),
                 self.d.name
             );
-            self.issue(b.line, Severity::Error, "arc-radius", text);
+            self.issue(line, Severity::Error, "arc-radius", text);
         }
         let a0 = (start[bb] - c[bb]).atan2(start[a] - c[a]);
         let a1 = (e[bb] - c[bb]).atan2(e[a] - c[a]);
@@ -238,26 +288,7 @@ impl Interp<'_> {
         if full || sweep < 1e-12 {
             sweep = TAU;
         }
-        if let Some(p) = word('P') {
-            if self.d.arc_centre_modes && p >= 1.0 {
-                sweep += TAU * (p.round() - 1.0);
-            } else {
-                self.issue(
-                    b.line,
-                    Severity::Error,
-                    "arc-turns",
-                    "P on an arc not simulated for this control".into(),
-                );
-            }
-        }
-        if b.has('L') {
-            self.issue(
-                b.line,
-                Severity::Error,
-                "arc-turns",
-                "L (repeat) on an arc not simulated".into(),
-            );
-        }
+        sweep += TAU * turns;
         let signed = if ccw { sweep } else { -sweep };
         let rmax = r0.max(r1);
         let step = if rmax <= self.o.chord_mm {
@@ -282,7 +313,7 @@ impl Interp<'_> {
                     "the arc goes more than {MAX_COORD_MM} mm from zero: not simulated from there"
                 ));
             }
-            self.emit(b.line, MoveKind::Feed, p.map(Some), false);
+            self.emit(line, MoveKind::Feed, p.map(Some), false);
         }
         Ok(())
     }

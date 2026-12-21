@@ -7,7 +7,7 @@ use nc_lint::token::{Block, tokenize};
 use crate::comments::quote;
 use crate::dialect::Control;
 use crate::interp::Interp;
-use crate::issue::Severity;
+use crate::issue::{Severity, Units};
 
 /// The blocks of a program, one line at a time: the words of a whole program take many times the
 /// memory of its text (#39).
@@ -48,6 +48,32 @@ impl Interp<'_> {
             };
         }
         Ok(t)
+    }
+
+    /// Millimetres per program unit; a program that moves before it sets a unit takes the default.
+    pub(crate) fn scale(&mut self, line: usize) -> f64 {
+        if let Some(u) = self.st.units {
+            return u.scale();
+        }
+        let codes = match self.d.control {
+            Control::Sinumerik => "G70/G71/G700/G710",
+            _ => "G20/G21",
+        };
+        let (u, sev, text) = match self.o.default_units {
+            Some(u) => (
+                u,
+                Severity::Note,
+                format!("no {codes} before the first move: {u:?} assumed (--units)"),
+            ),
+            None => (
+                Units::Mm,
+                Severity::Error,
+                format!("no {codes} before the first move and no --units: mm assumed"),
+            ),
+        };
+        self.set_units(u);
+        self.once(line, sev, "units-unset", text);
+        u.scale()
     }
 
     pub(crate) fn unknown_axes(&mut self, b: &Block) {

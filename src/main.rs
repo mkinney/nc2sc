@@ -12,8 +12,8 @@ use gcode_sim::tools::AssumedAngles;
 use gcode_sim::{Config, StockSpec, limits, mesh, model, tools, write};
 
 const USAGE: &str = "usage:
-  gcode-sim <program.nc> --control <linuxcnc|tormach|fanuc|centroid|haas> --stock <spec>
-            [--tools <table>] [--model <part.stl|part.step>] [--model-units mm|inch]
+  gcode-sim <program.nc> --control <linuxcnc|tormach|fanuc|centroid|haas|sinumerik>
+            --stock <spec> [--tools <table>] [--model <part.stl|part.step>] [--model-units mm|inch]
             [--model-offset X,Y,Z] [--tol <mm>] [--res <mm>] [--units mm|inch]
             [--facts <ncfacts dir>] [--out <dir>] [--format json|brief] [--chord <mm>]
             [--probe X,Y]... [--other-setup xmin,ymin,xmax,ymax]...
@@ -30,7 +30,8 @@ a tool is then an error. Each tool cut with an assumed angle is a warning.
 the model that the program never cut fails the run.
 A STEP model is meshed to within a tenth of --tol; an STL model is compared as it is.
 --probe prints the top of the column at X,Y (mm) and the line that last cut it, on stderr.
---tol and --res default to 0.05 mm and 0.1 mm. --units is the unit before G20/G21.
+--tol and --res default to 0.05 mm and 0.1 mm. --units is the unit before G20/G21
+(SINUMERIK: before G70, G71, G700 or G710).
 Writes <out>/<name>.part.stl, .part.3mf, .deviation.ply, .deviation.3mf and .report.json.
 Exit 0: no error and within tolerance; 1: an error or out of tolerance; 2: usage.";
 

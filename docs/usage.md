@@ -11,7 +11,7 @@ cargo run --release -- part.nc --control tormach --stock 101.6,76.2,19.05 \
 cargo run --release --features step -- part.nc --control haas --stock model,2,0.5 --model part.step
 ```
 
-- `--control`: `linuxcnc`, `tormach`, `fanuc`, `centroid` or `haas`. The control changes what the program cuts in a few places (arc centre modes, the G98 return level, the repeat word of a cycle, the arc radius check); each rule has its manual page in the report.
+- `--control`: `linuxcnc`, `tormach`, `fanuc`, `centroid`, `haas` or `sinumerik` (see [SINUMERIK](#sinumerik)). The control changes what the program cuts in a few places (arc centre modes, the G98 return level, the repeat word of a cycle, the arc radius check); each rule has its manual page in the report.
 - `--stock`: a size `X,Y,Z` in mm (centred on X0 Y0, top at Z0), a box `xmin,ymin,zmin,xmax,ymax,zmax`, or `model,XY,TOP` (the model's box grown by the margins).
 - `--tools`: one line a tool, `<T> <flat|ball|bull|drill|chamfer> <diameter> [r=<corner>] [angle=<deg>]`, and `units mm` or `units inch` lines. A tool that is not in the table is read from CamCraft's tool comment, for example `(T31 ... - BULL-NOSE D0.25 R0.003)`; a drill or chamfer comment gives its angle only as `<N>deg` in the name. A tap has no shape: its moves are not simulated, an error ([#59](https://github.com/mkinney/nc2sc/issues/59)).
 - `--drill-angle <deg>`, `--spot-angle <deg>`: the point angle to assume for a plain drill or spot drill whose comment gives no angle (for example 118 and 90; 135 is usual for harder material). Off unless given: such a tool then has no shape, and that is an error. An angle in the comment (`<N>deg` in the name) or in `--tools` always wins. Every tool with an assumed angle is listed in one warning (`assumed-angle`) and in the report's `run.assumed_angles`, which is never cut. The engine refuses an angle that is not above 0 and below 180.
@@ -24,6 +24,24 @@ cargo run --release --features step -- part.nc --control haas --stock model,2,0.
 - `--probe X,Y`: prints the top of that column and the program line that last cut it.
 
 Exit status 0: no error and the deviation within tolerance; 1: an error or out of tolerance; 2: a usage or input error.
+
+## SINUMERIK
+
+`--control sinumerik` reads a first part of the language of the SINUMERIK 828D (#5). It is closed by default: what is not in this table is an error, never skipped. Its block is not run, and the tool's position is then not known until the program gives it again. Only G41, G42, another D and another M code leave the moves running, with the error.
+
+| Read | Notes |
+|---|---|
+| G0, G1, G2, G3 | Axis words as `X10`, `X=10`, `X=AC(10)` (absolute) or `X=IC(10)` (incremental) |
+| Arcs | `CR=` (negative for more than 180 degrees), or I, J and K from the start point, `I=AC()` for an absolute centre. With a centre and no end point it is a full circle. `TURN=` adds full circles |
+| G70, G700 / G71, G710 | Inch / millimetre |
+| G90, G91, G17, G18, G19 | A move in G18 or G19 is run, and is an error: the plane decides the axis of the tool length |
+| G54 to G57, G505 to G599 | All taken as one zero. A move after G500 (no work offset) is an error |
+| G53, G153, SUPA | A move to a machine position, for its own block |
+| T with a number, M6, D1 | A move after D0, and any other D, is an error |
+| No effect on the path | G4, G9, G40, G60, G601 to G603, G64 (a note: the control rounds corners), G93 to G95, F, S, N, M0, M1, M7 to M9, M40 to M45, MSG, WORKPIECE, a first line that starts with `%`, comments after `;` |
+| M3, M4, M5, M19, M2, M17, M30 | The spindle, and the end of the program |
+
+Errors, for example: `T="NAME"`, G41 and G42, G58 and G59 (their meaning differs between SINUMERIK controls), G74, G75, thread codes (G33, G63, G331, G332), CYCLE and MCALL, TRANS, ROT and the other frames, R parameters and expressions, subprogram calls, a comment in brackets. No fact gives the limit of this control's arc radius check, so LinuxCNC's is used. A block that starts with `/` is run. The reasons are in the [decision](decisions/5-sinumerik.md).
 
 ## How the deviation is measured
 

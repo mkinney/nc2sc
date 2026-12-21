@@ -15,6 +15,7 @@ pub enum Control {
     Fanuc,
     Centroid,
     Haas,
+    Sinumerik,
 }
 
 /// What one control does with the words that change the cut.
@@ -47,6 +48,14 @@ pub struct RadiusRule {
     pub rel: f64,
     pub inch_mm: Option<f64>,
 }
+
+/// The limits of LinuxCNC, also taken for a control whose facts give no number.
+pub(crate) const LCNC_RADIUS: RadiusRule = RadiusRule {
+    max_mm: 0.5,
+    abs_mm: 0.005,
+    rel: 0.001,
+    inch_mm: None,
+};
 
 /// The float rounding allowance of the arc radius check, as a part of the limit (#51).
 const ALLOW_PER_LIMIT: f64 = 1e-6;
@@ -87,7 +96,7 @@ const FANUC_0IF: &str =
     "FANUC Series 0i-MODEL F Plus For Machining Center System Operator's Manual, B-64694EN-2/01";
 
 /// The names that `--control` accepts.
-pub const NAMES: &str = "linuxcnc, tormach, fanuc, centroid, haas";
+pub const NAMES: &str = "linuxcnc, tormach, fanuc, centroid, haas, sinumerik";
 
 impl Dialect {
     /// LinuxCNC, and PathPilot, which is built on it.
@@ -97,12 +106,6 @@ impl Dialect {
 
     /// The dialect of a control by its command-line name.
     pub fn by_name(name: &str) -> Result<Dialect, String> {
-        let lcnc_radius = RadiusRule {
-            max_mm: 0.5,
-            abs_mm: 0.005,
-            rel: 0.001,
-            inch_mm: None,
-        };
         let d = match name.to_ascii_lowercase().as_str() {
             "linuxcnc" => Dialect {
                 control: Control::LinuxCnc,
@@ -110,7 +113,7 @@ impl Dialect {
                 facts_id: "linuxcnc",
                 arc_centre_modes: true,
                 g98_higher_of_initial_and_r: true,
-                arc_radius_rule: Some(lcnc_radius),
+                arc_radius_rule: Some(LCNC_RADIUS),
                 whole_number_is_smallest_unit: false,
                 sources: vec![
                     format!(
@@ -207,6 +210,7 @@ impl Dialect {
                     ),
                 ],
             },
+            "sinumerik" | "828d" | "840d" => crate::sinumerik::dialect(),
             other => return Err(format!("unknown control `{other}`; use one of: {NAMES}")),
         };
         Ok(d)
@@ -226,12 +230,15 @@ impl Dialect {
 /// - Centroid CNC12 mill (V5.42+): G74 p.262, G84 p.268 (rigid with Q, p.259).
 /// - Haas NGC mill (96-8210 Rev V): G84 p.258, G74 p.259, G174 and G184 rigid tapping p.447;
 ///   G155 and G164 (Haas Mill Programming Workbook 2015 p.23).
+/// - SINUMERIK 828D (A5E48764001B AH): G33 p.229, G63 p.253, G331 and G332 p.249. The other codes
+///   are not cycles there (G74 is a reference move, p.360); its reader is `sinumerik.rs`.
 pub fn tapping_codes(c: Control) -> &'static [i64] {
     match c {
         Control::LinuxCnc | Control::Tormach => &[740, 840, 331],
         Control::Fanuc => &[740, 840, 842, 843],
         Control::Centroid => &[740, 840],
         Control::Haas => &[740, 840, 1740, 1840, 1550, 1640],
+        Control::Sinumerik => &[330, 630, 3310, 3320],
     }
 }
 
@@ -271,10 +278,19 @@ mod tests {
 
     #[test]
     fn names_resolve() {
-        for n in ["linuxcnc", "tormach", "fanuc", "centroid", "haas", "Haas"] {
+        for n in [
+            "linuxcnc",
+            "tormach",
+            "fanuc",
+            "centroid",
+            "haas",
+            "Haas",
+            "sinumerik",
+            "840D",
+        ] {
             assert!(Dialect::by_name(n).is_ok(), "{n}");
         }
-        assert!(Dialect::by_name("sinumerik").is_err());
+        assert!(Dialect::by_name("heidenhain").is_err());
     }
 
     #[test]
