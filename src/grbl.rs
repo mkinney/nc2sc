@@ -1,0 +1,142 @@
+//! The Grbl v1.1 and grblHAL dialects (#3): their facts, the codes that Grbl accepts, and the tool
+//! of a Grbl program, which has no tool change.
+//! Provenance: ncfacts claims (data/ncfacts/grbl.jsonl and grblhal.jsonl, page-checked) and the
+//! list of supported codes in the README of github.com/gnea/grbl, in our own words.
+
+use nc_lint::token::{Block, Code};
+
+use crate::dialect::{Control, Dialect, LCNC_RADIUS};
+use crate::interp::{Interp, fmt_code};
+use crate::issue::Severity;
+
+const GRBL_WIKI: &str = "Grbl v1.1 wiki (github.com/gnea/grbl)";
+const GRBLHAL_DOC: &str = "grblHAL documentation";
+const RADIUS_CHOICE: &str = "the facts give no number for the arc radius check; gcode-sim takes LinuxCNC's limits (0.5 mm, or 0.005 mm and 0.1 % of the radius)";
+
+/// Every G code that Grbl v1.1 accepts, times ten (wiki p.1 to p.5; G61 from the README's list).
+/// It has no canned cycle: G80 is the only code of that kind.
+const GRBL_G: &[i64] = &[
+    0, 10, 20, 30, 40, 100, 170, 180, 190, 200, 210, 280, 281, 300, 301, 382, 383, 384, 385, 400,
+    431, 490, 530, 540, 550, 560, 570, 580, 590, 610, 800, 900, 910, 911, 920, 921, 930, 940,
+];
+/// Every M code that Grbl v1.1 accepts, times ten (wiki p.2 and p.9). M6 is not one of them.
+const GRBL_M: &[i64] = &[0, 10, 20, 30, 40, 50, 70, 80, 90, 300];
+/// The letters that no code of Grbl uses. A to C and U to W are reported as axes.
+const GRBL_NO_WORD: &[char] = &['D', 'E', 'H', 'O', 'Q'];
+
+/// Grbl v1.1.
+pub(crate) fn grbl() -> Dialect {
+    Dialect {
+        control: Control::Grbl,
+        name: "grbl",
+        facts_id: "grbl",
+        arc_centre_modes: false,
+        g98_higher_of_initial_and_r: false,
+        arc_radius_rule: Some(LCNC_RADIUS),
+        whole_number_is_smallest_unit: false,
+        sources: vec![
+            format!(
+                "{GRBL_WIKI} p.2: G91.1 (incremental I/J/K) is the only arc centre mode; G40 is the only cutter compensation code"
+            ),
+            format!(
+                "{GRBL_WIKI} p.2 and p.27: a code outside the supported list is an error (error 20); the list has no canned cycle and no M6"
+            ),
+            format!("{GRBL_WIKI} p.2: T is only the active tool number, 0 after a reset"),
+            format!("{GRBL_WIKI} p.27: an arc that cannot be made is an error; {RADIUS_CHOICE}"),
+        ],
+    }
+}
+
+/// grblHAL.
+pub(crate) fn grblhal() -> Dialect {
+    Dialect {
+        control: Control::GrblHal,
+        name: "grblhal",
+        facts_id: "grblhal",
+        arc_centre_modes: true,
+        g98_higher_of_initial_and_r: false,
+        arc_radius_rule: Some(LCNC_RADIUS),
+        whole_number_is_smallest_unit: false,
+        sources: vec![
+            format!("{GRBLHAL_DOC} p.2 and p.25: I/J/K follow G90.1 (absolute) or G91.1"),
+            format!(
+                "{GRBLHAL_DOC} p.4: I/J/K are from the arc start, also in G90; a negative R is the larger arc"
+            ),
+            format!("{GRBLHAL_DOC} p.12 and p.13: G73, G81, G82, G83, G85, G86 and G89"),
+            format!("{GRBLHAL_DOC} p.15: G98 returns to the Z before the cycle, G99 to R"),
+            format!("{GRBLHAL_DOC} p.17: M6 changes to the tool that T selected"),
+            format!("{GRBLHAL_DOC}: {RADIUS_CHOICE}"),
+        ],
+    }
+}
+
+impl Interp<'_> {
+    /// On Grbl, reports the codes and words that it does not have. True: Grbl refuses the block and
+    /// runs nothing of it (wiki p.25 and p.27), so gcode-sim does not either. M6 is an error too,
+    /// but the rest of its block is read, so that the report still shows what its tool cuts.
+    pub(crate) fn grbl_refuses(&mut self, b: &Block) -> bool {
+        if self.d.control != Control::Grbl {
+            return false;
+        }
+        let known = |c: &Code| match c.0 {
+            'G' => GRBL_G.contains(&c.1),
+            _ => GRBL_M.contains(&c.1) || c.1 == 60,
+        };
+        let codes = b.codes('G').chain(b.codes('M')).filter(|c| !known(c));
+        let mut bad: Vec<String> = codes.map(|(l, n)| format!("{l}{}", fmt_code(n))).collect();
+        let words = b.words.iter().filter(|w| GRBL_NO_WORD.contains(&w.letter));
+        bad.extend(words.map(|w| format!("the word {}", w.letter)));
+        if !bad.is_empty() {
+            let text = format!(
+                "Grbl does not have {}: it refuses the whole block, and gcode-sim does not run it",
+                bad.join(", ")
+            );
+            self.issue(b.line, Severity::Error, "not-on-control", text);
+            return true;
+        }
+        if b.has_code(('M', 60)) {
+            let text = "Grbl has no tool change (M6): it refuses the block; gcode-sim shows the program as if the tool was changed".into();
+            self.issue(b.line, Severity::Error, "not-on-control", text);
+        }
+        false
+    }
+
+    /// The tool of the block: T selects and M6 (`change`) changes. Grbl changes no tool: the first T
+    /// of the program names the one in the spindle, and another T is an error.
+    pub(crate) fn select_tool(&mut self, b: &Block, change: bool) {
+        let t = b.word('T').and_then(|w| w.value).map(|t| t as u32);
+        self.st.tool_sel = t.or(self.st.tool_sel);
+        if change {
+            self.st.tool = self.st.tool_sel;
+            self.st.pos[2] = None;
+        } else if self.d.control == Control::Grbl
+            && let Some(t) = t
+        {
+            match self.st.tool {
+                None => self.grbl_spindle_tool(t),
+                Some(old) if old != t => {
+                    let text = format!(
+                        "T{t} after T{old}: Grbl has no tool change, so T{old} stays in the spindle and cuts on; use one program for each tool"
+                    );
+                    self.issue(b.line, Severity::Error, "tool-change", text);
+                }
+                Some(_) => {}
+            }
+        }
+    }
+
+    /// The tool that is in the spindle of a Grbl machine from the start of the program.
+    fn grbl_spindle_tool(&mut self, t: u32) {
+        self.st.tool = Some(t);
+        for m in self.out.moves.iter_mut().filter(|m| m.tool.is_none()) {
+            m.tool = Some(t);
+        }
+    }
+
+    /// A Grbl program with no T cuts with tool 0, the active tool number after a reset (wiki p.2).
+    pub(crate) fn settle_grbl_tool(&mut self) {
+        if self.d.control == Control::Grbl && self.st.tool.is_none() {
+            self.grbl_spindle_tool(0);
+        }
+    }
+}

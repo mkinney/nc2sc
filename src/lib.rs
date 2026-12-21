@@ -8,6 +8,7 @@ pub mod cycles;
 pub mod deviation;
 pub mod dexel;
 pub mod dialect;
+mod grbl;
 pub mod grid;
 pub mod guess;
 pub mod interp;

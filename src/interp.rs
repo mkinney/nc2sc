@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use nc_lint::token::{Block, Code};
 
 use crate::comments::{Reading, Refused, quote};
-use crate::dialect::{self, Dialect};
+use crate::dialect::{self, Control, Dialect};
 use crate::issue::{Issue, Severity, Units};
 use crate::tools::{AssumedAngles, Tool};
 use crate::words::{blocks, has_axis, has_centre};
@@ -164,6 +164,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
             break;
         }
     }
+    it.settle_grbl_tool();
     it.settle_comment_tools();
     it.out.units = it.st.units;
     it.out
@@ -265,14 +266,11 @@ impl Interp<'_> {
             }
         }
         self.check_known(b);
-        if let Some(t) = b.word('T').and_then(|w| w.value) {
-            self.st.tool_sel = Some(t as u32);
+        if self.grbl_refuses(b) {
+            return true;
         }
         let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
-        if ms.contains(&60) {
-            self.st.tool = self.st.tool_sel;
-            self.st.pos[2] = None;
-        }
+        self.select_tool(b, ms.contains(&60));
         if ms.iter().any(|m| matches!(m, 30 | 40)) {
             self.st.spindle_on = true;
         }
@@ -289,7 +287,7 @@ impl Interp<'_> {
             );
         }
         // M72 restores the units and modes that M70 saved (LinuxCNC p.985).
-        if self.d.linuxcnc_family() && ms.contains(&720) {
+        if self.d.linuxcnc_codes() && ms.contains(&720) {
             self.issue(
                 b.line,
                 Severity::Error,
@@ -308,6 +306,7 @@ impl Interp<'_> {
                 900 => self.st.absolute = true,
                 910 => self.st.absolute = false,
                 901 | 911 if self.d.arc_centre_modes => self.st.arc_absolute = g == 901,
+                911 if self.d.control == Control::Grbl => {} // its only mode
                 980 => self.st.retract_r = false,
                 990 => self.st.retract_r = true,
                 410 | 420 => self.issue(b.line, Severity::Error, "cutter-comp", "cutter compensation (G41/G42) is not applied: the path is simulated as programmed".into()),
@@ -323,6 +322,7 @@ impl Interp<'_> {
                     self.issue(b.line, Severity::Error, "not-simulated", format!("G{} (offsets, rotation, scaling, mirror or polar) not simulated: later moves may be shifted", fmt_code(g)));
                 }
                 530 | 280 | 300 => non_modal = Some(g),
+                730 | 740 | 760 | 810..=890 if !self.d.runs_cycle(g) => self.tapping_not_run(b.line, g),
                 0 | 10 | 20 | 30 | 730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
                 800 => {
                     self.st.motion = None;
@@ -335,8 +335,8 @@ impl Interp<'_> {
                 }
                 // Cancels a G92 offset; the G92 itself is already an error.
                 921 => {}
-                // Smoothing on FANUC; a spline move on LinuxCNC (p.938) and PathPilot.
-                51 if !self.d.linuxcnc_family() => {}
+                // Smoothing on FANUC; a spline move on LinuxCNC (p.938), PathPilot and grblHAL.
+                51 if !self.d.linuxcnc_codes() => {}
                 g if dialect::tapping_codes(self.d.control).contains(&g) => self.tapping_not_run(b.line, g),
                 g if NO_GEOMETRY.contains(&g) => {}
                 g => self.once(b.line, Severity::Error, "code-not-interpreted", format!("G{} is not interpreted by gcode-sim: it may move the tool", fmt_code(g))),
@@ -355,8 +355,8 @@ impl Interp<'_> {
             match self.st.motion {
                 Some(m @ (0 | 10)) => self.linear(b, m),
                 Some(m @ (20 | 30)) => self.arc(b, m == 30),
-                Some(m @ (730 | 740 | 760 | 810..=890)) => self.cycle(b, m),
-                // A tapping code that is not run (`tapping_not_run`): its axes are not known after.
+                Some(m @ (730 | 740 | 760 | 810..=890)) if self.d.runs_cycle(m) => self.cycle(b, m),
+                // A tapping code or cycle that is not run (`tapping_not_run`): its axes are not known after.
                 Some(_) => self.unknown_axes(b),
                 None => self.issue(
                     b.line,

@@ -239,7 +239,9 @@ impl Interp<'_> {
             sweep = TAU;
         }
         if let Some(p) = word('P') {
-            if self.d.arc_centre_modes && p >= 1.0 {
+            // On grblHAL P is a count of full turns (p.4), and no fact says if the arc itself is
+            // one of them: an error.
+            if self.d.linuxcnc_family() && p >= 1.0 {
                 sweep += TAU * (p.round() - 1.0);
             } else {
                 self.issue(
