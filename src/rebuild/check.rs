@@ -14,7 +14,8 @@ use crate::{Config, Outcome};
 /// The features against the simulation.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Check {
-    /// Columns whose rebuilt top is at no height that the simulation has in the nine cells there.
+    /// Columns whose rebuilt top is at no height that the simulation has in the nine cells there,
+    /// or that the simulation cuts lower than the rebuilt model does in all of these nine cells.
     pub columns_off: usize,
     /// The worst of them: rebuilt top less simulated top (mm), and where.
     pub worst_mm: f64,
@@ -29,7 +30,7 @@ pub struct Check {
 fn cut(d: &mut Dexel, f: &Floor) {
     let rings: Vec<_> = std::iter::once(&f.outline)
         .chain(&f.islands)
-        .map(|r| polygon(r))
+        .map(|r| polygon(r, d.cell))
         .collect();
     let z = f.z.max(d.bottom);
     let mut xs = vec![Vec::new(); d.ny];
@@ -53,6 +54,18 @@ fn cut(d: &mut Dexel, f: &Floor) {
             }
         }
     }
+}
+
+/// The lowest and the highest top of the nine cells at and round one cell.
+fn around(d: &Dexel, i: usize, j: usize) -> [f64; 2] {
+    let mut out = [f64::MAX, f64::MIN];
+    for b in j.saturating_sub(1)..(j + 2).min(d.ny) {
+        for a in i.saturating_sub(1)..(i + 2).min(d.nx) {
+            let h = d.h[b * d.nx + a];
+            out = [out[0].min(h), out[1].max(h)];
+        }
+    }
+    out
 }
 
 /// Cuts the features from a new stock and compares it with the simulated one.
@@ -97,14 +110,10 @@ pub fn compare(
                 continue;
             }
             // A wall is placed to a cell: any height between those of the cells round this one.
-            let (mut lo, mut hi) = (f64::MAX, f64::MIN);
-            for b in j.saturating_sub(1)..(j + 2).min(d.ny) {
-                for a in i.saturating_sub(1)..(i + 2).min(d.nx) {
-                    let h = sim.h[b * d.nx + a];
-                    (lo, hi) = (lo.min(h), hi.max(h));
-                }
-            }
-            if d.h[k] >= lo - cfg.tolerance && d.h[k] <= hi + cfg.tolerance {
+            let [lo, hi] = around(sim, i, j);
+            // A cut that the features leave out has no such wall: they are higher all round it.
+            let left_out = around(&d, i, j)[0] > sim.h[k] + cfg.tolerance;
+            if !left_out && d.h[k] >= lo - cfg.tolerance && d.h[k] <= hi + cfg.tolerance {
                 continue;
             }
             c.columns_off += 1;

@@ -228,6 +228,44 @@ fn a_ramp_leaves_no_floor_of_its_own_when_it_is_cut_away() {
     assert!(s["note"].as_str().unwrap().contains("not rebuilt: T1"));
 }
 
+/// One plunge of a flat tool at X0 Y0 to Z-2.
+fn plunge(diameter: f64, side: f64, resolution: f64) -> Rebuilt {
+    let mut cfg = config("linuxcnc");
+    cfg.tools = gcode_sim::tools::parse_table(&format!("units mm\n1 flat {diameter}\n")).unwrap();
+    cfg.stock = StockSpec::Size([side, side, 5.0]);
+    cfg.resolution = resolution;
+    go(&format!("{HEAD}G0 X0 Y0\nG1 Z-2 F100\nG0 Z5\nM30\n"), &cfg).0
+}
+
+#[test]
+fn a_cut_of_one_cell_that_is_left_out_is_a_difference() {
+    let r = plunge(1.0, 3.0, 1.0);
+    assert!(r.floors.is_empty(), "{:?}", r.floors);
+    assert!(near(r.check.simulated_mm3, 2.0, 1e-9), "{:?}", r.check);
+    assert!(!r.matches);
+    assert_eq!(r.check.columns_off, 1);
+    assert!(
+        r.check.not_rebuilt[0].starts_with("T1 Flat"),
+        "{:?}",
+        r.check
+    );
+}
+
+#[test]
+fn a_bore_matches_in_a_grid_finer_than_two_micrometres() {
+    let r = plunge(1.0, 1.2, 0.001);
+    assert_eq!((r.floors.len(), r.floors[0].kind), (1, Kind::Bore));
+    assert!(r.matches, "{:?}", r.check);
+}
+
+#[test]
+fn a_very_large_stock_does_not_need_more_memory_than_its_grid() {
+    // Four cells, and the tool covers the centre of each one.
+    let r = plunge(1e10, 1e10, 5e9);
+    assert_eq!((r.floors.len(), r.floors[0].kind), (1, Kind::Face));
+    assert!(r.matches, "{:?}", r.check);
+}
+
 #[test]
 fn a_ball_tool_is_reported_and_not_rebuilt() {
     let p = format!("{HEAD}T2 M6\nM3\nG0 X-5 Y0\nG1 Z-2 F100\nG1 X5\nG0 Z5\nM30\n");

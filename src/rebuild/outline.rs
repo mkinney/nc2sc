@@ -180,12 +180,18 @@ pub fn outline(points: &[(P, Curve)], cell: f64, fit: f64) -> Option<Vec<Piece>>
     (out.len() > 1).then_some(out)
 }
 
-/// The outline as the corners of a polygon whose sides are within 0.002 mm of it.
-pub fn polygon(pieces: &[Piece]) -> Vec<P> {
+/// Most sides of the polygon of one arc: within 5e-12 of the radius on a full circle.
+const MAX_SIDES: f64 = 1e6;
+
+/// The outline as the corners of a polygon whose sides are within 0.002 mm and a tenth of a cell
+/// of it.
+pub fn polygon(pieces: &[Piece], cell: f64) -> Vec<P> {
+    let tol = (0.1 * cell).min(0.002);
     let mut out = Vec::new();
     let mut arc = |c: P, r: f64, start: f64, sweep: f64| {
-        let step = 2.0 * (1.0 - 0.002 / r.max(0.004)).acos();
-        let n = (sweep.abs() / step).ceil().max(1.0) as usize;
+        // A side over the angle `step` is 2 r sin^2(step / 4) from its arc.
+        let step = 4.0 * (tol / (2.0 * r.max(tol))).sqrt().asin();
+        let n = (sweep.abs() / step).ceil().clamp(1.0, MAX_SIDES) as usize;
         for k in 0..n {
             let w = start + sweep * k as f64 / n as f64;
             out.push([c[0] + r * w.cos(), c[1] + r * w.sin()]);

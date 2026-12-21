@@ -242,13 +242,17 @@ impl Foot {
     }
 }
 
-/// The bucket size of [`Area`] (mm).
+/// The smallest bucket size of [`Area`] (mm).
 const BUCKET: f64 = 2.0;
+/// Most buckets of [`Area`] along one side: a large stock gets larger buckets.
+const MAX_BUCKETS: f64 = 512.0;
 
 /// All that the tools cover at one depth, with a bucket grid over the stock.
 pub struct Area {
     feet: Vec<Foot>,
     origin: P,
+    /// The size of a bucket (mm).
+    bucket: f64,
     nx: usize,
     ny: usize,
     buckets: Vec<Vec<u32>>,
@@ -257,10 +261,13 @@ pub struct Area {
 impl Area {
     /// `margin` is how far outside an area [`Area::near`] still finds it.
     pub fn new(cutters: &[Cutter], z: f64, stock: &Stock, margin: f64) -> Area {
-        let n = [0, 1].map(|k| ((stock.max[k] - stock.min[k]) / BUCKET).ceil() as usize + 1);
+        let size = [0, 1].map(|k| stock.max[k] - stock.min[k]);
+        let bucket = (size[0].max(size[1]) / MAX_BUCKETS).max(BUCKET);
+        let n = size.map(|s| (s / bucket).ceil() as usize + 1);
         let mut a = Area {
             feet: Vec::new(),
             origin: [stock.min[0], stock.min[1]],
+            bucket,
             nx: n[0],
             ny: n[1],
             buckets: vec![Vec::new(); n[0] * n[1]],
@@ -286,7 +293,7 @@ impl Area {
 
     fn bucket(&self, q: P) -> (usize, usize) {
         let at = |k: usize, n: usize| {
-            ((q[k] - self.origin[k]) / BUCKET)
+            ((q[k] - self.origin[k]) / self.bucket)
                 .floor()
                 .clamp(0.0, (n - 1) as f64) as usize
         };
