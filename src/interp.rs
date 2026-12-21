@@ -8,8 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use nc_lint::token::{Block, Code};
 
 use crate::comments::{Reading, Refused, quote};
-use crate::dialect::{self, Dialect};
+use crate::dialect::{self, Control, Dialect};
 use crate::issue::{Issue, Severity, Units};
+use crate::mach;
 use crate::tools::{AssumedAngles, Tool};
 use crate::words::{blocks, has_axis, has_centre};
 
@@ -86,6 +87,8 @@ pub(crate) struct State {
     pub tool: Option<u32>,
     pub retract_r: bool,
     pub cycle: CycleState,
+    /// Kept for Mach3 and Mach4 only.
+    pub said: mach::Said,
 }
 
 pub(crate) struct Interp<'a> {
@@ -143,6 +146,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
             tool: None,
             retract_r: false,
             cycle: CycleState::default(),
+            said: mach::Said::default(),
         },
         out: Program::default(),
         said: BTreeSet::new(),
@@ -159,7 +163,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         "the tool is taken to be above the stock at the start and after G53, G28, G30 and a tool change"
             .into(),
     );
-    for b in blocks(text) {
+    for b in blocks(text, d) {
         if !it.block(&b) || it.full {
             break;
         }
@@ -221,10 +225,8 @@ impl Interp<'_> {
     /// One block; false ends the run (M2, M30).
     fn block(&mut self, b: &Block) -> bool {
         // The unit of a block holds for the whole block, its comments included.
-        match b.codes('G').filter(|c| matches!(c.1, 200 | 210)).last() {
-            Some((_, 200)) => self.set_units(Units::Inch),
-            Some(_) => self.set_units(Units::Mm),
-            None => {}
+        if let Some(u) = self.block_unit(b) {
+            self.set_units(u);
         }
         self.read_comments(b);
         if b.is_macro {
@@ -265,6 +267,7 @@ impl Interp<'_> {
             }
         }
         self.check_known(b);
+        self.mach_checks(b);
         if let Some(t) = b.word('T').and_then(|w| w.value) {
             self.st.tool_sel = Some(t as u32);
         }
@@ -305,6 +308,7 @@ impl Interp<'_> {
                 180 => self.st.plane = 18,
                 190 => self.st.plane = 19,
                 200 | 210 => {} // set at the start of the block
+                700 | 710 if self.d.control == Control::Mach3 => {}
                 900 => self.st.absolute = true,
                 910 => self.st.absolute = false,
                 901 | 911 if self.d.arc_centre_modes => self.st.arc_absolute = g == 901,
@@ -312,7 +316,7 @@ impl Interp<'_> {
                 990 => self.st.retract_r = true,
                 410 | 420 => self.issue(b.line, Severity::Error, "cutter-comp", "cutter compensation (G41/G42) is not applied: the path is simulated as programmed".into()),
                 540..=599 => {
-                    let p = if g == 541 {
+                    let p = if g == 541 || (g == 590 && matches!(self.d.control, Control::Mach3 | Control::Mach4)) {
                         b.word('P').and_then(|w| w.value).map(|p| format!(" P{p}")).unwrap_or_default()
                     } else {
                         String::new()
@@ -323,6 +327,7 @@ impl Interp<'_> {
                     self.issue(b.line, Severity::Error, "not-simulated", format!("G{} (offsets, rotation, scaling, mirror or polar) not simulated: later moves may be shifted", fmt_code(g)));
                 }
                 530 | 280 | 300 => non_modal = Some(g),
+                730 | 740 | 760 | 810..=890 if !self.d.runs_cycle(g) => self.tapping_not_run(b.line, g),
                 0 | 10 | 20 | 30 | 730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
                 800 => {
                     self.st.motion = None;
@@ -347,16 +352,16 @@ impl Interp<'_> {
         if !dwell {
             self.check_whole_numbers(b);
         }
-        if dwell {
-            // Its X is a time, not a move.
+        if dwell || self.mach_no_move(b, &gs) {
+            // The X of a dwell is a time, and the axis words of an offset are no move.
         } else if let Some(g) = non_modal {
             self.home_or_machine(b, g);
         } else if has_axis(b) || (matches!(self.st.motion, Some(20 | 30)) && has_centre(b)) {
             match self.st.motion {
                 Some(m @ (0 | 10)) => self.linear(b, m),
                 Some(m @ (20 | 30)) => self.arc(b, m == 30),
-                Some(m @ (730 | 740 | 760 | 810..=890)) => self.cycle(b, m),
-                // A tapping code that is not run (`tapping_not_run`): its axes are not known after.
+                Some(m @ (730 | 740 | 760 | 810..=890)) if self.d.runs_cycle(m) => self.cycle(b, m),
+                // A tapping code or cycle that is not run (`tapping_not_run`): its axes are not known after.
                 Some(_) => self.unknown_axes(b),
                 None => self.issue(
                     b.line,
@@ -367,25 +372,6 @@ impl Interp<'_> {
             }
         }
         !ms.iter().any(|m| matches!(m, 20 | 300))
-    }
-
-    fn check_known(&mut self, b: &Block) {
-        let Some(known) = &self.o.known_codes else {
-            return;
-        };
-        let missing: Vec<Code> = b
-            .codes('G')
-            .chain(b.codes('M'))
-            .filter(|c| !known.contains(c))
-            .collect();
-        for (l, n) in missing {
-            let text = format!(
-                "{l}{} is not in the ncfacts of {}",
-                fmt_code(n),
-                self.d.facts_id
-            );
-            self.once(b.line, Severity::Warning, "code-not-in-facts", text);
-        }
     }
 }
 

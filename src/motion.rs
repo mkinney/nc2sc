@@ -153,6 +153,7 @@ impl Interp<'_> {
     }
 
     fn arc_inner(&mut self, b: &Block, ccw: bool) -> Result<(), String> {
+        self.mach_arc(b)?;
         let scale = self.scale(b.line);
         let end = self.target(b)?;
         let (Some(sx), Some(sy), Some(sz)) = (self.st.pos[0], self.st.pos[1], self.st.pos[2])
@@ -239,7 +240,8 @@ impl Interp<'_> {
             sweep = TAU;
         }
         if let Some(p) = word('P') {
-            if self.d.arc_centre_modes && p >= 1.0 {
+            // No Mach fact names P on an arc.
+            if self.d.linuxcnc_family() && p >= 1.0 {
                 sweep += TAU * (p.round() - 1.0);
             } else {
                 self.issue(

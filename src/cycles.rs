@@ -1,6 +1,7 @@
 //! Canned drilling cycles (G73, G74, G76, G81 to G89) in the XY plane: the hole positions, the
 //! R level and the bottom in absolute or incremental mode, sticky Z and R, G98/G99 return.
 //! The pecks and dwells change no material, so each hole is cut as one feed to the bottom.
+//! A control may run fewer of them ([`crate::dialect::Dialect::runs_cycle`]).
 //! Provenance: RS-274/NGC canned cycles (NIST RS274NGC v3, public) and the dialect facts.
 
 use nc_lint::token::Block;
@@ -21,6 +22,9 @@ impl Interp<'_> {
                 "cycle",
                 format!("G{} outside the XY plane not simulated", fmt_code(m)),
             );
+            return;
+        }
+        if self.mach_refuses_cycle(b, m) {
             return;
         }
         let scale = self.scale(b.line);
@@ -45,7 +49,7 @@ impl Interp<'_> {
         }
         let initial = self.st.cycle.initial.flatten();
         // The repeat count is K on FANUC (0i-F Plus MC manual p.48), L on the others
-        // (LinuxCNC p.966, Haas NGC p.412; no fact yet for Tormach and Centroid); Haas K on G83
+        // (LinuxCNC p.966, Haas NGC p.412, Mach3 p.130, Mach4 p.59; no fact yet for Tormach and Centroid); Haas K on G83
         // is a peck depth.
         let rep = if self.d.control == Control::Fanuc {
             word('K').or(word('L'))

@@ -2,19 +2,20 @@
 //! X word of a dwell. Provenance: RS-274/NGC distance modes (NIST RS274NGC v3, public) and the
 //! ncfacts claims named below, in our own words.
 
-use nc_lint::token::{Block, tokenize};
+use nc_lint::token::{Block, Code, tokenize};
 
 use crate::comments::quote;
-use crate::dialect::Control;
-use crate::interp::Interp;
+use crate::dialect::{Control, Dialect};
+use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
+use crate::mach::plain_comments;
 
 /// The blocks of a program, one line at a time: the words of a whole program take many times the
 /// memory of its text (#39).
-pub(crate) fn blocks(text: &str) -> impl Iterator<Item = Block> {
+pub(crate) fn blocks(text: &str, d: &Dialect) -> impl Iterator<Item = Block> {
     text.lines().enumerate().flat_map(|(i, line)| {
         let numbered = move |b| Block { line: i + 1, ..b };
-        tokenize(line).into_iter().map(numbered)
+        tokenize(&plain_comments(d, line)).into_iter().map(numbered)
     })
 }
 
@@ -87,16 +88,40 @@ impl Interp<'_> {
     }
 
     /// G4 on a control where its X is the dwell time, not a move: FANUC (ncfacts `fanuc-0id` and
-    /// `fanuc-0if-mc`, G04) and Centroid (ncfacts `centroid-cnc12`, G04).
+    /// `fanuc-0if-mc`, G04), Centroid (ncfacts `centroid-cnc12`, G04) and Mach4 (ncfacts
+    /// `mach4`, G04).
     pub(crate) fn dwell_with_x(&mut self, b: &Block) -> bool {
         let dwell = b.codes('G').any(|c| c.1 == 40)
-            && matches!(self.d.control, Control::Fanuc | Control::Centroid);
+            && matches!(
+                self.d.control,
+                Control::Fanuc | Control::Centroid | Control::Mach4
+            );
         if dwell && (b.has('Y') || b.has('Z')) {
             let text = "Y or Z in a dwell block (G4): not simulated, it may move the tool".into();
             self.issue(b.line, Severity::Error, "not-simulated", text);
             self.unknown_axes(b);
         }
         dwell
+    }
+
+    /// Reports each code that the control's facts do not name, once.
+    pub(crate) fn check_known(&mut self, b: &Block) {
+        let Some(known) = &self.o.known_codes else {
+            return;
+        };
+        let missing: Vec<Code> = b
+            .codes('G')
+            .chain(b.codes('M'))
+            .filter(|c| !known.contains(c))
+            .collect();
+        for (l, n) in missing {
+            let text = format!(
+                "{l}{} is not in the ncfacts of {}",
+                fmt_code(n),
+                self.d.facts_id
+            );
+            self.once(b.line, Severity::Warning, "code-not-in-facts", text);
+        }
     }
 }
 
