@@ -120,6 +120,36 @@ fn a_block_with_only_r_in_a_cycle_reports_a_shapeless_tool() {
 }
 
 #[test]
+fn the_x_of_a_dwell_under_a_kept_cycle_is_a_time_not_a_move() {
+    // The review of 8cc146e: on FANUC and Centroid the X of G04 is the dwell time, so T8 does not
+    // drill under the G81 kept from T9. Y, Z or R in the block still counts, and so does the X on
+    // a control where it is not the time.
+    let errors = |block: &str, control: &str| {
+        let program = format!(
+            "G21 G90 G17\nT9 M6\nM3 S1000\nG0 X0. Y0. Z5.\nG81 X0. Y0. Z-5. R1. F100.\nT8 M6\n{block}\nG80\nM30\n"
+        );
+        let cfg = Config {
+            stock: StockSpec::Size([20.0, 20.0, 15.0]),
+            tools: gcode_sim::tools::parse_table("units mm\n9 drill 6 angle=118\n").unwrap(),
+            ..config(control)
+        };
+        let o = gcode_sim::run(&program, "cycle_no_move.nc", None, &cfg).unwrap();
+        (o.report.errors, unknown(&o).len())
+    };
+    for control in ["fanuc", "centroid"] {
+        for dwell in ["G04 X1.", "G04 P1000"] {
+            assert_eq!(errors(dwell, control), (0, 0), "{dwell} {control}");
+        }
+        for block in ["G04 X1. R2.", "G04 X1. Y1.", "G04 X1. Z1.", "X1."] {
+            assert_eq!(errors(block, control).1, 1, "{block} {control}");
+        }
+    }
+    for control in ["linuxcnc", "tormach", "haas"] {
+        assert_eq!(errors("G04 X1.", control).1, 1, "{control}");
+    }
+}
+
+#[test]
 fn a_cycle_with_no_tool_loaded_is_an_error() {
     // T8 is selected, never changed in: as the moves before the first tool change (#63).
     for cycle in ["G84", "G81 R1 F100"] {

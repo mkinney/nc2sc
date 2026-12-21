@@ -170,11 +170,17 @@ impl Interp<'_> {
     /// moves nothing (`G84` alone: [`crate::sim::run`] reports it, #63), and `None` when no tool
     /// is loaded; a tapping code also in `tapping`, with its first line and code. A block with
     /// only R counts: FANUC drills on it (B-64694EN-2/01 p.48), and on any control counting it can
-    /// only report more.
+    /// only report more. The X of a dwell ([`Self::x_is_dwell_time`]) is a time and does not count;
+    /// Y, Z or R in that block still does.
     pub(crate) fn note_cycle(&mut self, b: &Block, gs: &[i64]) {
         let t = self.st.tool;
         let taps = dialect::tapping_codes(self.d.control);
-        let modal = self.st.motion.filter(|_| has_axis(b) || b.has('R'));
+        let moves = if self.x_is_dwell_time(b) {
+            b.has('Y') || b.has('Z')
+        } else {
+            has_axis(b)
+        };
+        let modal = self.st.motion.filter(|_| moves || b.has('R'));
         for g in gs.iter().copied().chain(modal) {
             if taps.contains(&g) {
                 if let Some(t) = t {

@@ -88,9 +88,14 @@ impl Interp<'_> {
 
     /// G4 on a control where its X is the dwell time, not a move: FANUC (ncfacts `fanuc-0id` and
     /// `fanuc-0if-mc`, G04) and Centroid (ncfacts `centroid-cnc12`, G04).
+    pub(crate) fn x_is_dwell_time(&self, b: &Block) -> bool {
+        b.codes('G').any(|c| c.1 == 40)
+            && matches!(self.d.control, Control::Fanuc | Control::Centroid)
+    }
+
+    /// As [`Self::x_is_dwell_time`], and Y or Z in such a block is an error.
     pub(crate) fn dwell_with_x(&mut self, b: &Block) -> bool {
-        let dwell = b.codes('G').any(|c| c.1 == 40)
-            && matches!(self.d.control, Control::Fanuc | Control::Centroid);
+        let dwell = self.x_is_dwell_time(b);
         if dwell && (b.has('Y') || b.has('Z')) {
             let text = "Y or Z in a dwell block (G4): not simulated, it may move the tool".into();
             self.issue(b.line, Severity::Error, "not-simulated", text);
