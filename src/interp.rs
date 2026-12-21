@@ -11,6 +11,9 @@ use crate::comments::{Reading, Refused, quote};
 use crate::dialect::{self, Dialect};
 use crate::issue::{Issue, Severity, Units};
 use crate::tools::{AssumedAngles, Tool};
+use crate::transform::Transform;
+use crate::transform_codes;
+pub(crate) use crate::words::fmt_code;
 use crate::words::{blocks, has_axis, has_centre};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,7 +83,9 @@ pub(crate) struct State {
     pub arc_absolute: bool,
     pub plane: u8,
     pub motion: Option<i64>,
+    /// Programmed coordinates; `transform` gives the place of the tool.
     pub pos: [Option<f64>; 3],
+    pub transform: Transform,
     pub spindle_on: bool,
     pub tool_sel: Option<u32>,
     pub tool: Option<u32>,
@@ -138,6 +143,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
             plane: 17,
             motion: None,
             pos: [None; 3],
+            transform: Transform::default(),
             spindle_on: false,
             tool_sel: None,
             tool: None,
@@ -299,6 +305,7 @@ impl Interp<'_> {
         }
         let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
         let mut non_modal = None;
+        let cancel_words = self.transform_off(b, &gs);
         for &g in &gs {
             match g {
                 170 => self.st.plane = 17,
@@ -319,6 +326,7 @@ impl Interp<'_> {
                     };
                     self.out.work_offsets.insert(format!("G{}{p}", fmt_code(g)));
                 }
+                g if transform_codes::runs(self.d.control, g) => {} // in `transform_on`
                 100 | 160 | 510 | 511 | 520 | 680 | 920 => {
                     self.issue(b.line, Severity::Error, "not-simulated", format!("G{} (offsets, rotation, scaling, mirror or polar) not simulated: later moves may be shifted", fmt_code(g)));
                 }
@@ -347,8 +355,8 @@ impl Interp<'_> {
         if !dwell {
             self.check_whole_numbers(b);
         }
-        if dwell {
-            // Its X is a time, not a move.
+        if self.transform_on(b, &gs) || cancel_words || dwell {
+            // Its words are a centre, an axis to mirror or a time (G4 X), not a move.
         } else if let Some(g) = non_modal {
             self.home_or_machine(b, g);
         } else if has_axis(b) || (matches!(self.st.motion, Some(20 | 30)) && has_centre(b)) {
@@ -386,14 +394,5 @@ impl Interp<'_> {
             );
             self.once(b.line, Severity::Warning, "code-not-in-facts", text);
         }
-    }
-}
-
-/// `G43.4` from 434, `G1` from 10.
-pub(crate) fn fmt_code(n: i64) -> String {
-    if n % 10 == 0 {
-        format!("{}", n / 10)
-    } else {
-        format!("{}.{}", n / 10, n % 10)
     }
 }

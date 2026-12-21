@@ -32,8 +32,16 @@ impl Interp<'_> {
 
     fn end_point(&mut self, b: &Block, zero_stays: bool) -> Result<[Option<f64>; 3], String> {
         let scale = self.scale(b.line);
+        self.settle_loose(b, false)?;
         let mut t = self.st.pos;
+        let polar = self.polar_xy(b, scale)?;
+        if let Some([x, y]) = polar {
+            (t[0], t[1]) = (Some(x), Some(y));
+        }
         for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
+            if polar.is_some() && i < 2 {
+                continue;
+            }
             let Some(v) = b.word(l).and_then(|w| w.value) else {
                 continue;
             };
@@ -97,6 +105,15 @@ impl Interp<'_> {
             self.unknown_axes(b);
         }
         dwell
+    }
+}
+
+/// `G43.4` from 434, `G1` from 10.
+pub(crate) fn fmt_code(n: i64) -> String {
+    if n % 10 == 0 {
+        format!("{}", n / 10)
+    } else {
+        format!("{}.{}", n / 10, n % 10)
     }
 }
 

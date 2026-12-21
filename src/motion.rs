@@ -21,18 +21,21 @@ fn in_range(v: f64) -> bool {
 }
 
 impl Interp<'_> {
-    /// Adds a straight move from the current position; an end that is not known ends unknown. An
-    /// end out of range is an error, and that axis is not known afterwards.
+    /// Adds a straight move from the current position to a programmed point, both put in place by
+    /// the transform in force; an end that is not known ends unknown. An end out of range is an
+    /// error, and that axis is not known afterwards.
     pub(crate) fn emit(
         &mut self,
         line: usize,
         kind: MoveKind,
-        mut to: [Option<f64>; 3],
+        mut end: [Option<f64>; 3],
         cycle: bool,
     ) {
-        for (axis, v) in ['X', 'Y', 'Z'].into_iter().zip(&mut to) {
-            if v.is_some_and(|v| !in_range(v)) {
-                *v = None;
+        let placed = self.st.transform.apply(end);
+        for (i, axis) in ['X', 'Y', 'Z'].into_iter().enumerate() {
+            let far = |v: Option<f64>| v.is_some_and(|v| !in_range(v));
+            if far(placed[i]) || far(end[i]) {
+                end[i] = None;
                 self.issue(
                     line,
                     Severity::Error,
@@ -43,8 +46,9 @@ impl Interp<'_> {
                 );
             }
         }
-        let from = self.st.pos;
-        self.st.pos = to;
+        let from = self.st.transform.apply(self.st.pos);
+        let to = self.st.transform.apply(end);
+        self.st.pos = end;
         let [Some(x), Some(y), Some(z)] = to else {
             if let Some(z) = to[2]
                 && (to[0].is_none() || to[1].is_none())
@@ -133,7 +137,7 @@ impl Interp<'_> {
         let z_first = self.d.control == Control::Centroid && g == 280 && (all || b.has('Z'));
         if (all || b.has('X') || b.has('Y'))
             && !z_first
-            && let Some(z) = self.st.pos[2]
+            && let Some(z) = self.st.transform.apply(self.st.pos)[2]
         {
             self.out.low_home.push((b.line, z));
         }
@@ -154,6 +158,13 @@ impl Interp<'_> {
 
     fn arc_inner(&mut self, b: &Block, ccw: bool) -> Result<(), String> {
         let scale = self.scale(b.line);
+        // In-plane axes (a, b) and the normal axis n, right-handed.
+        let (a, bb, n) = match self.st.plane {
+            17 => (0, 1, 2),
+            18 => (2, 0, 1),
+            _ => (1, 2, 0),
+        };
+        self.arc_allowed(b, a, bb)?;
         let end = self.target(b)?;
         let (Some(sx), Some(sy), Some(sz)) = (self.st.pos[0], self.st.pos[1], self.st.pos[2])
         else {
@@ -164,12 +175,6 @@ impl Interp<'_> {
         for i in 0..3 {
             e[i] = end[i].ok_or("arc to a position that is not known")?;
         }
-        // In-plane axes (a, b) and the normal axis n, right-handed.
-        let (a, bb, n) = match self.st.plane {
-            17 => (0, 1, 2),
-            18 => (2, 0, 1),
-            _ => (1, 2, 0),
-        };
         let word = |l: char| b.word(l).and_then(|w| w.value);
         let offs = [word('I'), word('J'), word('K')];
         let mut c = [0.0; 3];
@@ -260,10 +265,11 @@ impl Interp<'_> {
         }
         let signed = if ccw { sweep } else { -sweep };
         let rmax = r0.max(r1);
-        let step = if rmax <= self.o.chord_mm {
+        let chord_mm = self.o.chord_mm / self.st.transform.growth();
+        let step = if rmax <= chord_mm {
             TAU / 8.0
         } else {
-            2.0 * (1.0 - self.o.chord_mm / rmax).acos()
+            2.0 * (1.0 - chord_mm / rmax).acos()
         };
         let count = ((sweep / step).ceil() as usize).clamp(1, 100_000);
         for k in 1..=count {

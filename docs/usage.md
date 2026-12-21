@@ -33,6 +33,31 @@ The stock must hold the model: when the model reaches out of it by more than the
 
 Material over the model that the program never cut fails the run, because a missing operation looks exactly like that. When another setup removes it, name its rectangle with `--other-setup`; the report lists each rectangle and how many columns it excused (`uncut_columns_excluded`). Inside a rectangle, an over-cut and material left by a cut of this program still fail.
 
+## Rotation, mirror, polar coordinates and scaling
+
+gcode-sim moves the path to where the control puts it, arcs and drilling cycles included, and says in a note (`transform`) what it applied.
+
+| | FANUC | Haas | Centroid |
+|---|---|---|---|
+| Rotation | `G68 X Y R`, `G69` | `G68 X Y R`, `G69` | error |
+| Mirror | `G51.1 X Y`, `G50.1 X Y` | `G101 X0. Y0.`, `G100 X0. Y0.` | a negative I or J on `G51` |
+| Polar coordinates | `G16`, `G15` | error | error |
+| Scaling | `G51 X Y Z P`, `G50` | `G51 X Y Z P`, `G50` | `G51 X Y Z I J K`, `G50` |
+
+On LinuxCNC and PathPilot each of these codes that starts one is an error.
+
+Each of these is an error, so the run cannot pass:
+
+- two transforms at the same time (a mirror of the second axis is allowed), and a start code in G91;
+- a rotation or polar coordinates outside G17, and a change of the plane under them;
+- a word that the control would take from a setting: `G68` with no R, `G51` with no P, a P with no decimal point;
+- G28, G30, G53 and a work offset under a rotation, mirror or scaling;
+- a first move after a start or an end that is incremental, that is an arc, or (after `G68`) that has only one of X and Y. After the others, an axis that the first move leaves out is taken to stay where it is, with a warning;
+- an arc under uneven scaling, an arc with I or J in polar coordinates, and a cycle with Z scaled on a control other than Haas;
+- a Haas mirror about a point that is not zero, because the manual describes it in two ways.
+
+FANUC scales only the axes that a parameter names: gcode-sim scales X, Y and Z, with a warning.
+
 ## Limits
 
-3 axes with a vertical tool only (no undercut, T-slot or side cutter); cutter compensation, G10, G52, G68, G92, scaling, polar coordinates, subprograms, macro statements, probing moves and any other G code that gcode-sim does not interpret are not applied, and each is an error where it appears, so the run cannot pass; on FANUC and Haas a length without a decimal point is an error, because the control may read `Z-5` as 0.005 mm; a G28, G30 or G53 move of X or Y with Z below the stock top is an error; all work offsets are taken as one zero; the tool holder and shank are not checked. A STEP model read with `--features step` is meshed to within a tenth of `--tol` of its curved faces, so a round wall reads right at the tolerance; the number of mesh steps each way is limited on a freeform, cone, sphere or torus face, so a very large one can be further off. An STL model is compared as it is: export it with a chord error well below `--tol`, because coarse facets show as a false deviation on round walls and can hide a real one.
+3 axes with a vertical tool only (no undercut, T-slot or side cutter); cutter compensation, G10, G52, G92, the uses of G68, G51, G51.1, G101 and G16 that the section above does not name, subprograms, macro statements, probing moves and any other G code that gcode-sim does not interpret are not applied, and each is an error where it appears, so the run cannot pass; on FANUC and Haas a length without a decimal point is an error, because the control may read `Z-5` as 0.005 mm; a G28, G30 or G53 move of X or Y with Z below the stock top is an error; all work offsets are taken as one zero; the tool holder and shank are not checked. A STEP model read with `--features step` is meshed to within a tenth of `--tol` of its curved faces, so a round wall reads right at the tolerance; the number of mesh steps each way is limited on a freeform, cone, sphere or torus face, so a very large one can be further off. An STL model is compared as it is: export it with a chord error well below `--tol`, because coarse facets show as a false deviation on round walls and can hide a real one.

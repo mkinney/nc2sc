@@ -21,6 +21,8 @@ pub mod plain_drill;
 pub mod sim;
 pub mod tool_names;
 pub mod tools;
+mod transform;
+mod transform_codes;
 pub mod words;
 pub mod write;
 pub mod zip;
@@ -105,7 +107,8 @@ pub struct Report {
 pub const LIMITS: &[&str] = &[
     "3 axes with a vertical tool; one material column per XY cell (Z-dexel): no undercut, T-slot or side cutter",
     "walls are placed to within half a cell: use a resolution at most the tolerance",
-    "cutter compensation (G41/G42), G10, G52, G68, G92, scaling, polar, macros, probing and subprograms are not applied; each is an error",
+    "cutter compensation (G41/G42), G10, G52, G92, macros, probing and subprograms are not applied; each is an error",
+    "rotation (G68), mirror (G51.1, G101), polar (G16) and scaling (G51) are applied one at a time in the XY plane, on the controls whose facts give them; any other use is an error",
     "all work offsets are taken as one zero (the program's work coordinates)",
     "the tool is taken to be above the stock after G53, G28, G30 and a tool change; a move of X or Y to a machine position with Z below the stock top is an error",
     "FANUC and Haas may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",

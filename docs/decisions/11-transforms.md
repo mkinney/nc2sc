@@ -1,0 +1,21 @@
+## #11 - Rotation, mirror, polar coordinates and scaling are applied one at a time
+
+**Decided.** G68, G51.1 (Haas G101), G16 and G51 are applied in the XY plane on the controls whose facts describe them: FANUC, Haas and Centroid (G51 only). Before, each was an error. The interpreter keeps programmed coordinates, and each move is put in place when it is added, so arcs, cycles and incremental moves need no rules of their own. The pages of the facts are in `src/transform.rs`; what each control accepts is in [usage.md](../usage.md#rotation-mirror-polar-coordinates-and-scaling).
+
+These choices decide whether a bad program can pass:
+
+- **One at a time.** Two transforms together are an error, although FANUC and Haas give an order for them. Only a mirror of the second axis can join a mirror of the first.
+- **The first move after a start or an end.** FANUC's manual says that an incremental move after G69 can go wrong (B-64694EN-2/01 p.201). No fact says from which value a control goes on when an axis is left out. So an incremental first move and an arc as first move are errors, and so is a first move under G68 with only one of X and Y. An axis that is left out under a mirror or scaling, or after a cancel, is taken to stay where it is, with a warning.
+- **Settings of the control.** A missing R or P would come from a setting, so it is an error. FANUC scales only the axes that parameter 5401 names (D74F-0210-PB11/02.1 p.160): X, Y and Z are all scaled, with a warning, and the run can pass.
+- **P without a decimal point** on G51 is an error on FANUC and Haas: no fact gives its unit.
+- **Haas G101** only with zero: the manual gives the value as the mirror point on p.261, and work zero as the mirror point on p.423. With zero, both say the same.
+- **G28, G30, G53 and work offsets** under a rotation, mirror or scaling are errors on each control. The fact is FANUC's, for G68 (p.201).
+- **Cycles with Z scaled** only on Haas, whose manual gives the levels (p.392).
+- **Uneven scaling of an arc** is an error: Centroid cuts no ellipse there, but a circle and perhaps a line (p.252).
+- **Haas rounds** a scaled coordinate to its smallest unit (p.392). gcode-sim does not; the difference is under 0.001 mm or 0.0001 inch.
+
+**Why.** Bolt circles, turned features and mirrored parts are often written this way, and none of them could be checked.
+
+**Dropped.** The order of combined transforms: it needs its own tests, and the issue asks for one at a time. Rotation in G18 and G19. Centroid G68: its facts name only the angle R, not what X and Y mean. G51 on FANUC with I, J and K: their meaning is a parameter.
+
+**Cost to change.** Each refusal is one check in `src/transform_codes.rs` with a row in `tests/transforms.rs`. A combination needs a list of transforms in `State` in place of one.

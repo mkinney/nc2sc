@@ -24,6 +24,17 @@ impl Interp<'_> {
             return;
         }
         let scale = self.scale(b.line);
+        let polar = match self
+            .settle_loose(b, true)
+            .and_then(|()| self.polar_xy(b, scale))
+        {
+            Ok(xy) => xy,
+            Err(e) => {
+                self.issue(b.line, Severity::Error, "cycle", e);
+                self.st.pos = [None; 3];
+                return;
+            }
+        };
         let word = |l: char| b.word(l).and_then(|w| w.value);
         if let Some(z) = word('Z') {
             self.st.cycle.z = Some(z * scale);
@@ -102,7 +113,9 @@ impl Interp<'_> {
         for _ in 0..repeats {
             let mut xy = [self.st.pos[0], self.st.pos[1]];
             for (i, l) in ['X', 'Y'].into_iter().enumerate() {
-                if let Some(v) = word(l) {
+                if let Some(p) = polar {
+                    xy[i] = Some(p[i]);
+                } else if let Some(v) = word(l) {
                     xy[i] = if self.st.absolute {
                         Some(v * scale)
                     } else {
