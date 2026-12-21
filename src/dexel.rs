@@ -78,7 +78,7 @@ impl Dexel {
     }
 
     /// The cell index range whose centres lie within [lo, hi] along X (`axis` 0) or Y (1).
-    fn span(&self, lo: f64, hi: f64, axis: usize) -> Option<(usize, usize)> {
+    pub(crate) fn span(&self, lo: f64, hi: f64, axis: usize) -> Option<(usize, usize)> {
         let (origin, n) = if axis == 0 {
             (self.x0, self.nx)
         } else {
@@ -94,7 +94,7 @@ impl Dexel {
 
     /// The part of the move from `p0` to `p1`, as fractions of it, where a tool of radius `r` can
     /// reach the stock in X and Y.
-    fn over_stock(&self, p0: [f64; 3], p1: [f64; 3], r: f64) -> Option<(f64, f64)> {
+    pub(crate) fn over_stock(&self, p0: [f64; 3], p1: [f64; 3], r: f64) -> Option<(f64, f64)> {
         let (mut s0, mut s1) = (0.0_f64, 1.0_f64);
         for (k, (origin, n)) in [(self.x0, self.nx), (self.y0, self.ny)]
             .into_iter()

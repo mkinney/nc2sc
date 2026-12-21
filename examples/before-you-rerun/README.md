@@ -38,4 +38,4 @@ cargo run --release --example job-card -- examples/before-you-rerun/cover.nc \
 - `--stock` is the plate that you will really put in the vise, in mm.
 - `--facts data/ncfacts` also reports a G or M code that the control's manuals do not name.
 
-A clean page is not a safety certificate. The holder, the vise and the travel limits are not checked. Use the control's own graphics and an air cut too.
+A clean page is not a safety certificate. The travel limits are not checked, and the holder and the vise are checked only when you describe them ([usage](../../docs/usage.md)); this page does not. Use the control's own graphics and an air cut too.

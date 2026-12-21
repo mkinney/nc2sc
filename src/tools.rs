@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::body::Body;
 use crate::comments::quote;
 use crate::limits::{MAX_TABLE_BYTES, check_size};
 
@@ -78,6 +79,8 @@ pub struct Tool {
     pub origin: String,
     /// The point angle was assumed (`"drill"` or `"spot drill"`), not given (#54).
     pub assumed: Option<&'static str>,
+    /// The shank and the holder, when the table gives them (#17).
+    pub body: Body,
 }
 
 impl Tool {
@@ -126,12 +129,16 @@ fn check(t: &Tool) -> Result<(), String> {
         Shape::Drill(a) | Shape::Chamfer(a) if !(a > 0.0 && a < 180.0) => {
             bad("the included angle must be between 0 and 180 degrees")
         }
-        _ => Ok(()),
+        _ => {
+            let point = t.profile(t.radius()).unwrap_or(0.0);
+            t.body.check(point).or_else(|e| bad(&e))
+        }
     }
 }
 
-/// Reads a tool table. One tool per line: `<T> <kind> <diameter> [r=<corner>] [angle=<deg>]`,
-/// kinds `flat`, `ball`, `bull`, `drill`, `chamfer`. A line `units mm` or `units inch` sets the
+/// Reads a tool table. One tool per line: `<T> <kind> <diameter> [r=<corner>] [angle=<deg>]
+/// [flute=<length>] [shank=<diameter>] [stickout=<length> holder=<diameter>x<length>[,...]]`,
+/// kinds `flat`, `ball`, `bull`, `drill`, `chamfer`; the last four fields are in [`Body`]. A line `units mm` or `units inch` sets the
 /// unit of the lines after it (mm by default). `#` starts a comment. A table over
 /// [`MAX_TABLE_BYTES`] is an error (#39).
 pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
@@ -167,11 +174,12 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
                 .map_err(|_| at(format!("bad number `{}`", quote(s))))
         };
         let diameter = num(f[2])? * scale;
-        let (mut corner, mut angle) = (None, None);
+        let (mut corner, mut angle, mut body) = (None, None, Body::default());
         for kv in &f[3..] {
             match kv.split_once('=') {
                 Some(("r", v)) => corner = Some(num(v)? * scale),
                 Some(("angle", v)) => angle = Some(num(v)?),
+                Some((k, v)) if body.set(k, v, scale).map_err(at)? => {}
                 _ => return Err(at(format!("unknown field `{}`", quote(kv)))),
             }
         }
@@ -195,6 +203,7 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
             diameter,
             origin: format!("tool table line {}", i + 1),
             assumed: None,
+            body,
         };
         check(&tool).map_err(at)?;
         out.insert(number, tool);
@@ -264,6 +273,7 @@ impl Said {
             diameter,
             origin,
             assumed,
+            body: Body::default(),
         };
         check(&tool).ok().map(|()| tool)
     }
@@ -336,6 +346,7 @@ fn said(inner: &str, name: &str, spec: &str, scale: f64) -> Option<Said> {
         diameter: d,
         origin: String::new(),
         assumed: None,
+        body: Body::default(),
     };
     check(&tool).ok()?;
     let spot = drill && is_spot(inner);

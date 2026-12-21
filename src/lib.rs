@@ -3,11 +3,14 @@
 //! machined part as a mesh and compares it with the model (CamCraftLabs#668, level 1).
 //! Provenance: our own code; control facts from ncfacts (manual and page in dialect.rs).
 
+pub mod body;
+pub mod collision;
 pub mod comments;
 pub mod cycles;
 pub mod deviation;
 pub mod dexel;
 pub mod dialect;
+pub mod fixture;
 pub mod grid;
 pub mod guess;
 pub mod interp;
@@ -33,6 +36,7 @@ use serde::Serialize;
 use crate::deviation::{Deviation, Region};
 use crate::dexel::{Dexel, Stock};
 use crate::dialect::Dialect;
+use crate::fixture::Fixture;
 use crate::interp::Options;
 use crate::issue::{Issue, Severity, Units};
 use crate::model::Model;
@@ -109,7 +113,8 @@ pub const LIMITS: &[&str] = &[
     "all work offsets are taken as one zero (the program's work coordinates)",
     "the tool is taken to be above the stock after G53, G28, G30 and a tool change; a move of X or Y to a machine position with Z below the stock top is an error",
     "FANUC and Haas may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",
-    "tool holder, shank and flute length are not checked; feeds, speeds and machine limits are not checked",
+    "the shank, the flute length and the holder are checked only for a tool whose line in the tools list gives them, and fixtures only as the boxes given; a holder has no upper end",
+    "feeds, speeds and machine limits are not checked",
     "the stock bottom and the sides below the cut are not compared with the model",
 ];
 
@@ -179,6 +184,17 @@ pub fn run(
     model: Option<&Model>,
     cfg: &Config,
 ) -> Result<Outcome, String> {
+    run_with_fixtures(program, name, model, cfg, &[])
+}
+
+/// [`run`], with boxes that no part of a tool may go into (#17).
+pub fn run_with_fixtures(
+    program: &str,
+    name: &str,
+    model: Option<&Model>,
+    cfg: &Config,
+    fixtures: &[Fixture],
+) -> Result<Outcome, String> {
     limits::check_program(program)?;
     cfg.assumed.check()?;
     check_tool_keys(&cfg.tools)?;
@@ -209,7 +225,7 @@ pub fn run(
         }
     };
     let mut dexel = Dexel::new(&stock, cfg.resolution)?;
-    let (summary, sim_issues) = sim::run(&prog, &cfg.tools, &mut dexel);
+    let (summary, sim_issues) = sim::run_with_fixtures(&prog, &cfg.tools, fixtures, &mut dexel);
     let mut issues = prog.issues;
     issues.extend(sim_issues);
     if let Some(text) = model.and_then(|m| outside_stock(m, &stock, cfg.tolerance)) {

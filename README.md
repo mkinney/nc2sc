@@ -92,7 +92,8 @@ These are known limits of this version (level 1).
 - **Size:** a program of more than 4,000,000 moves is an error and is not simulated from there. An arc is many moves.
 - **Models:** a STEP model (builds with `--features step`) is meshed to within a tenth of `--tol`, but a very large freeform, cone, sphere or torus face can be further off (the number of mesh steps each way is limited). An STL model is compared as it is: export it with a chord error well below `--tol`, or its facets show as a false deviation on round walls and can hide a real one. A model with a corner more than 1 km (1,000,000 mm) from zero, or with more than 2,000,000 triangles, is refused.
 - **Comparison:** the stock bottom, and the sides below the cut, are not compared with the model.
-- **Not checked:** tool holder, shank and flute length, fixtures and vises, feeds and speeds, cycle time and machine travel limits.
+- **Holder, shank and fixtures: only what you describe.** The shank, the flute length and the holder are checked against the stock for a tool whose `--tools` line gives them, and vise jaws and clamps are checked as the boxes given with `--fixture` ([usage](docs/usage.md)). The web page takes the holder in its tool list and has no field for fixtures.
+- **Not checked:** the spindle head and the machine, feeds and speeds, cycle time and machine travel limits.
 
 **A pass is not a safety certificate.** Check every program with the control's own graphics and an air cut before you cut a part.
 

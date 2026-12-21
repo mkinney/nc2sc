@@ -33,6 +33,7 @@ fn profiles() {
         diameter: 10.0,
         origin: String::new(),
         assumed: None,
+        body: Body::default(),
     };
     assert_eq!(ball.profile(0.0), Some(0.0));
     assert!((ball.profile(5.0).unwrap() - 5.0).abs() < 1e-12);
