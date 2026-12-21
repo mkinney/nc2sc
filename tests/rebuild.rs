@@ -174,6 +174,33 @@ fn a_cell_that_does_not_divide_the_stock_is_no_difference() {
     assert!(near(r.check.simulated_mm3, 40.0 * 6.0 * 2.0, 3.0));
 }
 
+/// From the review of #80: 10.25 / 0.1 puts the centre of the last column on the stock maximum.
+/// The features do not cut that column, so the check must not count it either.
+#[test]
+fn a_column_centre_on_the_stock_maximum_is_no_difference() {
+    let p = format!("{HEAD}G0 X-4 Y2\nG1 Z-1 F100\nG1 X15\nG0 Z5\nM30\n");
+    let mut cfg = config("linuxcnc");
+    cfg.stock = StockSpec::Box(Stock {
+        min: [0.0, 0.0, -5.0],
+        max: [10.25, 4.0, 0.0],
+    });
+    let (r, _) = go(&p, &cfg);
+    assert!(r.matches, "{:?}", r.check);
+    assert_eq!(r.check.columns_off, 0, "{:?}", r.check);
+}
+
+/// From the review of #80: a resolution other than that of the simulation is an error, not a
+/// panic.
+#[test]
+fn a_resolution_other_than_the_simulation_is_an_error() {
+    let p = format!("{HEAD}G0 X-25 Y0\nG1 Z-2 F100\nG1 X25\nG0 Z5\nM30\n");
+    let mut cfg = config("linuxcnc");
+    let o = gcode_sim::run(&p, "t.nc", None, &cfg).unwrap();
+    cfg.resolution = 0.05;
+    let e = rebuild(&o, &cfg).err().unwrap();
+    assert!(e.contains("resolution"), "{e}");
+}
+
 /// From the review of CamCraftLabs PR #706: where the circle crosses the slot, a sliver of a few cells stands at
 /// the tip of the cusp, with all its points on the arc beside it. It is not a whole circle.
 #[test]

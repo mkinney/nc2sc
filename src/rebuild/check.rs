@@ -26,6 +26,24 @@ pub struct Check {
     pub not_rebuilt: Vec<String>,
 }
 
+/// The first cell whose centre is at or past `v` along one axis (from `origin`, `n` cells). The
+/// cells before it are the ones that a cut ending at `v` takes: the features are cut to this rule,
+/// so the check counts the stock to it as well.
+fn first_at(origin: f64, cell: f64, n: usize, v: f64) -> usize {
+    ((v - origin) / cell - 0.5).ceil().clamp(0.0, n as f64) as usize
+}
+
+/// An error unless `cfg` gives the grid of the simulation: the check compares them cell by cell.
+pub fn same_grid(sim: &Dexel, cfg: &Config) -> Result<(), String> {
+    if cfg.resolution == sim.cell {
+        return Ok(());
+    }
+    Err(format!(
+        "the rebuild resolution {} mm is not the simulation resolution {} mm: run both with the same --res",
+        cfg.resolution, sim.cell
+    ))
+}
+
 /// Lowers the columns inside the rings of a floor to its depth (even-odd along each row).
 fn cut(d: &mut Dexel, f: &Floor) {
     let rings: Vec<_> = std::iter::once(&f.outline)
@@ -38,7 +56,7 @@ fn cut(d: &mut Dexel, f: &Floor) {
         for (n, a) in ring.iter().enumerate() {
             let b = ring[(n + 1) % ring.len()];
             let (lo, hi) = if a[1] <= b[1] { (*a, b) } else { (b, *a) };
-            let row = |y: f64| ((y - d.y0) / d.cell - 0.5).ceil().max(0.0) as usize;
+            let row = |y: f64| first_at(d.y0, d.cell, d.ny, y);
             for (j, row) in xs.iter_mut().enumerate().take(row(hi[1])).skip(row(lo[1])) {
                 let y = d.y0 + (j as f64 + 0.5) * d.cell;
                 row.push(lo[0] + (hi[0] - lo[0]) * (y - lo[1]) / (hi[1] - lo[1]));
@@ -48,7 +66,7 @@ fn cut(d: &mut Dexel, f: &Floor) {
     for (j, row) in xs.iter_mut().enumerate() {
         row.sort_by(f64::total_cmp);
         for pair in row.as_chunks::<2>().0 {
-            let col = |x: f64| ((x - d.x0) / d.cell - 0.5).ceil().clamp(0.0, d.nx as f64) as usize;
+            let col = |x: f64| first_at(d.x0, d.cell, d.nx, x);
             for k in j * d.nx + col(pair[0])..j * d.nx + col(pair[1]) {
                 d.h[k] = d.h[k].min(z);
             }
@@ -76,7 +94,11 @@ pub fn compare(
     holes: &[Hole],
 ) -> Result<Check, String> {
     let sim = &out.dexel;
+    same_grid(sim, cfg)?;
     let mut d = Dexel::new(&out.report.stock_mm, cfg.resolution)?;
+    if (d.nx, d.ny, d.x0, d.y0) != (sim.nx, sim.ny, sim.x0, sim.y0) {
+        return Err("the report stock is not the grid of the simulation".into());
+    }
     for f in floors {
         cut(&mut d, f);
     }
@@ -85,15 +107,17 @@ pub fn compare(
             d.h[k] = d.h[k].min(z);
         }
     }
-    // When the cell does not divide the stock, the centre of the last column can lie outside it.
+    // When the cell does not divide the stock, the centre of the last column can lie outside it,
+    // or on its side. The cut of the features stops before that column: so does the check.
     let max = out.report.stock_mm.max;
     let (nx, ny) = (d.nx, d.ny);
-    let in_stock = |d: &Dexel, i: usize, j: usize| {
-        let (x, y) = d.centre(i, j);
-        x <= max[0] && y <= max[1]
-    };
+    let (last_i, last_j) = (
+        first_at(d.x0, d.cell, nx, max[0]),
+        first_at(d.y0, d.cell, ny, max[1]),
+    );
+    let in_stock = |i: usize, j: usize| i < last_i && j < last_j;
     let removed = |d: &Dexel| {
-        let columns = (0..nx * ny).filter(|k| in_stock(d, k % nx, k / nx));
+        let columns = (0..nx * ny).filter(|k| in_stock(k % nx, k / nx));
         columns.map(|k| d.top - d.h[k]).sum::<f64>() * d.cell * d.cell
     };
     let mut c = Check {
@@ -106,7 +130,7 @@ pub fn compare(
         for i in 0..nx {
             let k = j * d.nx + i;
             let off = d.h[k] - sim.h[k];
-            if off.abs() <= cfg.tolerance || !in_stock(&d, i, j) {
+            if off.abs() <= cfg.tolerance || !in_stock(i, j) {
                 continue;
             }
             // A wall is placed to a cell: any height between those of the cells round this one.

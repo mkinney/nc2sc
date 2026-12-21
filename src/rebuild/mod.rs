@@ -303,6 +303,7 @@ impl Job<'_> {
 
 /// Rebuilds the part of a run as features and checks them against its simulation.
 pub fn rebuild(out: &Outcome, cfg: &Config) -> Result<Rebuilt, String> {
+    check::same_grid(&out.dexel, cfg)?;
     let stock = &out.report.stock_mm;
     let (mill, cutters) = mill(&out.program, cfg, stock)?;
     let job = Job {
