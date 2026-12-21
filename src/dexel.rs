@@ -115,8 +115,41 @@ impl Dexel {
         (s0 <= s1).then_some((s0, s1))
     }
 
+    /// The column over (x, y), or `None` outside the stock.
+    pub fn column(&self, x: f64, y: f64) -> Option<usize> {
+        let i = ((x - self.x0) / self.cell).floor();
+        let j = ((y - self.y0) / self.cell).floor();
+        let inside = i >= 0.0 && j >= 0.0 && i < self.nx as f64 && j < self.ny as f64;
+        inside.then(|| j as usize * self.nx + i as usize)
+    }
+
+    /// The circle of radius `r` around `at` is wholly over the stock.
+    pub fn holds(&self, at: [f64; 2], r: f64) -> bool {
+        let max = [
+            self.x0 + self.nx as f64 * self.cell,
+            self.y0 + self.ny as f64 * self.cell,
+        ];
+        let min = [self.x0, self.y0];
+        (0..2).all(|k| at[k] - r >= min[k] - 1e-9 && at[k] + r <= max[k] + 1e-9)
+    }
+
     /// Sweeps `tool` (tip at the points) from `p0` to `p1` and removes what it passes through.
+    /// A tap or a thread mill removes nothing: its thread is checked, not drawn (#16).
     pub fn sweep(&mut self, tool: &Tool, p0: [f64; 3], p1: [f64; 3], line: u32) -> Cut {
+        if tool.pitch().is_some() {
+            return Cut::default();
+        }
+        self.pass(tool, p0, p1, Some(line))
+    }
+
+    /// The metal that `tool` would pass through, which stays: `depth` and `at` as in a sweep. The
+    /// volume means nothing here (a column can count more than once).
+    pub fn meets(&mut self, tool: &Tool, p0: [f64; 3], p1: [f64; 3]) -> Cut {
+        self.pass(tool, p0, p1, None)
+    }
+
+    /// One move; `line` is the line that cuts, or `None` to look and remove nothing.
+    fn pass(&mut self, tool: &Tool, p0: [f64; 3], p1: [f64; 3], line: Option<u32>) -> Cut {
         let mut cut = Cut::default();
         if p0[2].min(p1[2]) >= self.top {
             return cut;
@@ -161,8 +194,10 @@ impl Dexel {
                     };
                     let new = f.max(self.bottom);
                     if new < old - 1e-9 {
-                        self.h[k] = new;
-                        self.line[k] = line;
+                        if let Some(line) = line {
+                            self.h[k] = new;
+                            self.line[k] = line;
+                        }
                         cut.volume += (old - new) * self.cell * self.cell;
                         if old - new > cut.depth {
                             cut.depth = old - new;

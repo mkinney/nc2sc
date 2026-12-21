@@ -1,6 +1,6 @@
 //! Tools: the shape of each cutter (flat, ball, bull-nose, drill or chamfer cone) as the height of
 //! its lower envelope at a distance from the axis, read from a tool table or from the tool comments
-//! that CamCraft's posts write. Provenance: our own geometry and our own table format.
+//! that CamCraft's posts write. Taps and thread mills come from the table only (#16). Provenance: our own geometry and our own table format.
 
 use std::collections::BTreeMap;
 
@@ -18,6 +18,10 @@ pub enum Shape {
     Drill(f64),
     /// A chamfer (V) cone with this included angle (degrees).
     Chamfer(f64),
+    /// A tap with this pitch (mm); the diameter is the thread's major diameter.
+    Tap(f64),
+    /// A thread mill with this pitch (mm); the diameter is the cutter's own.
+    ThreadMill(f64),
 }
 
 /// The point angles to use for a drill or a spot drill whose comments give a diameter and no
@@ -94,7 +98,7 @@ impl Tool {
         }
         let d = d.min(r);
         Some(match self.shape {
-            Shape::Flat => 0.0,
+            Shape::Flat | Shape::Tap(_) | Shape::ThreadMill(_) => 0.0,
             Shape::Ball => r - (r * r - d * d).max(0.0).sqrt(),
             Shape::Bull(rc) => {
                 let flat = r - rc;
@@ -109,8 +113,9 @@ impl Tool {
         })
     }
 
+    /// A tool that makes a hole by going down: a drill or a tap.
     pub fn is_drill(&self) -> bool {
-        matches!(self.shape, Shape::Drill(_))
+        matches!(self.shape, Shape::Drill(_) | Shape::Tap(_))
     }
 }
 
@@ -126,12 +131,16 @@ fn check(t: &Tool) -> Result<(), String> {
         Shape::Drill(a) | Shape::Chamfer(a) if !(a > 0.0 && a < 180.0) => {
             bad("the included angle must be between 0 and 180 degrees")
         }
+        Shape::Tap(p) | Shape::ThreadMill(p) if !(p > 0.0 && t.core_radius() > 0.0) => {
+            bad("the pitch must be above 0 and fit the diameter")
+        }
         _ => Ok(()),
     }
 }
 
-/// Reads a tool table. One tool per line: `<T> <kind> <diameter> [r=<corner>] [angle=<deg>]`,
-/// kinds `flat`, `ball`, `bull`, `drill`, `chamfer`. A line `units mm` or `units inch` sets the
+/// Reads a tool table. One tool per line: `<T> <kind> <diameter> [r=<corner>] [angle=<deg>]
+/// [pitch=<pitch>|tpi=<threads per inch>]`, kinds `flat`, `ball`, `bull`, `drill`, `chamfer`,
+/// `tap`, `threadmill`. A line `units mm` or `units inch` sets the
 /// unit of the lines after it (mm by default). `#` starts a comment. A table over
 /// [`MAX_TABLE_BYTES`] is an error (#39).
 pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
@@ -167,24 +176,30 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
                 .map_err(|_| at(format!("bad number `{}`", quote(s))))
         };
         let diameter = num(f[2])? * scale;
-        let (mut corner, mut angle) = (None, None);
+        let (mut corner, mut angle, mut pitch) = (None, None, None);
         for kv in &f[3..] {
             match kv.split_once('=') {
                 Some(("r", v)) => corner = Some(num(v)? * scale),
                 Some(("angle", v)) => angle = Some(num(v)?),
+                Some(("pitch", v)) => pitch = Some(num(v)? * scale),
+                Some(("tpi", v)) => pitch = Some(25.4 / num(v)?),
                 _ => return Err(at(format!("unknown field `{}`", quote(kv)))),
             }
         }
         let need_angle = |k: &str| angle.ok_or_else(|| at(format!("a {k} needs angle=<deg>")));
+        let need_pitch =
+            |k: &str| pitch.ok_or_else(|| at(format!("a {k} needs pitch=<pitch> or tpi=<number>")));
         let shape = match f[1].to_ascii_lowercase().as_str() {
             "flat" => Shape::Flat,
             "ball" => Shape::Ball,
             "bull" => Shape::Bull(corner.ok_or_else(|| at("a bull tool needs r=<corner>".into()))?),
             "drill" => Shape::Drill(need_angle("drill")?),
             "chamfer" => Shape::Chamfer(need_angle("chamfer")?),
+            "tap" => Shape::Tap(need_pitch("tap")?),
+            "threadmill" => Shape::ThreadMill(need_pitch("threadmill")?),
             k => {
                 return Err(at(format!(
-                    "unknown kind `{}` (flat, ball, bull, drill, chamfer)",
+                    "unknown kind `{}` (flat, ball, bull, drill, chamfer, tap, threadmill)",
                     quote(k)
                 )));
             }

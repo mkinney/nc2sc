@@ -13,7 +13,7 @@ cargo run --release --features step -- part.nc --control haas --stock model,2,0.
 
 - `--control`: `linuxcnc`, `tormach`, `fanuc`, `centroid` or `haas`. The control changes what the program cuts in a few places (arc centre modes, the G98 return level, the repeat word of a cycle, the arc radius check); each rule has its manual page in the report.
 - `--stock`: a size `X,Y,Z` in mm (centred on X0 Y0, top at Z0), a box `xmin,ymin,zmin,xmax,ymax,zmax`, or `model,XY,TOP` (the model's box grown by the margins).
-- `--tools`: one line a tool, `<T> <flat|ball|bull|drill|chamfer> <diameter> [r=<corner>] [angle=<deg>]`, and `units mm` or `units inch` lines. A tool that is not in the table is read from CamCraft's tool comment, for example `(T31 ... - BULL-NOSE D0.25 R0.003)`; a drill or chamfer comment gives its angle only as `<N>deg` in the name. A tap has no shape: its moves are not simulated, an error ([#59](https://github.com/mkinney/nc2sc/issues/59)).
+- `--tools`: one line a tool, `<T> <flat|ball|bull|drill|chamfer|tap|threadmill> <diameter> [r=<corner>] [angle=<deg>] [pitch=<pitch>|tpi=<threads per inch>]`, and `units mm` or `units inch` lines. A tool that is not in the table is read from CamCraft's tool comment, for example `(T31 ... - BULL-NOSE D0.25 R0.003)`; a drill or chamfer comment gives its angle only as `<N>deg` in the name. A tap or a thread mill that only a comment names has no shape: its moves are not simulated, an error ([#59](https://github.com/mkinney/nc2sc/issues/59)); give it in the table (see Threads).
 - `--drill-angle <deg>`, `--spot-angle <deg>`: the point angle to assume for a plain drill or spot drill whose comment gives no angle (for example 118 and 90; 135 is usual for harder material). Off unless given: such a tool then has no shape, and that is an error. An angle in the comment (`<N>deg` in the name) or in `--tools` always wins. Every tool with an assumed angle is listed in one warning (`assumed-angle`) and in the report's `run.assumed_angles`, which is never cut. The engine refuses an angle that is not above 0 and below 180.
   - **The grammar of a plain drill** (`src/plain_drill.rs`, the one place): an angle is assumed only for a tool comment `(T<n> <name> - DRILL D<size>)`, exactly `DRILL D<size>` after the last ` - ` with nothing after the size, whose name has only these words (any case): the tool number `T<n>`; the size again (`6`, `0.201`, `.25` or `1/4`, with or without `mm`, `in` or `"`, that agrees with D in the program's unit: rounded half away from zero to D's decimals, it is D, and D rounded to its decimals is the size, compared exactly with no tolerance: `1/4` and D0.25, `13/64` and D0.2031, `6mm` and D0.2362 in G20, `3/2` and D2, but not `3/2` and D1, `2999999/2000000` and D2, nor `6in` and D6 in G21; a number too long to compare exactly does not agree); and the words drill, spot, deep, stub, jobber, carbide, hss, cobalt, coated, mm, in and inch (a unit word must be the program's unit). A name with `spot` is a spot drill. Any other word or sign anywhere in the comment (a tap, a thread size, a reamer, a countersink, a centre drill, an angle in any notation, another size, `DRILL-TAP`) assumes nothing: the tool is an error, as without the option.
   - **A tool that taps takes no assumed angle**: a plain drill used in a tapping cycle (G74, G84, and the rigid tapping codes of the control: G33.1 on LinuxCNC and PathPilot, G84.2 and G84.3 on FANUC, G174, G184, G155 and G164 on Haas), with the code on its line or with the cycle still in force from an earlier block, also after a tool change, is an error that names the tool (`assumed-angle-tapping`).
@@ -24,6 +24,26 @@ cargo run --release --features step -- part.nc --control haas --stock model,2,0.
 - `--probe X,Y`: prints the top of that column and the program line that last cut it.
 
 Exit status 0: no error and the deviation within tolerance; 1: an error or out of tolerance; 2: a usage or input error.
+
+## Threads
+
+A thread is not drawn: a tap and a thread mill remove nothing, and the hole keeps the size it had. Each is checked instead, and a good one leaves one warning for its tool (`thread-not-shown`). The checks take a 60 degree profile (ISO 68-1, ASME B1.1), whose minor diameter is D - 1.0825 P.
+
+```
+units mm
+8 tap 6 pitch=1            # M6x1: the major diameter and the pitch
+units inch
+9 tap 0.25 tpi=20          # 1/4-20
+6 threadmill 0.18 tpi=20   # the cutter's own diameter, and the pitch
+```
+
+- **Which holes.** Each hole of G74 and G84 (on FANUC also G84.2 and G84.3), and each G33.1 of LinuxCNC and PathPilot straight down (a feed to Z at the pitch K, then back to its start). G33.1 without K, with X or Y, or upward is an error (`rigid-tap`), as is a block with axis words and no motion code after it.
+- **The hole** (`thread-hole`): the hole under a tap must be there, at least the minor diameter wide down to the tap's bottom, and wholly inside the stock. A drill's cone does not count, so drill deeper than you tap. A hole so large that the tap meets no metal is `thread-no-metal`. A thread mill must meet no metal inside its thread's depth. The hole is seen on the grid, so an error of its size smaller than a cell can be missed, and a grid too coarse for the hole is an error.
+- **The pitch** (`thread-pitch`): F over S in feed per minute, F in feed per turn (G95), the lead Q on Centroid, K of G33.1, or the rise of a thread mill's helix for each turn. It must be within 1% of the tool's pitch, and a pitch that the program does not give is an error. A thread mill needs at least one full turn of G2 or G3 in the XY plane.
+- **Outside a tapping cycle** a tap must meet no metal (`tap-no-cycle`, or `rapid-into-stock` at rapid). FANUC M29 counts as a turning spindle for the cycle after it.
+- A drill or a mill used in a tapping cycle is cut as its own shape, with a warning (`tapping-tool`).
+- **The report** lists every thread in `run.threads` (line, tool, code, X, Y, bottom Z, depth, pitch, major diameter), at most 1000; `run.threads_count` has the full number.
+- Not checked: the hand of the thread, the spindle's direction, the tap's lead, and the neck of a thread mill.
 
 ## How the deviation is measured
 

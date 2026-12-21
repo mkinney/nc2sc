@@ -19,6 +19,9 @@ pub mod model;
 pub mod motion;
 pub mod plain_drill;
 pub mod sim;
+pub mod thread_check;
+pub mod thread_hole;
+pub mod threads;
 pub mod tool_names;
 pub mod tools;
 pub mod words;
@@ -110,6 +113,7 @@ pub const LIMITS: &[&str] = &[
     "the tool is taken to be above the stock after G53, G28, G30 and a tool change; a move of X or Y to a machine position with Z below the stock top is an error",
     "FANUC and Haas may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",
     "tool holder, shank and flute length are not checked; feeds, speeds and machine limits are not checked",
+    "threads are not drawn: a tap or a thread mill (tools list) is checked against its hole and pitch, 60 degree profile, and removes nothing; the hand of the thread and the spindle direction are not checked",
     "the stock bottom and the sides below the cut are not compared with the model",
 ];
 

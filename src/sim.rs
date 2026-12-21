@@ -10,6 +10,7 @@ use serde::Serialize;
 use crate::dexel::Dexel;
 use crate::interp::{MoveKind, Program};
 use crate::issue::{Issue, Severity};
+use crate::thread_check::{Checks, Thread};
 use crate::tools::{Shape, Tool};
 
 /// A cut shallower than this (mm) is taken as touching, not cutting (float noise of the levels).
@@ -37,6 +38,9 @@ pub struct RunSummary {
     pub moves_without_tool: usize,
     /// Every tool with an assumed point angle (#54), in full: the issue lists are cut, this is not.
     pub assumed_angles: Vec<AssumedAngle>,
+    /// The threads of the program (#16), the first [`crate::thread_check::MAX_THREADS`] of them.
+    pub threads: Vec<Thread>,
+    pub threads_count: usize,
 }
 
 /// A tool that takes an assumed point angle (#54).
@@ -116,10 +120,17 @@ pub fn run(
             });
         };
     let mut missing: BTreeMap<Option<u32>, usize> = BTreeMap::new();
-    for m in &prog.moves {
+    let mut threads = Checks::new(prog);
+    for (i, m) in prog.moves.iter().enumerate() {
         let tool = m
             .tool
             .and_then(|t| table.get(&t).or_else(|| prog.comment_tools.get(&t)));
+        let from = [
+            m.from[0].unwrap_or(m.to[0]),
+            m.from[1].unwrap_or(m.to[1]),
+            m.from[2].unwrap_or(dex.top.max(m.to[2])),
+        ];
+        let threaded = threads.step(i, [from, m.to], tool, dex, &mut sum);
         let Some(tool) = tool else {
             *missing.entry(m.tool).or_insert(0) += 1;
             sum.moves_without_tool += 1;
@@ -128,11 +139,9 @@ pub fn run(
         sum.tools
             .entry(tool.number)
             .or_insert_with(|| tool.origin.clone());
-        let from = [
-            m.from[0].unwrap_or(m.to[0]),
-            m.from[1].unwrap_or(m.to[1]),
-            m.from[2].unwrap_or(dex.top.max(m.to[2])),
-        ];
+        if threaded {
+            continue;
+        }
         let cut = dex.sweep(tool, from, m.to, m.line as u32);
         if cut.depth <= TOUCH_MM {
             continue;
@@ -177,6 +186,7 @@ pub fn run(
             );
         }
     }
+    issues.extend(threads.finish());
     for &(line, z) in &prog.blind_z {
         if z < dex.top {
             let text = format!(

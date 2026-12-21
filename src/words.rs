@@ -2,11 +2,11 @@
 //! X word of a dwell. Provenance: RS-274/NGC distance modes (NIST RS274NGC v3, public) and the
 //! ncfacts claims named below, in our own words.
 
-use nc_lint::token::{Block, tokenize};
+use nc_lint::token::{Block, Code, tokenize};
 
 use crate::comments::quote;
 use crate::dialect::Control;
-use crate::interp::Interp;
+use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
 
 /// The blocks of a program, one line at a time: the words of a whole program take many times the
@@ -97,6 +97,26 @@ impl Interp<'_> {
             self.unknown_axes(b);
         }
         dwell
+    }
+
+    /// Reports each code that the control's facts do not name.
+    pub(crate) fn check_known(&mut self, b: &Block) {
+        let Some(known) = &self.o.known_codes else {
+            return;
+        };
+        let missing: Vec<Code> = b
+            .codes('G')
+            .chain(b.codes('M'))
+            .filter(|c| !known.contains(c))
+            .collect();
+        for (l, n) in missing {
+            let text = format!(
+                "{l}{} is not in the ncfacts of {}",
+                fmt_code(n),
+                self.d.facts_id
+            );
+            self.once(b.line, Severity::Warning, "code-not-in-facts", text);
+        }
     }
 }
 

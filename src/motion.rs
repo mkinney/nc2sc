@@ -9,6 +9,7 @@ use nc_lint::token::Block;
 use crate::dialect::Control;
 use crate::interp::{CycleState, Interp, Move, MoveKind};
 use crate::issue::Severity;
+use crate::threads::Helix;
 use crate::words::has_axis;
 
 /// Farthest coordinate that gcode-sim follows (mm, 1 km): far past any machine, so a number beyond
@@ -265,6 +266,7 @@ impl Interp<'_> {
         } else {
             2.0 * (1.0 - self.o.chord_mm / rmax).acos()
         };
+        let first = self.out.moves.len();
         let count = ((sweep / step).ceil() as usize).clamp(1, 100_000);
         for k in 1..=count {
             let f = k as f64 / count as f64;
@@ -283,6 +285,17 @@ impl Interp<'_> {
                 ));
             }
             self.emit(b.line, MoveKind::Feed, p.map(Some), false);
+        }
+        if self.st.plane == 17 {
+            self.note_helix(Helix {
+                line: b.line,
+                tool: self.st.tool,
+                centre: [c[0], c[1]],
+                radius: r0,
+                z: [start[2], e[2]],
+                turn: signed,
+                moves: first..self.out.moves.len(),
+            });
         }
         Ok(())
     }

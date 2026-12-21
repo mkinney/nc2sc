@@ -81,7 +81,8 @@ These are known limits of this version (level 1).
 - **Taps have no shape.** A tap's moves are not simulated, and that is an error ([#59](https://github.com/mkinney/nc2sc/issues/59), and the thread form [#16](https://github.com/mkinney/nc2sc/issues/16)).
 - **Cutter compensation (G41/G42) is not applied.** The path is simulated as programmed, and this is an error, so the run cannot pass.
 - **Not simulated, each an error:** macros and variables (`#`, `[`, IF, WHILE, G65), subprograms (M97, M98, M99, M198, O-words), probing, G10, G52 and G92 offsets, coordinate rotation (G68), scaling and mirroring (G51), polar coordinates (G16), and any other G code that the converter does not interpret (for example the Haas pocket and bolt-hole cycles).
-- **Canned cycles:** G73, G74, G76 and G81 to G89, in the XY plane (G17) only. Each hole is cut as one straight feed to the bottom, with the diameter of the tool: no pecks, dwells, thread form (tapping), fine-boring shift (G76) or back boring (G87). Thread milling shows only the tool's motion.
+- **Canned cycles:** G73, G74, G76 and G81 to G89, in the XY plane (G17) only. Each hole is cut as one straight feed to the bottom, with the diameter of the tool: no pecks, dwells, fine-boring shift (G76) or back boring (G87).
+- **Threads** are not drawn. A `tap` or a `threadmill` of the tools list is checked against the hole under it and against the pitch in the program, and the report lists each thread (position, depth, pitch). LinuxCNC and PathPilot G33.1 is read as a tapping move.
 - **Work offsets:** G54 to G59 and the others are all taken as one zero.
 - **Start position:** at the start, and after a tool change, G28, G30 or G53, the tool is taken to be above the stock. A move of X or Y to a machine position with Z below the stock top is an error.
 - **Units:** if a program moves before G20 or G21, the converter takes the unit from `--units` (a note). Without `--units` it takes mm and reports an error.

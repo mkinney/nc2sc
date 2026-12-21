@@ -10,6 +10,7 @@ use nc_lint::token::{Block, Code};
 use crate::comments::{Reading, Refused, quote};
 use crate::dialect::{self, Dialect};
 use crate::issue::{Issue, Severity, Units};
+use crate::threads::{Helix, Rates, Tapped};
 use crate::tools::{AssumedAngles, Tool};
 use crate::words::{blocks, has_axis, has_centre};
 
@@ -63,6 +64,9 @@ pub struct Program {
     /// Moves of X or Y to a machine position (G28, G30, G53) with Z at a known level: line and
     /// that Z (mm).
     pub low_home: Vec<(usize, f64)>,
+    /// The holes that a tapping code threads, and the XY helices, each in program order (#16).
+    pub tapped: Vec<Tapped>,
+    pub helices: Vec<Helix>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -86,6 +90,7 @@ pub(crate) struct State {
     pub tool: Option<u32>,
     pub retract_r: bool,
     pub cycle: CycleState,
+    pub rates: Rates,
 }
 
 pub(crate) struct Interp<'a> {
@@ -143,6 +148,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
             tool: None,
             retract_r: false,
             cycle: CycleState::default(),
+            rates: Rates::default(),
         },
         out: Program::default(),
         said: BTreeSet::new(),
@@ -265,6 +271,7 @@ impl Interp<'_> {
             }
         }
         self.check_known(b);
+        self.note_rates(b);
         if let Some(t) = b.word('T').and_then(|w| w.value) {
             self.st.tool_sel = Some(t as u32);
         }
@@ -337,6 +344,7 @@ impl Interp<'_> {
                 921 => {}
                 // Smoothing on FANUC; a spline move on LinuxCNC (p.938) and PathPilot.
                 51 if !self.d.linuxcnc_family() => {}
+                331 if self.d.linuxcnc_family() => self.st.motion = Some(g),
                 g if dialect::tapping_codes(self.d.control).contains(&g) => self.tapping_not_run(b.line, g),
                 g if NO_GEOMETRY.contains(&g) => {}
                 g => self.once(b.line, Severity::Error, "code-not-interpreted", format!("G{} is not interpreted by gcode-sim: it may move the tool", fmt_code(g))),
@@ -351,8 +359,12 @@ impl Interp<'_> {
             // Its X is a time, not a move.
         } else if let Some(g) = non_modal {
             self.home_or_machine(b, g);
-        } else if has_axis(b) || (matches!(self.st.motion, Some(20 | 30)) && has_centre(b)) {
+        } else if has_axis(b)
+            || (matches!(self.st.motion, Some(20 | 30)) && has_centre(b))
+            || (self.st.motion == Some(331) && gs.contains(&331))
+        {
             match self.st.motion {
+                Some(331) => self.rigid_tap(b),
                 Some(m @ (0 | 10)) => self.linear(b, m),
                 Some(m @ (20 | 30)) => self.arc(b, m == 30),
                 Some(m @ (730 | 740 | 760 | 810..=890)) => self.cycle(b, m),
@@ -367,25 +379,6 @@ impl Interp<'_> {
             }
         }
         !ms.iter().any(|m| matches!(m, 20 | 300))
-    }
-
-    fn check_known(&mut self, b: &Block) {
-        let Some(known) = &self.o.known_codes else {
-            return;
-        };
-        let missing: Vec<Code> = b
-            .codes('G')
-            .chain(b.codes('M'))
-            .filter(|c| !known.contains(c))
-            .collect();
-        for (l, n) in missing {
-            let text = format!(
-                "{l}{} is not in the ncfacts of {}",
-                fmt_code(n),
-                self.d.facts_id
-            );
-            self.once(b.line, Severity::Warning, "code-not-in-facts", text);
-        }
     }
 }
 

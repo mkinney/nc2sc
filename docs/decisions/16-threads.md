@@ -1,0 +1,24 @@
+## #16 - Taps, thread mills and G33.1
+
+**Decided.**
+
+- Two tool kinds, `tap` and `threadmill`, each with a pitch, from the tools list only. A tool comment that names a tap still gives no shape (an error, as before): reading it is #59.
+- Both remove nothing. They are checked against the stock as cut so far: no metal inside the thread's minor diameter (D - 1.0825 P, the 60 degree basic profile of ISO 68-1 and ASME B1.1), some metal inside its major diameter.
+- These are errors, so the run cannot pass: no hole, a hole too shallow or too small, a hole not wholly inside the stock, no metal for the thread, a pitch that is not the tool's (more than 1% off) or that the program does not give, a tap that feeds into metal outside a tapping cycle, a grid too coarse to see the hole.
+- A good thread gives one warning for its tool, because the shown part has no thread.
+- G33.1 (LinuxCNC p.947 and p.948, and PathPilot) runs as a feed down and back to the start, at the pitch K. Any form that is not straight down is an error. No fact says whether it stays in force, so a block with axis words and no motion code after it is an error too.
+- A tool of another shape in a tapping cycle is cut as that shape, as before, now with a warning.
+- The JSON report has two new fields, `run.threads` (at most 1000) and `run.threads_count`. No field changed.
+
+The pitch rules, from `data/ncfacts`: F over S in feed per minute (LinuxCNC p.972; Haas Mill Programming Workbook 2015 p.88 and p.89), F in feed per turn (FANUC America D74F-0210-PB11/02.1 p.187), the lead Q on Centroid (CNC12 p.259). A new feed mode drops the old F (LinuxCNC p.975), and G96 drops S, on every control: the pitch is then not known, which is an error and never a wrong pass. FANUC M29 stands in for M3 (D74F-0210-PB11/02.1 p.189); on Haas M29 is an output relay.
+
+**Why.** A wrong tap drill, a tap too deep in a blind hole or a wrong pitch is scrap or a broken tap. The issue asks for a warning under a missing or shallow hole; a warning alone would still let the run say PASS, so it is an error.
+
+**Dropped.**
+
+- Cutting a tap as a cylinder of its major diameter: it would hide a missing hole, which is the main thing to find.
+- Drawing the helical surface: a Z-dexel column has one top, so it cannot hold a groove in a wall.
+- A tap at plain feed (G1) taken as a thread: nothing in the program says that it is in step with the spindle.
+- Checking the spindle's direction and the hand of the thread: no tool field gives the hand.
+
+**Cost to change.** The bounds are constants in `src/threads.rs` and `src/thread_check.rs`. The report fields are read by others once released.
