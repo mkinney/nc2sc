@@ -114,6 +114,53 @@ fn round_walls_cut_as_chords_are_not_the_shank_in_stock() {
     assert_eq!(errors(&o), [("shank-into-stock", 17)]);
 }
 
+/// A 10 x 10 x 10 stock (top at Z0) with one tool.
+fn small(tool: &str, moves: &str) -> Outcome {
+    let mut cfg = config("linuxcnc");
+    cfg.stock = StockSpec::Size([10.0; 3]);
+    cfg.resolution = 0.2;
+    cfg.tools = tools::parse_table(tool).unwrap();
+    run_with_fixtures(&format!("{HEAD}{moves}"), "t.nc", None, &cfg, &[]).unwrap()
+}
+
+#[test]
+fn a_cut_in_many_small_moves_finds_the_same_as_one_move() {
+    // From X-9 to X10, `count` moves to the level.
+    let cut = |z: i32, count: usize| {
+        let mut s = format!("G0 Z30\nG0 X-9\nG0 Z-{z}\nF100\n");
+        for k in 1..=count {
+            let x = -9.0 + 19.0 * k as f64 / count as f64;
+            s.push_str(&format!("G1 X{x:.4}\n"));
+        }
+        s
+    };
+    for count in [1, 7, 380, 3800] {
+        // 4 mm of the material is higher than the flutes, or than a holder thinner than the cutter.
+        for (tool, rule) in [
+            ("1 flat 6 flute=4", "shank-into-stock"),
+            ("1 flat 6 stickout=4 holder=5x30", "holder-into-stock"),
+        ] {
+            let o = small(tool, &cut(8, count));
+            let found = o.report.issues.iter().filter(|i| i.rule == rule);
+            let deepest = found.filter(|i| i.text.contains(" 4.000 mm ")).count();
+            assert!(deepest > 0, "{tool}, {count} moves");
+            // In two levels the flutes cut it all.
+            let levels = cut(4, count) + &cut(8, count);
+            assert_eq!(errors(&small(tool, &levels)), [], "{tool}, {count} moves");
+        }
+    }
+}
+
+#[test]
+fn a_shank_below_a_hole_through_the_stock_meets_no_material() {
+    let through = "G0 Z2\nG1 Z-16 F100\nG0 Z30\n";
+    let o = small("1 drill 6 angle=118 flute=4", through);
+    assert_eq!(errors(&o), []);
+    // A wider shank meets what is left around the hole.
+    let o = small("1 drill 6 angle=118 flute=4 shank=8", through);
+    assert!(errors(&o).contains(&("shank-into-stock", 6)));
+}
+
 #[test]
 fn a_drill_goes_deeper_than_its_flutes_but_not_its_holder() {
     // The flutes cut on the way down, so a shank as wide as the drill follows into the hole.
@@ -213,6 +260,31 @@ fn a_path_through_a_vise_jaw_is_an_error_and_beside_it_is_not() {
     // The feed along the jaw, and the rapids down and up at its ends, 5 mm from it.
     let all = [(6, true), (7, true), (8, true)];
     assert_eq!(hits, all, "{:?}", o.report.issues);
+}
+
+#[test]
+fn each_part_that_goes_into_a_fixture_is_a_finding() {
+    let texts = |tool: &str, post: Fixture| {
+        let o = go(tool, "G1 Z5 F100\n", &[post]);
+        let hits = o.report.issues.iter().filter(|i| i.rule == "fixture-hit");
+        let texts: Vec<String> = hits.map(|i| i.text.clone()).collect();
+        assert_eq!(o.report.run.fixture_hits, texts.len());
+        texts
+    };
+    let post = Fixture::new([0.0; 3], [1.0, 1.0, 20.0]).unwrap();
+    let all = texts("1 flat 6 flute=4 shank=8 stickout=10 holder=16x20", post);
+    assert_eq!(all.len(), 3, "{all:?}");
+    for part in [
+        "cutter goes into fixture 1, 15.000",
+        "shank goes into fixture 1, 11.000",
+        "holder goes into fixture 1, 5.000",
+    ] {
+        assert!(all.iter().any(|t| t.contains(part)), "{part}: {all:?}");
+    }
+    // A shank thinner than the cutter passes beside what the cutter hits.
+    let beside = Fixture::new([2.5, -1.0, 0.0], [9.0, 1.0, 20.0]).unwrap();
+    let one = texts("1 flat 6 flute=4 shank=4", beside);
+    assert!(one.len() == 1 && one[0].contains("the cutter"), "{one:?}");
 }
 
 #[test]

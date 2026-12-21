@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use crate::body::Part;
-use crate::dexel::{Cut, Dexel};
+use crate::dexel::{Cut, Dexel, lowest};
 use crate::fixture::Fixture;
 use crate::issue::{Issue, Severity};
 use crate::sim::{RunSummary, TOUCH_MM};
@@ -22,6 +22,11 @@ const TILE: usize = 32;
 /// The radius to test a part of radius `r` with: [`SIDE_MM`] less, but not for a tiny part.
 pub(crate) fn side(r: f64) -> f64 {
     if r > 2.0 * SIDE_MM { r - SIDE_MM } else { r }
+}
+
+/// The part reaches past the cutter by [`SIDE_MM`] or more.
+fn wide(part: &Part, tool: &Tool) -> bool {
+    part.radius >= tool.radius() + SIDE_MM
 }
 
 /// A part of the tool goes into something.
@@ -42,6 +47,10 @@ pub struct Checker<'a> {
     tiles_x: usize,
     /// By line, tool, part and fixture (0: the stock).
     hits: BTreeMap<(usize, u32, &'static str, usize), Hit>,
+    /// Columns that a cutter took with its outer [`SIDE_MM`] only, while they stood higher than its
+    /// flutes, and that height: the stock shows them as cut, but the material is still there. When
+    /// the tool goes further in, also in many small moves, it is a hit.
+    missed: BTreeMap<usize, f64>,
 }
 
 impl<'a> Checker<'a> {
@@ -52,6 +61,7 @@ impl<'a> Checker<'a> {
             tiles: vec![dex.top; tiles_x * dex.ny.div_ceil(TILE)],
             tiles_x,
             hits: BTreeMap::new(),
+            missed: BTreeMap::new(),
         }
     }
 
@@ -67,12 +77,12 @@ impl<'a> Checker<'a> {
     ) -> Cut {
         let parts = tool.body.parts(tool.radius());
         for (n, f) in self.fixtures.iter().enumerate() {
-            if let Some(hit) = f.hit(tool, &parts, p0, p1) {
+            for hit in f.hits(tool, &parts, p0, p1) {
                 self.keep((line, tool.number, hit.what, n + 1), hit);
             }
         }
         let low = parts.iter().map(|p| p.up).fold(f64::INFINITY, f64::min);
-        if p0[2].min(p1[2]) + low + TOUCH_MM >= dex.top {
+        if self.missed.is_empty() && p0[2].min(p1[2]) + low + TOUCH_MM >= dex.top {
             return dex.sweep(tool, p0, p1, line as u32);
         }
         // In pieces, so that the columns near each piece are few, and only those over the stock.
@@ -85,10 +95,14 @@ impl<'a> Checker<'a> {
         let first = ((s0 * n as f64).floor() as usize).saturating_sub(1);
         let last = ((s1 * n as f64).ceil() as usize).saturating_add(1).min(n);
         let at = |k: usize| [0, 1, 2].map(|a| p0[a] + (p1[a] - p0[a]) * (k as f64 / n as f64));
+        // The lowest part that is no wider than the cutter.
+        let up = (parts.iter().filter(|p| !wide(p, tool))).map(|p| p.up);
+        let up = up.fold(f64::INFINITY, f64::min);
         let mut cut = Cut::default();
         for k in first..last {
             let (q0, q1) = (at(k), at(k + 1));
             self.probe(dex, tool, &parts, [q0, q1], line, true);
+            self.graze(dex, tool, up, [q0, q1]);
             let c = dex.sweep(tool, q0, q1, line as u32);
             self.probe(dex, tool, &parts, [q0, q1], line, false);
             cut.volume += c.volume;
@@ -106,6 +120,45 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Keeps [`Checker::missed`] right for a piece of a move that the cutter is about to cut. `up` is
+    /// the height above the tip from which nothing of the tool's own width cuts.
+    fn graze(&mut self, dex: &Dexel, tool: &Tool, up: f64, [q0, q1]: [[f64; 3]; 2]) {
+        let floor = q0[2].min(q1[2]) + up + TOUCH_MM;
+        if self.missed.is_empty() && floor >= dex.top {
+            return;
+        }
+        let r = tool.radius();
+        let along = |k: usize| dex.span(q0[k].min(q1[k]) - r, q0[k].max(q1[k]) + r, k);
+        let (Some((i0, i1)), Some((j0, j1))) = (along(0), along(1)) else {
+            return;
+        };
+        for j in j0..=j1 {
+            for i in i0..=i1 {
+                let k = j * dex.nx + i;
+                let kept = self.missed.get(&k).copied();
+                let old = kept.unwrap_or(dex.h[k]);
+                if kept.is_none() && old <= floor {
+                    continue;
+                }
+                let (x, y) = dex.centre(i, j);
+                let Some((c, _)) = within(q0, q1, [x, y], r) else {
+                    continue;
+                };
+                let first = q0[2] + (q1[2] - q0[2]) * c + up;
+                if within(q0, q1, [x, y], side(r)).is_none() && old - first > TOUCH_MM {
+                    self.missed.insert(k, old);
+                } else if kept.is_some() {
+                    let new = lowest(tool, q0, q1, x, y).map_or(old, |z| z.min(old));
+                    if new > dex.h[k] + TOUCH_MM {
+                        self.missed.insert(k, new);
+                    } else {
+                        self.missed.remove(&k);
+                    }
+                }
+            }
+        }
+    }
+
     /// Tests the parts over one piece of a move, with the stock as it is before the cutter's pass
     /// over it (`before`) or after it.
     fn probe(
@@ -118,8 +171,12 @@ impl<'a> Checker<'a> {
         before: bool,
     ) {
         for part in parts {
-            let r = side(part.radius);
-            let floor = q0[2].min(q1[2]) + part.up + TOUCH_MM;
+            // What stands higher than a part in the way of the cutter is not cut, also when the part
+            // is thinner than the cutter.
+            let wide = wide(part, tool);
+            let r = side(if wide { part.radius } else { tool.radius() });
+            // A column that is cut down to the stock bottom has no material left.
+            let floor = (q0[2].min(q1[2]) + part.up).max(dex.bottom) + TOUCH_MM;
             if floor >= dex.top {
                 continue;
             }
@@ -128,6 +185,27 @@ impl<'a> Checker<'a> {
                 continue;
             };
             let mut worst: Option<Hit> = None;
+            let mut look = |i: usize, j: usize, h: f64| {
+                let (x, y) = dex.centre(i, j);
+                let low = lowest_tip(q0, q1, [x, y], r, tool.radius(), before);
+                if let Some(z) = low.map(|z| z + part.up)
+                    && h - z > worst.map_or(TOUCH_MM, |w| w.depth)
+                {
+                    worst = Some(Hit {
+                        what: part.what,
+                        depth: h - z,
+                        at: [x, y, z],
+                    });
+                }
+            };
+            if before && !wide && !self.missed.is_empty() {
+                for j in j0..=j1 {
+                    let row = j * dex.nx;
+                    for (&k, &h) in self.missed.range(row + i0..=row + i1) {
+                        look(k - row, j, h);
+                    }
+                }
+            }
             for tj in j0 / TILE..=j1 / TILE {
                 for ti in i0 / TILE..=i1 / TILE {
                     let t = tj * self.tiles_x + ti;
@@ -139,20 +217,8 @@ impl<'a> Checker<'a> {
                         for i in ti * TILE..((ti + 1) * TILE).min(dex.nx) {
                             let h = dex.h[j * dex.nx + i];
                             top = top.max(h);
-                            if h <= floor {
-                                continue;
-                            }
-                            let (x, y) = dex.centre(i, j);
-                            let low = lowest_tip(q0, q1, [x, y], r, tool.radius(), before);
-                            let Some(z) = low.map(|z| z + part.up) else {
-                                continue;
-                            };
-                            if h - z > worst.map_or(TOUCH_MM, |w| w.depth) {
-                                worst = Some(Hit {
-                                    what: part.what,
-                                    depth: h - z,
-                                    at: [x, y, z],
-                                });
+                            if h > floor {
+                                look(i, j, h);
                             }
                         }
                     }

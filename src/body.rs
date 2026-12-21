@@ -86,12 +86,11 @@ impl Body {
         Ok(())
     }
 
-    /// The cylinders to check, for a cutter of radius `cutter`. The shank is at least as wide as
-    /// the cutter here: material above the flutes is not cut, also when the shank is thinner.
+    /// The cylinders to check, for a cutter of radius `cutter` (the shank's when it gives none).
     pub fn parts(&self, cutter: f64) -> Vec<Part> {
         let mut out = Vec::new();
         if let Some(up) = self.flute {
-            let radius = self.shank.map_or(cutter, |d| cutter.max(d / 2.0));
+            let radius = self.shank.map_or(cutter, |d| d / 2.0);
             out.push(Part {
                 what: "shank",
                 radius,

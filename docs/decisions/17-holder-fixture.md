@@ -5,6 +5,8 @@
 - Every hit is an error, so the run cannot pass: `shank-into-stock`, `holder-into-stock` (against the stock left at that moment) and `fixture-hit` (cutter, shank or holder, at feed or rapid). There is one finding for each program line, tool, part and thing hit, with the deepest point.
 - The stock test is exact in time for each column: the shank and the holder are tested with the height that the column has before the cutter reaches it and after the cutter has left it. A holder that leads the cutter into a wall is found, and a drill that goes deeper than its flutes in its own hole is not a hit.
 - Material higher than the flutes in the cutter's path is a hit also when the shank is thinner than the cutter: the flutes do not cut it, and the stock model (one height a column) would show it as cut.
+- The same holds for a holder that is thinner than the cutter, and for a cut in many small moves: a column that the cutter takes with its outer 0.01 mm while it stands higher than the flutes is remembered with its height, and it is a hit when the tool goes further in.
+- A column that is cut down to the stock bottom holds no material, so a part of the tool below the stock is no hit there.
 - Nothing is assumed for a tool without these fields. When a holder, a flute length or a fixture is given, notes name each used tool that was not checked, so a pass is not taken for more than it is. A field that alone checks nothing (`shank=` without `flute=`, `stickout=` without `holder=`) is refused.
 - The holder and the tool have no upper end. A side contact up to 0.01 mm (`collision::SIDE_MM`) and a depth up to 0.001 mm are touching.
 - The JSON report gets three counts in `run`: `shank_into_stock`, `holder_into_stock` and `fixture_hits`. No field changes its meaning.

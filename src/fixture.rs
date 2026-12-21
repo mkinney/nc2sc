@@ -36,12 +36,12 @@ impl Fixture {
         out(x, 0).hypot(out(y, 1))
     }
 
-    /// The deepest that the tool goes below the top of the box, and with which part, while its tip
-    /// moves from `p0` to `p1`. The tool has no upper end, so a move under a bridge is a hit too.
-    pub fn hit(&self, tool: &Tool, parts: &[Part], p0: [f64; 3], p1: [f64; 3]) -> Option<Hit> {
+    /// The deepest that each part of the tool, the cutter too, goes below the top of the box while
+    /// the tip moves from `p0` to `p1`. The tool has no upper end, so a move under a bridge is a hit too.
+    pub fn hits(&self, tool: &Tool, parts: &[Part], p0: [f64; 3], p1: [f64; 3]) -> Vec<Hit> {
         let low = p0[2].min(p1[2]);
         if low + TOUCH_MM >= self.top() {
-            return None;
+            return Vec::new();
         }
         let at = |s: f64| [0, 1, 2].map(|k| p0[k] + (p1[k] - p0[k]) * s);
         let apart = |r: f64| {
@@ -51,7 +51,7 @@ impl Fixture {
             let p = at(s);
             self.distance(p[0], p[1])
         };
-        let mut worst: Option<Hit> = None;
+        let mut hits = Vec::new();
         let cutter = Part {
             what: "cutter",
             radius: tool.radius(),
@@ -79,16 +79,16 @@ impl Fixture {
             };
             let s = argmin(a, b, height);
             let depth = self.top() - height(s);
-            if depth > TOUCH_MM && worst.is_none_or(|w| depth > w.depth) {
+            if depth > TOUCH_MM {
                 let p = at(s);
-                worst = Some(Hit {
+                hits.push(Hit {
                     what: part.what,
                     depth,
                     at: [p[0], p[1], height(s)],
                 });
             }
         }
-        worst
+        hits
     }
 }
 
