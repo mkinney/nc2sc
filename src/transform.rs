@@ -46,6 +46,8 @@ pub(crate) struct Transform {
     /// Axes that the last change of the transform touched and that no absolute word has set since:
     /// the facts do not say from which value the control goes on.
     pub loose: [bool; 3],
+    /// AI contour control is on (FANUC G5.1, G8): no polar coordinates then.
+    pub ai_contour: bool,
 }
 
 impl Transform {
@@ -194,8 +196,9 @@ impl Interp<'_> {
                     .into(),
             );
         }
-        if matches!(t.kind, Kind::Polar { .. }) && !b.has('R') {
-            return Err("an arc in polar coordinates (G16) needs R".into());
+        let centre = ['I', 'J', 'K'].into_iter().any(|l| b.has(l));
+        if matches!(t.kind, Kind::Polar { .. }) && (centre || !b.has('R')) {
+            return Err("an arc in polar coordinates (G16) needs R, and no I, J or K".into());
         }
         let k = t.factors();
         if k[a] != k[bb] {

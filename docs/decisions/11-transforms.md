@@ -10,6 +10,8 @@ These choices decide whether a bad program can pass:
 - **P without a decimal point** on G51 is an error on FANUC and Haas: no fact gives its unit.
 - **Haas G101** only with zero: the manual gives the value as the mirror point on p.261, and work zero as the mirror point on p.423. With zero, both say the same.
 - **G28, G30, G53 and work offsets** under a rotation, mirror or scaling are errors on each control. The fact is FANUC's, for G68 (p.201).
+- **G4, G28, G30 or G53 beside a start code** or a mirror cancel is an error on each control: no fact says which code gets the words of the block.
+- **AI contour control with G16** is an error on FANUC (B-64694EN-2/01 p.36). G5.1 with Q0 and G8 with P0 end that mode; any other use of them is taken to start it.
 - **Cycles with Z scaled** only on Haas, whose manual gives the levels (p.392).
 - **Uneven scaling of an arc** is an error: Centroid cuts no ellipse there, but a circle and perhaps a line (p.252).
 - **Haas rounds** a scaled coordinate to its smallest unit (p.392). gcode-sim does not; the difference is under 0.001 mm or 0.0001 inch.

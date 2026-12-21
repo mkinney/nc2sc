@@ -16,7 +16,7 @@ use crate::words::has_axis;
 pub const MAX_COORD_MM: f64 = 1e6;
 
 /// The coordinate is a number, and within [`MAX_COORD_MM`].
-fn in_range(v: f64) -> bool {
+pub(crate) fn in_range(v: f64) -> bool {
     v.abs() <= MAX_COORD_MM
 }
 

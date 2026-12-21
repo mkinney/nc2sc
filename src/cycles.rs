@@ -24,6 +24,7 @@ impl Interp<'_> {
             return;
         }
         let scale = self.scale(b.line);
+        let before = self.st.transform;
         let polar = match self
             .settle_loose(b, true)
             .and_then(|()| self.polar_xy(b, scale))
@@ -107,6 +108,11 @@ impl Interp<'_> {
                 "cycle",
                 format!("the bottom ({bottom:.4} mm) is above R ({r:.4} mm)"),
             );
+            return;
+        }
+        if repeats == 0 {
+            // Nothing moves, so the next move is still the first one after a transform.
+            self.st.transform = before;
             return;
         }
         let feed_out = matches!(m, 740 | 840 | 850 | 890);

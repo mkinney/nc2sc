@@ -52,8 +52,11 @@ Each of these is an error, so the run cannot pass:
 - a rotation or polar coordinates outside G17, and a change of the plane under them;
 - a word that the control would take from a setting: `G68` with no R, `G51` with no P, a P with no decimal point;
 - G28, G30, G53 and a work offset under a rotation, mirror or scaling;
-- a first move after a start or an end that is incremental, that is an arc, or (after `G68`) that has only one of X and Y. After the others, an axis that the first move leaves out is taken to stay where it is, with a warning;
-- an arc under uneven scaling, an arc with I or J in polar coordinates, and a cycle with Z scaled on a control other than Haas;
+- G4, G28, G30 or G53 in the block of a start code, or of a mirror cancel, because both take the words of the block;
+- on FANUC, polar coordinates together with AI contour control (`G5.1 Q1`, `G8 P1`);
+- a centre more than 1 km from zero;
+- a first move after a start or an end that is incremental, that is an arc, or (after `G68`) that has only one of X and Y. A cycle with a repeat count of 0 moves nothing, so it does not count as that move. After the others, an axis that the first move leaves out is taken to stay where it is, with a warning;
+- an arc under uneven scaling, an arc with I, J or K in polar coordinates (also with R), and a cycle with Z scaled on a control other than Haas;
 - a Haas mirror about a point that is not zero, because the manual describes it in two ways.
 
 FANUC scales only the axes that a parameter names: gcode-sim scales X, Y and Z, with a warning.

@@ -311,6 +311,50 @@ fn what_is_not_simulated_is_an_error() {
         ("fanuc", "G16\nG91 G0 X5. Y0.", "in G91"),
         ("fanuc", "G16\nG0 X5. Y0.\nG3 Y90. I-5. F100", "needs R"),
         (
+            "fanuc",
+            "G16\nG0 X5. Y0.\nG3 Y90. R5. I-8. J0. F100",
+            "no I, J",
+        ),
+        // A cycle that drills no hole is not the first move.
+        (
+            "fanuc",
+            "G68 X0. Y0. R90.\nG81 X2. Y3. R1. Z-2. K0 F100\nX4.",
+            "both X and Y",
+        ),
+        (
+            "haas",
+            "G68 X0. Y0. R90.\nG81 X2. Y3. R1. Z-2. L0 F100\nX4.",
+            "both X and Y",
+        ),
+        (
+            "fanuc",
+            "G16\nG81 X2. Y3. R1. Z-2. K0 F100\nY90.",
+            "needs a radius",
+        ),
+        // Another code that takes the words of the block, or moves the tool.
+        ("fanuc", "G53 G68 X0. Y0. R90.", "with G53"),
+        ("haas", "G68 X0. Y0. R90. G53", "with G53"),
+        ("haas", "G28 G51 X0. Y0. Z0. P2.", "with G28"),
+        ("fanuc", "G30 G51.1 X0.", "with G30"),
+        ("fanuc", "G53 G16", "with G53"),
+        ("centroid", "G4 G51 X0 Y0 I2 J2", "with G4"),
+        ("fanuc", "G51.1 X0.\nG50.1 X0. G4 P100", "with G4"),
+        ("fanuc", "G53 G50.1 X0.", "with G53"),
+        // FANUC: no polar coordinates in AI contour control, in either order.
+        ("fanuc", "G05.1 Q1\nG16", "AI contour"),
+        ("fanuc", "G05.1 Q1 G16", "AI contour"),
+        ("fanuc", "G08 P1\nG16", "AI contour"),
+        ("fanuc", "G16\nG05.1 Q1", "AI contour"),
+        ("fanuc", "G16\nG08 P1", "AI contour"),
+        // A centre so far away that the path loses its digits.
+        (
+            "fanuc",
+            "G68 X1000000000000000000. Y0. R0.",
+            "of its centre",
+        ),
+        ("haas", "G51 X0. Y-1000001. Z0. P2.", "of its centre"),
+        ("fanuc", "G51.1 X1000001.", "of its centre"),
+        (
             "centroid",
             "G51 X0 Y0 I2 J3\nG0 X1 Y1\nG2 X3 Y1 R1 F100",
             "uneven",
@@ -343,6 +387,15 @@ fn what_is_not_simulated_is_an_error() {
         ("fanuc", "G101 X0.", "G101"),
     ] {
         refused(control, &format!("{go}{body}"), part);
+    }
+    // AI contour control that is off again, or that is on under a rotation, is allowed.
+    for body in [
+        "G05.1 Q1\nG05.1 Q0\nG16\nG05.1 Q0\nG0 X5. Y0. Z5.",
+        "G08 P1\nG08 P0\nG16\nG0 X5. Y0. Z5.",
+        "G05.1 Q1\nG68 X0. Y0. R30.\nG0 X5. Y0. Z5.",
+    ] {
+        let p = read("fanuc", body);
+        assert!(of(&p, Severity::Error).is_empty(), "{body}: {:?}", p.issues);
     }
     // The safe-start line of many programs stays clean.
     for control in ["linuxcnc", "tormach", "fanuc", "centroid", "haas"] {

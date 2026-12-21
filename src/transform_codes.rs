@@ -8,6 +8,7 @@ use nc_lint::token::Block;
 use crate::dialect::Control;
 use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
+use crate::motion::{MAX_COORD_MM, in_range};
 use crate::transform::{Kind, Transform, sin_cos};
 
 /// The codes of a control that this module runs. Any other transform code is an error, as before.
@@ -19,6 +20,12 @@ pub(crate) fn runs(c: Control, g: i64) -> bool {
         Control::Centroid => g == 510,
         Control::LinuxCnc | Control::Tormach => false,
     }
+}
+
+/// Another code of the block that takes its axis words or its P, or moves the tool: G4, G28, G30, G53.
+fn takes_words(gs: &[i64]) -> Option<i64> {
+    let found = gs.iter().find(|g| matches!(g, 40 | 280 | 300 | 530));
+    found.copied()
 }
 
 impl Interp<'_> {
@@ -65,6 +72,11 @@ impl Interp<'_> {
                 }
                 (501, _) if self.d.control == Control::Fanuc => {
                     words_used = true;
+                    if let Some(other) = takes_words(gs) {
+                        let text =
+                            format!("G{} with G{} in its block", fmt_code(g), fmt_code(other));
+                        self.no_transform(b, text);
+                    }
                     self.mirror_off(b, g);
                 }
                 (1000, _) if self.d.control == Control::Haas => {
@@ -140,6 +152,7 @@ impl Interp<'_> {
     /// and are not a move.
     pub(crate) fn transform_on(&mut self, b: &Block, gs: &[i64]) -> bool {
         let mut words_used = false;
+        self.ai_contour(b, gs);
         for &g in gs {
             if !runs(self.d.control, g) || g == 1000 {
                 continue;
@@ -148,7 +161,7 @@ impl Interp<'_> {
             if g == 1010 {
                 self.alone(b, gs, g);
             }
-            let started = self.may_start(g).and_then(|()| match g {
+            let started = self.may_start(g, gs).and_then(|()| match g {
                 680 => self.rotation(b),
                 510 => self.scaling(b),
                 160 => Ok(Kind::Polar {
@@ -171,7 +184,32 @@ impl Interp<'_> {
         words_used
     }
 
-    fn may_start(&self, g: i64) -> Result<(), String> {
+    /// AI contour control of FANUC: G5.1 with Q0 and G8 with P0 end it, any other use starts it.
+    /// It cannot be on together with polar coordinates (B-64694EN-2/01 p.36).
+    fn ai_contour(&mut self, b: &Block, gs: &[i64]) {
+        if self.d.control != Control::Fanuc {
+            return;
+        }
+        for (g, l) in [(51, 'Q'), (80, 'P')] {
+            if !gs.contains(&g) {
+                continue;
+            }
+            let on = b.word(l).and_then(|w| w.value) != Some(0.0);
+            self.st.transform.ai_contour = on;
+            if on && matches!(self.st.transform.kind, Kind::Polar { .. }) {
+                let text = "AI contour control under polar coordinates (G16)";
+                self.no_transform(b, format!("G{}: {text}", fmt_code(g)));
+            }
+        }
+    }
+
+    fn may_start(&self, g: i64, gs: &[i64]) -> Result<(), String> {
+        if let Some(other) = takes_words(gs) {
+            return Err(format!("with G{} in its block", fmt_code(other)));
+        }
+        if g == 160 && self.st.transform.ai_contour {
+            return Err("while AI contour control is on (G5.1 or G8)".into());
+        }
         if !self.st.absolute {
             return Err("in G91".into());
         }
@@ -191,12 +229,18 @@ impl Interp<'_> {
     fn centre(&mut self, b: &Block, axis: usize) -> Result<f64, String> {
         let l = ['X', 'Y', 'Z'][axis];
         let scale = self.scale(b.line);
-        match b.word(l).and_then(|w| w.value) {
-            Some(v) => Ok(v * scale),
-            None => {
-                self.st.pos[axis].ok_or(format!("with no {l}, from a position that is not known"))
-            }
+        let at = match b.word(l).and_then(|w| w.value) {
+            Some(v) => v * scale,
+            None => self.st.pos[axis]
+                .ok_or(format!("with no {l}, from a position that is not known"))?,
+        };
+        // Far from zero, a turn or a scaling loses the digits of the path.
+        if !in_range(at) {
+            return Err(format!(
+                "with {l} of its centre more than {MAX_COORD_MM} mm from zero"
+            ));
         }
+        Ok(at)
     }
 
     fn rotation(&mut self, b: &Block) -> Result<Kind, String> {
