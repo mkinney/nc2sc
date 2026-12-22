@@ -13,11 +13,7 @@ use crate::issue::{Issue, Severity, Units};
 use crate::tools::{AssumedAngles, Tool};
 use crate::words::{blocks, has_axis, has_centre};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MoveKind {
-    Rapid,
-    Feed,
-}
+pub use crate::motion::{Arc, MoveKind};
 
 /// One straight tool move. Arcs arrive here as short chords.
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +47,7 @@ pub struct Options {
 #[derive(Debug, Clone, Default)]
 pub struct Program {
     pub moves: Vec<Move>,
+    pub arcs: Vec<Arc>,
     pub issues: Vec<Issue>,
     /// Tools described by the program's own comments (CamCraft posts write them).
     pub comment_tools: BTreeMap<u32, Tool>,

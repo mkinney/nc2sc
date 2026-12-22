@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use crate::dexel::Dexel;
-use crate::interp::{MoveKind, Program};
+use crate::interp::{Move, MoveKind, Program};
 use crate::issue::{Issue, Severity};
 use crate::tools::{Shape, Tool};
 
@@ -95,6 +95,23 @@ fn assumed_issue(all: &[AssumedAngle]) -> Option<Issue> {
     })
 }
 
+impl Program {
+    /// The shape of the tool of a move: from the table, or from the program's comments.
+    pub fn tool_of<'a>(&'a self, m: &Move, table: &'a BTreeMap<u32, Tool>) -> Option<&'a Tool> {
+        let t = m.tool?;
+        table.get(&t).or_else(|| self.comment_tools.get(&t))
+    }
+}
+
+/// Where a move starts: an unknown X or Y is the end's, an unknown Z is above the stock.
+pub fn start(m: &Move, top: f64) -> [f64; 3] {
+    [
+        m.from[0].unwrap_or(m.to[0]),
+        m.from[1].unwrap_or(m.to[1]),
+        m.from[2].unwrap_or(top.max(m.to[2])),
+    ]
+}
+
 pub fn run(
     prog: &Program,
     table: &BTreeMap<u32, Tool>,
@@ -117,10 +134,7 @@ pub fn run(
         };
     let mut missing: BTreeMap<Option<u32>, usize> = BTreeMap::new();
     for m in &prog.moves {
-        let tool = m
-            .tool
-            .and_then(|t| table.get(&t).or_else(|| prog.comment_tools.get(&t)));
-        let Some(tool) = tool else {
+        let Some(tool) = prog.tool_of(m, table) else {
             *missing.entry(m.tool).or_insert(0) += 1;
             sum.moves_without_tool += 1;
             continue;
@@ -128,11 +142,7 @@ pub fn run(
         sum.tools
             .entry(tool.number)
             .or_insert_with(|| tool.origin.clone());
-        let from = [
-            m.from[0].unwrap_or(m.to[0]),
-            m.from[1].unwrap_or(m.to[1]),
-            m.from[2].unwrap_or(dex.top.max(m.to[2])),
-        ];
+        let from = start(m, dex.top);
         let cut = dex.sweep(tool, from, m.to, m.line as u32);
         if cut.depth <= TOUCH_MM {
             continue;
@@ -231,7 +241,7 @@ pub fn run(
     }
     if !more.is_empty() {
         let text = format!(
-            "and {} more tools whose comments do not all say the same tool, none simulated: {}.",
+            "and {} more tools whose comments cannot all be read as the same tool, none simulated: {}.",
             more.len(),
             more.join(", ")
         );

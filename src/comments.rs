@@ -119,6 +119,34 @@ fn note_comment(r: &mut Reading, line: usize, kind: Kind, comment: &str, scale: 
     }
 }
 
+/// The message for a tool whose comments do not agree (#54). When all that can be read say the same
+/// tool, they do not disagree: the message names the comments that are not understood (#66).
+fn disagreement(n: u32, seen: &[(usize, Rc<str>, Said)]) -> String {
+    let quoted = |keep: &dyn Fn(&Said) -> bool| {
+        let mut texts = BTreeSet::new();
+        let list: Vec<String> = (seen.iter())
+            .filter(|(_, text, s)| keep(s) && texts.insert(&**text))
+            .map(|(l, text, _)| format!("line {l} `{}`", quote(text)))
+            .collect();
+        list.join(", ")
+    };
+    let read = |s: &Said| *s != Said::Unread;
+    let mut tools = seen.iter().map(|(_, _, s)| s).filter(|s| read(s));
+    let first = tools.next();
+    if first.is_some_and(|f| tools.all(|s| s.agrees(f))) {
+        format!(
+            "T{n}: gcode-sim cannot tell what tool this comment means: {}. So it does not use what it can read: {}.",
+            quoted(&|s| !read(s)),
+            quoted(&read)
+        )
+    } else {
+        format!(
+            "T{n}: the program's comments do not all say the same tool (kind, diameter and angle): {}. None is used.",
+            quoted(&|_| true)
+        )
+    }
+}
+
 impl Interp<'_> {
     /// Sets the program unit and reads the comments of the blocks that waited for it.
     pub(crate) fn set_units(&mut self, u: Units) {
@@ -204,7 +232,8 @@ impl Interp<'_> {
     ///   an assumed angle, is `assumed-angle-tapping`, whatever its other comments say;
     /// - the tool comments must all say the same tool (kind, diameter and angle, see
     ///   [`Said::agrees`]); beside a plain drill comment, a comment that holds the number and is
-    ///   not understood counts as one that cannot be read: `tool-comments-disagree`.
+    ///   not understood counts as one that cannot be read: `tool-comments-disagree`. When every
+    ///   comment that can be read says the same tool, the message names those that cannot (#66).
     ///
     /// Else the tool is what its comments say, or has no shape, as on main.
     pub(crate) fn settle_comment_tools(&mut self) {
@@ -243,18 +272,7 @@ impl Interp<'_> {
             if let Some((_, first)) = first
                 && seen.iter().any(|(_, _, s)| !s.agrees(&first))
             {
-                let mut texts = BTreeSet::new();
-                let quoted: Vec<String> = (seen.iter())
-                    .filter(|(_, text, _)| texts.insert(&**text))
-                    .map(|(l, text, _)| format!("line {l} `{}`", quote(text)))
-                    .collect();
-                findings.push((
-                    "tool-comments-disagree",
-                    format!(
-                        "T{n}: the program's comments do not all say the same tool (kind, diameter and angle): {}. None is used.",
-                        quoted.join(", ")
-                    ),
-                ));
+                findings.push(("tool-comments-disagree", disagreement(n, &seen)));
             }
             if !findings.is_empty() {
                 let in_cycle = self.out.cycled_tools.contains(&Some(n));
