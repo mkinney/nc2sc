@@ -88,3 +88,65 @@ fn kept_cycle_data_are_not_read_in_the_other_distance_mode() {
     let o = clean("G81 X0. Y0. Z-4. R1. F100.\nG91\nG90 X5.");
     assert_eq!(h(&o.dexel, 5.05, 0.05), -4.0);
 }
+
+#[test]
+fn a_machine_move_with_a_cycle_or_an_arc_code_is_an_error() {
+    // The block ran as the machine move only: no hole, no arc, and no check of the cycle's words.
+    for block in [
+        "G53 G81 X0. Y0. Z-4. R1. D1.",
+        "G53 G81 X0. Y0. Z-4. R1.",
+        "G28 G81 X0. Y0. Z6. R1.",
+        "G30 G83 X0. Y0. Z6. R1. Q1.",
+        "G53 G2 X0. Y0. R10.",
+        "G28 G3 X0. Y0. I-5.",
+    ] {
+        let o = refused(block, "motion-codes", NEXT);
+        assert_eq!(h(&o.dexel, 0.05, 0.05), 0.0, "{block}");
+    }
+    // G0 and G1 with a machine move stay good.
+    clean("G53 G0 Z0.");
+    clean("G0 G28 Z6.");
+}
+
+#[test]
+fn the_cycle_words_of_a_block_that_does_not_run_the_cycle_are_an_error() {
+    // These blocks lost the word with no message, and the next hole used the R before it.
+    for block in [
+        "G4 P100 R2.",
+        "G4 X1. R2.",
+        "G4 P100 D1.",
+        "G4 P100 K1.",
+        "G4 P100 L2",
+        "G53 Z0. R2.",
+        "G28 Z6. R2.",
+        "G30 Z6. D1.",
+        "G50.1 X0. R2.",
+    ] {
+        let p = format!("G81 X0. Y0. Z-4. R1. F100.\n{block}\nX5.");
+        refused(&p, "cycle", NEXT + 1);
+    }
+    // A dwell between two holes, with its own words only.
+    for dwell in ["G4 P100", "G4 X1."] {
+        let o = clean(&format!("G81 X0. Y0. Z-4. R1. F100.\n{dwell}\nX5."));
+        assert_eq!(h(&o.dexel, 5.05, 0.05), -4.0, "{dwell}");
+    }
+}
+
+#[test]
+fn a_repeat_count_or_an_offset_number_is_whole_as_written() {
+    // The rest is lost in a floating-point number, so the text decides.
+    for l in ["L1.00000000000000001", "L0.99999999999999999", "L1.5"] {
+        let o = refused(&format!("G81 X0. Y0. R1. Z-4. {l}"), "cycle", NEXT);
+        assert_eq!(h(&o.dexel, 0.05, 0.05), 0.0, "{l}");
+    }
+    for p in [
+        "P300.00000000000000001",
+        "P6.99999999999999999",
+        "P-0.00000000000000001",
+    ] {
+        refused(&format!("G54.1 {p}"), "work-offset", NEXT);
+    }
+    for (p, l) in [("P7.0", "L1.0"), ("P7.", "L1."), ("P 007", "L 01")] {
+        clean(&format!("G54.1 {p}\nG81 X0. Y0. R1. Z-4. {l} F100."));
+    }
+}

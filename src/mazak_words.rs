@@ -16,6 +16,13 @@ fn exact(raw: &str) -> bool {
     whole.bytes().all(|c| c.is_ascii_digit()) && rest.bytes().skip(1).all(|c| c == b'0')
 }
 
+/// The number of a word is written whole: nothing but zeros after the point. The text is read here
+/// too, because P300.00000000000000001 is 300 as a floating-point number.
+pub(crate) fn whole(raw: &str) -> bool {
+    let rest = raw.split_once('.').map_or("", |(_, rest)| rest);
+    rest.bytes().all(|c| c == b'0')
+}
+
 /// The G codes that go on to the shared reader, times ten. Some are errors there: G41 and G42, and
 /// the tapping codes G63, G84.2 and G84.3.
 const READ_G: &[i64] = &[
@@ -129,14 +136,14 @@ impl Interp<'_> {
         }
         let ps: Vec<Option<f64>> = (b.words.iter())
             .filter(|w| w.letter == 'P')
-            .map(|w| w.value)
+            .map(|w| w.value.filter(|_| whole(&w.raw)))
             .collect();
         let p = match ps[..] {
             [] => Some(0.0),
             [p] => p,
             _ => None,
         };
-        let good = p.filter(|p| p.fract() == 0.0 && (0.0..=MAX_OFFSET).contains(p));
+        let good = p.filter(|p| (0.0..=MAX_OFFSET).contains(p));
         b.words.retain(|w| w.letter != 'P');
         let Some(p) = good else {
             self.mazak_error(

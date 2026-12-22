@@ -9,6 +9,7 @@ use crate::comments::quote;
 use crate::dialect::{Control, Dialect, LCNC_RADIUS};
 use crate::interp::Interp;
 use crate::issue::Severity;
+use crate::mazak_words::whole;
 use crate::words::{has_axis, has_centre, has_comma};
 
 const MATRIX: &str = "Mazak Programming Manual for MAZATROL MATRIX, EIA/ISO Program, H740PB0041E";
@@ -154,11 +155,16 @@ impl Interp<'_> {
         let shots = [280, 300, 530].into_iter().filter(|&g| has(g)).count();
         let one_shot = shots > 0;
         let moves = one_shot || has(501) || !motions.is_empty();
+        if cycle && other && ['R', 'D', 'K', 'L'].into_iter().any(|l| b.has(l)) {
+            let text = "R, D, K or L of a cycle in a block that does not run it (G4, G28, G30, G50.1 or G53): no fact says how it is read";
+            self.mazak_error(line, "cycle", text);
+        }
         if has(40) && !moves {
             return; // the X of a dwell is a time
         }
         if has(40)
             || shots > 1
+            || (one_shot && motions.iter().any(|g| !matches!(g, 0 | 10)))
             || motions.len() > 1
             || (has(501) && has_axis(b) && (one_shot || !motions.is_empty()))
         {
@@ -265,7 +271,7 @@ impl Interp<'_> {
             "D or K in a cycle (more levels of the tool, p.202-203) is not simulated"
         } else if stop && (position || data) {
             "M0 or M1 in a cycle block holds back the hole (p.203): not simulated"
-        } else if repeats.is_some_and(|l| l < 0.0 || l.fract() != 0.0) {
+        } else if (b.word('L')).is_some_and(|w| !whole(&w.raw) || w.value.is_none_or(|l| l < 0.0)) {
             "the repeat count L is not a whole number"
         } else if repeats == Some(0.0) {
             if position {
