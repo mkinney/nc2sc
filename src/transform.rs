@@ -163,7 +163,8 @@ pub(crate) fn sin_cos(deg: f64) -> (f64, f64) {
 impl Interp<'_> {
     /// Checks a move against the axes that are loose since the last change of the transform. In a
     /// `cycle` the Z word is a depth, not an end point. `zero_stays`: the way to a G28 or G30,
-    /// where incremental zeros move nothing, so such a block is not the first move.
+    /// where incremental zeros move nothing, so such a block is not the first move. That holds on
+    /// an axis that the transform left alone; a loose axis may move on a zero too.
     pub(crate) fn settle_loose(
         &mut self,
         b: &Block,
@@ -188,6 +189,11 @@ impl Interp<'_> {
         for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
             // The first move is absolute on each axis, also on one that the transform left alone
             // (FANUC B-64694EN-2/01 p.201, for G69).
+            if still && b.has(l) && t.loose[i] {
+                return Err(format!(
+                    "{l} in G91 after a rotation, mirror or scaling started or ended: the control may go on from another {l}, so an incremental zero may move it too; give {l} in a G90 move first"
+                ));
+            }
             if !self.st.absolute && b.has(l) && (t.loose[i] || (t.first && !still)) {
                 return Err(format!(
                     "incremental {l} in the first move after a rotation, mirror or scaling started or ended: write it in G90"

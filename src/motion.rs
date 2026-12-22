@@ -241,7 +241,12 @@ impl Interp<'_> {
         }
         // The radius check's rounding allowance holds only within the coordinate cap (#51), and
         // a centre past it is a mistake (#35): refused, not passed.
-        if !c.into_iter().chain(e).all(in_range) {
+        // Both where it is programmed and where the transform puts it. The normal axis has no centre.
+        let mut centre = start;
+        (centre[a], centre[bb]) = (c[a], c[bb]);
+        let placed = self.st.transform.apply(centre.map(Some));
+        let placed = [placed[a], placed[bb]].into_iter().flatten();
+        if !c.into_iter().chain(e).chain(placed).all(in_range) {
             return Err(format!(
                 "the arc's centre or end is more than {MAX_COORD_MM} mm from zero: not simulated"
             ));
