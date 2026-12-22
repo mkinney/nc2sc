@@ -368,6 +368,7 @@ impl Interp<'_> {
         let programmed = std::mem::replace(&mut self.st.pos, act.tool);
         let now = (self.st.spindle_on, self.st.tool);
         (self.st.spindle_on, self.st.tool) = (h.spindle_on, h.tool);
+        let first = self.out.moves.len();
         for k in 1..=count {
             let f = k as f64 / count as f64;
             let (p, z) = match (z0, h.z) {
@@ -379,6 +380,7 @@ impl Interp<'_> {
             };
             self.emit(h.line, h.kind, [Some(p[0]), Some(p[1]), z], false);
         }
+        self.keep_arc(first, path, span);
         (self.st.spindle_on, self.st.tool) = now;
         act.tool = std::mem::replace(&mut self.st.pos, programmed);
     }

@@ -82,8 +82,9 @@ These are known limits of this version.
   - G18 or G19; G41/G42 or another `D` while compensation is on; an arc as lead-in or lead-out;
   - a `D` that is not in the `--tools` table (a tool known only from its comment is not enough); `D0`, except on Haas and FANUC, where it is no offset; no `D`, except on LinuxCNC and PathPilot, where it is the loaded tool;
   - an inside arc that is not larger than the radius, an inside corner with no room for it, or a path that turns back on itself;
-  - while it is on: a move in Z only, a canned cycle, G28, G30, G53, a tool change, or I, J or K on a straight move;
-  - on LinuxCNC and PathPilot: a lead-in shorter than the radius, or a lead-out shorter than the tool diameter.
+  - while it is on: a move in Z only, a canned cycle, G28, G30, G53, a tool change, or I, J or K on a straight move; also I, J or K with G40 or on the move after it;
+  - on LinuxCNC and PathPilot: a lead-in shorter than the radius (on PathPilot also one equal to it, or a G0), or a lead-out shorter than the tool diameter;
+  - on FANUC: a G41, G42 or G40 block with no move in X or Y (a G40 while no offset is on needs none).
 
   The offset value in the control itself is not known: the simulation takes the tool table. A wall on the far side of the tool (a slot narrower than the tool) is not checked.
 - **Not simulated, each an error:** macros and variables (`#`, `[`, IF, WHILE, G65), subprograms (M97, M98, M99, M198, O-words), probing, G10, G52 and G92 offsets, coordinate rotation (G68), scaling and mirroring (G51), polar coordinates (G16), and any other G code that the converter does not interpret (for example the Haas pocket and bolt-hole cycles).
