@@ -18,6 +18,7 @@ use gcode_sim::dexel::{Dexel, Stock};
 use gcode_sim::dialect::Dialect;
 use gcode_sim::interp::{Options, interpret};
 use gcode_sim::issue::Severity;
+use gcode_sim::model::{Model, read_step, step_deflection};
 use gcode_sim::tools::AssumedAngles;
 use gcode_sim::{Config, StockSpec};
 
@@ -35,16 +36,17 @@ const USUAL: AssumedAngles = AssumedAngles {
     spot: Some(90.0),
 };
 
-/// The page, made as `job-card` makes it with a command of `examples/part4/README.md`.
-fn card(assumed: AssumedAngles) -> card::Card {
-    let program = text("examples/part4/part4-cut.nc");
-    let stock = Stock {
-        min: [-50.8, -31.75, -19.05],
-        max: [50.8, 31.75, 0.0],
-    };
-    let cfg = Config {
+/// The raw stock of the README's commands.
+const STOCK: Stock = Stock {
+    min: [-50.8, -31.75, -19.05],
+    max: [50.8, 31.75, 0.0],
+};
+
+/// The settings of the README's commands.
+fn config(assumed: AssumedAngles) -> Config {
+    Config {
         control: "tormach".into(),
-        stock: StockSpec::Box(stock),
+        stock: StockSpec::Box(STOCK),
         resolution: 0.1,
         tools: Default::default(),
         units: None,
@@ -53,7 +55,19 @@ fn card(assumed: AssumedAngles) -> card::Card {
         chord: 0.002,
         other_setup: Vec::new(),
         assumed,
-    };
+    }
+}
+
+/// The part's model, read as `gcode-sim` reads it at the default tolerance, in its own place.
+fn model() -> Model {
+    read_step(&text("examples/part4/part4.step"), step_deflection(0.05)).unwrap()
+}
+
+/// The page, made as `job-card` makes it with a command of `examples/part4/README.md`.
+fn card(assumed: AssumedAngles) -> card::Card {
+    let program = text("examples/part4/part4-cut.nc");
+    let stock = STOCK;
+    let cfg = config(assumed);
     let opts = Options {
         default_units: None,
         chord_mm: 0.002,
@@ -157,6 +171,47 @@ fn part4_says_what_its_readme_says() {
         c.page() == page,
         "examples/part4/out/part4-cut.md is not what job-card makes now: run examples/run-all.sh"
     );
+}
+
+/// The model has three drill points and a spot cone, whose tips are boundary points: the STEP
+/// reader refused it for the first of them, face 110 (#47).
+#[test]
+fn the_step_model_is_read() {
+    let m = model();
+    // 4.000 x 2.500 in, 0.020 in below the raw stock's 0.750 in, with the bottom at Z0.
+    let size = [101.6, 63.5, 18.542];
+    for (k, want) in size.into_iter().enumerate() {
+        let got = m.max[k] - m.min[k];
+        assert!((got - want).abs() < 0.01, "axis {k}: {got} for {want}");
+    }
+    assert!(m.min[2].abs() < 1e-6, "{:?}", m.min);
+}
+
+/// The README's comparison: no gouge, and the blind hole whose drill point stops at the depth
+/// where the model's hole still has its full diameter.
+#[test]
+#[ignore = "slow in a debug build; CI runs it with --release -- --ignored"]
+fn part4_against_its_model_says_what_its_readme_says() {
+    let mut m = model();
+    m.place(1.0, [0.0, 0.0, -19.05]);
+    let program = text("examples/part4/part4-cut.nc");
+    let run = gcode_sim::run(&program, "part4-cut.nc", Some(&m), &config(USUAL)).unwrap();
+    let d = run.deviation.unwrap();
+    assert_eq!((d.overcut_columns, d.uncut_columns_over_tol), (0, 0));
+    assert!(d.max_overcut.amount_mm < 0.005, "{:?}", d.max_overcut);
+    // The point of a 0.201 in drill at 118 degrees: its radius times tan(31 degrees).
+    let point = 0.201 * 25.4 / 2.0 * 31.0_f64.to_radians().tan();
+    let under = &d.max_undercut;
+    assert_eq!(under.line, 16235);
+    assert!((under.amount_mm - point).abs() < 0.01, "{under:?}");
+    // The tap has no shape, so the run does not pass whatever the sizes are.
+    assert!(!run.report.pass && !d.pass);
+    let line = format!(
+        "max over-cut {:.4} mm (line {}), max under-cut {:.4} mm (line {})",
+        d.max_overcut.amount_mm, d.max_overcut.line, under.amount_mm, under.line
+    );
+    let readme = text("examples/part4/README.md");
+    assert!(readme.contains(&line), "the README does not print {line}");
 }
 
 #[test]

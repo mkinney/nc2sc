@@ -29,11 +29,11 @@ You have programs from prior jobs, and the models are gone. With only the progra
 
 ### Coming: old program to editable design
 
-*From an old G-code file to a design you can change, in minutes.* Not here yet; it needs the editable model ([#30](https://github.com/mkinney/nc2sc/issues/30)) and Make Parametric (CamCraftLabs#742). The plan: take only the program, get a SolidCraft model with real holes and pockets, give its sizes names (`hole_dia`, `pocket_depth`, `plate_length`), change one, and make a new program from it in CamCraft.
+*From an old G-code file to a design you can change, in minutes.* The first step is here: `--rebuild` makes an editable model of a 2.5D part ([how](docs/usage.md#rebuild-an-editable-model)). The rest needs [#30](https://github.com/mkinney/nc2sc/issues/30) and Make Parametric (CamCraftLabs#742). The plan: take only the program, get a SolidCraft model with real holes and pockets, give its sizes names (`hole_dia`, `pocket_depth`, `plate_length`), change one, and make a new program from it in CamCraft.
 
 ## What is here now
 
-This is level 1 (simulate, mesh, compare). Level 2, rebuilding an editable SolidCraft model of a 2.5D part, is not here yet.
+Level 1: simulate, mesh, compare. Level 2, on the command line: `--rebuild` writes a 2.5D part as a SolidCraft command script with floors, walls, bores and drilled holes that can be edited ([docs/usage.md](docs/usage.md#rebuild-an-editable-model)).
 
 nc2sc started as the crate `crates/gcode-sim` of [CamCraftLabs](https://github.com/mkinney/CamCraftLabs) (CamCraftLabs#668) and moved here with its history. Issue numbers in the first three commits, `#668`, are CamCraftLabs issue numbers. It is built to [CamCraft](https://github.com/NeoTech/Camcraft)'s rules so that it can fold into CamCraft later; the fold-in plan is in [docs/decisions/668-gcode-sim.md](docs/decisions/668-gcode-sim.md).
 
@@ -68,10 +68,10 @@ The crates `nc-lint` (its G-code tokenizer), `ncfacts` (the facts loader) and, f
 
 ## What the converter does not do (not bugs)
 
-These are known limits of this version (level 1).
+These are known limits of this version.
 
 - **3-axis milling with a vertical tool only.** No lathe or turning, no 4th or 5th axis, no mill-turn, no wire EDM, laser or plasma. An A, B, C, U, V or W word is an error, and so is G43.4.
-- **It is not 2D only, and it does not make an editable model.** It follows 3D tool paths, and the result is a mesh (STL, 3MF), with no features or sketches.
+- **An editable model only of a 2.5D part, and only on the command line.** It follows 3D tool paths, and the result is a mesh (STL, 3MF) with no features or sketches. `--rebuild` adds a model with features for flat floors, walls, bores and drilled holes; ball-nose surfaces, chamfers along an edge, bull-nose corner radii and ramps are listed as not rebuilt, and the run fails. The web page does not rebuild.
 - **No SolidCraft plugin yet** ([#22](https://github.com/mkinney/nc2sc/issues/22)). Use the command line or the [web page](docs/web-page.md), and open the file in SolidCraft. The web page has lower limits and does not compare with a model.
 - **Controls:** LinuxCNC, Tormach PathPilot, FANUC, Centroid CNC12 and Haas, chosen with `--control`. There is no setting for any other control (for example Siemens SINUMERIK, HEIDENHAIN, Okuma OSP, Mazak, Mach3/4 or GRBL); its program may give errors or be read wrongly.
 - **No undercuts.** The stock keeps one material height for each grid cell (Z-dexels), so a cut under a ledge also removes the ledge in the result.

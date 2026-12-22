@@ -1,0 +1,5 @@
+# The tools of plate.nc
+units mm
+1 flat 6
+4 drill 5 angle=118
+6 chamfer 8 angle=90
