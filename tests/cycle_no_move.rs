@@ -119,23 +119,90 @@ fn a_block_with_only_r_in_a_cycle_reports_a_shapeless_tool() {
     }
 }
 
+/// T9 has a shape and leaves its `cycle` in force; T8 runs only `block` before the G80.
+fn kept_cycle(cycle: &str, block: &str, control: &str) -> Outcome {
+    let program = format!(
+        "(T8 drill - DRILL D6)\nG21 G90 G17\nT9 M6\nM3 S1000\nG0 X0. Y0. Z5.\n{cycle} X0. Y0. Z-5. R1. F100.\nT8 M6\n{block}\nG80\nM30\n"
+    );
+    let cfg = Config {
+        stock: StockSpec::Size([20.0, 20.0, 15.0]),
+        tools: gcode_sim::tools::parse_table("units mm\n9 drill 6 angle=118\n").unwrap(),
+        assumed: AssumedAngles {
+            // Under a G81 no angle is assumed, so T8 has no shape.
+            drill: (cycle == "G84").then_some(118.0),
+            spot: None,
+        },
+        ..config(control)
+    };
+    gcode_sim::run(&program, "cycle_no_move.nc", None, &cfg).unwrap()
+}
+
+/// The errors, and the `tool-unknown` ones, of a T8 with no shape under the G81 kept from T9.
+fn under_a_kept_g81(block: &str, control: &str) -> (usize, usize) {
+    let o = kept_cycle("G81", block, control);
+    (o.report.errors, unknown(&o).len())
+}
+
+#[test]
+fn a_home_or_machine_block_under_a_kept_cycle_does_not_run_the_cycle() {
+    // The review of 7cedf0a: G28, G30 and G53 hold for their own block only, so T8 runs no cycle
+    // there. The cycle stays in force for the next block; a cycle code or R in the block counts.
+    for control in CONTROLS {
+        for block in ["G91 G28 Z0.", "G91 G30 Z0.", "G28", "G30", "G53 Z0."] {
+            assert_eq!(
+                under_a_kept_g81(block, control),
+                (0, 0),
+                "{block} {control}"
+            );
+        }
+        for block in [
+            "G91 G28 Z0.\nG90 X5. Y5.",
+            "G53 Z0.\nR2.",
+            "G91 G28 Z0. R2.",
+            "G81 G91 G28 Z0.",
+        ] {
+            assert_eq!(under_a_kept_g81(block, control).1, 1, "{block} {control}");
+        }
+    }
+}
+
+#[test]
+fn a_home_block_under_a_kept_tapping_cycle_is_not_a_tap() {
+    // The same test fills the tools that tap (#54): a plain drill that only goes home under the G84
+    // kept from T9 takes the assumed angle; one that also moves in the cycle does not.
+    let taps = |block: &str| {
+        let o = kept_cycle("G84", block, "linuxcnc");
+        (o.report.issues.iter())
+            .filter(|i| i.rule == "assumed-angle-tapping")
+            .count()
+    };
+    assert_eq!(taps("G91 G28 Z0."), 0);
+    assert_eq!(taps("G91 G28 Z0.\nG90 X5. Y5."), 1);
+}
+
+#[test]
+fn an_r_that_belongs_to_another_code_is_not_the_r_of_the_cycle() {
+    // FANUC G05.1 Q1 R_ is a level (B-64694EN-2/01 p.208), PathPilot G64 R_ a path deviation
+    // (Tormach KB, G64/M59 Guide p.1). An axis word in the block still counts.
+    for (block, control) in [("G05.1 Q1 R5.", "fanuc"), ("G64 P0.01 R0.01", "tormach")] {
+        assert_eq!(
+            under_a_kept_g81(block, control),
+            (0, 0),
+            "{block} {control}"
+        );
+        let moves = format!("{block} X5.");
+        assert_eq!(under_a_kept_g81(&moves, control).1, 1, "{moves} {control}");
+    }
+    // On a control where the facts give G64 no R, the R counts.
+    assert_eq!(under_a_kept_g81("G64 P0.01 R0.01", "linuxcnc").1, 1);
+}
+
 #[test]
 fn the_x_of_a_dwell_under_a_kept_cycle_is_a_time_not_a_move() {
     // The review of 8cc146e: on FANUC and Centroid the X of G04 is the dwell time, so T8 does not
     // drill under the G81 kept from T9. Y, Z or R in the block still counts, and so does the X on
     // a control where it is not the time.
-    let errors = |block: &str, control: &str| {
-        let program = format!(
-            "G21 G90 G17\nT9 M6\nM3 S1000\nG0 X0. Y0. Z5.\nG81 X0. Y0. Z-5. R1. F100.\nT8 M6\n{block}\nG80\nM30\n"
-        );
-        let cfg = Config {
-            stock: StockSpec::Size([20.0, 20.0, 15.0]),
-            tools: gcode_sim::tools::parse_table("units mm\n9 drill 6 angle=118\n").unwrap(),
-            ..config(control)
-        };
-        let o = gcode_sim::run(&program, "cycle_no_move.nc", None, &cfg).unwrap();
-        (o.report.errors, unknown(&o).len())
-    };
+    let errors = under_a_kept_g81;
     for control in ["fanuc", "centroid"] {
         for dwell in ["G04 X1.", "G04 P1000"] {
             assert_eq!(errors(dwell, control), (0, 0), "{dwell} {control}");

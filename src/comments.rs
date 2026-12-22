@@ -13,7 +13,6 @@ use crate::main_tapping::{self, MainReading};
 use crate::plain_drill;
 use crate::tool_names::tool_numbers;
 use crate::tools::{self, Said};
-use crate::words::has_axis;
 
 /// What each tool comment says (line, text, reading), by tool number (#54).
 pub(crate) type ToolComments = BTreeMap<u32, Vec<(usize, Rc<str>, Said)>>;
@@ -192,23 +191,16 @@ impl Interp<'_> {
     }
 
     /// Notes the tool of a block in a cycle, by one test for every code: the codes of the block,
-    /// and the interpreter's own motion in force when the block moves, after this block's codes
-    /// have set it (a cycle kept from an earlier block, through a tool change too). A canned cycle
-    /// or a code of [`dialect::tapping_codes`] puts the tool in `cycled_tools`, also when the block
-    /// moves nothing (`G84` alone: [`crate::sim::run`] reports it, #63), and `None` when no tool
-    /// is loaded; a tapping code also in `tapping`, with its first line and code. A block with
-    /// only R counts: FANUC drills on it (B-64694EN-2/01 p.48), and on any control counting it can
-    /// only report more. The X of a dwell ([`Self::x_is_dwell_time`]) is a time and does not count;
-    /// Y, Z or R in that block still does.
+    /// and the interpreter's own motion in force when the block runs it ([`Self::runs_kept_cycle`]),
+    /// after this block's codes have set it (a cycle kept from an earlier block, through a tool
+    /// change too). A canned cycle or a code of [`dialect::tapping_codes`] puts the tool in
+    /// `cycled_tools`, also when the block moves nothing (`G84` alone: [`crate::sim::run`] reports
+    /// it, #63), and `None` when no tool is loaded; a tapping code also in `tapping`, with its
+    /// first line and code.
     pub(crate) fn note_cycle(&mut self, b: &Block, gs: &[i64]) {
         let t = self.st.tool;
         let taps = dialect::tapping_codes(self.d.control);
-        let moves = if self.x_is_dwell_time(b) {
-            b.has('Y') || b.has('Z')
-        } else {
-            has_axis(b)
-        };
-        let modal = self.st.motion.filter(|_| moves || b.has('R'));
+        let modal = self.st.motion.filter(|_| self.runs_kept_cycle(b));
         for g in gs.iter().copied().chain(modal) {
             if taps.contains(&g) {
                 if let Some(t) = t {
