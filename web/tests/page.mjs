@@ -66,7 +66,7 @@ test("the demo gives the numbers of its README, and both files", async () => {
   converter.convert(file, options, program);
 
   const part = converter.output(PART);
-  assert.equal(part.length % 96, 0); // whole faces of six 16-byte vertices
+  assert.equal(part.length % 48, 0); // whole triangles of three 16-byte vertices
   const path = converter.output(PATH);
   assert.equal(path.length, details.run.moves * 24);
   assert.ok(done.feed_vertices > 0 && done.feed_vertices < path.length / 12);

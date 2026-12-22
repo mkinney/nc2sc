@@ -13,7 +13,6 @@ use crate::main_tapping::{self, MainReading};
 use crate::plain_drill;
 use crate::tool_names::tool_numbers;
 use crate::tools::{self, Said};
-use crate::words::has_axis;
 
 /// What each tool comment says (line, text, reading), by tool number (#54).
 pub(crate) type ToolComments = BTreeMap<u32, Vec<(usize, Rc<str>, Said)>>;
@@ -192,23 +191,25 @@ impl Interp<'_> {
     }
 
     /// Notes the tool of a block in a cycle, by one test for every code: the codes of the block,
-    /// and the interpreter's own motion in force when the block moves, after this block's codes
-    /// have set it (a cycle kept from an earlier block, through a tool change too). A canned cycle
-    /// or a code of [`dialect::tapping_codes`] puts the tool in `cycled`; a tapping code also in
-    /// `tapping`, with its first line and code.
+    /// and the interpreter's own motion in force when the block runs it ([`Self::runs_kept_cycle`]),
+    /// after this block's codes have set it (a cycle kept from an earlier block, through a tool
+    /// change too). A canned cycle or a code of [`dialect::tapping_codes`] puts the tool in
+    /// `cycled_tools`, also when the block moves nothing (`G84` alone: [`crate::sim::run`] reports
+    /// it, #63), and `None` when no tool is loaded; a tapping code also in `tapping`, with its
+    /// first line and code.
     pub(crate) fn note_cycle(&mut self, b: &Block, gs: &[i64]) {
-        let Some(t) = self.st.tool else {
-            return;
-        };
+        let t = self.st.tool;
         let taps = dialect::tapping_codes(self.d.control);
-        let modal = self.st.motion.filter(|_| has_axis(b));
+        let modal = self.st.motion.filter(|_| self.runs_kept_cycle(b));
         for g in gs.iter().copied().chain(modal) {
             if taps.contains(&g) {
-                let first = (b.line, format!("G{}", fmt_code(g)));
-                self.tapping.entry(t).or_insert(first);
-                self.cycled.insert(t);
+                if let Some(t) = t {
+                    let first = (b.line, format!("G{}", fmt_code(g)));
+                    self.tapping.entry(t).or_insert(first);
+                }
+                self.out.cycled_tools.insert(t);
             } else if matches!(g, 730 | 740 | 760 | 810..=890) {
-                self.cycled.insert(t);
+                self.out.cycled_tools.insert(t);
             }
         }
     }
@@ -266,7 +267,7 @@ impl Interp<'_> {
                 findings.push(("tool-comments-disagree", disagreement(n, &seen)));
             }
             if !findings.is_empty() {
-                let in_cycle = self.cycled.contains(&n);
+                let in_cycle = self.out.cycled_tools.contains(&Some(n));
                 let refused = Refused { findings, in_cycle };
                 self.out.refused_tools.insert(n, refused);
             } else if let Some((line, first)) = first

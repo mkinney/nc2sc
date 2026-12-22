@@ -9,9 +9,27 @@ use nc_lint::token::Block;
 use crate::comp::Path;
 use crate::cycles::CycleState;
 use crate::dialect::Control;
-use crate::interp::{Interp, Move, MoveKind};
+use crate::interp::{Interp, Move};
 use crate::issue::Severity;
 use crate::words::has_axis;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveKind {
+    Rapid,
+    Feed,
+}
+
+/// An arc in the XY plane, kept whole beside its chords (a helix when its moves change Z).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Arc {
+    /// Its chords in [`crate::interp::Program::moves`].
+    pub moves: std::ops::Range<usize>,
+    pub centre: [f64; 2],
+    pub radius: f64,
+    /// Start angle and signed sweep (radians, counter-clockwise positive).
+    pub start: f64,
+    pub sweep: f64,
+}
 
 /// Farthest coordinate that gcode-sim follows (mm, 1 km): far past any machine, so a number beyond
 /// it is a mistake. A bound of the simulation, not a limit of a control (#35).
@@ -108,6 +126,27 @@ impl Interp<'_> {
             cycle,
             spindle_on: self.st.spindle_on,
         });
+    }
+
+    /// Keeps an arc of the XY plane whole, from the parameter `span.0` to `span.1` of `path`; its
+    /// chords are the moves from `first` on. A line is no arc.
+    pub(crate) fn keep_arc(&mut self, first: usize, path: &Path, span: (f64, f64)) {
+        if let Path::Arc {
+            c: centre,
+            r0,
+            r1,
+            a0,
+            sweep,
+        } = *path
+        {
+            self.out.arcs.push(Arc {
+                moves: first..self.out.moves.len(),
+                centre,
+                radius: (r0 + r1) / 2.0,
+                start: a0 + sweep * span.0,
+                sweep: sweep * (span.1 - span.0),
+            });
+        }
     }
 
     pub(crate) fn linear(&mut self, b: &Block, m: i64) {
@@ -285,6 +324,7 @@ impl Interp<'_> {
             return Ok(());
         }
         let count = chords(sweep, r0.max(r1), self.o.chord_mm);
+        let first = self.out.moves.len();
         for k in 1..=count {
             let f = k as f64 / count as f64;
             let ang = a0 + signed * f;
@@ -302,6 +342,9 @@ impl Interp<'_> {
                 ));
             }
             self.emit(b.line, MoveKind::Feed, p.map(Some), false);
+        }
+        if n == 2 {
+            self.keep_arc(first, &round, (0.0, 1.0));
         }
         Ok(())
     }
