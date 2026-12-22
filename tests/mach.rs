@@ -239,6 +239,27 @@ fn a_second_tool_beside_m6_on_mach4_is_an_error() {
     for fine in ["T1\nT1 M6", "T1\nM6", "T1 M6\nT5 M6"] {
         assert_eq!(errors_of("mach4", fine), [], "{fine}");
     }
+    // The loaded tool (T2 in HEAD) selected in a block of its own is a selection too: with the T
+    // beside M6 as the next tool, M6 loads T2 and not T1 (p.83).
+    assert_eq!(errors_of("mach4", "T2\nT1 M6"), [("tool-change", 6)]);
+    assert_eq!(errors_of("mach3", "T2\nT1 M6"), []);
+    // So is one that an M6 has loaded since.
+    for lines in ["T1\nT1 M6\nT5 M6", "T1\nM6\nT5 M6"] {
+        assert_eq!(errors_of("mach4", lines), [("tool-change", 7)], "{lines}");
+    }
+    // Each tool selected before its own M6 has one reading only.
+    assert_eq!(errors_of("mach4", "T1\nT1 M6\nT5\nT5 M6"), []);
+}
+
+#[test]
+fn the_x_of_a_mach4_dwell_does_not_run_the_kept_cycle() {
+    // T1 is loaded with G81 in force: the X of a dwell drills no hole with it on Mach4.
+    let p = format!("{HEAD}G98 G81 Z-2 R1 F100\nT1 M6\nG4 X500\nG80\nM30\n");
+    for (control, cycled) in [("mach4", false), ("mach3", true)] {
+        let tools = run(control, &p, None).program.cycled_tools;
+        assert!(tools.contains(&Some(2)), "{control}");
+        assert_eq!(tools.contains(&Some(1)), cycled, "{control}");
+    }
 }
 
 #[test]

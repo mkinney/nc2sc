@@ -89,6 +89,43 @@ fn a_clean_run_prints_pass() {
     assert_eq!(last, "verdict: PASS", "{text}");
 }
 
+/// #75: the brief output and the exit status agree on a rebuilt model that is not the whole cut.
+#[test]
+fn a_rebuilt_model_that_differs_does_not_print_pass() {
+    // No model, so only the rebuild can fail. A ramp that stays in the part is a slope: it has no
+    // flat floor, so it is not rebuilt. Milled flat afterwards, the same slot is.
+    let ramp = "G21 G90 G17\nT1 M6\nS500 M3\nG0 X10 Y20 Z5\nG1 Z0 F100\nG1 X30 Z-2\n";
+    let run = |name: &str, end: &str, rebuild: bool| {
+        let dir: PathBuf =
+            std::env::temp_dir().join(format!("gcode-sim-rebuild-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("p.nc"), format!("{ramp}{end}G0 Z5\nM30\n")).unwrap();
+        std::fs::write(dir.join("t.tools"), "units mm\n1 flat 6\n").unwrap();
+        let mut c = Command::new(env!("CARGO_BIN_EXE_gcode-sim"));
+        c.arg(dir.join("p.nc"))
+            .args(["--control", "linuxcnc", "--stock", "0,0,-10,40,40,0"])
+            .args(["--format", "brief", "--tools"])
+            .arg(dir.join("t.tools"))
+            .arg("--out")
+            .arg(&dir);
+        if rebuild {
+            c.arg("--rebuild");
+        }
+        let out = c.output().unwrap();
+        let script = dir.join("p.solidcraft.json").exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(script, rebuild);
+        let text = String::from_utf8(out.stdout).unwrap();
+        let last = text.lines().find(|l| l.starts_with("verdict:")).unwrap();
+        (last.to_string(), out.status.code())
+    };
+    let pass = ("verdict: PASS".to_string(), Some(0));
+    assert_eq!(run("off", "", false), pass);
+    assert_eq!(run("flat", "G1 X10\n", true), pass);
+    let fail = "verdict: FAIL (the rebuilt model differs)".to_string();
+    assert_eq!(run("ramp", "", true), (fail, Some(1)));
+}
+
 #[test]
 fn an_assumed_angle_is_printed_after_twenty_other_findings() {
     // The review of ea10f3a, finding 3: 20 cutter compensation errors come before the drill.

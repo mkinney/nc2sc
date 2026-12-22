@@ -32,6 +32,9 @@ const POCKETS: &[i64] = &[120, 130];
 pub(crate) struct Said {
     arc_mode: bool,
     return_level: bool,
+    /// A T in a block without M6, on Mach4: from there on, the T beside an M6 can be the next tool
+    /// (p.83), and then the M6 loads the tool selected before it, also when that is the loaded one.
+    tool_alone: bool,
 }
 
 /// Mach3Mill.
@@ -185,13 +188,11 @@ impl Interp<'_> {
             let text = "`//` in a block: no fact says that it starts a comment on Mach4";
             self.issue(b.line, Severity::Error, "word-format", text.into());
         }
-        let staged = self
-            .st
-            .tool_sel
-            .filter(|_| self.st.tool_sel != self.st.tool);
+        let before = self.st.tool_sel.filter(|_| self.st.said.tool_alone);
         let beside = b.word('T').and_then(|w| w.value).map(|t| t as u32);
-        if b.has_code(('M', 60))
-            && let (Some(before), Some(t)) = (staged, beside)
+        if !b.has_code(('M', 60)) {
+            self.st.said.tool_alone |= beside.is_some();
+        } else if let (Some(before), Some(t)) = (before, beside)
             && before != t
         {
             let text = format!(
