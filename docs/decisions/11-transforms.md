@@ -6,6 +6,8 @@ These choices decide whether a bad program can pass:
 
 - **One at a time.** Two transforms together are an error, although FANUC and Haas give an order for them. Only a mirror of the second axis can join a mirror of the first.
 - **The first move after a start or an end.** FANUC's manual says that an incremental move after G69 can go wrong (B-64694EN-2/01 p.201). No fact says from which value a control goes on when an axis is left out. So an incremental first move and an arc as first move are errors, and so is a first move under G68 with only one of X and Y. An axis that is left out under a mirror or scaling, or after a cancel, is taken to stay where it is, with a warning.
+- **Which axes the first move is checked on.** All three: the manual's rule for G69 is about the move, not about the axes that were turned, so an incremental Z alone is an error too. `G91 G28 Z0.` after an end is allowed: its zero moves nothing on the way to the machine position, and the next move is still checked as the first one.
+- **An R that is too small for its chord** is judged at the size that is cut as well as at the programmed size, so scaling up cannot hide it. The allowance is the one of an unscaled arc.
 - **Settings of the control.** A missing R or P would come from a setting, so it is an error. FANUC scales only the axes that parameter 5401 names (D74F-0210-PB11/02.1 p.160): X, Y and Z are all scaled, with a warning, and the run can pass.
 - **P without a decimal point** on G51 is an error on FANUC and Haas: no fact gives its unit.
 - **Haas G101** only with zero: the manual gives the value as the mirror point on p.261, and work zero as the mirror point on p.423. With zero, both say the same.

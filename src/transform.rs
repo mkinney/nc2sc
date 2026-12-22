@@ -47,6 +47,8 @@ pub(crate) struct Transform {
     /// Axes that the last change of the transform touched and that no absolute word has set since:
     /// the facts do not say from which value the control goes on.
     pub loose: [bool; 3],
+    /// No move yet since a rotation, mirror or scaling started or ended.
+    pub first: bool,
     /// AI contour control is on (FANUC G5.1, G8): no polar coordinates then.
     pub ai_contour: bool,
 }
@@ -111,7 +113,8 @@ impl Transform {
         }
     }
 
-    fn factors(&self) -> [f64; 3] {
+    /// The size of the factor of each axis.
+    pub fn factors(&self) -> [f64; 3] {
         match self.kind {
             Kind::Scale { by, .. } => by.map(f64::abs),
             _ => [1.0; 3],
@@ -159,9 +162,21 @@ pub(crate) fn sin_cos(deg: f64) -> (f64, f64) {
 
 impl Interp<'_> {
     /// Checks a move against the axes that are loose since the last change of the transform. In a
-    /// `cycle` the Z word is a depth, not an end point.
-    pub(crate) fn settle_loose(&mut self, b: &Block, cycle: bool) -> Result<(), String> {
+    /// `cycle` the Z word is a depth, not an end point. `zero_stays`: the way to a G28 or G30,
+    /// where incremental zeros move nothing, so such a block is not the first move.
+    pub(crate) fn settle_loose(
+        &mut self,
+        b: &Block,
+        cycle: bool,
+        zero_stays: bool,
+    ) -> Result<(), String> {
         let t = self.st.transform;
+        let word = |l: char| b.word(l).and_then(|w| w.value);
+        let still = zero_stays
+            && !self.st.absolute
+            && ['X', 'Y', 'Z']
+                .into_iter()
+                .all(|l| word(l).is_none_or(|v| v == 0.0));
         if cycle && t.loose[2] {
             return Err("give Z in a move after G51 or G50, before the cycle".into());
         }
@@ -171,18 +186,21 @@ impl Interp<'_> {
         let named = [b.has('X'), b.has('Y'), b.has('Z') && !cycle];
         let xy = named[0] || named[1];
         for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
-            if !t.loose[i] {
+            // The first move is absolute on each axis, also on one that the transform left alone
+            // (FANUC B-64694EN-2/01 p.201, for G69).
+            if !self.st.absolute && b.has(l) && (t.loose[i] || (t.first && !still)) {
+                return Err(format!(
+                    "incremental {l} in the first move after a rotation, mirror or scaling started or ended: write it in G90"
+                ));
+            }
+        }
+        for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
+            if !t.loose[i] || !(named[i] || xy) {
                 continue;
             }
             if named[i] {
-                if !self.st.absolute {
-                    return Err(format!(
-                        "incremental {l} in the first move after a rotation, mirror or scaling started or ended: write it in G90"
-                    ));
-                }
-            } else if !xy {
-                continue;
-            } else if matches!(t.kind, Kind::Rotate { .. }) {
+                // Absolute, so it is known again.
+            } else if i < 2 && matches!(t.kind, Kind::Rotate { .. }) {
                 return Err("the first move after G68 needs both X and Y".into());
             } else if self.st.pos[i].is_some() {
                 let text = format!(
@@ -192,6 +210,7 @@ impl Interp<'_> {
             }
             self.st.transform.loose[i] = false;
         }
+        self.st.transform.first &= still;
         Ok(())
     }
 
@@ -220,7 +239,7 @@ impl Interp<'_> {
     /// What the transform in force does not allow on an arc in the plane of axes `a` and `bb`.
     pub(crate) fn arc_allowed(&self, b: &Block, a: usize, bb: usize) -> Result<(), String> {
         let t = self.st.transform;
-        if t.loose[a] || t.loose[bb] {
+        if t.first || t.loose[a] || t.loose[bb] {
             return Err(
                 "an arc as the first move after a rotation, mirror or scaling started or ended"
                     .into(),

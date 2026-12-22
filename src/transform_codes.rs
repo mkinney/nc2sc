@@ -48,6 +48,7 @@ impl Interp<'_> {
         self.st.transform.kind = kind;
         for i in 0..3 {
             self.st.transform.loose[i] |= was[i] || is[i];
+            self.st.transform.first |= was[i] || is[i];
         }
     }
 

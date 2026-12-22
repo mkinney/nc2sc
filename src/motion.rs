@@ -206,7 +206,9 @@ impl Interp<'_> {
             }
             let half = chord / 2.0;
             let h2 = r * r - half * half;
-            if h2 < -(1e-4 * r.abs()).max(1e-6) {
+            // The allowance holds at the size that is cut: scaling up makes the misfit larger too.
+            let k = self.st.transform.factors()[a].max(1.0);
+            if h2 * k * k < -(1e-4 * r.abs() * k).max(1e-6) {
                 return Err(format!(
                     "R{:.4} is smaller than half the chord ({half:.4} mm)",
                     r.abs()

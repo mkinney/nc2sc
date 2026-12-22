@@ -26,7 +26,7 @@ impl Interp<'_> {
         let scale = self.scale(b.line);
         let before = self.st.transform;
         let polar = match self
-            .settle_loose(b, true)
+            .settle_loose(b, true, false)
             .and_then(|()| self.polar_xy(b, scale))
         {
             Ok(xy) => xy,

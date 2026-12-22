@@ -3,6 +3,8 @@
 //! simulated is an error. All programs are written by us.
 
 mod common;
+#[path = "transforms/first_move.rs"]
+mod first_move;
 #[path = "transforms/refused.rs"]
 mod refused_uses;
 #[path = "transforms/with_main.rs"]

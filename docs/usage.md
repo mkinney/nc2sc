@@ -74,7 +74,7 @@ Each of these is an error, so the run cannot pass:
 - G4, G28, G30 or G53 in the block of a start code, or of a mirror cancel, because both take the words of the block;
 - on FANUC, polar coordinates together with AI contour control (`G5.1 Q1`, `G8 P1`);
 - a centre more than 1 km from zero;
-- a first move after a start or an end that is incremental, that is an arc, or (after `G68`) that has only one of X and Y. A cycle with a repeat count of 0 moves nothing, so it does not count as that move. After the others, an axis that the first move leaves out is taken to stay where it is, with a warning;
+- a first move after a start or an end that is incremental on any axis (Z too), that is an arc in any plane, or (after `G68`) that has only one of X and Y. A cycle with a repeat count of 0 and the incremental zeros of `G91 G28 Z0.` move nothing by the program's coordinates, so they do not count as that move. After the others, an axis that the first move leaves out is taken to stay where it is, with a warning;
 - an arc under uneven scaling, an arc with I, J or K in polar coordinates (also with R), and a cycle with Z scaled on a control other than Haas;
 - a Haas mirror about a point that is not zero, because the manual describes it in two ways.
 

@@ -33,7 +33,7 @@ impl Interp<'_> {
 
     fn end_point(&mut self, b: &Block, zero_stays: bool) -> Result<[Option<f64>; 3], String> {
         let scale = self.scale(b.line);
-        self.settle_loose(b, false)?;
+        self.settle_loose(b, false, zero_stays)?;
         let mut t = self.st.pos;
         let polar = self.polar_xy(b, scale)?;
         if let Some([x, y]) = polar {

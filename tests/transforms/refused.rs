@@ -113,6 +113,17 @@ fn what_is_not_simulated_is_an_error() {
             "G81 X1. Y1. Z-1. R1. F100\nG51 X0. Y0. Z0. P2.",
             "canned cycle",
         ),
+        // An R too small for its chord, at the size that is cut or at the size that is written.
+        (
+            "centroid",
+            "G51 X0 Y0 I500 J500\nG0 X0 Y0 Z5\nG2 X0.0024 Y0 R0.001 F100",
+            "half the chord",
+        ),
+        (
+            "haas",
+            "G51 X0. Y0. Z0. P0.001\nG0 X0. Y0. Z5.\nG2 X2.4 Y0. R1. F100",
+            "half the chord",
+        ),
         // Cutter compensation with a transform, in either order.
         ("fanuc", "G68 X0. Y0. R30.\nG41 D1 G1 X5. Y5. F100", "G41"),
         ("fanuc", "G41 D1 G1 X5. Y5. F100\nG51.1 X0.", "G41"),
