@@ -119,12 +119,17 @@ impl Interp<'_> {
     }
 
     /// On Grbl and grblHAL, the axis words of G10, G43.1, G43.2, G51 and G92 are offsets or scales:
-    /// true, the block moves nothing. The interpreter reports each of these codes but G43.1, whose
+    /// true, the block moves nothing.
+    pub(crate) fn sets_offset(&self, b: &Block) -> bool {
+        matches!(self.d.control, Control::Grbl | Control::GrblHal)
+            && b.codes('G')
+                .any(|c| matches!(c.1, 100 | 431 | 432 | 510 | 920))
+    }
+
+    /// As [`Self::sets_offset`]. The interpreter reports each of these codes but G43.1, whose
     /// offset is an error here unless it is zero: the later moves may be shifted by it.
     pub(crate) fn only_sets_offset(&mut self, b: &Block, gs: &[i64]) -> bool {
-        if !matches!(self.d.control, Control::Grbl | Control::GrblHal)
-            || !gs.iter().any(|g| matches!(g, 100 | 431 | 432 | 510 | 920))
-        {
+        if !self.sets_offset(b) {
             return false;
         }
         let axes = b.words.iter().filter(|w| matches!(w.letter, 'X'..='Z'));

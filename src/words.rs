@@ -95,7 +95,8 @@ impl Interp<'_> {
 
     /// Whether a block, by its own words, runs the cycle kept from an earlier block (#63). X, Y or Z
     /// does, but not the X of a dwell, and not in a G28, G30 or G53 block: its axes go to a machine
-    /// position (`home_or_machine`), and the interpreter does not run the cycle there. R does too:
+    /// position (`home_or_machine`), and the interpreter does not run the cycle there. Nor in a
+    /// Grbl or grblHAL block whose axes are an offset ([`Self::sets_offset`]). R does too:
     /// FANUC drills on it (B-64694EN-2/01 p.48), and on any control counting it can only report
     /// more. Not the R of FANUC G05.1 (a level, B-64694EN-2/01 p.208) or of PathPilot G64 (a path
     /// deviation, Tormach KB, G64/M59 Guide p.1).
@@ -104,7 +105,7 @@ impl Interp<'_> {
         let moves = if self.x_is_dwell_time(b) {
             b.has('Y') || b.has('Z')
         } else {
-            has_axis(b) && ![280, 300, 530].into_iter().any(code)
+            has_axis(b) && ![280, 300, 530].into_iter().any(code) && !self.sets_offset(b)
         };
         let other_r = match self.d.control {
             Control::Fanuc => code(51),

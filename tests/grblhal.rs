@@ -93,3 +93,19 @@ fn g53_needs_g0_or_g1_and_an_axis_in_its_block() {
         assert_eq!(errors(&o), [], "{line}: {:?}", o.report.issues);
     }
 }
+
+#[test]
+fn an_offset_block_under_a_kept_cycle_does_not_run_the_cycle() {
+    // #63 counts a block with an axis word under a kept cycle as a run of the cycle. The Z of G43.1
+    // is an offset (p.10), so T8, which has no shape, drills nothing in that block.
+    let unknown = |block: &str| {
+        let p = format!("{HEAD}G81 X0 Y0 Z-2 R1 F100\nT8 M6\n{block}\nG80\nM30\n");
+        let o = run("grblhal", &p, None);
+        errors(&o).iter().filter(|e| e.0 == "tool-unknown").count()
+    };
+    assert_eq!(unknown("G43.1 Z0"), 0);
+    // The cycle stays in force for the next block, and a cycle code in the block counts.
+    for block in ["G43.1 Z0\nX5", "G81 G43.1 Z0", "X5", "G81"] {
+        assert_eq!(unknown(block), 1, "{block}");
+    }
+}
