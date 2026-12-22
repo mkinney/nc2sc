@@ -219,6 +219,13 @@ impl Dialect {
     }
 }
 
+/// The codes that the interpreter runs as a drilling cycle, in tenths. Not the synchronous tapping
+/// codes of Mazak, G84.2 and G84.3 (H740PB0041E p.222-223): they are not in what #7 reads.
+pub(crate) fn runs_as_cycle(c: Control, g: i64) -> bool {
+    let tapping = c == Control::Mazak && matches!(g, 842 | 843);
+    matches!(g, 730 | 740 | 760 | 810..=890) && !tapping
+}
+
 /// The tapping cycles of a control, in tenths (G84.2 is 842), from `data/ncfacts` (#54): a tool
 /// used in one of them takes no assumed angle. G74 and G84 are in every list: the interpreter
 /// runs them as cycles on every control. The facts:

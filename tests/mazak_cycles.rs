@@ -1,0 +1,90 @@
+//! The cycles of the Mazak EIA/ISO control (#7) where a wrong reading drills to another depth: the
+//! distance mode of Z and R, and the synchronous tapping codes. Provenance: our own programs,
+//! written by hand; the pages are in `src/mazak.rs`.
+
+mod common;
+
+use common::{h, run};
+use gcode_sim::Outcome;
+use gcode_sim::issue::Severity;
+
+const HEAD: &str =
+    "O1000 (OWN TEST)\nG21 G90 G17 G40 G80 G94\nT1 M6\nG54\nS8000 M3\nG0 X10. Y0.\nG43 Z5. H1 M8\n";
+/// The line of the first block after [`HEAD`].
+const NEXT: usize = 8;
+
+/// Runs `blocks` after [`HEAD`]; the errors as rule and line.
+fn after_head(blocks: &str) -> (Outcome, Vec<(&'static str, usize)>) {
+    let o = run("mazak", &format!("{HEAD}{blocks}\nG80\nM30\n"), None);
+    let all = o.report.issues.iter();
+    let errors = all.filter(|i| i.severity == Severity::Error);
+    let errors = errors.map(|i| (i.rule, i.line)).collect();
+    (o, errors)
+}
+
+fn clean(blocks: &str) -> Outcome {
+    let (o, errors) = after_head(blocks);
+    assert_eq!(errors, [], "{blocks}: {:?}", o.report.issues);
+    o
+}
+
+fn refused(blocks: &str, rule: &'static str, line: usize) -> Outcome {
+    let (o, errors) = after_head(blocks);
+    assert!(
+        errors.contains(&(rule, line)),
+        "{blocks}: {:?}",
+        o.report.issues
+    );
+    assert!(!o.report.pass, "{blocks}");
+    o
+}
+
+#[test]
+fn a_synchronous_tapping_code_is_an_error_and_drills_nothing() {
+    for code in ["G84.2", "G84.3"] {
+        let p = format!("{code} X0. Y0. Z-3. R1. F100.\nX5.");
+        let o = refused(&p, "code-not-interpreted", NEXT);
+        for x in [0.05, 5.05] {
+            assert_eq!(h(&o.dexel, x, 0.05), 0.0, "{code} {x}");
+        }
+    }
+}
+
+#[test]
+fn the_r_of_a_cycle_follows_the_distance_mode_before_it() {
+    // p.38 and p.202: this R is a level (G90) and this Z a distance from it (G91).
+    for block in [
+        "G81 G90 R-1. G91 X-10. Y0. Z-5. F100.",
+        "G81 X0. Y0. Z-3. G91 R-4. F100.",
+        "G91 G81 R-4. G90 X0. Y0. Z-3. F100.",
+    ] {
+        let o = refused(block, "distance-mixed", NEXT);
+        assert_eq!(h(&o.dexel, 0.05, 0.05), 0.0, "{block}");
+    }
+    refused(
+        "G81 X0. Y0. Z-3. R1. F100.\nG90 R2. G91 X5.",
+        "distance-mixed",
+        NEXT + 1,
+    );
+    // The R of an arc is a radius, in both modes.
+    clean("G1 Z-1. F200.\nG2 R10. G91 X-20.\nG90 G0 Z5.");
+}
+
+#[test]
+fn kept_cycle_data_are_not_read_in_the_other_distance_mode() {
+    // Z and R are levels in G90, and distances in G91 (p.202). No fact says what the control does
+    // with kept levels at a G91 position: read as distances, this hole ended at Z1 with no message.
+    let o = refused("G81 X0. Y0. Z-4. R0. F100.\nG91 X5.", "cycle", NEXT + 1);
+    assert_eq!(h(&o.dexel, 0.05, 0.05), -4.0);
+    refused("G91 G81 X-10. Z-5. R-4. F100.\nG90 X5.", "cycle", NEXT + 1);
+    refused(
+        "G81 X0. Y0. Z-4. R1. F100.\nG91 X5. R-4.",
+        "cycle",
+        NEXT + 1,
+    );
+    // Both given again, or the mode of the data again: no error.
+    let o = clean("G81 X0. Y0. Z-4. R1. F100.\nG91 X5. Z-5. R-4.\nX5.");
+    assert_eq!(h(&o.dexel, 5.05, 0.05), -4.0);
+    let o = clean("G81 X0. Y0. Z-4. R1. F100.\nG91\nG90 X5.");
+    assert_eq!(h(&o.dexel, 5.05, 0.05), -4.0);
+}

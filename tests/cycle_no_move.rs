@@ -223,7 +223,14 @@ fn a_cycle_block_that_the_mazak_check_holds_back_names_a_shapeless_tool() {
     // The check of a Mazak block (#7) takes the words out of a cycle block that it does not run, but
     // the tool is in the cycle all the same. With L0 the block only stores its data (H740PB0041E
     // p.202), so no tool drills there.
-    for block in ["R2.", "Z-3.", "X5. K2.", "X5. L1.5", "X5. M1"] {
+    for block in [
+        "R2.",
+        "Z-3.",
+        "X5. K2.",
+        "X5. L1.5",
+        "X5. M1",
+        "X5. G91 R2.",
+    ] {
         assert_eq!(under_a_kept_g81(block, "mazak"), (2, 1), "{block}");
     }
     assert_eq!(under_a_kept_g81("Z-3. R2. L0", "mazak"), (0, 0));

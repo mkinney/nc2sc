@@ -74,6 +74,22 @@ fn arcs_with_a_centre_and_with_a_radius_cut_the_same() {
 }
 
 #[test]
+fn a_full_circle_ignores_r_when_it_has_a_centre() {
+    // p.52: R is used before I and J, but not when the end is the start.
+    for arc in ["G2 X10. Y0. I-10. J0. R10.", "G3 I-10. R3."] {
+        let o = clean(&format!("G1 Z-1. F200.\n{arc}\nG0 Z5."));
+        for (x, y) in [(0.05, 10.05), (-10.05, 0.05), (0.05, -10.05)] {
+            assert_eq!(h(&o.dexel, x, y), -1.0, "{arc} {x} {y}");
+        }
+        assert_eq!(h(&o.dexel, 0.05, 0.05), 0.0, "{arc}");
+    }
+    // A helix does not end at its start, and a K is no centre in G17: R is still an error there.
+    for arc in ["G2 X10. Y0. Z-2. I-10. R10.", "G2 X10. Y0. K1. R10."] {
+        refused(&format!("G1 Z-1. F200.\n{arc}"), "arc", NEXT + 1);
+    }
+}
+
+#[test]
 fn an_arc_whose_radii_differ_is_refused() {
     refused("G1 Z-1. F200.\nG3 X-10.2 Y0. I-10.", "arc-radius", NEXT + 1);
 }
@@ -208,6 +224,16 @@ fn a_code_with_more_than_one_decimal_is_not_rounded_to_one_that_is_read() {
     let o = refused("M30.01\nG1 Z-1. F100.", "code-not-interpreted", NEXT);
     assert_eq!(h(&o.dexel, 10.05, 0.05), -1.0);
     refused("G54.12 P7", "code-not-interpreted", NEXT);
+    // However small the rest is, also when it is lost in a floating-point number.
+    for code in ["M30.00000001", "M30.00000000000000000000001", "M2.001"] {
+        let o = refused(
+            &format!("{code}\nG1 Z-1. F100."),
+            "code-not-interpreted",
+            NEXT,
+        );
+        assert_eq!(h(&o.dexel, 10.05, 0.05), -1.0, "{code}");
+    }
+    clean("G1.0 Z-1.0 F100.\nG54.10 P7\nG00. Z5.");
     clean("G01 Z-1.0 F100.\nG00 Z5.\nM05");
 }
 

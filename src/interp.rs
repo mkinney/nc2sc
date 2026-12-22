@@ -312,7 +312,8 @@ impl Interp<'_> {
                     self.issue(b.line, Severity::Error, "not-simulated", format!("G{} (offsets, rotation, scaling, mirror or polar) not simulated: later moves may be shifted", fmt_code(g)));
                 }
                 530 | 280 | 300 => non_modal = Some(g),
-                0 | 10 | 20 | 30 | 730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
+                0 | 10 | 20 | 30 => self.st.motion = Some(g),
+                g if dialect::runs_as_cycle(self.d.control, g) => self.st.motion = Some(g),
                 800 => {
                     self.st.motion = None;
                     self.st.cycle = CycleState::default();
@@ -344,7 +345,7 @@ impl Interp<'_> {
             match self.st.motion {
                 Some(m @ (0 | 10)) => self.linear(b, m),
                 Some(m @ (20 | 30)) => self.arc(b, m == 30),
-                Some(m @ (730 | 740 | 760 | 810..=890)) => self.cycle(b, m),
+                Some(m) if dialect::runs_as_cycle(self.d.control, m) => self.cycle(b, m),
                 // A tapping code that is not run (`tapping_not_run`): its axes are not known after.
                 Some(_) => self.unknown_axes(b),
                 None => self.issue(

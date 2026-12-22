@@ -192,7 +192,12 @@ impl Interp<'_> {
         let offs = [word('I'), word('J'), word('K')];
         let mut c = [0.0; 3];
         let full;
-        if let Some(r) = word('R') {
+        // Mazak: a block that ends at its start, with a centre, is a full circle, and its R is
+        // ignored (ncfacts `mazak-eia-iso`, G02, p.52).
+        let closed = (0..3).all(|i| (e[i] - start[i]).abs() < 1e-9);
+        let centred = offs[a].is_some() || offs[bb].is_some();
+        let no_r = self.d.control == Control::Mazak && closed && centred;
+        if let Some(r) = word('R').filter(|_| !no_r) {
             let r = r * scale;
             let (dx, dy) = (e[a] - start[a], e[bb] - start[bb]);
             let chord = dx.hypot(dy);

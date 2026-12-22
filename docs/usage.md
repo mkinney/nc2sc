@@ -50,7 +50,7 @@ A CI lane runs the scripts of three programs in SolidCraft and compares the STEP
 
 | Read | Notes |
 |---|---|
-| G0, G1, G2, G3 | I, J and K from the arc start, or R (negative for more than 180 degrees). When both are given, R is used |
+| G0, G1, G2, G3 | I, J and K from the arc start, or R (negative for more than 180 degrees). When both are given, R is used, but a full circle (the end is the start) takes I, J and K |
 | G17 to G19, G20, G21, G90, G91 | A parameter sets the plane and G90 or G91 at power-on, so a move before G90 or G91, and an arc or a cycle before G17 to G19, is an error |
 | G54 to G59, G54.1 P1 to P300 | All taken as one zero. G54.1 with no P, or with P0, is P1 |
 | G73, G74, G76, G81 to G86, G88, G89, G80, G98, G99 | L is the number of repeats; L0 stores Z and R and drills nothing |
@@ -59,7 +59,7 @@ A CI lane runs the scripts of three programs in SolidCraft and compares the STEP
 | No effect on the path | G4 (also with X), G40, G43, G49 (a warning), G50, G50.1, G61, G61.1, G64, G69, G93 to G95, M0, M1, M7 to M9, M19 |
 | M3, M4, M5, M2, M30 | The spindle, and the end of the program |
 
-Errors, for example: the corner words `,R` and `,C`, G41 and G42, G10, G52, G68, G92, G87 (it cuts upward), M97, M98 and M99, D or K in a cycle, M0 or M1 in a cycle block, a cycle block with Z or R but no X or Y (add L0 to only store them), G90 and G91 words mixed in one block, and a cycle that starts below R. No fact gives the limit of this control's arc radius check (parameter F19 sets it), so LinuxCNC's is used. The reasons are in the [decision](decisions/7-mazak-eia.md).
+Errors, for example: the corner words `,R` and `,C`, G41 and G42, the tapping codes G63, G84.2 and G84.3, G10, G52, G68, G92, G87 (it cuts upward), M97, M98 and M99, D or K in a cycle, M0 or M1 in a cycle block, a cycle block with Z or R but no X or Y (add L0 to only store them), G90 and G91 words mixed in one block (the R of a cycle counts too), a hole in G91 with a Z or R kept from G90, or the other way round, and a cycle that starts below R. No fact gives the limit of this control's arc radius check (parameter F19 sets it), so LinuxCNC's is used. The reasons are in the [decision](decisions/7-mazak-eia.md).
 
 ## How the deviation is measured
 

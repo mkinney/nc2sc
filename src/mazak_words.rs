@@ -8,6 +8,14 @@ use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
 use crate::mazak::is_motion;
 
+/// The code is written with one decimal at most, zeros after it aside. The text is read, not the
+/// number: the reader rounds a code to one decimal, so G1.04 would run as G1.
+fn exact(raw: &str) -> bool {
+    let number = raw.get(1..).unwrap_or_default();
+    let (whole, rest) = number.split_once('.').unwrap_or((number, ""));
+    whole.bytes().all(|c| c.is_ascii_digit()) && rest.bytes().skip(1).all(|c| c == b'0')
+}
+
 /// The G codes that go on to the shared reader, times ten. Some are errors there: G41 and G42, and
 /// the tapping codes G63, G84.2 and G84.3.
 const READ_G: &[i64] = &[
@@ -36,13 +44,8 @@ const MAX_OFFSET: f64 = 300.0;
 impl Interp<'_> {
     /// The closed lists of G and M codes.
     pub(crate) fn mazak_codes(&mut self, b: &mut Block) {
-        // The reader rounds a code to one decimal: G1.04 would run as G1.
         let line = b.line;
-        let exact = |w: &Word| {
-            w.value
-                .is_none_or(|v| (v * 10.0 - (v * 10.0).round()).abs() < 1e-6)
-        };
-        let odd = |w: &Word| matches!(w.letter, 'G' | 'M') && !exact(w);
+        let odd = |w: &Word| matches!(w.letter, 'G' | 'M') && !exact(&w.raw);
         let raws: Vec<String> = (b.words.iter())
             .filter(|w| odd(w))
             .map(|w| w.raw.clone())

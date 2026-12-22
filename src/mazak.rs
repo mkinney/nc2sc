@@ -22,6 +22,8 @@ pub(crate) const FACTS_640M: &str = "mazak-eia-iso-640m";
 pub(crate) struct Seen {
     distance: bool,
     plane: bool,
+    /// The Z and the R that the cycle keeps were given in G90.
+    data_absolute: [bool; 2],
     /// This block is a cycle block that is not run, and it may drill on the machine: its tool is in
     /// the cycle (`Interp::runs_kept_cycle`), although the block has lost its words.
     pub held_cycle: bool,
@@ -39,7 +41,7 @@ pub(crate) fn dialect() -> Dialect {
         sources: vec![
             format!("{MATRIX} p.48: I, J and K are always incremental from the arc start"),
             format!(
-                "{MATRIX} p.52: R is used when a block has R and I/J/K; a negative R is an arc over 180 degrees; R cannot make a full circle"
+                "{MATRIX} p.52: R is used when a block has R and I/J/K, but a full circle takes I/J/K; a negative R is an arc over 180 degrees; R cannot make a full circle"
             ),
             format!(
                 "{MATRIX} p.51: parameter F19 sets how far the start and end radii may differ; no fact gives a number, so gcode-sim takes the limits of LinuxCNC (0.5 mm, or 0.005 mm and 0.1 % of the radius)"
@@ -48,7 +50,7 @@ pub(crate) fn dialect() -> Dialect {
                 "{MATRIX} p.40: parameter F91 bit 5 sets if a number without a decimal point is in the smallest unit or in whole units"
             ),
             format!(
-                "{MATRIX} p.32, p.38: parameters set the plane and G90 or G91 at power-on; each axis word follows the G90 or G91 before it in the block"
+                "{MATRIX} p.32, p.38: parameters set the plane and G90 or G91 at power-on; each axis word, and gcode-sim takes the R of a cycle so too, follows the G90 or G91 before it in the block"
             ),
             format!(
                 "{MATRIX} p.202: in a cycle, L is the number of repeats and L0 only stores the data; in G91, R is from the initial point and Z from R"
@@ -70,6 +72,15 @@ pub(crate) fn dialect() -> Dialect {
 
 fn is_cycle(g: i64) -> bool {
     matches!(g, 730 | 740 | 760 | 810..=890)
+}
+
+/// The motion of a block with these codes, after `before`.
+fn motion_after(before: Option<i64>, gs: &[i64]) -> Option<i64> {
+    gs.iter().fold(before, |m, &g| match g {
+        800 => None,
+        g if is_motion(g) => Some(g),
+        _ => m,
+    })
 }
 
 pub(crate) fn is_motion(g: i64) -> bool {
@@ -125,9 +136,12 @@ impl Interp<'_> {
     /// The rules of the axis words: which mode they are in, and what the block does with them.
     fn mazak_moves(&mut self, b: &mut Block) {
         let line = b.line;
-        self.mazak_distance(b);
         let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
         let has = |g: i64| gs.contains(&g);
+        let motion = motion_after(self.st.motion, &gs);
+        let cycle = motion.is_some_and(is_cycle);
+        let other = [40, 280, 300, 501, 530].into_iter().any(has);
+        self.mazak_distance(b, cycle && !other);
         if gs.iter().any(|g| matches!(g, 170 | 180 | 190)) {
             self.seen.plane = true;
         }
@@ -176,12 +190,6 @@ impl Interp<'_> {
             }
             return;
         }
-        let motion = gs.iter().fold(self.st.motion, |m, &g| match g {
-            800 => None,
-            g if is_motion(g) => Some(g),
-            _ => m,
-        });
-        let cycle = motion.is_some_and(is_cycle);
         let arc = matches!(motion, Some(20 | 30));
         let in_plane = (cycle && has_axis(b)) || (arc && (has_axis(b) || has_centre(b)));
         if in_plane && !self.seen.plane {
@@ -196,8 +204,9 @@ impl Interp<'_> {
     }
 
     /// Each axis word follows the G90 or G91 before it (p.38), or the power-on state; the reader has
-    /// one mode for a block. The X of a dwell and the axes of a mirror cancel are no positions.
-    fn mazak_distance(&mut self, b: &mut Block) {
+    /// one mode for a block. In a `cycle` block R is a level or a distance too (p.202); on an arc it
+    /// is a radius. The X of a dwell and the axes of a mirror cancel are no positions.
+    fn mazak_distance(&mut self, b: &mut Block, cycle: bool) {
         let no_position = b.has_code(('G', 40)) || b.has_code(('G', 501));
         let mut mode = self.st.absolute;
         let mut modes: Vec<bool> = Vec::new();
@@ -212,21 +221,25 @@ impl Interp<'_> {
                     unset |= !self.seen.distance;
                     modes.push(mode);
                 }
+                Some(('R', _)) if cycle => {
+                    unset |= !self.seen.distance;
+                    modes.push(mode);
+                }
                 _ => {}
             }
         }
         if unset {
             self.seen.distance = true;
-            let text =
-                "axis words before G90 or G91: a parameter sets which one is in force, G90 assumed";
+            let text = "axis words, or the R of a cycle, before G90 or G91: a parameter sets which one is in force, G90 assumed";
             self.mazak_error(b.line, "distance-unset", text);
         }
         if modes.iter().any(|&m| m != mode) {
             self.mazak_error(
                 b.line,
                 "distance-mixed",
-                "axis words in G90 and in G91 in one block: the block is not run",
+                "axis words, or the R of a cycle, in G90 and in G91 in one block: the block is not run",
             );
+            self.seen.held_cycle = cycle;
             self.drop_move(b);
         }
     }
@@ -237,6 +250,17 @@ impl Interp<'_> {
         let data = b.has('Z') || b.has('R');
         let repeats = value(b, 'L');
         let stop = b.has_code(('M', 0)) || b.has_code(('M', 10));
+        let mode = b.codes('G').filter(|c| matches!(c.1, 900 | 910)).last();
+        let absolute = mode.map_or(self.st.absolute, |c| c.1 == 900);
+        let kept = [self.st.cycle.z, self.st.cycle.r];
+        let mut other_mode = false;
+        for (i, l) in ['Z', 'R'].into_iter().enumerate() {
+            if b.has(l) {
+                self.seen.data_absolute[i] = absolute;
+            } else if kept[i].is_some() {
+                other_mode |= self.seen.data_absolute[i] != absolute;
+            }
+        }
         let why = if b.has('D') || b.has('K') {
             "D or K in a cycle (more levels of the tool, p.202-203) is not simulated"
         } else if stop && (position || data) {
@@ -251,6 +275,8 @@ impl Interp<'_> {
             }
         } else if data && !position {
             "Z or R with no X or Y in a cycle: the manual says both that it drills (p.203) and that it only stores the data (p.204); add X and Y, or L0"
+        } else if position && other_mode {
+            "Z or R kept from a block in the other of G90 and G91: no fact says how it is read; give both again"
         } else {
             return;
         };
