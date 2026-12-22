@@ -22,6 +22,9 @@ pub(crate) const FACTS_640M: &str = "mazak-eia-iso-640m";
 pub(crate) struct Seen {
     distance: bool,
     plane: bool,
+    /// This block is a cycle block that is not run, and it may drill on the machine: its tool is in
+    /// the cycle (`Interp::runs_kept_cycle`), although the block has lost its words.
+    pub held_cycle: bool,
 }
 
 pub(crate) fn dialect() -> Dialect {
@@ -82,6 +85,7 @@ impl Interp<'_> {
     /// covers, is reported and taken out.
     pub(crate) fn mazak_block(&mut self, b: &Block) -> Block {
         let mut out = b.clone();
+        self.seen.held_cycle = false;
         if b.is_percent {
             return out;
         }
@@ -256,6 +260,7 @@ impl Interp<'_> {
         if !data && !position {
             return;
         }
+        self.seen.held_cycle = !why.is_empty();
         self.check_whole_numbers(b);
         let scale = self.scale(b.line);
         let z = self.st.pos[2];

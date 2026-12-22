@@ -19,19 +19,23 @@ fn push(out: &mut Vec<u8>, p: [f64; 3]) {
     }
 }
 
-/// The part: six vertices a face. Every face is square to an axis, so its normal is exact.
+/// The part: three vertices a triangle. Every face is square to an axis (a wall whose corner moves
+/// 0.001 mm so that two columns do not share an edge nearly so), so its normal is along that axis.
 pub fn part(cut: &Cut) -> Vec<u8> {
-    let mut out = Vec::new();
-    mesh::part_quads(&cut.dexel, QUANT_MM, |q| {
-        let e = |a: usize, b: usize| [0, 1, 2].map(|k| q[b][k] - q[a][k]);
-        let (u, v) = (e(0, 1), e(0, 3));
+    let m = mesh::part(&cut.dexel, QUANT_MM);
+    let mut out = Vec::with_capacity(m.t.len() * 3 * PART_VERTEX);
+    for t in &m.t {
+        let q = t.map(|i| m.v[i as usize]);
+        let e = |b: usize| [0, 1, 2].map(|k| q[b][k] - q[0][k]);
+        let (u, v) = (e(1), e(2));
         let n = [
             u[1] * v[2] - u[2] * v[1],
             u[2] * v[0] - u[0] * v[2],
             u[0] * v[1] - u[1] * v[0],
         ];
+        let most = n.iter().fold(0.0, |m: f64, c| m.max(c.abs()));
         let unit = |c: f64| -> i8 {
-            if c.abs() < 1e-12 {
+            if c.abs() < most {
                 0
             } else if c > 0.0 {
                 127
@@ -40,11 +44,11 @@ pub fn part(cut: &Cut) -> Vec<u8> {
             }
         };
         let n = n.map(|c| unit(c).to_le_bytes()[0]);
-        for k in [0, 1, 2, 0, 2, 3] {
-            push(&mut out, q[k]);
+        for p in q {
+            push(&mut out, p);
             out.extend_from_slice(&[n[0], n[1], n[2], 0]);
         }
-    });
+    }
     out
 }
 

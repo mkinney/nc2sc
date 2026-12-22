@@ -47,10 +47,21 @@ fn the_design_has_the_cut_result_as_one_mesh_body() {
     let m = &body["meshes"][0];
     let positions = m["positions"].as_array().unwrap();
     let triangles = m["triangles"].as_array().unwrap();
-    assert_eq!(positions.len() % 12, 0, "four corners a quad");
-    assert_eq!(triangles.len(), positions.len() / 2);
+    assert_eq!((positions.len() % 3, triangles.len() % 3), (0, 0));
     let corners = (positions.len() / 3) as u64;
     assert!(triangles.iter().all(|i| i.as_u64().unwrap() < corners));
+    // No point is there twice as written, and every edge has two triangles, one each way: a solid
+    // for SolidCraft (#50).
+    let written: BTreeSet<String> = (positions.chunks(3)).map(|p| format!("{p:?}")).collect();
+    assert_eq!(written.len() as u64, corners);
+    let mut edges = BTreeSet::new();
+    for t in triangles.chunks(3) {
+        let n = [0, 1, 2, 0].map(|k| t[k].as_u64().unwrap());
+        for e in n.windows(2) {
+            assert!(edges.insert((e[0], e[1])), "an edge used twice one way");
+        }
+    }
+    assert!(edges.iter().all(|&(a, b)| edges.contains(&(b, a))));
     // Inside the stock, -50,-30,0 to 50,30,20.
     for p in positions.chunks(3) {
         let v: Vec<f64> = p.iter().map(|x| x.as_f64().unwrap()).collect();
