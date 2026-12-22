@@ -5,6 +5,8 @@
 mod common;
 #[path = "transforms/refused.rs"]
 mod refused_uses;
+#[path = "transforms/with_main.rs"]
+mod with_main;
 
 use common::{h, rules, run};
 use gcode_sim::dialect::Dialect;

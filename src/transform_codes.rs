@@ -22,6 +22,11 @@ pub(crate) fn runs(c: Control, g: i64) -> bool {
     }
 }
 
+/// The code takes the X and Y of its block (a centre, or the axes to mirror), so they are no move.
+pub(crate) fn takes_axes(c: Control, g: i64) -> bool {
+    (runs(c, g) && g != 160) || (c == Control::Fanuc && g == 501)
+}
+
 /// Another code of the block that takes its axis words or its P, or moves the tool: G4, G28, G30, G53.
 fn takes_words(gs: &[i64]) -> Option<i64> {
     let found = gs.iter().find(|g| matches!(g, 40 | 280 | 300 | 530));

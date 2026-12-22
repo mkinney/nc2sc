@@ -16,11 +16,7 @@ use crate::transform_codes;
 pub(crate) use crate::words::fmt_code;
 use crate::words::{blocks, has_axis, has_centre};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MoveKind {
-    Rapid,
-    Feed,
-}
+pub use crate::motion::{Arc, MoveKind};
 
 /// One straight tool move. Arcs arrive here as short chords.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,11 +50,14 @@ pub struct Options {
 #[derive(Debug, Clone, Default)]
 pub struct Program {
     pub moves: Vec<Move>,
+    pub arcs: Vec<Arc>,
     pub issues: Vec<Issue>,
     /// Tools described by the program's own comments (CamCraft posts write them).
     pub comment_tools: BTreeMap<u32, Tool>,
     /// Tools that get no shape from their comments, with each rule and reason ([`Refused`], #54).
     pub refused_tools: BTreeMap<u32, Refused>,
+    /// Tools in a canned cycle or a tapping code, also with no move (`G84` alone); `None`: no tool.
+    pub cycled_tools: BTreeSet<Option<u32>>,
     pub units: Option<Units>,
     pub work_offsets: BTreeSet<String>,
     /// Z moves at an XY that is not known (after G28, G30 or G53): line and Z (mm).
@@ -103,9 +102,8 @@ pub(crate) struct Interp<'a> {
     pub waiting: Vec<(usize, String)>,
     /// The comments read so far, by the reader of #62 and by main's (#54).
     pub comments: Reading,
-    /// The tools used in a tapping cycle, with its first line and code; in any cycle (#54).
+    /// The tools in a tapping cycle, with its first line and code (#54); any cycle: `cycled_tools`.
     pub tapping: BTreeMap<u32, (usize, String)>,
-    pub cycled: BTreeSet<u32>,
     /// Most moves to keep, and whether one more was asked for (which ends the run).
     pub max_moves: usize,
     pub full: bool,
@@ -155,7 +153,6 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         waiting: Vec::new(),
         comments: Reading::default(),
         tapping: BTreeMap::new(),
-        cycled: BTreeSet::new(),
         max_moves,
         full: false,
     };

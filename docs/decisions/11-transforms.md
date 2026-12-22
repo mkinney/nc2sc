@@ -14,6 +14,8 @@ These choices decide whether a bad program can pass:
 - **AI contour control with G16** is an error on FANUC (B-64694EN-2/01 p.36). G5.1 with Q0 and G8 with P0 end that mode; any other use of them is taken to start it.
 - **Cycles with Z scaled** only on Haas, whose manual gives the levels (p.392).
 - **Uneven scaling of an arc** is an error: Centroid cuts no ellipse there, but a circle and perhaps a line (p.252).
+- **A rebuilt model** (`--rebuild`, #75) reads whole arcs, so each arc is put in place too, not only its chords.
+- **A tool under a kept cycle** (#63): X and Y of a rotation, mirror or scaling block, and the R of G68, belong to that code. They do not count as a use of the cycle, on the controls that run the code.
 - **Haas rounds** a scaled coordinate to its smallest unit (p.392). gcode-sim does not; the difference is under 0.001 mm or 0.0001 inch.
 
 **Why.** Bolt circles, turned features and mirrored parts are often written this way, and none of them could be checked.

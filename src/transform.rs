@@ -13,6 +13,7 @@ use nc_lint::token::Block;
 use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::Severity;
+use crate::motion::Arc;
 
 /// A point; an axis that is not known is `None`.
 type Point = [Option<f64>; 3];
@@ -70,6 +71,35 @@ impl Transform {
             Kind::Scale { centre, by, .. } => {
                 std::array::from_fn(|i| p[i].map(|v| centre[i] + (v - centre[i]) / by[i]))
             }
+        }
+    }
+
+    /// The place of a whole arc in XY, as [`Self::apply`] puts its chords. The factors of X and Y
+    /// have one size here ([`Interp::arc_allowed`]); one mirrored axis turns the arc over.
+    pub fn arc(&self, a: Arc) -> Arc {
+        let (centre, start, sweep, size) = match self.kind {
+            Kind::Off | Kind::Polar { .. } => return a,
+            Kind::Rotate { centre, sin, cos } => {
+                let [x, y] = a.centre;
+                let (dx, dy) = (x - centre[0], y - centre[1]);
+                let at = [
+                    centre[0] + dx * cos - dy * sin,
+                    centre[1] + dx * sin + dy * cos,
+                ];
+                (at, a.start + sin.atan2(cos), a.sweep, 1.0)
+            }
+            Kind::Scale { centre, by, .. } => {
+                let at = std::array::from_fn(|i| centre[i] + by[i] * (a.centre[i] - centre[i]));
+                let start = (by[1] * a.start.sin()).atan2(by[0] * a.start.cos());
+                (at, start, a.sweep * (by[0] * by[1]).signum(), by[0].abs())
+            }
+        };
+        Arc {
+            moves: a.moves,
+            centre,
+            radius: a.radius * size,
+            start,
+            sweep,
         }
     }
 
