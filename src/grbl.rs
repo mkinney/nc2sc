@@ -72,6 +72,13 @@ pub(crate) fn grblhal() -> Dialect {
     }
 }
 
+impl Dialect {
+    /// Grbl or grblHAL.
+    pub(crate) fn is_grbl_family(&self) -> bool {
+        matches!(self.control, Control::Grbl | Control::GrblHal)
+    }
+}
+
 impl Interp<'_> {
     /// On Grbl, reports what is wrong in the block. True: Grbl refuses the block and runs nothing
     /// of it (wiki p.25 and p.27), so gcode-sim does not either, not even its unit. M6 is an error
@@ -122,7 +129,7 @@ impl Interp<'_> {
     /// On Grbl and grblHAL, the axis words of G10, G43.1, G43.2, G51 and G92 are offsets or scales:
     /// true, the block moves nothing.
     pub(crate) fn sets_offset(&self, b: &Block) -> bool {
-        matches!(self.d.control, Control::Grbl | Control::GrblHal)
+        self.d.is_grbl_family()
             && b.codes('G')
                 .any(|c| matches!(c.1, 100 | 431 | 432 | 510 | 920))
     }

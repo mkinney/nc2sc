@@ -20,8 +20,9 @@
 - **The tool on Grbl.** The first T names the tool that is in the spindle for the whole program, also for the moves before it. Without a T it is tool 0, so `--tools` can give it as `0 flat 6`. A second, different T is an error, and the first tool cuts on.
 - **M6 on Grbl** is an error, but the tool is taken as changed, so the report still shows the cut. Nothing else of its block runs.
 - **An invalid block on Grbl** has two codes of one modal group, two codes that take the axis words, an axis or centre word that is missing or that nothing uses, a word twice, a malformed or negative number, no feed rate for a feed move, an axis that is not there, a macro, or an arc that cannot be made.
-- **An invalid block on grblHAL** (`block-refused`) has two codes of one modal group (p.2), a word twice, no feed rate for G1, G2 or G3 (p.2, p.3), or a code without a word that it needs: P for G4 (p.4), M56 and M62 to M65 (p.19), P or E for M66, with L0 for E and a Q for an L above zero (p.20), E and Q for M67 and M68 (p.20).
-- **On grblHAL these are errors too:** G74, G76, G84, G87 and G88, an L other than 1 in a cycle, also in a block that drills no hole, R, Q or P of a cycle in such a block, and P on an arc.
+- **An invalid block on grblHAL** (`block-refused`) has two codes of one modal group (p.2), a word twice, no feed rate for G1, G2 or G3 (p.2, p.3), or a code without a word that it needs: P for G4 (p.4), M56 and M62 to M65 (p.19), P or E for M66, with L0 for E and a Q for an L above zero (p.20), E and Q for M67 and M68 (p.20). So does a value that the word cannot have: P of M56 other than 0 or 1 (p.19), L of M66 other than 0 to 4 (p.20), a dwell time below zero, and a pin number that is not a whole number from zero up.
+- **On grblHAL these are errors too:** G74, G76, G84, G87 and G88, an L other than 1 in a cycle, also in a block that drills no hole, R, Q or P in such a block when no other code there takes it, a cycle code in one block with a code that takes its axis words (an offset such as G43.1, p.10, or G28 and G30, p.8), and P on an arc.
+- **Text with no address letter** (`123`) is an error on both controls, also alone in its block (`word-format`).
 
 **Why.**
 

@@ -246,7 +246,9 @@ impl Interp<'_> {
             );
             return true;
         }
-        if b.is_percent || b.words.is_empty() {
+        // A block with no word but with other text (`123`) is reported on Grbl and grblHAL only.
+        let stray = self.d.is_grbl_family() && !b.format_issues.is_empty();
+        if b.is_percent || (b.words.is_empty() && !stray) {
             return true;
         }
         for (what, raw) in &b.format_issues {

@@ -86,6 +86,9 @@ fn a_cycle_word_in_a_block_that_drills_nothing_is_an_error() {
         "G83 R3",
         "R3",
         "G43.1 Z0 L2",
+        "P-1",
+        "P2",
+        "M66 P1 L3 Q2 R3",
     ] {
         let o = run("grblhal", &format!("{HEAD}{first}\n{line}\nM30\n"), None);
         assert_eq!(errors(&o), [("cycle", 6)], "{line}");
@@ -93,9 +96,53 @@ fn a_cycle_word_in_a_block_that_drills_nothing_is_an_error() {
     let o = run("grblhal", &format!("{HEAD}G81 L2\nM30\n"), None);
     assert_eq!(errors(&o), [("cycle", 5)]);
     // L1 is one hole, and the words of another code are not the cycle's.
-    for line in ["G83 L1", "G83", "X5 L1", "G4 P1", "M66 P1 L3 Q2"] {
+    for line in ["G83 L1", "G83", "X5 L1", "G4 P1", "M62 P1", "M66 P1 L3 Q2"] {
         let o = run("grblhal", &format!("{HEAD}{first}\n{line}\nM30\n"), None);
         assert_eq!(errors(&o), [], "{line}: {:?}", o.report.issues);
+    }
+}
+
+#[test]
+fn a_dwell_below_zero_alone_in_a_block_of_a_cycle_is_an_error() {
+    let p = format!("{HEAD}G82 Z-1 R1 P1 F100\nP-1\nX5\nM30\n");
+    assert_eq!(errors(&run("grblhal", &p, None)), [("cycle", 6)]);
+}
+
+#[test]
+fn a_cycle_whose_axis_words_are_those_of_another_code_is_an_error() {
+    // The Z is an offset (p.10) or a point on the way home (p.8), so the cycle has no depth (p.12).
+    for line in [
+        "G83 G43.1 Z0 F100",
+        "G83 G43.1 Z0 R1 Q1 F100",
+        "G81 G43.1 Z0 R1 F100",
+        "G83 G28 Z0 F100",
+        "G30 G81 Z0 R1 F100",
+    ] {
+        let o = run("grblhal", &format!("{HEAD}{line}\nM30\n"), None);
+        assert_eq!(errors(&o), [("cycle", 5)], "{line}");
+        assert_eq!(h(&o.dexel, 0.05, 0.05), 0.0, "{line}");
+    }
+    // Also when the cycle is in force already.
+    for line in ["G81 G43.1 Z0", "G81 G28 Z0", "G81 G28"] {
+        let p = format!("{HEAD}G81 Z-1 R1 F100\n{line}\nM30\n");
+        assert_eq!(errors(&run("grblhal", &p, None)), [("cycle", 6)], "{line}");
+    }
+}
+
+#[test]
+fn text_with_no_address_letter_is_an_error_also_alone_in_its_block() {
+    for (control, head) in [
+        ("grblhal", HEAD),
+        ("grbl", "G21 G90 G17\nT1\nM3 S1000\nG0 X0 Y0 Z5\n"),
+    ] {
+        for line in ["123", "-1.5", "123 (T1)", "/ 5"] {
+            let o = run(control, &format!("{head}{line}\nG0 X5\nM30\n"), None);
+            assert_eq!(errors(&o), [("word-format", 5)], "{control}: {line}");
+        }
+        for line in ["", "%", "(123)", "; 123", "/"] {
+            let o = run(control, &format!("{head}{line}\nG0 X5\nM30\n"), None);
+            assert_eq!(errors(&o), [], "{control}: {line}");
+        }
     }
 }
 
@@ -117,6 +164,20 @@ fn a_code_without_a_word_that_it_needs_is_an_error() {
         "M67 Q1",
         "M68 E1",
         "M68 Q1",
+        // A value that the word cannot have: P of M56 (p.19), L of M66 (p.20), a time and a pin.
+        "M56 P2",
+        "M56 P0.5",
+        "M56 P-1",
+        "M66 P1 L5 Q1",
+        "M66 P1 L-1",
+        "M66 P1 L1.5 Q1",
+        "G4 P-1",
+        "M62 P-1",
+        "M65 P0.5",
+        "M66 P-1",
+        "M66 E-1",
+        "M67 E-1 Q1",
+        "M68 E0.5 Q1",
         "G1 Z-1",
         "G2 X5 I2.5",
     ] {
@@ -127,10 +188,12 @@ fn a_code_without_a_word_that_it_needs_is_an_error() {
     for line in [
         "G4 P0",
         "M56 P0",
+        "M56 P1",
         "M65 P0",
         "M66 P1",
         "M66 E1 L0",
         "M66 P1 L3 Q1",
+        "M66 P1 L4 Q1",
         "M67 E1 Q10",
         "M68 E0 Q0",
         "G1",

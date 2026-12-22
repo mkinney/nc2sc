@@ -1,6 +1,7 @@
 //! The checks that gcode-sim makes on a whole grblHAL block before it runs any of it (#3): two codes
-//! of one modal group, a word twice, a code without a word that it needs, and a feed move with no
-//! feed rate. And the words of a cycle in a block that drills nothing.
+//! of one modal group, a word twice, a code without a word that it needs or with a value that the
+//! word cannot have, and a feed move with no feed rate. And a cycle, or the words of one, in a block
+//! that drills nothing.
 //! Provenance: ncfacts claims (data/ncfacts/grblhal.jsonl, page-checked; the pages are named below),
 //! and for one code of a group and one word of a letter in a block NIST RS274NGC v3 (public), in our
 //! own words.
@@ -54,7 +55,7 @@ impl Interp<'_> {
         }
         let fault = group_fault(b, G_GROUPS, M_GROUPS)
             .or_else(|| word_twice(b))
-            .or_else(|| missing_word(b))
+            .or_else(|| wrong_word(b))
             .or_else(|| self.hal_feed_fault(b));
         let Some(fault) = fault else {
             self.note_feed(b);
@@ -96,22 +97,40 @@ impl Interp<'_> {
         let Some(m) = named.or(self.st.motion).filter(|m| self.d.runs_cycle(*m)) else {
             return;
         };
-        // Without a cycle code in the block, its words may be those of another code (p.6, p.12,
-        // p.20 and p.21), and P is that of a G4.
-        let other = b.codes('G').any(|c| matches!(c.1, 100 | 650 | 660))
-            || b.codes('M').any(|c| matches!(c.1, 660 | 670 | 680 | 980));
+        // A cycle that starts without its axis words is reported already (`check_hal_codes`).
+        if named.is_some() && self.st.cycle.code != Some(m) && !has_axis(b) {
+            return;
+        }
+        // The axis words are an offset (p.10) or the point on the way home (p.8), not the hole.
+        let taken = self.sets_offset(b) || b.codes('G').any(|c| matches!(c.1, 280 | 300));
+        if named.is_some() && taken {
+            let text = format!(
+                "G{} in one block with a code that takes the axis words: the cycle has no hole to drill, and no grblHAL fact says what it does",
+                fmt_code(m)
+            );
+            self.issue(b.line, Severity::Error, "cycle", text);
+            return;
+        }
+        // These take many words, and gcode-sim reports each of them (p.6, p.12 and p.21).
+        let other = b.codes('G').any(|c| matches!(c.1, 100 | 650 | 660)) || b.has_code(('M', 980));
         if moves || (named.is_none() && other) {
             return;
         }
-        let stray = b.words.iter().find(|w| match w.letter {
-            'L' => w.value != Some(1.0),
-            'R' | 'Q' => true,
-            'P' => named.is_some(),
+        // Without a cycle code in the block, its words may be those of a dwell (p.4), of M56 (p.19)
+        // or of an input or output (p.19, p.20).
+        let has_m = |codes: &[i64]| b.codes('M').any(|c| codes.contains(&c.1));
+        let of_other = |l: char| match l {
+            'L' => has_m(&[660]),
+            'Q' => has_m(&[660, 670, 680]),
+            'P' => b.has_code(('G', 40)) || has_m(&[560, 620, 630, 640, 650, 660]),
             _ => false,
+        };
+        let stray = b.words.iter().find(|w| {
+            matches!(w.letter, 'L' | 'P' | 'Q' | 'R')
+                && !(w.letter == 'L' && w.value == Some(1.0))
+                && (named.is_some() || !of_other(w.letter))
         });
-        // A cycle that starts without its axis words is reported already (`check_hal_codes`).
-        let starts = named.is_some() && self.st.cycle.code != Some(m) && !has_axis(b);
-        if let Some(w) = stray.filter(|_| !starts) {
+        if let Some(w) = stray {
             let text = format!(
                 "the word {} of G{} in a block that drills no hole: the grblHAL document does not say what it does",
                 w.letter,
@@ -122,13 +141,17 @@ impl Interp<'_> {
     }
 }
 
-/// A code of the block without a word that it needs. gcode-sim reports the other codes that need
-/// one (G10, G51, G65, G92, M98) in any case.
-fn missing_word(b: &Block) -> Option<String> {
+/// A code of the block without a word that it needs, or with a value that the word cannot have: a
+/// time below zero, a pin that is no whole number from zero up, P of M56 (p.19) or L of M66 (p.20)
+/// outside its list. The caller reports a malformed word, and gcode-sim reports the other codes
+/// that need a word (G10, G51, G65, G92, M98) in any case.
+fn wrong_word(b: &Block) -> Option<String> {
     let g4 = b.has_code(('G', 40)).then_some(('G', 40));
     let m = b.codes('M').filter(|c| matches!(c.1, 560 | 620..=680));
     for (letter, n) in g4.into_iter().chain(m) {
         let value = |l: char| b.word(l).and_then(|w| w.value);
+        let whole = |l: char| value(l).is_none_or(|v| v >= 0.0 && v.fract() == 0.0);
+        let above = |l: char, max: f64| value(l).is_some_and(|v| v > max);
         let need = match n {
             // The dwell time (p.4), M56 (p.19), and the pin of a digital output (p.19).
             40 | 560 | 620 | 630 | 640 | 650 if !b.has('P') => "P",
@@ -140,6 +163,11 @@ fn missing_word(b: &Block) -> Option<String> {
             }
             // The pin and value of an analog output (p.20).
             670 | 680 if !b.has('E') || !b.has('Q') => "E and Q",
+            40 if value('P').is_some_and(|p| p < 0.0) => "a P of zero or more",
+            560 if !whole('P') || above('P', 1.0) => "P0 or P1",
+            660 if !whole('L') || above('L', 4.0) => "a whole L from 0 to 4",
+            620 | 630 | 640 | 650 | 660 if !whole('P') => "a pin number in P",
+            660 | 670 | 680 if !whole('E') => "a pin number in E",
             _ => continue,
         };
         return Some(format!("{letter}{} needs {need}", fmt_code(n)));
