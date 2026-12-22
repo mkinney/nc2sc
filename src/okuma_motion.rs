@@ -19,10 +19,16 @@ pub(crate) const ARC_RULE: RadiusRule = RadiusRule {
     inch_mm: None,
 };
 
-/// How far (mm) an R may be under half the chord, and the end of a full turn off the line from the
-/// centre through the start: float rounding only. The control's own tolerance of R is a parameter,
-/// 0 as standard.
+/// How far (mm) the end of a full turn may be off the line from the centre through the start: float
+/// rounding only.
 const ROUNDING_MM: f64 = 1e-6;
+
+/// How far (mm) an R may be under half the chord: float rounding of coordinates up to `size` only.
+/// The control's own tolerance is a parameter, 0 as standard. In steps of 0.001 mm, half a chord that
+/// is over R is so by at least 0.00000025 / chord mm, which is over 1e-10 up to a chord of 2.5 m.
+fn r_rounding(size: f64) -> f64 {
+    (8.0 * f64::EPSILON * size).max(1e-10)
+}
 
 /// Whether the end of an arc lies in the direction of its start, both seen from the centre. The end
 /// radius may differ a little ([`ARC_RULE`]), so such an end need not be the start itself.
@@ -155,9 +161,12 @@ impl Interp<'_> {
         }
         if let Some(r) = b.word('R').and_then(|w| w.value) {
             let short = chord / 2.0 - r.abs() * scale;
-            if short > ROUNDING_MM {
+            let size = [u0, v0, u1, v1]
+                .into_iter()
+                .fold(0.0, |m, c| c.abs().max(m));
+            if short > r_rounding(size) {
                 return Err(format!(
-                    "R is {short:.4} mm less than half the distance to the end point"
+                    "R is {short:.2e} mm less than half the distance to the end point"
                 ));
             }
         }

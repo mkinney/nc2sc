@@ -158,7 +158,14 @@ pub fn length_words(text: &str, control: Control) -> Vec<(usize, String)> {
     let (mut selected, mut tool, mut waiting) = (None, None, false);
     // G15 H0 of Okuma: machine positions until the next G15.
     let mut machine_mode = false;
+    // M6 of Okuma comes after the move and the length word of its block (ncfacts
+    // `okuma-osp-p300`, M06): the new tool is in the spindle from the next block.
+    let mut change_after = false;
     for b in tokenize(text) {
+        if std::mem::take(&mut change_after) {
+            tool = selected;
+            waiting = tool.is_some();
+        }
         let h0 = b.word('H').is_some_and(|w| w.value == Some(0.0));
         if okuma && b.codes('G').any(|c| c.1 == 150) {
             machine_mode = h0;
@@ -167,8 +174,11 @@ pub fn length_words(text: &str, control: Control) -> Vec<(usize, String)> {
             selected = Some(t);
         }
         if b.codes('M').any(|c| c.1 == 60) {
-            tool = selected;
-            waiting = tool.is_some();
+            change_after = okuma;
+            if !okuma {
+                tool = selected;
+                waiting = tool.is_some();
+            }
         }
         let Some(t) = tool else { continue };
         if b.codes('G').any(|c| c.1 == length) {

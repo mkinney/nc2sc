@@ -57,3 +57,41 @@ fn a_dwell_needs_one_time_above_zero() {
         assert_eq!(errors(&o), [], "{body}: {:?}", o.report.issues);
     }
 }
+
+#[test]
+fn a_dwell_is_1_to_99999999_hundredths_of_a_second() {
+    for word in ["F1000000.", "F999999.991", "P1000000.", "F0.009", "P0.001"] {
+        refused(&format!("G4 {word}\n"), "dwell");
+    }
+    for word in ["F999999.99", "P999999.99", "F0.01", "P0.01"] {
+        let o = after_head(&format!("G4 {word}\n"));
+        assert_eq!(errors(&o), [], "{word}: {:?}", o.report.issues);
+    }
+}
+
+#[test]
+fn an_r_just_under_half_the_distance_is_refused() {
+    // The first distance is sqrt(100.000025) mm, 0.00000125 mm more than 2R.
+    for arc in [
+        "G2 X10. Y0.005 R5.",
+        "G3 X10. Y0.005 R-5.",
+        "G2 X10. Y0.001 R5.",
+        "G91 G2 X10. Y0.005 R5.",
+        "G18 G2 X10. Z5.005 R5.",
+    ] {
+        refused(&format!("{arc} F100\n"), "arc");
+    }
+    // Half a turn, where R is half the distance: float rounding is not an error, also far away.
+    for (from, arc) in [
+        ("X0. Y0.", "X10. Y0. R5."),
+        ("X0.1 Y0.2", "X0.7 Y1. R0.5"),
+        ("X-7.3 Y11.9", "X4.7 Y6.9 R6.5"),
+        ("X40000.1 Y40000.2", "X40000.7 Y40001. R0.5"),
+        ("X900000.1 Y900000.2", "X900000.7 Y900001. R0.5"),
+        ("X900000.1 Y900000.2", "G91 X0.6 Y0.8 R0.5"),
+    ] {
+        let o = after_head(&format!("G0 {from}\nG2 {arc} F100\n"));
+        let refused = rules(&o).iter().any(|r| r.0 == "arc");
+        assert!(!refused, "{from} {arc}: {:?}", o.report.issues);
+    }
+}

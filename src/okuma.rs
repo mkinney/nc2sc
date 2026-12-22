@@ -150,8 +150,11 @@ fn check_words(b: &Block, gs: &[i64], arc: bool) -> Result<(), Refusal> {
     }
     if any(&[40]) {
         let times: Vec<_> = b.words.iter().filter(|w| "FP".contains(w.letter)).collect();
-        if !matches!(times[..], [w] if w.value.is_some_and(|v| v > 0.0)) {
-            return refusal("dwell", "G4 needs one time above 0, in F or in P");
+        // The control counts it in 0.01 s: 1 to 99999999.
+        let ok = |v| (0.01..=999_999.99).contains(&v);
+        if !matches!(times[..], [w] if w.value.is_some_and(ok)) {
+            let text = "G4 needs one time from 0.01 to 999999.99 s, in F or in P";
+            return refusal("dwell", text);
         }
     }
     if b.has('T') && whole(b, 'T', 1, 9999).is_none() {

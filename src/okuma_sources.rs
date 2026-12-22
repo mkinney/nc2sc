@@ -15,7 +15,7 @@ pub(crate) fn sources() -> Vec<String> {
         (POCKETBOOK, "p.76: the tolerance of an R arc is 0 as standard (a parameter)"),
         (PROGRAMMING, "p.52: a helix is less than one turn"),
         (PROGRAMMING, "p.53: G4 needs its time, in F or P"),
-        (ALARMS, "p.313: the time of G4 F must be more than 0"),
+        (ALARMS, "p.313: the time of G4 F is counted in 0.01 s, more than 0 and at most 99999999"),
         (PROGRAMMING, "p.56: G15 Hn selects work offset n for the blocks after it, G16 Hn for its own block; H0 is the machine coordinate system; the move after G15 is absolute"),
         (POCKETBOOK, "p.16, p.32: G56 Hn is the tool length offset of Z, and G53 cancels it"),
         (PROGRAMMING, "p.68: length offset H0 is zero, and an NC reset selects it"),

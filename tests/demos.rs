@@ -306,6 +306,11 @@ fn the_length_word_of_okuma_is_g56() {
     assert!(lines("G15 H0\nT5 M6\nG0 Z300.\n").is_empty());
     assert_eq!(lines("T5 M6\nG15 H0\nG15 H1\nG0 Z1.\n"), vec![4]);
     assert_eq!(lines("T5 M6\nG15 H0\nG16 H2 Z1.\n"), vec![3]);
+    // M6 comes after the move and the G56 of its block: they belong to the tool before it.
+    assert!(lines("T1 M6\nG56 H1 Z5.\nG0 Z20. T2 M6\nG56 H2 Z5.\n").is_empty());
+    assert_eq!(lines("T1 M6\nG56 H1 Z5.\nG0 Z20. T2 M6\nZ5.\n"), vec![4]);
+    assert_eq!(lines("T1 M6\nG56 H2 Z5. T2 M6\nZ1.\n"), vec![2, 3]);
+    assert_eq!(lines("T1 M6\nG0 Z20. T2 M6\nT3 Z5.\n"), vec![2, 3]);
 }
 
 #[test]
