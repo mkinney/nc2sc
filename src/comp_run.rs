@@ -11,7 +11,7 @@ use crate::dialect::Control;
 use crate::interp::{Interp, MoveKind};
 use crate::issue::Severity;
 use crate::motion::{MAX_COORD_MM, chords};
-use crate::words::{has_axis, has_centre};
+use crate::words::has_centre;
 
 type Pos = [Option<f64>; 3];
 
@@ -79,9 +79,9 @@ impl Interp<'_> {
         match self.comp_radius(b) {
             // D0 only. A tool whose compensation radius is zero does start an offset (FANUC
             // p.129) and keeps every rule: engaging on an arc is PS0034 (B-64697EN/01 p.411).
-            Ok((0, _)) => (self.comp.d, self.comp.mode) = (0, Mode::Zero),
+            Ok(None) => (self.comp.d, self.comp.mode) = (0, Mode::Zero),
             Ok(_) if self.comp_lacks_move(b) => self.comp_fail(b.line, NO_MOVE.into()),
-            Ok((d, r)) => {
+            Ok(Some((d, r))) => {
                 self.comp.d = d;
                 let (tool, held) = ([None; 3], None);
                 self.comp.mode = Mode::On(Box::new(Active {
@@ -171,21 +171,13 @@ impl Interp<'_> {
         if !on && self.comp.leaving.is_none() {
             return;
         }
-        let moves = matches!(self.st.motion, Some(0 | 10 | 20 | 30));
-        let what = if ms.contains(&60) {
-            "a tool change"
-        } else if gs.iter().any(|g| matches!(g, 180 | 190)) {
-            // An alarm on FANUC (p.129), also when G17 is back before the next move.
-            "a change from G17 to G18 or G19"
-        } else if home && axes {
-            "G28, G30 or G53"
-        } else if axes && has_axis(b) && !moves {
-            "a move that is not G0, G1, G2 or G3"
-        } else {
-            return;
-        };
-        let why = format!("{what} while compensation is on, or as the move after G40");
-        self.comp_fail(b.line, why);
+        let what = self
+            .comp_block_fault(b, ms, gs, home, axes)
+            .or_else(|| self.comp_mode_fault(ms, gs).filter(|_| on));
+        if let Some(what) = what {
+            let why = format!("{what} while compensation is on, or as the move after G40");
+            self.comp_fail(b.line, why);
+        }
     }
 
     /// A straight move (`arc` is `None`) or an arc of the XY plane to `to`. True when the move was
@@ -206,15 +198,14 @@ impl Interp<'_> {
         if let Some((at, r)) = self.comp.leaving {
             let length = travel.map_or(0.0, |(p, q)| dist(p, q));
             // LinuxCNC p.950, PathPilot KB 1100MX p.12, FANUC p.129: an arc there is an alarm.
-            // The first two also stop when the move is shorter than the tool diameter.
             let why = if arc.is_some() {
                 "the move after G40 is an arc"
             } else if has_centre(b) {
                 VECTOR
             } else if length < 1e-9 {
                 "the move after G40 has no travel in X or Y"
-            } else if self.d.linuxcnc_family() && length < 2.0 * r - 1e-9 {
-                "the move after G40 is shorter than the tool diameter, and the control stops"
+            } else if let Some(why) = self.comp_lead_out_fault(length, r) {
+                why
             } else {
                 // The lead-out: from the tool centre to the programmed end.
                 self.comp.leaving = None;
@@ -282,21 +273,8 @@ impl Interp<'_> {
         let (side, r) = (act.side, act.r);
         let (spindle_on, tool) = (self.st.spindle_on, self.st.tool);
         let Some(h) = act.held.take() else {
-            // The lead-in. FANUC p.129 and PathPilot (KB Post Processor Guidelines p.1): an arc
-            // there is an alarm. LinuxCNC p.951: so is a move shorter than the tool radius.
-            if matches!(path, Path::Arc { .. }) {
-                return Err("compensation is engaged on an arc".into());
-            }
-            // PathPilot (the same page) needs G1, and a move longer than the radius.
-            if self.d.control == Control::Tormach {
-                if kind == MoveKind::Rapid {
-                    return Err("the lead-in move is G0, and PathPilot needs G1".into());
-                }
-                if path.length() < r + 1e-9 {
-                    return Err("the lead-in move is not longer than the tool radius".into());
-                }
-            } else if self.d.linuxcnc_family() && path.length() < r - 1e-9 {
-                return Err("the lead-in move is shorter than the tool radius".into());
+            if let Some(why) = self.comp_lead_in_fault(&path, kind, r) {
+                return Err(why.into());
             }
             act.tool = self.st.pos;
             let off = None;
@@ -311,6 +289,11 @@ impl Interp<'_> {
             });
             return Ok(());
         };
+        // LinuxCNC p.902: of rapids in a row after G41, only the last is compensated. Not followed
+        // (PathPilot is built on it).
+        if self.d.linuxcnc_family() && (h.kind, kind) == (MoveKind::Rapid, MoveKind::Rapid) {
+            return Err("G0 after G0 while compensation is on".into());
+        }
         act.held = Some(h.clone());
         let off = path.offset(side, r)?;
         if let Path::Arc { c, r0, r1, .. } = off
