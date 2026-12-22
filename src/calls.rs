@@ -8,7 +8,7 @@ use std::fmt;
 use nc_lint::token::{Block, Word, tokenize};
 
 use crate::dialect::{Control, Dialect};
-use crate::oword::{Keyword, oword};
+use crate::oword::{Keyword, OWord, oword};
 
 /// Most different subprograms that one program may call. A bound of the simulation (it keeps the
 /// place of each), not a limit of a control.
@@ -121,7 +121,7 @@ pub(crate) fn rules(c: Control) -> Option<Rules> {
             depth: 10,
             repeats: (1, u64::MAX),
             order: Order::Below,
-            source: "Tormach Knowledge Base: Programming - 15L p.17 and PathPilot Post Processor Guidelines p.8: M98 P (or O) with L or Q, before the subprogram; Programming - 1100MX p.26: 10 levels",
+            source: "Tormach Knowledge Base: Programming - 15L p.17 and PathPilot Post Processor Guidelines p.8: M98 P (or O) with L or Q, before the subprogram, which is an O number or an O-word sub and ends with M99; Programming - 1100MX p.26: 10 levels",
         },
         // 20 levels and the order are in the facts of the lathe manual (p.35); the mill manual
         // gives 20 levels for G65 (p.234).
@@ -266,30 +266,55 @@ fn read_call(b: &Block, d: &Dialect, local: bool) -> Result<Call, String> {
     Ok(Call { target, repeats })
 }
 
+/// A target and the program it is in: the line of the `O` number of that program for the block of
+/// an M97 (two programs may have the same `N`), 0 for the others.
+type Key = (Target, usize);
+
+fn key(t: Target, scope: usize) -> Key {
+    let scope = if matches!(t, Target::Block(_)) {
+        scope
+    } else {
+        0
+    };
+    (t, scope)
+}
+
 /// Where the called subprograms start, and how many lines start each of them.
 #[derive(Debug, Default)]
 pub(crate) struct Index {
-    pub places: HashMap<Target, (Cursor, usize)>,
-    /// The program defines an O-word subroutine.
+    places: HashMap<Key, (Cursor, usize)>,
+    /// The program has O-word subroutines that an M98 must not be mixed with. On PathPilot an M98
+    /// may name an `o<n> sub` that M99 ends, so there the other O-words tell the style.
     pub subs: bool,
 }
 
 impl Index {
+    /// The place of `t`, called from the program whose `O` number is on line `scope`.
+    pub fn place(&self, t: &Target, scope: usize) -> Option<(Cursor, usize)> {
+        self.places.get(&key(t.clone(), scope)).copied()
+    }
+
     /// Reads the program twice, up to its closing `%`: for the calls, then for their targets.
     pub fn build(text: &str, d: &Dialect) -> Result<Index, String> {
         let lcnc = d.linuxcnc_family();
+        let tormach = d.control == Control::Tormach;
         let word = |b: &Block| (lcnc && b.is_macro).then(|| oword(&b.text)).flatten();
         let mut index = Index::default();
         let mut called = HashSet::new();
-        each(text, |b, _| {
+        let mut scope = 0;
+        each(text, |b, at| {
+            if label(b).is_some() {
+                scope = at.line;
+            }
             let w = word(b);
-            index.subs |= w.as_ref().is_some_and(|w| w.keyword == Keyword::Sub);
+            let mixes = |w: &OWord| (w.keyword == Keyword::Sub) != tormach;
+            index.subs |= w.as_ref().is_some_and(mixes);
             let target = match w {
                 Some(w) if w.keyword == Keyword::Call => Some(Target::Sub(w.name)),
                 Some(_) => None,
                 None => call_of(b, d).and_then(Result::ok).map(|c| c.target),
             };
-            called.extend(target);
+            called.extend(target.map(|t| key(t, scope)));
             called.len() <= MAX_CALLED
         });
         if called.len() > MAX_CALLED {
@@ -297,15 +322,25 @@ impl Index {
                 "the program calls more than {MAX_CALLED} subprograms, the most that are read"
             ));
         }
+        scope = 0;
         each(text, |b, at| {
+            if label(b).is_some() {
+                scope = at.line;
+            }
             let found = match (word(b), label(b), b.words.first()) {
-                (Some(w), ..) => (w.keyword == Keyword::Sub).then_some(Target::Sub(w.name)),
-                (_, Some(n), _) => Some(Target::Program(n)),
-                (_, _, Some(w)) if w.letter == 'N' => whole(w).map(Target::Block),
-                _ => None,
+                (Some(w), ..) if w.keyword == Keyword::Sub => {
+                    let n = w.name.parse().ok().filter(|_| tormach);
+                    [Some(Target::Sub(w.name)), n.map(Target::Program)]
+                }
+                (Some(_), ..) => [None, None],
+                (_, Some(n), _) => [Some(Target::Program(n)), None],
+                (_, _, Some(w)) if w.letter == 'N' => [whole(w).map(Target::Block), None],
+                _ => [None, None],
             };
-            if let Some(t) = found.filter(|t| called.contains(t)) {
-                index.places.entry(t).or_insert((at, 0)).1 += 1;
+            for k in found.into_iter().flatten().map(|t| key(t, scope)) {
+                if called.contains(&k) {
+                    index.places.entry(k).or_insert((at, 0)).1 += 1;
+                }
             }
             true
         });

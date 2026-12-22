@@ -18,6 +18,8 @@ use crate::oword::{Keyword, OWord, oword};
 struct Frame {
     target: Target,
     start: Cursor,
+    /// The line of the `O` number of the program that it is in, 0 when there is none.
+    scope: usize,
     /// The line after the call.
     back: Cursor,
     /// Runs left, this one included.
@@ -32,12 +34,21 @@ struct Runner<'t> {
     index: Option<Result<Index, String>>,
     /// The program number of the main program.
     main: Option<u64>,
+    /// The line of that number, 0 when there is none.
+    main_line: usize,
     /// The main program has had a word.
     started: bool,
     /// Bytes of the lines run in subprograms, each time they run.
     spent: usize,
     /// The first move of the open call of the main program, and the line of that call.
     from: (usize, usize),
+}
+
+impl Runner<'_> {
+    /// The line of the `O` number of the program that runs now.
+    fn scope(&self) -> usize {
+        self.frames.last().map_or(self.main_line, |f| f.scope)
+    }
 }
 
 impl Interp<'_> {
@@ -49,6 +60,7 @@ impl Interp<'_> {
             frames: Vec::new(),
             index: None,
             main: None,
+            main_line: 0,
             started: false,
             spent: 0,
             from: (0, 0),
@@ -114,7 +126,7 @@ impl Interp<'_> {
                 self.sub_error(b.line, text);
                 return false;
             }
-            r.main = Some(n);
+            (r.main, r.main_line) = (Some(n), b.line);
         }
         r.started |= b.is_macro || !b.words.is_empty();
         // An M2 or M30 ends the run, but not before the call and the return in its block are checked.
@@ -174,12 +186,16 @@ impl Interp<'_> {
     /// Centroid takes a subprogram O9100 to O9999 out of the program into a file: the main
     /// program does not run it where it is (mill manual p.255, T-Series manual p.35).
     fn skip_own_file(&mut self, r: &mut Runner, b: &Block, n: u64) -> bool {
+        // A comment about a tool counts wherever it is, on the line of the number too (#54).
+        self.read_comments(b);
+        if b.has_code(('M', 990)) {
+            return true;
+        }
         while let Some((s, next)) = read(r.text, r.at) {
             if s.is_percent || label(&s).is_some() {
                 break;
             }
             r.at = next;
-            // A comment about a tool counts wherever it is (#54).
             self.read_comments(&s);
             if s.has_code(('M', 990)) {
                 return true;
@@ -271,9 +287,14 @@ impl Interp<'_> {
         if r.frames.is_empty() {
             r.from = (self.out.moves.len(), line);
         }
+        let scope = match c.target {
+            Target::Program(_) => start.line,
+            Target::Block(_) | Target::Sub(_) => r.scope(),
+        };
         r.frames.push(Frame {
             target: c.target,
             start,
+            scope,
             back: r.at,
             left: c.repeats,
         });
@@ -293,7 +314,7 @@ impl Interp<'_> {
                 "M98 in a program with O-word subroutines: the two styles do not mix".into(),
             );
         }
-        let Some(&(start, count)) = index.places.get(t) else {
+        let Some((start, count)) = index.place(t, r.scope()) else {
             return Err(format!(
                 "{t} is not in this program (a file of its own is not read)"
             ));
@@ -301,7 +322,8 @@ impl Interp<'_> {
         if count > 1 {
             return Err(format!("{count} lines start {t}"));
         }
-        if r.frames.iter().any(|f| f.target == *t)
+        // By the place: two programs may have a block of the same number.
+        if r.frames.iter().any(|f| f.start == start)
             || r.main.map(Target::Program).as_ref() == Some(t)
         {
             return Err(format!("{t} calls itself, and that would not end"));

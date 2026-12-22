@@ -8,6 +8,8 @@
 | G codes in the block of a call (`G90 G54 M98 P1000`) | Taken to hold in the subprogram, with a warning. An axis word or another M code there is an error |
 | Nesting of M97 and M98 on Haas | 9, the limit that the facts give for G65 (p.345) |
 | Centroid mill: where a subprogram is, and 20 levels | From the T-Series manual (p.35); the mill manual gives 20 levels for G65 (p.234) |
+| The block of a Haas M97 | Only in the `O` program that has the call: the manual says the same program (96-8210 p.486). Two programs may have the same `N` |
+| PathPilot M98 to an `o100 sub` | Run when `M99` ends it and the call is above it (Post Processor Guidelines p.8). With `call`, `return` or `endsub` in the program it is an error: no PathPilot fact covers the mix, and LinuxCNC refuses it (p.991) |
 | FANUC P with more than four digits and an L | An error: the two program formats of the control read it differently |
 | L0 on FANUC, Haas and PathPilot | An error; only LinuxCNC and Centroid have a fact that L0 skips the call |
 | A subroutine that calls itself | An error. LinuxCNC allows it, but without conditions it never ends |
