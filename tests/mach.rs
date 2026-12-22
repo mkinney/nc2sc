@@ -6,6 +6,7 @@ mod common;
 
 use common::{config, h, run};
 use gcode_sim::Outcome;
+use gcode_sim::interp::{Move, MoveKind};
 use gcode_sim::issue::Severity;
 
 const BOTH: [&str; 2] = ["mach3", "mach4"];
@@ -224,7 +225,8 @@ fn the_x_of_a_mach4_dwell_is_a_time() {
         errors_of("mach4", "G1 U5 F100"),
         [("axis-not-simulated", 5)]
     );
-    assert_eq!(errors_of("mach3", "G4 U500"), [("axis-not-simulated", 5)]);
+    let u = errors_of("mach3", "G4 P1 U500");
+    assert_eq!(u, [("axis-not-simulated", 5)]);
     // Another G code in the block is not allowed, so its move is not dropped in silence.
     for line in ["G4 G1 X10 F100", "G1 G4 P500", "G4 P500 G91"] {
         assert_eq!(errors_of("mach4", line), [("not-simulated", 5)], "{line}");
@@ -259,6 +261,67 @@ fn the_x_of_a_mach4_dwell_does_not_run_the_kept_cycle() {
         let tools = run(control, &p, None).program.cycled_tools;
         assert!(tools.contains(&Some(2)), "{control}");
         assert_eq!(tools.contains(&Some(1)), cycled, "{control}");
+    }
+}
+
+#[test]
+fn a_peck_that_is_not_positive_is_an_error_in_each_block_of_the_cycle() {
+    // Mach3 p.129 and p.131, Mach4 p.57.
+    for control in BOTH {
+        for g in ["G73", "G83"] {
+            let start = format!("G98 {g} Z-2 R1 Q1 F100");
+            assert_eq!(errors_of(control, &format!("{start}\nX15")), []);
+            assert_eq!(errors_of(control, &format!("{start}\nX15 Q2")), []);
+            for q in ["Q-1", "Q0"] {
+                let later = errors_of(control, &format!("{start}\nX15 {q}"));
+                assert_eq!(later, [("cycle", 6)], "{control} {g} {q}");
+                let first = errors_of(control, &format!("G98 {g} Z-2 R1 {q} F100"));
+                assert_eq!(first, [("cycle", 5)], "{control} {g} {q}");
+                // Given in a block that drills nothing, it holds for the next hole.
+                let alone = errors_of(control, &format!("{start}\n{q}\nX15"));
+                assert_eq!(alone, [("cycle", 7)], "{control} {g} {q}");
+            }
+        }
+        // The Q of another cycle is no peck.
+        assert_eq!(errors_of(control, "G98 G81 Z-2 R1 Q0 F100"), []);
+    }
+    // Mach3 needs a Q; the code can stand in a block before the hole.
+    let late = "G98 G83 F100\nX15 Z-2 R1";
+    assert_eq!(errors_of("mach3", late), [("cycle", 6)]);
+    assert_eq!(errors_of("mach3", &format!("{late} Q1")), []);
+    // The Q of M66 is a time (Mach4 p.85).
+    let wait = "G98 G83 Z-2 R1 Q1 F100\nM66 P1 L3 Q0\nX15";
+    assert_eq!(errors_of("mach4", wait), []);
+}
+
+#[test]
+fn a_tap_goes_back_to_r_at_feed() {
+    // Rigid tapping gears Z to the spindle (Mach4 p.67), so it cannot come out at rapid.
+    for (control, g) in [
+        ("mach3", "G84"),
+        ("mach4", "G84"),
+        ("mach4", "G74"),
+        ("mach4", "G84.2"),
+        ("mach4", "G84.3"),
+    ] {
+        let p = format!("{HEAD}G99 {g} Z-2 R1 F100\nX15\nG80\nM30\n");
+        let o = run(control, &p, None);
+        assert_eq!(errors(&o), [], "{control} {g}");
+        let up = |m: &&Move| m.from[2] == Some(-2.0) && m.to[2] == 1.0;
+        let kinds: Vec<_> = o.program.moves.iter().filter(up).map(|m| m.kind).collect();
+        assert_eq!(kinds, [MoveKind::Feed; 2], "{control} {g}");
+    }
+}
+
+#[test]
+fn a_dwell_with_no_time_is_an_error() {
+    // Mach3 needs P (p.122), Mach4 P, X or U (p.17).
+    for (control, line) in [("mach3", "G4"), ("mach3", "G4 X10"), ("mach4", "G4")] {
+        let found = errors_of(control, line);
+        assert_eq!(found, [("word-format", 5)], "{control} {line}");
+    }
+    for control in BOTH {
+        assert_eq!(errors_of(control, "G4 P500"), []);
     }
 }
 

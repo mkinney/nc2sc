@@ -35,6 +35,8 @@ pub(crate) struct Said {
     /// A T in a block without M6, on Mach4: from there on, the T beside an M6 can be the next tool
     /// (p.83), and then the M6 loads the tool selected before it, also when that is the loaded one.
     tool_alone: bool,
+    /// The Q in force for G73 or G83, in the program's unit: only its sign is used.
+    peck: Option<f64>,
 }
 
 /// Mach3Mill.
@@ -181,7 +183,16 @@ impl Interp<'_> {
             let text = "M47 (run the program again from its first line) not simulated";
             self.issue(b.line, Severity::Error, "subprogram", text.into());
         }
-        if self.d.control != Control::Mach4 {
+        self.note_peck(b);
+        let mach4 = self.d.control == Control::Mach4;
+        // Mach3 p.122, Mach4 p.17.
+        let time = b.has('P') || (mach4 && (b.has('X') || b.has('U')));
+        if b.has_code(('G', 40)) && !time {
+            let words = if mach4 { "P, X or U" } else { "P" };
+            let text = format!("G4 without a time: {name} needs {words}");
+            self.issue(b.line, Severity::Error, "word-format", text);
+        }
+        if !mach4 {
             return;
         }
         if slashes(&b.text).is_some() {
@@ -199,6 +210,16 @@ impl Interp<'_> {
                 "T{before} was selected and T{t} is beside M6: a setting of {name} decides which of them is loaded (p.83); gcode-sim took T{t}"
             );
             self.issue(b.line, Severity::Error, "tool-change", text);
+        }
+    }
+
+    /// Keeps the Q of G73 and G83: that of the block with the code (none: no Q), then each later one
+    /// while the cycle is in force. The Q of M66 is a time (Mach4 p.85).
+    fn note_peck(&mut self, b: &Block) {
+        let code = b.has_code(('G', 730)) || b.has_code(('G', 830));
+        let kept = matches!(self.st.motion, Some(730 | 830)) && b.has('Q');
+        if code || (kept && !b.has_code(('M', 660))) {
+            self.st.said.peck = b.word('Q').and_then(|w| w.value);
         }
     }
 
@@ -266,17 +287,19 @@ impl Interp<'_> {
         }
         let name = self.d.name;
         let cycle = format!("G{}", fmt_code(m));
-        // Mach3 p.129 and p.131.
-        let no_peck = self.d.control == Control::Mach3
-            && matches!(m, 730 | 830)
-            && b.has_code(('G', m))
-            && !b.word('Q').is_some_and(|w| w.value > Some(0.0));
+        // Q is positive (Mach3 p.129 and p.131, Mach4 p.57), and Mach3 needs it.
+        let no_peck = matches!(m, 730 | 830)
+            && match self.st.said.peck {
+                Some(q) => q <= 0.0,
+                None => self.d.control == Control::Mach3,
+            };
         let refused = if !self.st.absolute {
             Some(format!(
                 "{cycle} in G91 not simulated: no fact says where {name} measures R from"
             ))
         } else if no_peck {
-            Some(format!("{cycle} without a positive Q: {name} needs it"))
+            let text = "without a positive Q: the peck depth is positive on";
+            Some(format!("{cycle} {text} {name}"))
         } else {
             None
         };

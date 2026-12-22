@@ -9,6 +9,7 @@
 | Units | G20, G21, and also G70 and G71 (p.128) | G20 and G21 |
 | Cycles that run | G73, G81 to G86, G88, G89 (p.129 to p.134) | the same, and G74, G84.2 and G84.3 (p.59 to p.75) |
 | G98 | the higher of the start level and R (p.136) | the initial level (p.55) |
+| Time of G4 | P; none is an error (p.122) | P, X or U; none is an error (p.17) |
 | X or U of G4 | no fact: as on the other controls | a time, and another G code in the block is an error (p.17) |
 | T beside M6 | this tool (p.140) | a setting decides (p.83): after any T in a block without M6, an error when it is not the tool selected last, also when that one is loaded |
 | Comments | also `//`, and % at the start of a line (p.116) | no fact: `//` is an error |
@@ -16,7 +17,7 @@
 - **Errors on both:** M98, M99 and M47; G76 and G87; a cycle in G91; G10, G51, G52, G68 and G92 (their axis words are no move); G12, G13, G28.1, G31, G32, G65 and G66 (not run, and the axes that they name are not known afterwards); a G90.1 arc without both centre words; P on an arc; G59 P0.
 - **A cycle before any G98 or G99** runs as G98, with a warning.
 - **Z and R of a cycle** are kept for the later blocks of the same cycle only (Mach3 p.129).
-- **G73 and G83 on Mach3** need a positive Q (p.129, p.131).
+- **G73 and G83:** a Q that is not positive is an error in each block of the cycle (Mach3 p.129 and p.131, Mach4 p.57). Mach3 also needs a Q by the first hole (p.129, p.131); no fact says so for Mach4. A Q is taken to hold for the later blocks of the cycle, as Z and R do: no fact says it for Q.
 - **The arc radius check** has LinuxCNC's limits. No fact gives a number, and the report says so.
 
 **Why.**

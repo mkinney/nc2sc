@@ -102,7 +102,8 @@ impl Interp<'_> {
             );
             return;
         }
-        let feed_out = matches!(m, 740 | 840 | 850 | 890);
+        // Rigid tapping (G84.2, G84.3) gears Z to the spindle (Mach4 p.67), so it feeds out too.
+        let feed_out = matches!(m, 740 | 840 | 842 | 843 | 850 | 890);
         for _ in 0..repeats {
             let mut xy = [self.st.pos[0], self.st.pos[1]];
             for (i, l) in ['X', 'Y'].into_iter().enumerate() {
