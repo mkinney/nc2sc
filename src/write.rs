@@ -97,11 +97,10 @@ pub fn three_mf(m: &Mesh) -> Result<Vec<u8>, String> {
     }
     x.push_str("<object id=\"2\" type=\"model\"><mesh><vertices>");
     for p in &m.v {
-        let _ = write!(
-            x,
-            "<vertex x=\"{:.5}\" y=\"{:.5}\" z=\"{:.5}\"/>",
-            p[0], p[1], p[2]
-        );
+        // The numbers of the STL, each in the fewest digits that give it back: a fixed number of
+        // decimals can put two points of a very fine grid in one place. Adding 0 makes -0 a 0.
+        let [px, py, pz] = p.map(|c| c as f32 + 0.0);
+        let _ = write!(x, "<vertex x=\"{px}\" y=\"{py}\" z=\"{pz}\"/>");
     }
     x.push_str("</vertices><triangles>");
     for t in &m.t {

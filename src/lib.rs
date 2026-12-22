@@ -1,6 +1,7 @@
 //! gcode-sim: reads a 3-axis milling G-code program for a named control, removes material from a
 //! stock block with the program's tools (Z-dexel), reports rapids and plunges into stock, writes the
-//! machined part as a mesh and compares it with the model (CamCraftLabs#668, level 1).
+//! machined part as a mesh and compares it with the model (CamCraftLabs#668, level 1), and rebuilds
+//! a 2.5D part as an editable SolidCraft model (level 2, `rebuild`).
 //! Provenance: our own code; control facts from ncfacts (manual and page in dialect.rs).
 
 mod calls;
@@ -20,8 +21,10 @@ pub mod model;
 pub mod motion;
 mod oword;
 pub mod plain_drill;
+pub mod rebuild;
 pub mod sim;
 mod subprogram;
+pub mod surface;
 pub mod tool_names;
 pub mod tools;
 pub mod words;
@@ -36,7 +39,7 @@ use serde::Serialize;
 use crate::deviation::{Deviation, Region};
 use crate::dexel::{Dexel, Stock};
 use crate::dialect::Dialect;
-use crate::interp::Options;
+use crate::interp::{Options, Program};
 use crate::issue::{Issue, Severity, Units};
 use crate::model::Model;
 use crate::sim::RunSummary;
@@ -77,6 +80,8 @@ pub struct Outcome {
     pub report: Report,
     pub dexel: Dexel,
     pub deviation: Option<Deviation>,
+    /// The interpreted program (its issues are in the report).
+    pub program: Program,
 }
 
 /// The JSON report.
@@ -101,6 +106,9 @@ pub struct Report {
     pub deviation: Option<Deviation>,
     /// No error, and the deviation (when a model was given) within tolerance.
     pub pass: bool,
+    /// The rebuilt model (`--rebuild`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rebuild: Option<rebuild::Rebuilt>,
     pub limits: Vec<&'static str>,
 }
 
@@ -197,7 +205,7 @@ pub fn run(
         known_codes,
         assumed: cfg.assumed,
     };
-    let prog = interp::interpret(program, &dialect, &opts);
+    let mut prog = interp::interpret(program, &dialect, &opts);
     let stock = match &cfg.stock {
         StockSpec::Box(s) => *s,
         StockSpec::Size(s) => Stock {
@@ -214,7 +222,7 @@ pub fn run(
     };
     let mut dexel = Dexel::new(&stock, cfg.resolution)?;
     let (summary, sim_issues) = sim::run(&prog, &cfg.tools, &mut dexel);
-    let mut issues = prog.issues;
+    let mut issues = std::mem::take(&mut prog.issues);
     issues.extend(sim_issues);
     if let Some(text) = model.and_then(|m| outside_stock(m, &stock, cfg.tolerance)) {
         issues.push(Issue {
@@ -247,7 +255,7 @@ pub fn run(
         units: prog.units,
         stock_mm: stock,
         resolution_mm: cfg.resolution,
-        work_offsets: prog.work_offsets.into_iter().collect(),
+        work_offsets: prog.work_offsets.iter().cloned().collect(),
         run: summary,
         errors,
         warnings,
@@ -255,11 +263,13 @@ pub fn run(
         model_box_mm: model.map(|m| [m.min, m.max]),
         deviation: deviation.clone(),
         pass,
+        rebuild: None,
         limits: LIMITS.to_vec(),
     };
     Ok(Outcome {
         report,
         dexel,
         deviation,
+        program: prog,
     })
 }
