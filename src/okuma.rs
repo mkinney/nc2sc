@@ -10,7 +10,7 @@ use crate::comments::quote;
 use crate::dialect::tapping_codes;
 use crate::interp::{CycleState, Interp, fmt_code};
 use crate::issue::{Severity, Units};
-use crate::words::{blocks, has_axis, has_centre};
+use crate::words::{blocks, has_axis, has_centre, inexact_code};
 
 /// The G codes that are run, by modal group (tenths, as `Code`); two of one group in a block are
 /// refused.
@@ -216,6 +216,14 @@ impl Interp<'_> {
     fn okuma_block(&mut self, b: &Block, modes: &mut Modes) -> bool {
         let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
         let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
+        if let Some(w) = inexact_code(b) {
+            modes.started = true;
+            self.read_comments(b);
+            self.note_cycle(b, &gs);
+            let text = format!("`{}` is not a code of {}", quote(&w.raw), self.d.name);
+            self.okuma_refuse(b.line, ("code-not-interpreted", text));
+            return true;
+        }
         // The unit comes first: it holds for the comments of its own block too.
         let unit = gs.iter().rev().find_map(|g| match g {
             200 => Some(Units::Inch),
@@ -253,9 +261,8 @@ impl Interp<'_> {
             self.st.motion = Some(g);
         }
         let arc = matches!(self.st.motion, Some(20 | 30));
-        if let Err(r) =
-            check_groups(b, &gs, &ms).and_then(|()| check_words(b, &gs, arc && !gs.contains(&40)))
-        {
+        let arc_words = arc && !gs.iter().any(|g| matches!(g, 40 | 300));
+        if let Err(r) = check_groups(b, &gs, &ms).and_then(|()| check_words(b, &gs, arc_words)) {
             self.okuma_refuse(b.line, r);
             return true;
         }
@@ -274,7 +281,7 @@ impl Interp<'_> {
         }
         if gs.contains(&300) {
             self.home_or_machine(b, 300);
-        } else if has_axis(b) || (arc && has_centre(b)) {
+        } else if has_axis(b) || (arc && (has_centre(b) || b.has('R'))) {
             self.check_whole_numbers(b);
             if let Err(r) = self.okuma_move(b, &gs, modes) {
                 self.okuma_refuse(b.line, r);

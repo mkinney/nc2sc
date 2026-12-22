@@ -2,7 +2,7 @@
 //! X word of a dwell. Provenance: RS-274/NGC distance modes (NIST RS274NGC v3, public) and the
 //! ncfacts claims named below, in our own words.
 
-use nc_lint::token::{Block, tokenize};
+use nc_lint::token::{Block, Word, tokenize};
 
 use crate::comments::quote;
 use crate::dialect::Control;
@@ -123,10 +123,13 @@ impl Interp<'_> {
     /// deviation, Tormach KB, G64/M59 Guide p.1).
     pub(crate) fn runs_kept_cycle(&self, b: &Block) -> bool {
         let code = |n: i64| b.codes('G').any(|c| c.1 == n);
+        // On Okuma, G53 cancels the length offset (ncfacts `okuma-osp-p300`): its axes still move.
+        let okuma = self.d.control == Control::Okuma;
+        let machine = code(280) || code(300) || (code(530) && !okuma);
         let moves = if self.x_is_dwell_time(b) {
             b.has('Y') || b.has('Z')
         } else {
-            has_axis(b) && ![280, 300, 530].into_iter().any(code)
+            has_axis(b) && !machine
         };
         let other_r = match self.d.control {
             Control::Fanuc => code(51),
@@ -146,6 +149,16 @@ impl Interp<'_> {
         }
         dwell
     }
+}
+
+/// The first G or M word that is not a code to one decimal: `G1.01` and `M2.04`, which `Word::code`
+/// rounds to G1 and M2, and a signed one (`G-0`).
+pub(crate) fn inexact_code(b: &Block) -> Option<&Word> {
+    b.words.iter().find(|w| {
+        let past = |(_, digits): (&str, &str)| digits.chars().skip(1).any(|c| c != '0');
+        matches!(w.letter, 'G' | 'M')
+            && (w.raw.contains(['+', '-']) || w.raw.split_once('.').is_some_and(past))
+    })
 }
 
 pub(crate) fn has_axis(b: &Block) -> bool {

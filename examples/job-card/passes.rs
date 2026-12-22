@@ -156,7 +156,13 @@ pub fn length_words(text: &str, control: Control) -> Vec<(usize, String)> {
     let (length, name) = if okuma { (560, "G56") } else { (430, "G43") };
     let mut out = Vec::new();
     let (mut selected, mut tool, mut waiting) = (None, None, false);
+    // G15 H0 of Okuma: machine positions until the next G15.
+    let mut machine_mode = false;
     for b in tokenize(text) {
+        let h0 = b.word('H').is_some_and(|w| w.value == Some(0.0));
+        if okuma && b.codes('G').any(|c| c.1 == 150) {
+            machine_mode = h0;
+        }
         if let Some(t) = b.word('T').and_then(|w| w.value) {
             selected = Some(t);
         }
@@ -176,13 +182,14 @@ pub fn length_words(text: &str, control: Control) -> Vec<(usize, String)> {
                 ));
             }
         }
-        // Machine positions; on Okuma that is G16 H0, and G53 cancels the length offset.
-        let h0 = b.word('H').is_some_and(|w| w.value == Some(0.0));
-        let machine = b.codes('G').any(|c| match c.1 {
-            280 | 530 => !okuma,
-            160 => okuma && h0,
-            g => g == 300,
-        });
+        // Machine positions; on Okuma that is H0 of G15 or, for one block, of G16, and G53
+        // cancels the length offset.
+        let one_block = okuma && b.codes('G').any(|c| c.1 == 160);
+        let machine = if one_block { h0 } else { machine_mode }
+            || b.codes('G').any(|c| match c.1 {
+                280 | 530 => !okuma,
+                g => g == 300,
+            });
         if waiting && !machine && b.has('Z') {
             waiting = false;
             out.push((

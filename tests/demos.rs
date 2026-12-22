@@ -301,6 +301,11 @@ fn the_length_word_of_okuma_is_g56() {
     assert_eq!(lines("T5 M6\nG56 H4 Z1.\n"), vec![2]);
     // G43 and G53 do not set the length or go to a machine position there.
     assert_eq!(lines("T5 M6\nG43 H5\nG53 Z1.\n"), vec![3]);
+    // G15 H0 holds until the next G15, also from before the tool change; G16 is for its block.
+    assert!(lines("T5 M6\nG15 H0\nG0 Z300.\nG15 H1\nG56 H5 Z1.\n").is_empty());
+    assert!(lines("G15 H0\nT5 M6\nG0 Z300.\n").is_empty());
+    assert_eq!(lines("T5 M6\nG15 H0\nG15 H1\nG0 Z1.\n"), vec![4]);
+    assert_eq!(lines("T5 M6\nG15 H0\nG16 H2 Z1.\n"), vec![3]);
 }
 
 #[test]

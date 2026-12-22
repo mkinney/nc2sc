@@ -281,6 +281,66 @@ fn modes_that_a_parameter_decides_must_be_given() {
 }
 
 #[test]
+fn an_arc_that_moves_z_needs_the_tool_length_offset_too() {
+    // G18 and G19 arcs move Z, also when only the centre is given.
+    for arc in ["G18 G2 K-3.", "G19 G2 K-3.", "G18 G3 I3.", "G19 G3 J3."] {
+        let o = after_head(&format!("G53\n{arc} F100\n"));
+        let want = [("tool-length", HEAD_LINES + 2)];
+        assert_eq!(errors(&o), want, "{arc}: {:?}", o.report.issues);
+        let o = after_head(&format!("{arc} F100\n"));
+        assert_eq!(errors(&o), [], "{arc}: {:?}", o.report.issues);
+    }
+    // A flat arc in G17 does not move Z.
+    let o = after_head("G53\nG2 I-3. F100\n");
+    assert_eq!(errors(&o), [], "{:?}", o.report.issues);
+}
+
+#[test]
+fn a_code_is_not_rounded_to_one_that_is_run() {
+    for body in [
+        "G1.01 Z-1. F100\n",
+        "G0.04 X5.\n",
+        "G21.01\n",
+        "G20.01\n",
+        "G-0 X5.\n",
+        "M5.01\n",
+        "M2.04\n",
+        "M29.99\n",
+    ] {
+        refused(body, "code-not-interpreted");
+    }
+    // Zeros after the point are the same number.
+    let o = after_head("G01.00 X5. F100\nM05.0\n");
+    assert_eq!(errors(&o), [], "{:?}", o.report.issues);
+}
+
+#[test]
+fn an_arc_block_with_only_r_is_refused() {
+    for body in ["G2 R0.\n", "G3 R0 F100\n", "G2 R5.\n"] {
+        let o = after_head(body);
+        assert!(
+            errors(&o).contains(&("arc", HEAD_LINES + 1)),
+            "{body}: {:?}",
+            o.report.issues
+        );
+    }
+    // Under an arc code in force too, and not dropped beside G30.
+    let o = after_head("G2 I-3. F100\nR0.\n");
+    assert_eq!(errors(&o), [("arc", HEAD_LINES + 2)]);
+    let o = after_head("G2 I-3. F100\nG30 P1 R5.\n");
+    assert_eq!(errors(&o), [("word-not-read", HEAD_LINES + 2)]);
+}
+
+#[test]
+fn g53_does_not_hide_a_kept_tapping_code() {
+    // G53 is no machine position here, so its X runs under the G84 kept from T1 (#63).
+    let d = gcode_sim::dialect::Dialect::by_name("okuma").unwrap();
+    let text = format!("{HEAD}G84 X0. Y0. Z-5. R2. F100\nT2 M6\nG53 X5.\nM2\n");
+    let p = gcode_sim::interp::interpret(&text, &d, &Default::default());
+    assert!(p.cycled_tools.contains(&Some(2)), "{:?}", p.cycled_tools);
+}
+
+#[test]
 fn m5_and_m6_come_after_the_move_of_their_block() {
     // The cut to X10 is made by T1 with the spindle on; M6 then brings T2.
     let o = after_head("G1 Z-1. F100\nX10. M5\nG0 Z5.\n");

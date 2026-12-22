@@ -24,7 +24,7 @@ pub(crate) const ARC_RULE: RadiusRule = RadiusRule {
 const R_ROUNDING_MM: f64 = 1e-6;
 
 impl Interp<'_> {
-    /// The move of a block with an axis word, or with the centre of a full circle.
+    /// The move of a block with an axis word, or of an arc block with only a centre or an R.
     pub(crate) fn okuma_move(
         &mut self,
         b: &Block,
@@ -73,7 +73,9 @@ impl Interp<'_> {
             let text = "no G15 before the first move: the control keeps the offset used last";
             self.once(b.line, Severity::Warning, "work-offset-unset", text.into());
         }
-        if b.has('Z') && !modes.length {
+        // An arc in G18 or G19 moves Z with no Z word too (a full circle).
+        let moves_z = b.has('Z') || (motion >= 20 && self.st.plane != 17);
+        if moves_z && !modes.length {
             let tool = self.st.tool.map_or("the tool".into(), |t| format!("T{t}"));
             let text = format!(
                 "{tool} moves in Z with no tool length offset (G56 H1 or higher) since the start, G53 or its tool change"
@@ -123,6 +125,9 @@ impl Interp<'_> {
         else {
             return Err("arc from or to a position that is not known".into());
         };
+        if b.word('R').is_some_and(|w| w.value == Some(0.0)) {
+            return Err("R0: an arc has no zero radius".into());
+        }
         let chord = (u1 - u0).hypot(v1 - v0);
         if has_centre(b) && chord < 1e-9 && b.has(across) {
             return Err(format!(
