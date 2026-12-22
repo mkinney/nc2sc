@@ -4,8 +4,8 @@
 //! size ([`read`]); each word of the name is `T<n>`, the size again (a decimal or a fraction, with
 //! or without `mm`, `in` or `"`, that agrees with D in the program's unit, see [`agrees`]) or one
 //! of [`WORDS`]; a unit word must be the program's unit. Any other comment that holds the number
-//! must be an operation header `(OPERATION: <digits> <name> - DRILL - G54)` whose name has only
-//! `T<n>` and [`WORDS`] ([`header`]). It lists what is allowed, not what is refused, so a word,
+//! must be an operation header `(OPERATION: <digits> <name> - DRILL - <offset>)` whose name has only
+//! `T<n>` and [`WORDS`] and whose offset is a work offset ([`header`], [`OFFSETS`], #66). It lists what is allowed, not what is refused, so a word,
 //! size, suffix or thread that it does not know (`tap`, `M6x1-6H`, `1/4-20`, `118`) assumes
 //! nothing. Provenance: our own rule, for CamCraft's tool comments and post headers.
 
@@ -17,23 +17,49 @@ pub const WORDS: &[&str] = &[
 ];
 
 /// The fixed parts of an operation header, the only other comment that may hold a plain drill's
-/// number (any case): `OPERATION:`, then after the name the kind `DRILL` and the offset `G54`, as
-/// in part 4's `(OPERATION: 14 Drill T4 deep - DRILL - G54)`. Nothing wider: no other kind or
-/// offset is needed by part 4 or the tests.
-pub const HEADER: [&str; 3] = ["OPERATION:", "DRILL", "G54"];
+/// number (any case): `OPERATION:`, then after the name the kind `DRILL`, as in part 4's
+/// `(OPERATION: 14 Drill T4 deep - DRILL - G54)`. A work offset follows ([`OFFSETS`],
+/// [`OFFSETS_P`]). Nothing wider: no other kind is known to be a plain drill.
+pub const HEADER: [&str; 2] = ["OPERATION:", "DRILL"];
 
-/// The tool number of an operation header ([`HEADER`]) `(OPERATION: <digits> <name> - DRILL - G54)`
-/// whose name is one or more `T<n>` of one number (no leading zero) and words of [`WORDS`], or
-/// `None` for any other comment.
+/// The work offsets with no P that a header may end in (#66). It is one list for every control: the
+/// header is a comment, and its offset says nothing about the tool. G54 to G59: every control of
+/// `data/ncfacts`. G59.1 to G59.3: LinuxCNC (LinuxCNC Documentation 2.9.7 p.954) and PathPilot
+/// (Tormach KB, Programming - 1100MX p.13).
+pub const OFFSETS: [&str; 9] = [
+    "G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3",
+];
+
+/// The work offsets `<code> P<n>` that a header may end in, each with its largest n (#66), from
+/// `data/ncfacts`: G54.1 P1 to P500 (PathPilot, Tormach KB, Programming - 1100MX p.13; FANUC has at
+/// most 300 sets, D74F-0210-PB11/02.1 p.106), G154 P1 to P99 (Haas, 96-8210 Rev V p.355), and G54
+/// P1 to P12 (Centroid, CNC12 mill manual p.253).
+pub const OFFSETS_P: [(&str, u128); 3] = [("G54.1", 500), ("G154", 99), ("G54", 12)];
+
+/// Whether `s` is a work offset of [`OFFSETS`] or [`OFFSETS_P`], in any case: the code, then for
+/// the second list one space and `P` with a number of its range, with no leading zero.
+fn offset(s: &str) -> bool {
+    let is = |code: &str, c: &str| code.eq_ignore_ascii_case(c);
+    let Some((code, p)) = s.split_once(' ') else {
+        return OFFSETS.iter().any(|c| is(s, c));
+    };
+    let number = (p.strip_prefix(['P', 'p']))
+        .filter(|n| !n.starts_with('0'))
+        .and_then(whole);
+    number.is_some_and(|n| OFFSETS_P.iter().any(|&(c, max)| is(code, c) && n <= max))
+}
+
+/// The tool number of an operation header ([`HEADER`])
+/// `(OPERATION: <digits> <name> - DRILL - <offset>)` whose name is one or more `T<n>` of one number
+/// (no leading zero) and words of [`WORDS`], and whose offset is a work offset ([`OFFSETS`],
+/// [`OFFSETS_P`]), or `None` for any other comment.
 pub fn header(comment: &str) -> Option<u32> {
-    let [opening, kind, offset] = HEADER;
+    let [opening, kind] = HEADER;
     let inner = comment.trim().strip_prefix('(')?.strip_suffix(')')?;
     let (head, rest) = inner.split_once(' ')?;
     let mut parts = rest.split(" - ");
     let (name, k, o) = (parts.next()?, parts.next()?, parts.next()?);
-    let fixed = head.eq_ignore_ascii_case(opening)
-        && k.eq_ignore_ascii_case(kind)
-        && o.eq_ignore_ascii_case(offset);
+    let fixed = head.eq_ignore_ascii_case(opening) && k.eq_ignore_ascii_case(kind) && offset(o);
     if !fixed || parts.next().is_some() {
         return None;
     }
@@ -198,7 +224,7 @@ mod tests {
             ("(OPERATION: 13 Spot - DRILL - G54)", None),
             ("(OPERATION: 13a Spot T8 - DRILL - G54)", None),
             ("(OPERATION: Spot T8 - DRILL - G54)", None),
-            ("(OPERATION: 13 Spot T8 - DRILL - G55)", None),
+            ("(OPERATION: 13 Spot T8 - SPOT - G54)", None),
             ("(OPERATION: 13 Spot T8 - DRILL - G54 tap)", None),
             ("(OPERATION: 13 Spot T8 - DRILL - G54 - TAP)", None),
             ("(OPERATION: 13 Spot T8 - DRILL-TAP - G54)", None),
@@ -212,6 +238,70 @@ mod tests {
         for (comment, n) in cases {
             assert_eq!(header(comment), n, "{comment}");
         }
+    }
+
+    #[test]
+    fn an_operation_header_ends_in_a_work_offset_of_a_control() {
+        // #66: each work offset that a post writes, and nothing after or instead of it.
+        let taken = [
+            "G54",
+            "G55",
+            "G56",
+            "G57",
+            "G58",
+            "G59",
+            "g55",
+            "G59.1",
+            "G59.2",
+            "G59.3",
+            "G54.1 P1",
+            "G54.1 P48",
+            "G54.1 P500",
+            "g54.1 p10",
+            "G154 P1",
+            "G154 P99",
+            "G54 P1",
+            "G54 P12",
+        ];
+        for o in taken {
+            let c = format!("(OPERATION: 13 Drill T8 - DRILL - {o})");
+            assert_eq!(header(&c), Some(8), "{c}");
+        }
+        let refused = [
+            "",
+            "G53",
+            "G60",
+            "G5",
+            "G540",
+            "G54.1",
+            "G54.2",
+            "G59.4",
+            "G154",
+            "G54.1 P0",
+            "G54.1 P01",
+            "G54.1 P501",
+            "G154 P100",
+            "G54 P13",
+            "G55 P1",
+            "G54.1 P",
+            "G54.1 48",
+            "G54.1P48",
+            "G54.1  P48",
+            "G54.1 P48 tap",
+            "G54.1 P4.8",
+            "G55 tap",
+            "G55 G56",
+            "G55 M6x1-6H",
+            "TAP",
+            "118",
+            "G154 P99999999999999999999999999999999999999999",
+        ];
+        for o in refused {
+            let c = format!("(OPERATION: 13 Drill T8 - DRILL - {o})");
+            assert_eq!(header(&c), None, "{c}");
+        }
+        assert_eq!(header("(OPERATION: 13 Tap T8 - DRILL - G55)"), None);
+        assert_eq!(header("(OPERATION: 13 Drill T8 - TAP - G55)"), None);
     }
 
     #[test]
