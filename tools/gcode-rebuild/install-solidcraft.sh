@@ -1,0 +1,29 @@
+#!/bin/sh
+# Installs SolidCraft's command line for Linux x86_64 into the given folder, checked against a pinned
+# SHA-256: the same release and digest as web/tests/solidcraft.sh (move the two together). SolidCraft
+# (MIT OR Apache-2.0) runs as a separate program. Prints the program's path and, in GitHub Actions,
+# adds its folder to PATH. Our own script, ported from CamCraftLabs tools/mold-make (#75).
+# Usage: install-solidcraft.sh <folder>
+set -eu
+
+VERSION=0.67.0
+SHA256=076366be33fae472c6a4ab91b7b465c89a1896c7c0a6c92b2fffb9cc0ad1d022
+
+dest=${1:?usage: install-solidcraft.sh <folder>}
+mkdir -p "$dest"
+asset=solidcraft-cli-$VERSION-linux-x86_64.tar.gz
+curl -fsSL --retry 3 -o "$dest/$asset" \
+  "https://github.com/tangency-labs/solidcraft/releases/download/v$VERSION/$asset"
+echo "$SHA256  $dest/$asset" | sha256sum -c - >&2
+tar -xzf "$dest/$asset" -C "$dest"
+rm "$dest/$asset"
+bin=$(find "$dest" -type f -name solidcraft-cli | head -n 1)
+if [ -z "$bin" ]; then
+  echo "no solidcraft-cli in $asset" >&2
+  exit 1
+fi
+chmod +x "$bin"
+if [ -n "${GITHUB_PATH:-}" ]; then
+  dirname "$bin" >> "$GITHUB_PATH"
+fi
+echo "$bin"
