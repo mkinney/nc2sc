@@ -26,7 +26,28 @@ fn errors(o: &Outcome) -> Vec<(&'static str, usize, String)> {
 fn each_block_that_the_control_does_not_take_is_one_error() {
     let on = "G41 D1 G1 X10. Y0.\nG1 Y10.\n";
     let (no_move, vector) = ("a move in X or Y in the block", "I, J or K with G40");
-    let cases: [(&str, String, usize, &str); 10] = [
+    let (group, z_only) = ("one modal group", "a move in Z only");
+    let cases: [(&str, String, usize, &str); 13] = [
+        // G40 with G41 or G42 in one block: one modal group.
+        (
+            "linuxcnc",
+            "G41 D1 G40 G1 X10.\nG1 Y10.\nG40 X0.\n".into(),
+            7,
+            group,
+        ),
+        (
+            "fanuc",
+            "G40 G41 D1 G1 X10.\nG1 Y10.\nG40 X0.\n".into(),
+            7,
+            group,
+        ),
+        // A move in Z only before the lead-in, on a control that is not FANUC.
+        (
+            "linuxcnc",
+            "G41 D1 G1 Z-2.\nX10.\nY10.\nG40 X0.\n".into(),
+            7,
+            z_only,
+        ),
         ("fanuc", format!("{on}G40 G1 X0. I0. J1.\n"), 9, vector),
         ("fanuc", format!("{on}G40 I0. J1.\nG1 X0.\n"), 9, vector),
         ("linuxcnc", format!("{on}G40\nG1 X0. I1.\n"), 10, vector),
@@ -101,6 +122,17 @@ fn the_blocks_near_those_are_followed() {
     }
     // The safe start line of FANUC: no offset is on, so G40 needs no move.
     assert_eq!(errors(&run("fanuc", "G17 G40 G49 G80\n")), vec![]);
+}
+
+/// Two codes of the compensation group in one block run neither of them, so the stock is that of
+/// the programmed path (LinuxCNC p.920; FANUC would keep the last, FANUC America training p.115).
+#[test]
+fn a_block_with_two_compensation_codes_runs_neither() {
+    let tail = "G1 Y10.\nG40 G1 X0. Y0.\n";
+    let clash = run("linuxcnc", &format!("G41 D1 G40 G1 X10. Y0.\n{tail}"));
+    let plain = run("linuxcnc", &format!("G1 X10. Y0.\n{tail}"));
+    assert_eq!(clash.dexel.h, plain.dexel.h);
+    assert_eq!(errors(&plain), vec![]);
 }
 
 #[test]

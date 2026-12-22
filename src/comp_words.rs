@@ -15,7 +15,22 @@ pub(crate) const NO_MOVE: &str =
 /// FANUC p.176: with I, J or K the control ends the last move at another point.
 pub(crate) const VECTOR: &str = "I, J or K with G40, or on the move after it, is not followed";
 
+/// LinuxCNC p.920, PathPilot (KB Post Processor Guidelines p.1), Haas p.20 and Centroid p.240: one
+/// G word of a modal group per block, and G40, G41 and G42 are one group. FANUC runs the last of
+/// them (FANUC America training p.115), so the path depends on the control: an error here.
+pub(crate) const GROUP: &str = "G40, G41 or G42 more than once in one block: they are one modal group, and the control \
+     refuses the block or keeps only the last of them";
+
 impl Interp<'_> {
+    /// Two or more of G40, G41 and G42 in one block: the error, and none of them is run.
+    pub(crate) fn comp_group_clash(&mut self, b: &Block, gs: &[i64]) -> bool {
+        let clash = gs.iter().filter(|g| matches!(g, 400 | 410 | 420)).count() > 1;
+        if clash {
+            self.comp_fail(b.line, GROUP.into());
+        }
+        clash
+    }
+
     /// The block has no axis move, and the control needs one with G41, G42 and G40. The X of a FANUC
     /// dwell is a time.
     pub(crate) fn comp_lacks_move(&self, b: &Block) -> bool {

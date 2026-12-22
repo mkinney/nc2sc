@@ -30,7 +30,8 @@ pub(crate) struct CompState {
 enum Mode {
     #[default]
     Off,
-    /// On with a radius of zero: the tool follows the programmed path.
+    /// `D0`, where no offset starts at all (Haas p.252, FANUC p.129): the tool follows the
+    /// programmed path, and no rule of an offset holds. A D whose radius is zero is `On` instead.
     Zero,
     /// On, and refused with an error: the path is simulated as programmed until G40.
     Failed,
@@ -76,7 +77,9 @@ impl Interp<'_> {
         }
         let side = if left { Side::Left } else { Side::Right };
         match self.comp_radius(b) {
-            Ok((d, 0.0)) => (self.comp.d, self.comp.mode) = (d, Mode::Zero),
+            // D0 only. A tool whose compensation radius is zero does start an offset (FANUC
+            // p.129) and keeps every rule: engaging on an arc is PS0034 (B-64697EN/01 p.411).
+            Ok((0, _)) => (self.comp.d, self.comp.mode) = (0, Mode::Zero),
             Ok(_) if self.comp_lacks_move(b) => self.comp_fail(b.line, NO_MOVE.into()),
             Ok((d, r)) => {
                 self.comp.d = d;
@@ -93,7 +96,7 @@ impl Interp<'_> {
     }
 
     /// The error `cutter-comp`. What waits is moved as programmed, and so is the path until G40.
-    fn comp_fail(&mut self, line: usize, why: String) {
+    pub(crate) fn comp_fail(&mut self, line: usize, why: String) {
         let text = format!(
             "cutter compensation (G41/G42) is not applied: {why}; the path is simulated as programmed"
         );
@@ -233,11 +236,13 @@ impl Interp<'_> {
         };
         let path = arc.unwrap_or(Path::Line { a: p, b: q });
         if act.held.is_none() && path.length() < 1e-9 {
-            // A Z move before the lead-in: as programmed. On FANUC it is in the block of G41, or
-            // that block is already refused.
-            if self.d.control == Control::Fanuc {
-                self.comp_fail(b.line, NO_MOVE.into());
-            }
+            // A move in Z only before the lead-in: the same error as one between two moves.
+            let why = if self.d.control == Control::Fanuc {
+                NO_MOVE
+            } else {
+                "a move in Z only while compensation is on, before the lead-in"
+            };
+            self.comp_fail(b.line, why.into());
             return false;
         }
         let mut act = act.clone();

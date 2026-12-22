@@ -348,6 +348,29 @@ fn a_held_move_keeps_the_spindle_state_of_its_own_block() {
     assert_eq!(h(&o.dexel, -1.05, 4.05), 0.0);
 }
 
+/// A D whose register value is zero still starts the offset (FANUC B-64694EN-2/01 p.129), so every
+/// rule holds: engaging on an arc is the alarm PS0034 (B-64697EN/01 p.411). Only D0 is no offset.
+#[test]
+fn a_compensation_radius_of_zero_keeps_the_rules() {
+    let zero = "1 flat 6 comp=0";
+    let arc = "G0 X10 Y0\nG1 Z-2 F200\nG41 D1 G3 I-10 F500\nG40 G1 X0 Y0\nG0 Z5\nM30\n";
+    let o = run_with("linuxcnc", zero, arc);
+    let found = refused(&o);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].1.contains("engaged on an arc"), "{found:?}");
+    assert!(!o.report.pass);
+    // The same on FANUC, where the alarm is named above (the program needs decimal points).
+    let dotted = arc.replace("10 ", "10. ").replace("I-10", "I-10.");
+    let o = run_with("fanuc", zero, &dotted.replace("Z-2 ", "Z-2. "));
+    assert_eq!(refused(&o).len(), 1, "{:?}", o.report.issues);
+    // Haas D0: the control starts no offset (p.252), so the arc is not refused.
+    let d0 = dotted.replace("Z-2 ", "Z-2. ").replace("D1", "D0");
+    assert_eq!(refused(&run_with("haas", common::TABLE, &d0)), vec![]);
+    // A contour with a zero radius is the programmed path itself, corners and all.
+    let comp = run_with("linuxcnc", zero, BOSS);
+    same_stock(&comp, &run_with("linuxcnc", zero, &uncompensated(BOSS)));
+}
+
 #[test]
 fn the_same_d_and_g17_again_change_nothing() {
     let again = POCKET.replace("G3 I-10", "G17 D1\nG3 I-10 D1");

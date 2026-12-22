@@ -267,6 +267,11 @@ pub fn joint(
         return Err("the path turns back on itself while compensation is on".into());
     }
     let corner = prev.end();
+    // A compensation radius of zero (a `comp=0` tool): the offsets are the programmed elements
+    // themselves, so they meet at the corner, inside or outside; no arc goes around it.
+    if r < SAME {
+        return Ok(Joint::Meet { ta: 1.0, tb: 0.0 });
+    }
     if (turn < 0.0) == (side == Side::Left) {
         // The path turns away from the tool: an outside corner.
         let from = po.end();

@@ -299,8 +299,11 @@ impl Interp<'_> {
             self.st.plane = (g / 10) as u8;
         }
         let mut non_modal = None;
+        // G40, G41 and G42 are one modal group: two of them in a block run none of them.
+        let clash = self.comp_group_clash(b, &gs);
         for &g in &gs {
             match g {
+                400 | 410 | 420 if clash => {}
                 170 | 180 | 190 | 200 | 210 => {} // set above
                 900 => self.st.absolute = true,
                 910 => self.st.absolute = false,
