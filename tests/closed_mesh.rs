@@ -75,7 +75,7 @@ fn check(d: &Dexel) {
     assert!(used.iter().all(|&u| u));
     let mut seen = std::collections::HashSet::new();
     assert!(m.v.iter().all(|&p| seen.insert(bits(p))), "{:?}", d.h);
-    // The SolidCraft design has four decimals, and the 3MF five.
+    // The SolidCraft design has four decimals.
     assert_eq!(open_edges(&tris, |p| p.map(|v| format!("{v:.4}"))), 0);
     let area = d.cell * d.cell;
     let want: f64 = d.h.iter().map(|z| (z - d.bottom) * area).sum();
@@ -179,11 +179,8 @@ fn the_material_decides_what_is_cut_through_not_its_rounded_top() {
 fn the_stl_is_closed_far_from_zero() {
     let stl_open = |d: &Dexel| {
         let m = mesh::part(d, QUANT);
-        // Far from zero in Z too, a film of 0.0006 mm is less than half a step: no part is left.
-        if m.t.is_empty() {
-            assert!(d.h.iter().all(|z| z - d.bottom < 0.001), "{:?}", d.h);
-            return 0;
-        }
+        // Each grid has material of 0.0006 mm or more somewhere, which is never dropped.
+        assert!(!m.t.is_empty(), "{:?} from {}", d.h, d.bottom);
         let tris = model::read_stl(&write::stl(&m)).unwrap().tris;
         open_edges(&tris, |p| p.map(f64::to_bits))
     };
@@ -206,6 +203,72 @@ fn the_stl_is_closed_far_from_zero() {
                     assert_eq!(stl_open(&d), 0, "{far} {bottom} {cell} {:?}", d.h);
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn material_that_an_stl_can_hold_stays_far_from_zero_in_z() {
+    // Neighbouring STL numbers, both exact (0.00390625 mm apart at 40,000 mm).
+    for (bottom, top) in [(40_000.0, 40_000.00390625), (-40_000.0, -39_999.99609375)] {
+        let m = mesh::part(&grid(1, 1, bottom, 1.0, vec![top]), QUANT);
+        let tris = model::read_stl(&write::stl(&m)).unwrap().tris;
+        assert_eq!(tris.len(), 12, "{bottom} to {top}");
+        assert_eq!(open_edges(&tris, |p| p.map(f64::to_bits)), 0);
+        let high = tris.iter().flatten().map(|p| p[2]).fold(bottom, f64::max);
+        assert_eq!(high, top);
+    }
+    // Material thinner than one STL step is one step high; under 0.0005 mm it is cut through.
+    for (material, high) in [(0.0006, 40_000.00390625), (0.0004, 40_000.0)] {
+        let d = grid(1, 1, 40_000.0, 1.0, vec![40_000.0 + material]);
+        let m = mesh::part(&d, QUANT);
+        let top = m.v.iter().map(|p| p[2]).fold(40_000.0, f64::max);
+        assert_eq!(top, high, "{material}");
+    }
+    // A tall stock with its bottom near zero: the top stays clear of the bottom at four decimals.
+    let mut d = grid(1, 1, 0.99999, 1.0, vec![1.000495]);
+    d.top = 5_000.0;
+    check(&d);
+}
+
+/// The triangles of a 3MF package of ours, whose files are stored without compression.
+fn read_3mf(bytes: &[u8]) -> Vec<[[f64; 3]; 3]> {
+    let text = String::from_utf8_lossy(bytes);
+    let values = |tag: &str| -> Vec<[f64; 3]> {
+        (text.split(tag).skip(1))
+            .map(|t| {
+                let mut quoted = t.split('"').skip(1).step_by(2);
+                [(); 3].map(|()| quoted.next().unwrap().parse().unwrap())
+            })
+            .collect()
+    };
+    let v = values("<vertex ");
+    (values("<triangle ").iter())
+        .map(|t| t.map(|i| v[i as usize]))
+        .collect()
+}
+
+#[test]
+fn the_3mf_is_closed_at_any_cell() {
+    for (origin, cell) in [
+        (0.0, 0.000021),
+        (0.0, 0.000003),
+        (-0.1, 0.0001),
+        (-0.1, 0.037),
+        (40_000.0, 0.03125),
+    ] {
+        for h in [[0.0, -1.0, -1.0, 0.0], [-1.0, 0.0, 0.5, -1.0]] {
+            let stock = Stock {
+                min: [origin, origin, -1.0],
+                max: [origin + 1.5 * cell, origin + 1.5 * cell, 1.0],
+            };
+            let mut d = Dexel::new(&stock, cell).unwrap();
+            d.h = h.to_vec();
+            let m = mesh::part(&d, QUANT);
+            let tris = read_3mf(&write::three_mf(&m).unwrap());
+            assert_eq!(tris.len(), m.t.len());
+            let open = open_edges(&tris, |p| p.map(f64::to_bits));
+            assert_eq!(open, 0, "{cell} at {origin}: {h:?}");
         }
     }
 }

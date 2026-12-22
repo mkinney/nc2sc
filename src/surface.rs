@@ -38,19 +38,23 @@ pub struct Surface<'a> {
 }
 
 impl<'a> Surface<'a> {
-    /// Heights are rounded to `quant` mm so that near-equal tops merge (to a wider step where an
-    /// STL number is coarser than that). A column with less than half a step of material is taken
-    /// as cut through; any other keeps a top at least half a step above the bottom.
+    /// Heights are rounded to `quant` mm so that near-equal tops merge. A column with less than
+    /// `quant / 2` of material is taken as cut through; any other keeps a top at least that far
+    /// above the bottom. Far from zero, where STL numbers are too coarse for this, a top is an STL
+    /// number itself, and at least the next one above the bottom's: no other material is dropped.
     pub fn new(d: &'a Dexel, quant: f64) -> Surface<'a> {
-        let quant = quant.max(4.0 * stl_step(d.bottom.abs().max(d.top.abs())));
-        let lowest = (d.bottom / quant + 0.5).ceil();
+        let coarse = 4.0 * stl_step(d.bottom.abs().max(d.top.abs())) > quant;
+        let written = |z: f64| if coarse { f64::from(z as f32) } else { z };
+        let mut lowest = written((d.bottom / quant + 0.5).ceil() * quant);
+        if coarse {
+            lowest = lowest.max(f64::from((d.bottom as f32).next_up()));
+        }
         let level = |&z: &f64| {
             // The material itself decides, not its rounded top: the bottom is not rounded.
             if z - d.bottom < quant / 2.0 {
-                d.bottom
-            } else {
-                (z / quant).round().max(lowest) * quant
+                return d.bottom;
             }
+            written((z / quant).round() * quant).max(lowest)
         };
         let nodes = (d.nx + 1) * (d.ny + 1);
         let mut s = Surface {
