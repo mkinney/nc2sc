@@ -10,6 +10,8 @@ use crate::dexel::{Dexel, stl_step};
 /// only. That edge would have four walls; with one end moved it is two edges of two walls. It is
 /// more where an STL number is too coarse for this.
 const APART_MM: f64 = 0.001;
+/// Material up to this (mm) is noise of the arithmetic, where heights are not rounded.
+const FILM_MM: f64 = 1e-9;
 /// The bit of a node for a corner at the stock's bottom; bits 0 to 3 are for the heights of the
 /// four columns around the node.
 const BOTTOM: u32 = 4;
@@ -42,6 +44,8 @@ impl<'a> Surface<'a> {
     /// `quant / 2` of material is taken as cut through; any other keeps a top at least that far
     /// above the bottom. Far from zero, where STL numbers are too coarse for this, a top is an STL
     /// number itself, and at least the next one above the bottom's: no other material is dropped.
+    /// A `quant` that is not above zero turns rounding off: each top stays as it is, with material
+    /// up to [`FILM_MM`] taken as cut through, and tops that differ may be equal in an STL.
     pub fn new(d: &'a Dexel, quant: f64) -> Surface<'a> {
         let coarse = 4.0 * stl_step(d.bottom.abs().max(d.top.abs())) > quant;
         let written = |z: f64| if coarse { f64::from(z as f32) } else { z };
@@ -49,7 +53,11 @@ impl<'a> Surface<'a> {
         if coarse {
             lowest = lowest.max(f64::from((d.bottom as f32).next_up()));
         }
+        let rounds = quant > 0.0;
         let level = |&z: &f64| {
+            if !rounds {
+                return if z > d.bottom + FILM_MM { z } else { d.bottom };
+            }
             // The material itself decides, not its rounded top: the bottom is not rounded.
             if z - d.bottom < quant / 2.0 {
                 return d.bottom;

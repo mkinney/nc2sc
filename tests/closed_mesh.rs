@@ -176,6 +176,29 @@ fn the_material_decides_what_is_cut_through_not_its_rounded_top() {
 }
 
 #[test]
+fn without_a_rounding_step_the_tops_are_exact() {
+    for quant in [0.0, -0.001, f64::NAN] {
+        for bottom in [0.0, -19.0504, 40_000.0] {
+            // One column, with material and without.
+            let one = mesh::part(&grid(1, 1, bottom, 1.0, vec![bottom + 1.0]), quant);
+            assert_eq!(one.t.len(), 12, "{quant} from {bottom}");
+            assert!((volume(&triangles(&one)) - 1.0).abs() < 1e-6);
+            let none = mesh::part(&grid(1, 1, bottom, 1.0, vec![bottom]), quant);
+            assert!(none.t.is_empty() && none.v.is_empty());
+            // Tops nearer than a usual step stay apart, and a thin film stays.
+            let h = [1.0, 1.0003, 0.0002, 0.0].map(|z| bottom + z).to_vec();
+            let m = mesh::part(&grid(2, 2, bottom, 1.0, h.clone()), quant);
+            let bits = |p: [f64; 3]| p.map(|v| (v + 0.0).to_bits());
+            assert_eq!(open_edges(&triangles(&m), bits), 0, "{quant} from {bottom}");
+            for z in &h {
+                assert!(m.v.iter().any(|p| p[2] == *z), "{quant}: no top at {z}");
+            }
+            assert!(m.v.iter().all(|p| h.contains(&p[2])));
+        }
+    }
+}
+
+#[test]
 fn the_stl_is_closed_far_from_zero() {
     let stl_open = |d: &Dexel| {
         let m = mesh::part(d, QUANT);

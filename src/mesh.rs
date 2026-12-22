@@ -23,7 +23,8 @@ impl Mesh {
     }
 }
 
-/// The machined part. Heights are rounded to `quant` mm so that near-equal tops merge.
+/// The machined part. Heights are rounded to `quant` mm so that near-equal tops merge; a
+/// `quant` that is not above zero turns this off (see [`Surface::new`]).
 pub fn part(d: &Dexel, quant: f64) -> Mesh {
     let surface = Surface::new(d, quant);
     let mut m = Mesh::default();
