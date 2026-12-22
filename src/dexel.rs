@@ -71,7 +71,7 @@ impl Dexel {
                 "{nx} x {ny} cells is more than {MAX_CELLS}: use a coarser --res"
             ));
         }
-        Ok(Dexel {
+        let mut dexel = Dexel {
             x0: stock.min[0],
             y0: stock.min[1],
             cell,
@@ -83,9 +83,24 @@ impl Dexel {
             ],
             bottom: stock.min[2],
             top: stock.max[2],
-            h: vec![stock.max[2]; nx * ny],
-            line: vec![0; nx * ny],
-        })
+            h: Vec::new(),
+            line: Vec::new(),
+        };
+        let finest = 8.0 * dexel.stl_step();
+        if finest.is_nan() || cell < finest {
+            return Err(format!(
+                "cells of {cell} mm are too fine for a stock this far from zero in X or Y, as the numbers of an STL file are coarse there: use a --res of {finest} or more, or a work zero nearer the stock"
+            ));
+        }
+        dexel.h = vec![stock.max[2]; nx * ny];
+        dexel.line = vec![0; nx * ny];
+        Ok(dexel)
+    }
+
+    /// The step between two STL numbers at the grid's farthest corner in X and Y (mm).
+    pub(crate) fn stl_step(&self) -> f64 {
+        let far = |origin: f64, n: usize| origin.abs().max((origin + n as f64 * self.cell).abs());
+        stl_step(far(self.x0, self.nx).max(far(self.y0, self.ny)))
     }
 
     pub fn centre(&self, i: usize, j: usize) -> (f64, f64) {
@@ -191,6 +206,12 @@ impl Dexel {
         }
         cut
     }
+}
+
+/// The step between two numbers of a binary STL (32-bit floats) at the size `v` (mm).
+pub(crate) fn stl_step(v: f64) -> f64 {
+    let v = v.abs() as f32;
+    f64::from(v.next_up()) - f64::from(v)
 }
 
 /// The lowest point of the tool's lower envelope over the column (x, y) while the tip moves from
