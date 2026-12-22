@@ -1,7 +1,7 @@
 #!/bin/sh
 # Opens the demo's design (made by page.mjs) in SolidCraft's own command line, saves it again and
-# exports its mesh, so that a design that SolidCraft does not read fails CI (#23). SolidCraft (MIT OR
-# Apache-2.0) runs as a separate program; its release is checked against the SHA-256 that GitHub
+# exports its mesh, so that a design that SolidCraft does not read, or whose part is
+# no solid for it, fails CI (#23, #50). SolidCraft (MIT OR Apache-2.0) runs as a separate program; its release is checked against the SHA-256 that GitHub
 # lists (`gh release view v0.67.0 -R tangency-labs/solidcraft --json assets`). Linux x86_64 only.
 # Usage: web/tests/solidcraft.sh <folder with part4-cut.sc and part4-cut.stl>
 set -eu
@@ -41,6 +41,10 @@ ours, opened = volume("part4-cut.stl"), volume("opened.stl")
 print(f"the page's STL: {ours[0]} triangles, {ours[1]:.2f} mm3")
 print(f"SolidCraft's STL of the design: {opened[0]} triangles, {opened[1]:.2f} mm3")
 with open("opened.json", encoding="utf-8") as f:
-    print("SolidCraft measures:", json.dumps(json.load(f).get("total")))
+    total = json.load(f)["total"]
+print("SolidCraft measures:", json.dumps(total))
 assert ours[1] > 0 and abs(opened[1] - ours[1]) < 1e-3 * ours[1], "not the same part"
+# A closed mesh has a volume; an open one is skipped (#50).
+assert not total.get("open_bodies_skipped"), "SolidCraft takes the part as an open surface"
+assert abs(total["volume_mm3"] - ours[1]) < 1e-3 * ours[1], "not the same volume"
 EOF
