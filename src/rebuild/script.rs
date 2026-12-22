@@ -1,0 +1,162 @@
+//! The SolidCraft command script of a rebuilt part: the stock as a box, one sketch and one cut
+//! extrude for each floor, a cylinder for each bore, and a cylinder and a cone for each drilled
+//! hole. `solidcraft-cli run <script> --save part.sc --out part.step` makes the design.
+//! Provenance: our own code; the commands as SolidCraft 0.58.0 documents them.
+
+use serde_json::{Value, json};
+
+use super::holes::Hole;
+use super::outline::Piece;
+use super::path::P;
+use super::{Floor, Kind, Rebuilt};
+use crate::Report;
+use crate::dexel::Stock;
+
+/// The body of the part in SolidCraft.
+pub const BODY: &str = "Part";
+
+/// A cut starts this far over the stock and, when it goes through, ends this far under it (mm).
+const CLEAR: f64 = 1.0;
+
+/// To 1e-6 mm: equal corners of two pieces stay equal.
+fn r6(x: f64) -> f64 {
+    let r = (x * 1e6).round() / 1e6;
+    if r == 0.0 { 0.0 } else { r }
+}
+
+fn pt(p: P) -> Value {
+    json!(p.map(r6))
+}
+
+/// The sketch commands of one closed outline; lines in a row are one command.
+fn ring(pieces: &[Piece]) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut chain: Vec<Value> = Vec::new();
+    let all_lines = pieces.iter().all(|p| matches!(p, Piece::Line { .. }));
+    let flush = |chain: &mut Vec<Value>, out: &mut Vec<Value>| {
+        if !chain.is_empty() {
+            let points = std::mem::take(chain);
+            out.push(json!({ "command": "sketch.line", "params": { "points": points } }));
+        }
+    };
+    for p in pieces {
+        match *p {
+            Piece::Line { from, to } => {
+                if chain.is_empty() {
+                    chain.push(pt(from));
+                }
+                chain.push(pt(to));
+            }
+            Piece::Arc { from, mid, to, .. } => {
+                flush(&mut chain, &mut out);
+                out.push(json!({ "command": "sketch.arc.three_point", "params": {
+                    "start": pt(from), "through": pt(mid), "end": pt(to)
+                }}));
+            }
+            Piece::Circle { centre, radius } => {
+                out.push(json!({ "command": "sketch.circle.center", "params": {
+                    "center": pt(centre), "diameter": r6(2.0 * radius)
+                }}));
+            }
+        }
+    }
+    if all_lines && !chain.is_empty() {
+        chain.pop();
+        return vec![json!({ "command": "sketch.line", "params": {
+            "points": chain, "closed": true
+        }})];
+    }
+    flush(&mut chain, &mut out);
+    out
+}
+
+fn floor(f: &Floor, name: &str, s: &Stock) -> Vec<Value> {
+    let top = r6(s.max[2] + CLEAR);
+    let z = if f.through { s.min[2] - CLEAR } else { f.z };
+    if let (Kind::Bore, [Piece::Circle { centre, radius }]) = (f.kind, &f.outline[..]) {
+        return vec![json!({ "command": "solid.cylinder", "params": {
+            "diameter": r6(2.0 * radius), "height": r6(top - z),
+            "base": [r6(centre[0]), r6(centre[1]), r6(z)],
+            "operation": "cut", "targets": [BODY], "name": name
+        }})];
+    }
+    let sketch = format!("{name} sketch");
+    let mut out = vec![json!({ "command": "sketch.create", "params": {
+        "plane": "XY", "offset": format!("{top} mm"), "name": sketch
+    }})];
+    out.extend(ring(&f.outline));
+    out.extend(f.islands.iter().flat_map(|i| ring(i)));
+    out.push(json!({ "command": "sketch.finish", "params": {} }));
+    let mut params = json!({
+        "sketch": sketch, "distance": r6(top - z), "direction": "negative",
+        "operation": "cut", "targets": [BODY], "name": name
+    });
+    // With islands, only the region between the outline and the islands is cut.
+    if !f.islands.is_empty() {
+        params["profiles"] = json!([{ "point": pt(f.inside) }]);
+    }
+    out.push(json!({ "command": "solid.extrude", "params": params }));
+    out
+}
+
+fn hole(h: &Hole, name: &str, s: &Stock) -> Vec<Value> {
+    let [x, y] = h.centre.map(r6);
+    let top = s.max[2] + CLEAR;
+    let under = s.min[2] - CLEAR;
+    let mut out = Vec::new();
+    if h.shoulder < s.max[2] {
+        let z = h.shoulder.max(under);
+        out.push(json!({ "command": "solid.cylinder", "params": {
+            "diameter": r6(h.diameter), "height": r6(top - z), "base": [x, y, r6(z)],
+            "operation": "cut", "targets": [BODY], "name": name
+        }}));
+    }
+    if h.shoulder > s.min[2] {
+        out.push(json!({ "command": "solid.cone", "params": {
+            "diameter": r6(h.diameter), "top_diameter": 0, "height": r6(h.tip - h.shoulder),
+            "base": [x, y, r6(h.shoulder)],
+            "operation": "cut", "targets": [BODY], "name": format!("{name} point")
+        }}));
+    }
+    out
+}
+
+/// The whole script: `{"note", "commands"}`.
+pub fn script(report: &Report, r: &Rebuilt) -> Value {
+    let s = &report.stock_mm;
+    let size = [0, 1, 2].map(|k| r6(s.max[k] - s.min[k]));
+    let mut cmds = vec![json!({ "command": "solid.box", "params": {
+        "length": size[0], "width": size[1], "height": size[2], "corner": s.min.map(r6),
+        "body_name": BODY, "name": "Stock"
+    }})];
+    for (i, f) in r.floors.iter().enumerate() {
+        let name = format!(
+            "{} {} (lines {}-{})",
+            f.kind.name(),
+            i + 1,
+            f.lines[0],
+            f.lines[1]
+        );
+        cmds.extend(floor(f, &name, s));
+    }
+    for (i, h) in r.holes.iter().enumerate() {
+        let name = format!("Hole {} D{} (line {})", i + 1, r6(h.diameter), h.line);
+        cmds.extend(hole(h, &name, s));
+    }
+    let mut note = format!(
+        "CamCraftLabs#668: the part that {} cuts on {}, rebuilt by gcode-sim {} from the program. Make the design with: solidcraft-cli run <this file> --save part.sc --out part.step.",
+        report.program, report.control, report.version
+    );
+    if report.errors > 0 {
+        note.push_str(&format!(
+            " The simulation found {} errors in the program: do not trust this model.",
+            report.errors
+        ));
+    }
+    if !r.matches {
+        note.push_str(" The model is not the whole cut; not rebuilt: ");
+        note.push_str(&r.check.not_rebuilt.join("; "));
+        note.push('.');
+    }
+    json!({ "note": note, "commands": cmds })
+}
