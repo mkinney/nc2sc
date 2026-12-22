@@ -51,14 +51,14 @@ A subprogram in the same program is run where it is called, as often as the call
 | Control | Call | Repeats | Nesting | Place |
 |---|---|---|---|---|
 | FANUC | `M98 P1000 L3` or `M98 P31000` | 1 to 9999 | 5 | anywhere |
-| Haas | `M97 P100 L3` (block `N100`), `M98 P1000 L3` | 1 to 99 | 9 | M97: in the `O` program of the call; M98: anywhere |
+| Haas | `M97 P100 L3` (block `N100`), `M98 P1000 L3` | 1 to 99 | 9 | P up to 99999. M97: in the `O` program of the call; M98: anywhere |
 | LinuxCNC | `M98 P100 L3`, or `o100 call` | from 0 (skipped) | 10 | M98: below the call; `sub`: before the call |
 | PathPilot | `M98 P100 L3`, also `Q3` or `O100`, or `o100 call` | from 1 | 10 | as LinuxCNC |
 | Centroid | `M98 P9100 L3` (9100 to 9999) | from 0 (skipped) | 20 | before the call |
 
-The manual pages are in the report (`control_sources`). These are errors (`subprogram`), and the run cannot pass: a subprogram that is not in the program or is there twice, one that calls itself, too deep a nesting, a subprogram with no `M99` (or `endsub`), an `M2` or `M30` in a subprogram, an axis word or another M code in the block of a call, `M99` in the main program, `M99 P` (a jump), and a main program that runs on into the next `O` number. The lines run in subprograms may have 64 MiB in all.
+The manual pages are in the report (`control_sources`). These are errors (`subprogram`), and the run cannot pass: a subprogram that is not in the program or is there twice, one that calls itself, too deep a nesting, a subprogram with no `M99` (or `endsub`), an `M2` or `M30` in a subprogram, an axis word or another M code in the block of a call, `M99` in the main program, `M99 P` (a jump), and a main program that runs on into the next `O` number. On LinuxCNC and PathPilot a label that is defined twice is an error even when it is not called, and on PathPilot so is an `O` number of more than five digits (`o000009` too). The lines run in subprograms may have 64 MiB in all.
 
-On PathPilot an `M98` may also name an `o100 sub` that ends with `M99`. The two styles do not mix: an `M98` is an error on LinuxCNC when the program has a `sub`, and on PathPilot when it has a `call`, `return` or `endsub`.
+On PathPilot an `M98` may also name an `o100 sub` that ends with `M99`. The two styles do not mix: an `M98` (with `L0` too) is an error on LinuxCNC when the program has a `sub`, and on PathPilot when it has a `call`, `return` or `endsub`.
 
 After `o100 call` only values in brackets are read, each a number or a parameter (`[1.5] [#2]`). Any other text there, a formula too, makes the line a `macro` error, and the call is not run.
 

@@ -29,6 +29,8 @@ impl Keyword {
 pub(crate) struct OWord {
     /// The number without leading zeros, or `<name>`.
     pub name: String,
+    /// The digits of the number as written, leading zeros included; 0 for a name.
+    pub digits: usize,
     pub keyword: Keyword,
     /// The line has a comment too, which LinuxCNC leaves undefined (p.989).
     pub comment: bool,
@@ -59,13 +61,13 @@ pub(crate) fn oword(text: &str) -> Option<OWord> {
         rest = after.trim_start_matches(|c: char| c.is_ascii_digit());
     }
     let rest = rest.strip_prefix('o')?;
-    let (name, rest) = if rest.starts_with('<') {
+    let (name, digits, rest) = if rest.starts_with('<') {
         let end = rest.find('>')? + 1;
-        (rest[..end].to_string(), &rest[end..])
+        (rest[..end].to_string(), 0, &rest[end..])
     } else {
         let end = rest.find(|c: char| !c.is_ascii_digit())?;
         let n: u64 = rest[..end].parse().ok()?;
-        (n.to_string(), &rest[end..])
+        (n.to_string(), end, &rest[end..])
     };
     let words = [
         ("sub", Keyword::Sub),
@@ -78,6 +80,7 @@ pub(crate) fn oword(text: &str) -> Option<OWord> {
         .find_map(|(w, k)| Some((rest.strip_prefix(w)?, k)))?;
     (values(after)? <= keyword.most_values()).then_some(OWord {
         name,
+        digits,
         keyword,
         comment,
     })

@@ -11,6 +11,7 @@ use crate::calls::{
 use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::Severity;
+use crate::labels;
 use crate::limits::MAX_PROGRAM_BYTES;
 use crate::oword::{Keyword, OWord, oword};
 
@@ -54,6 +55,9 @@ impl Runner<'_> {
 impl Interp<'_> {
     /// Runs the program to its end, an M2 or M30, or an error that no block can be run after.
     pub(crate) fn run_program(&mut self, text: &str) {
+        for (line, fault) in labels::faults(text, self.d) {
+            self.sub_error(line, fault);
+        }
         let mut r = Runner {
             text,
             at: Cursor::START,
@@ -264,14 +268,17 @@ impl Interp<'_> {
         let Some(rule) = rules(self.d.control) else {
             return;
         };
-        if c.repeats == 0 {
-            return;
-        }
         if r.index.is_none() {
             r.index = Some(Index::build(r.text, self.d));
         }
-        let start = match self.place(r, line, &c.target, &rule) {
-            Ok(start) => start,
+        // A call that L0 skips must still be of the style that the program has.
+        let found = self.index(r, &c.target).and_then(|index| {
+            let place = || self.place(r, index, line, &c.target, &rule);
+            (c.repeats > 0).then(place).transpose()
+        });
+        let start = match found {
+            Ok(Some(start)) => start,
+            Ok(None) => return,
             Err(e) => {
                 self.sub_error(line, format!("the call is not run: {e}"));
                 return;
@@ -301,19 +308,31 @@ impl Interp<'_> {
         r.at = start;
     }
 
-    /// Where the target starts, when the control can call it from `line`.
-    fn place(&self, r: &Runner, line: usize, t: &Target, rule: &Rules) -> Result<Cursor, String> {
+    /// The subprograms of the program, when a call of `t` may be in it.
+    fn index<'r>(&self, r: &'r Runner, t: &Target) -> Result<&'r Index, String> {
         let index = match &r.index {
             Some(Ok(index)) => index,
             Some(Err(e)) => return Err(e.clone()),
             None => return Err("the program was not read for its subprograms".into()),
         };
-        let sub = matches!(t, Target::Sub(_));
-        if self.d.linuxcnc_family() && !sub && index.subs {
+        if self.d.linuxcnc_family() && !matches!(t, Target::Sub(_)) && index.subs {
             return Err(
                 "M98 in a program with O-word subroutines: the two styles do not mix".into(),
             );
         }
+        Ok(index)
+    }
+
+    /// Where the target starts, when the control can call it from `line`.
+    fn place(
+        &self,
+        r: &Runner,
+        index: &Index,
+        line: usize,
+        t: &Target,
+        rule: &Rules,
+    ) -> Result<Cursor, String> {
+        let sub = matches!(t, Target::Sub(_));
         let Some((start, count)) = index.place(t, r.scope()) else {
             return Err(format!(
                 "{t} is not in this program (a file of its own is not read)"

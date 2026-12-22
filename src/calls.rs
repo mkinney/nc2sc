@@ -17,6 +17,9 @@ pub const MAX_CALLED: usize = 10_000;
 /// The largest program or block number that is read.
 const MAX_NUMBER: f64 = 99_999_999.0;
 
+/// The largest P of an M97 or M98 on Haas (Haas Mill Programming Workbook p.32).
+const HAAS_MAX_NUMBER: u64 = 99_999;
+
 /// The start of a line in the program: its byte and its 1-based number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Cursor {
@@ -108,20 +111,20 @@ pub(crate) fn rules(c: Control) -> Option<Rules> {
             depth: 9,
             repeats: (1, 99),
             order: Order::Any,
-            source: "Haas Mill Operator's Manual, Next Generation Control, 96-8210 p.486: M97 runs from block N in the same program, M98 a program O; L is 1 to 99 (p.345: 9 levels, given for G65)",
+            source: "Haas Mill Operator's Manual, Next Generation Control, 96-8210 p.486: M97 runs from block N in the same program, M98 a program O; L is 1 to 99 (p.345: 9 levels, given for G65); Haas Mill Programming Workbook p.32: P is up to 99999",
         },
         Control::LinuxCnc => Rules {
             depth: 10,
             repeats: (0, u64::MAX),
             order: Order::Below,
-            source: "LinuxCNC Documentation (PDF) p.990-991: O-word sub, call and return, up to 10 levels; M98 P L calls a program O below it, L0 skips it; the two styles do not mix",
+            source: "LinuxCNC Documentation (PDF) p.989-991: O-word sub, call and return, up to 10 levels, each number defined once; M98 P L calls a program O below it, L0 skips it; the two styles do not mix",
         },
         // No fact covers L0.
         Control::Tormach => Rules {
             depth: 10,
             repeats: (1, u64::MAX),
             order: Order::Below,
-            source: "Tormach Knowledge Base: Programming - 15L p.17 and PathPilot Post Processor Guidelines p.8: M98 P (or O) with L or Q, before the subprogram, which is an O number or an O-word sub and ends with M99; Programming - 1100MX p.26: 10 levels",
+            source: "Tormach Knowledge Base: Programming - 15L p.17 and PathPilot Post Processor Guidelines p.8: M98 P (or O) with L or Q, before the subprogram, which is an O number or an O-word sub and ends with M99; Programming - 1100MX p.25-26: a label is unique and has up to five digits, 10 levels",
         },
         // 20 levels and the order are in the facts of the lathe manual (p.35); the mill manual
         // gives 20 levels for G65 (p.234).
@@ -251,6 +254,11 @@ fn read_call(b: &Block, d: &Dialect, local: bool) -> Result<Call, String> {
     let repeats = l.unwrap_or(1);
     if n == 0 {
         return Err("the number to call is 0".into());
+    }
+    if d.control == Control::Haas && n > HAAS_MAX_NUMBER {
+        return Err(format!(
+            "P{n} is more than {HAAS_MAX_NUMBER}, the most that the control takes"
+        ));
     }
     if repeats < r.repeats.0 || repeats > r.repeats.1 {
         return Err(format!("a repeat count of {repeats} is not in the facts"));

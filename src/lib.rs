@@ -14,6 +14,7 @@ pub mod grid;
 pub mod guess;
 pub mod interp;
 pub mod issue;
+mod labels;
 pub mod limits;
 mod main_tapping;
 pub mod mesh;
