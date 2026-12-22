@@ -7,6 +7,7 @@ use nc_lint::token::Block;
 
 use crate::cycles::CycleState;
 use crate::dialect::Control;
+use crate::grblhal_block::MOTION;
 use crate::interp::{Interp, NO_GEOMETRY, fmt_code};
 use crate::issue::Severity;
 use crate::words::has_axis;
@@ -22,14 +23,6 @@ const MILL_M: &[i64] = &[
     0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 300, 480, 490, 500, 510, 530, 560, 620, 630, 640, 650,
     660, 670, 680, 700, 720, 730, 980, 990,
 ];
-
-/// The code is of the motion group (p.2).
-fn is_motion(g: i64) -> bool {
-    matches!(
-        g,
-        0 | 10 | 20 | 30 | 50 | 51 | 330 | 331 | 382..=385 | 730 | 760 | 800..=890
-    )
-}
 
 impl Interp<'_> {
     /// On grblHAL, reports each code that gcode-sim would take as harmless although no fact gives it
@@ -79,13 +72,14 @@ impl Interp<'_> {
             let motion: Vec<i64> = b
                 .codes('G')
                 .map(|c| c.1)
-                .filter(|g| is_motion(*g))
+                .filter(|g| MOTION.contains(g))
                 .collect();
             if !matches!(motion.as_slice(), [0 | 10]) || !has_axis(b) {
                 let text = "G53 must be with G0 or G1 and an axis word in its block on grblHAL";
                 self.issue(b.line, Severity::Error, "not-on-control", text.into());
             }
         }
+        self.check_hal_cycle_words(b);
     }
 
     /// Why grblHAL does not run the cycle: a word that it needs (p.12) is not there. A block of the

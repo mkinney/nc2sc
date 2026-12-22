@@ -12,6 +12,7 @@ pub mod dialect;
 mod grbl;
 mod grbl_block;
 mod grblhal;
+mod grblhal_block;
 pub mod grid;
 pub mod guess;
 pub mod interp;

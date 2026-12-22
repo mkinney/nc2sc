@@ -147,6 +147,31 @@ fn a_refused_block_changes_no_mode_and_no_unit() {
 }
 
 #[test]
+fn the_unit_of_a_refused_block_does_not_size_the_tool_of_its_comment() {
+    // T7 is in no tool table, so its comment gives its diameter: 1 mm, not 1 inch.
+    for line in ["G20 G2 X1 R0.1 F100", "G20 G0 G1"] {
+        let p = format!(
+            "G21 G90\nT7\nM3\nF100\nG0 X0 Y0 Z5\n{line} (T7 - FLAT END MILL D1)\nG1 Z-1\nM30\n"
+        );
+        let o = run("grbl", &p, None);
+        assert_eq!(errors(&o).len(), 1, "{line}: {:?}", o.report.issues);
+        assert_eq!(h(&o.dexel, 0.05, 0.05), -1.0, "{line}");
+        assert_eq!(h(&o.dexel, 2.05, 0.05), 0.0, "{line}");
+    }
+    // The unit of a block that runs still holds for its own comment.
+    let p = "G21 G90\nT7\nM3\nF100\nG0 X0 Y0 Z5\nG1 Z-1\nG20 (T7 - FLAT END MILL D0.5)\nM30\n";
+    assert_eq!(h(&run("grbl", p, None).dexel, 6.05, 0.05), -1.0);
+}
+
+#[test]
+fn the_report_does_not_name_the_work_offset_of_a_refused_arc() {
+    let p = format!("{GRBL}G54\nG55 G2 X-5 R1\nM30\n");
+    let o = run("grbl", &p, None);
+    assert_eq!(errors(&o), [("arc", 7)]);
+    assert_eq!(o.report.work_offsets, ["G54"]);
+}
+
+#[test]
 fn grbl_starts_in_g0() {
     let p = "G21 G90\nT1\nM3\nX0 Y0 Z5\nG1 Z-1 F100\nG0 Z5\nM30\n";
     let o = run("grbl", p, None);

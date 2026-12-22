@@ -30,7 +30,7 @@ const MOTION: &[i64] = &[0, 10, 20, 30, 382, 383, 384, 385];
 /// The largest line number (error 27).
 const MAX_N: f64 = 9_999_999.0;
 
-/// The feed that Grbl holds from block to block.
+/// The feed that Grbl and grblHAL hold from block to block.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Feed {
     /// An F is in force.
@@ -40,9 +40,15 @@ pub(crate) struct Feed {
 }
 
 impl Feed {
-    /// The feed after the words of a block. F does not carry over from G93 to G94 or back.
+    /// A feed rate is in force for a feed move of the block.
+    pub(crate) fn holds(self, b: &Block) -> bool {
+        self.after(b).set
+    }
+
+    /// The feed after the words of a block. F does not carry over from G93 to G94 or G95, or back.
     fn after(self, b: &Block) -> Feed {
-        let inverse = b.has_code(('G', 930)) || (self.inverse && !b.has_code(('G', 940)));
+        let other = b.codes('G').any(|c| matches!(c.1, 940 | 950));
+        let inverse = b.has_code(('G', 930)) || (self.inverse && !other);
         let set = match b.word('F').and_then(|w| w.value) {
             Some(f) => f > 0.0,
             None => self.set && !inverse && !self.inverse,
@@ -52,8 +58,8 @@ impl Feed {
 }
 
 impl Interp<'_> {
-    /// Keeps the feed of a block that Grbl runs.
-    pub(crate) fn note_grbl_feed(&mut self, b: &Block) {
+    /// Keeps the feed of a block that Grbl or grblHAL runs.
+    pub(crate) fn note_feed(&mut self, b: &Block) {
         self.st.feed = self.st.feed.after(b);
     }
 
@@ -104,7 +110,7 @@ impl Interp<'_> {
         // The block commands a motion: a motion code, or axis words that no other code takes.
         let runs = motion_code.is_some() || (axis && taker.is_none());
         let arc = runs && matches!(motion, Some(20 | 30));
-        if runs && matches!(motion, Some(10 | 20 | 30)) && !self.st.feed.after(b).set {
+        if runs && matches!(motion, Some(10 | 20 | 30)) && !self.st.feed.holds(b) {
             return Some("a feed move with no feed rate F (error 22)".into());
         }
         if arc && let Some(fault) = self.arc_fault(b) {
@@ -161,20 +167,32 @@ fn word_fault(b: &Block) -> Option<String> {
             return Some(format!("{} is too large (error 27)", w.raw));
         }
     }
-    for (letter, groups) in [('G', G_GROUPS), ('M', M_GROUPS)] {
+    if let Some(fault) = group_fault(b, G_GROUPS, M_GROUPS) {
+        return Some(format!("{fault} (error 21)"));
+    }
+    word_twice(b)
+}
+
+/// A letter other than G and M that is in the block twice (RS274NGC v3: one word of each letter).
+pub(crate) fn word_twice(b: &Block) -> Option<String> {
+    let twice = b.words.iter().enumerate().find(|(i, w)| {
+        !matches!(w.letter, 'G' | 'M') && b.words[..*i].iter().any(|o| o.letter == w.letter)
+    });
+    twice.map(|(_, w)| format!("the word {} is there twice", w.letter))
+}
+
+/// Two codes of the block that are of one modal group of the control.
+pub(crate) fn group_fault(b: &Block, g: &[&[i64]], m: &[&[i64]]) -> Option<String> {
+    for (letter, groups) in [('G', g), ('M', m)] {
         for group in groups {
             let named = b.codes(letter).filter(|c| group.contains(&c.1));
             let named: Vec<String> = named
                 .map(|c| format!("{letter}{}", fmt_code(c.1)))
                 .collect();
             if named.len() > 1 {
-                let codes = named.join(" and ");
-                return Some(format!("{codes} are of one modal group (error 21)"));
+                return Some(format!("{} are of one modal group", named.join(" and ")));
             }
         }
     }
-    let twice = b.words.iter().enumerate().find(|(i, w)| {
-        !matches!(w.letter, 'G' | 'M') && b.words[..*i].iter().any(|o| o.letter == w.letter)
-    });
-    twice.map(|(_, w)| format!("the word {} is there twice", w.letter))
+    None
 }

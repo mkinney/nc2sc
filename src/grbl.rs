@@ -64,6 +64,7 @@ pub(crate) fn grblhal() -> Dialect {
                 "{GRBLHAL_DOC} p.4: I/J/K are from the arc start, also in G90; a negative R is the larger arc"
             ),
             format!("{GRBLHAL_DOC} p.12 and p.13: G73, G81, G82, G83, G85, G86 and G89"),
+            format!("{GRBLHAL_DOC} p.13: G80 goes back to G1"),
             format!("{GRBLHAL_DOC} p.15: G98 returns to the Z before the cycle, G99 to R"),
             format!("{GRBLHAL_DOC} p.17: M6 changes to the tool that T selected"),
             format!("{GRBLHAL_DOC}: {RADIUS_CHOICE}"),
@@ -114,7 +115,7 @@ impl Interp<'_> {
             self.issue(b.line, Severity::Error, "block-refused", text);
             return true;
         }
-        self.note_grbl_feed(b);
+        self.note_feed(b);
         false
     }
 

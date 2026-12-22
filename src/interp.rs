@@ -79,7 +79,7 @@ pub(crate) struct State {
     pub tool: Option<u32>,
     pub retract_r: bool,
     pub cycle: CycleState,
-    /// Kept for Grbl only.
+    /// Kept for Grbl and grblHAL only.
     pub feed: Feed,
 }
 
@@ -216,9 +216,17 @@ impl Interp<'_> {
 
     /// One block; false ends the run (M2, M30).
     fn block(&mut self, b: &Block) -> bool {
+        let go_on = self.run_block(b);
+        // After the run: an arc that Grbl refuses gives the unit of its block back.
+        self.read_comments(b);
+        go_on
+    }
+
+    fn run_block(&mut self, b: &Block) -> bool {
         // Grbl runs all of a block or nothing of it, so its check comes before the unit.
         let before = self.st.clone();
-        let refused = self.grbl_refuses(b);
+        let offsets = (self.d.control == Control::Grbl).then(|| self.out.work_offsets.clone());
+        let refused = self.grbl_refuses(b) || self.hal_refuses(b);
         // The unit of a block holds for the whole block, its comments included.
         match b.codes('G').filter(|c| matches!(c.1, 200 | 210)).last() {
             _ if refused => {}
@@ -226,7 +234,6 @@ impl Interp<'_> {
             Some(_) => self.set_units(Units::Mm),
             None => {}
         }
-        self.read_comments(b);
         if b.is_macro {
             self.issue(
                 b.line,
@@ -325,7 +332,8 @@ impl Interp<'_> {
                 730 | 740 | 760 | 810..=890 if !self.d.runs_cycle(g) => self.tapping_not_run(b.line, g),
                 0 | 10 | 20 | 30 | 730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
                 800 => {
-                    self.st.motion = None;
+                    // Back to G1 on grblHAL (p.13).
+                    self.st.motion = (self.d.control == Control::GrblHal).then_some(10);
                     self.st.cycle = CycleState::default();
                 }
                 382..=385 => {
@@ -357,6 +365,7 @@ impl Interp<'_> {
                 Some(m @ (20 | 30)) => {
                     if !self.arc(b, m == 30) {
                         self.st = before;
+                        self.out.work_offsets = offsets.unwrap_or_default();
                         return true;
                     }
                 }

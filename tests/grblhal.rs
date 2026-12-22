@@ -79,12 +79,7 @@ fn a_code_that_the_document_does_not_give_to_a_mill_is_an_error() {
 
 #[test]
 fn g53_needs_g0_or_g1_and_an_axis_in_its_block() {
-    for line in [
-        "G53 G2 X5 I2.5 F100",
-        "G53 G0 G2 X5 I2.5 F100",
-        "G53 Z0",
-        "G53 G0",
-    ] {
+    for line in ["G53 G2 X5 I2.5 F100", "G53 Z0", "G53 G0"] {
         let o = run("grblhal", &format!("{HEAD}{line}\nM30\n"), None);
         assert_eq!(errors(&o), [("not-on-control", 5)], "{line}");
     }
