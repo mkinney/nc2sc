@@ -2,7 +2,7 @@
 //! listed here, each with a fact, and refuses every other block with an error. On OSP, G15 selects
 //! the work offset and G56 is the tool length offset of Z, so no FANUC meaning is taken over.
 //! Provenance: ncfacts `okuma-osp-p300` and `okuma-osp-p200m` (page-checked claims, in our own
-//! words; the pages are in [`sources`]) and our own code.
+//! words; the pages are in [`crate::okuma_sources`]) and our own code.
 
 use nc_lint::token::Block;
 
@@ -37,31 +37,6 @@ const M_SPINDLE: &[i64] = &[30, 40, 50, 190];
 const M_OTHER: &[i64] = &[
     0, 10, 20, 300, 60, 70, 80, 90, 120, 400, 410, 420, 430, 500, 510, 590,
 ];
-
-const PROGRAMMING: &str =
-    "Okuma OSP-P200M/P200MA/P20M Programming Manual, 5228-E-R9 (ME33-018-R10)";
-const POCKETBOOK: &str = "Okuma OSP-P300M/P300S Operator's Pocketbook, ME30-004-R1";
-const ALARMS: &str = "Okuma OSP-P300S/P300L Alarm & Error List, 5921-E (LE37-006-R1)";
-
-/// Where the rules of this reader come from, for the report.
-pub(crate) fn sources() -> Vec<String> {
-    [
-        (PROGRAMMING, "p.50-51: I, J and K are always incremental from the arc start, 0 when left out, and never with R; with no end point, I/J/K cut a full circle"),
-        (PROGRAMMING, "p.51: an arc is an alarm when its start and end radii differ by the parameter's value or more"),
-        (ALARMS, "p.317: that value is 0.020 mm as standard (a parameter: the machine's own may differ)"),
-        (POCKETBOOK, "p.76: the tolerance of an R arc is 0 as standard (a parameter)"),
-        (PROGRAMMING, "p.52: a helix is less than one turn"),
-        (PROGRAMMING, "p.56: G15 Hn selects work offset n for the blocks after it, G16 Hn for its own block; H0 is the machine coordinate system; the move after G15 is absolute"),
-        (POCKETBOOK, "p.16, p.32: G56 Hn is the tool length offset of Z, and G53 cancels it"),
-        (PROGRAMMING, "p.68: length offset H0 is zero, and an NC reset selects it"),
-        (POCKETBOOK, "p.31: G20 and G21 only confirm the unit that the control is set to"),
-        (PROGRAMMING, "p.36: a parameter selects G90 or G91 at power-on"),
-        (POCKETBOOK, "p.44: M3 and M4 start with the axis move; M5, M6 and M19 come after it"),
-        (PROGRAMMING, "p.29: a number without a decimal point is in whole units, or in the smallest unit by a parameter"),
-    ]
-    .map(|(doc, what)| format!("{doc} {what}"))
-    .to_vec()
-}
 
 /// What the reader keeps besides the shared state.
 #[derive(Default)]
@@ -173,6 +148,12 @@ fn check_words(b: &Block, gs: &[i64], arc: bool) -> Result<(), Refusal> {
     if any(&[40]) && has_axis(b) {
         return refusal("dwell", "an axis word in a dwell block (G4)");
     }
+    if any(&[40]) {
+        let times: Vec<_> = b.words.iter().filter(|w| "FP".contains(w.letter)).collect();
+        if !matches!(times[..], [w] if w.value.is_some_and(|v| v > 0.0)) {
+            return refusal("dwell", "G4 needs one time above 0, in F or in P");
+        }
+    }
     if b.has('T') && whole(b, 'T', 1, 9999).is_none() {
         return refusal("tool-number", "T needs a whole number 1 to 9999");
     }
@@ -275,7 +256,7 @@ impl Interp<'_> {
         if let Some(t) = whole(b, 'T', 1, 9999) {
             self.st.tool_sel = Some(t);
         }
-        // M3 and M4 come with the move; M5, M19 and M6 after it.
+        // M3 and M4 come with the move; M0, M1, M5, M19 and M6 after it.
         if ms.iter().any(|m| matches!(m, 30 | 40)) {
             self.st.spindle_on = true;
         }
@@ -289,6 +270,12 @@ impl Interp<'_> {
         }
         if ms.iter().any(|m| matches!(m, 50 | 190)) {
             self.st.spindle_on = false;
+        }
+        // A parameter selects if M0 and M1 stop the spindle: a cut after them must not count on it.
+        if ms.iter().any(|m| matches!(m, 0 | 10)) && self.st.spindle_on {
+            self.st.spindle_on = false;
+            let text = "M0 and M1 can stop the spindle (a parameter decides): taken as stopped until the next M3 or M4";
+            self.note_once(b.line, "program-stop", text.into());
         }
         if ms.contains(&60) {
             self.st.tool = self.st.tool_sel;

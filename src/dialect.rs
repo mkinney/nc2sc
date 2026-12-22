@@ -217,7 +217,7 @@ impl Dialect {
                 g98_higher_of_initial_and_r: false,
                 arc_radius_rule: Some(crate::okuma_motion::ARC_RULE),
                 whole_number_is_smallest_unit: true,
-                sources: crate::okuma::sources(),
+                sources: crate::okuma_sources::sources(),
             },
             other => return Err(format!("unknown control `{other}`; use one of: {NAMES}")),
         };

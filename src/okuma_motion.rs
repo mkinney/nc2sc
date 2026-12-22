@@ -1,6 +1,6 @@
 //! The moves of the Okuma OSP reader (#8): what must be in force before a move, moves to machine
 //! positions, and the words of an arc. Provenance: ncfacts `okuma-osp-p300` and `okuma-osp-p200m`
-//! (the pages are in [`crate::okuma::sources`]) and our own code.
+//! (the pages are in [`crate::okuma_sources`]) and our own code.
 
 use nc_lint::token::Block;
 
@@ -19,9 +19,19 @@ pub(crate) const ARC_RULE: RadiusRule = RadiusRule {
     inch_mm: None,
 };
 
-/// How far (mm) an R may be under half the chord: float rounding only. The control's own
-/// tolerance is a parameter, 0 as standard.
-const R_ROUNDING_MM: f64 = 1e-6;
+/// How far (mm) an R may be under half the chord, and the end of a full turn off the line from the
+/// centre through the start: float rounding only. The control's own tolerance of R is a parameter,
+/// 0 as standard.
+const ROUNDING_MM: f64 = 1e-6;
+
+/// Whether the end of an arc lies in the direction of its start, both seen from the centre. The end
+/// radius may differ a little ([`ARC_RULE`]), so such an end need not be the start itself.
+fn same_direction(start: [f64; 2], end: [f64; 2]) -> bool {
+    let radius = start[0].hypot(start[1]);
+    let cross = start[0] * end[1] - start[1] * end[0];
+    let dot = start[0] * end[0] + start[1] * end[1];
+    dot > 0.0 && cross.abs() < ROUNDING_MM * radius
+}
 
 impl Interp<'_> {
     /// The move of a block with an axis word, or of an arc block with only a centre or an R.
@@ -129,14 +139,23 @@ impl Interp<'_> {
             return Err("R0: an arc has no zero radius".into());
         }
         let chord = (u1 - u0).hypot(v1 - v0);
-        if has_centre(b) && chord < 1e-9 && b.has(across) {
-            return Err(format!(
-                "a full turn with {across}: a helix must be less than one turn"
-            ));
+        if has_centre(b) && b.has(across) {
+            // The start and the end from the centre; I, J and K are incremental, 0 when left out.
+            let centre = [u, v].map(|i| {
+                let word = b.word(['I', 'J', 'K'][i]).and_then(|w| w.value);
+                word.unwrap_or(0.0) * scale
+            });
+            let start = [-centre[0], -centre[1]];
+            let end = [u1 - u0 - centre[0], v1 - v0 - centre[1]];
+            if same_direction(start, end) {
+                return Err(format!(
+                    "a full turn with {across}: a helix must be less than one turn"
+                ));
+            }
         }
         if let Some(r) = b.word('R').and_then(|w| w.value) {
             let short = chord / 2.0 - r.abs() * scale;
-            if short > R_ROUNDING_MM {
+            if short > ROUNDING_MM {
                 return Err(format!(
                     "R is {short:.4} mm less than half the distance to the end point"
                 ));

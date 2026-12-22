@@ -10,9 +10,9 @@ These files are copied from [CamCraftLabs](https://github.com/mkinney/CamCraftLa
 | `centroid-cnc12.jsonl` | `centroid` |
 | `haas-ngc-mill.jsonl` | `haas` |
 | `okuma-osp-p300.jsonl` (a selection) | `okuma` |
-| `okuma-osp-p200m.jsonl` (a selection) | `okuma`: the rules of arcs, G15, G16 and the power-on modes |
+| `okuma-osp-p200m.jsonl` (a selection) | `okuma`: the rules of arcs, G4, G15, G16 and the power-on modes |
 
-The first five files are whole and unchanged. The two Okuma files are selections: only the lines that `src/okuma.rs` uses, each unchanged and in the order of the whole file (#8). gcode-sim reads the codes of `okuma` from the P300 file; the P200M file is there for its pages.
+The first five files are whole and unchanged. The two Okuma files are selections: only the lines that the Okuma reader (`src/okuma*.rs`) uses, each unchanged and in the order of the whole file (#8). gcode-sim reads the codes of `okuma` from the P300 file; the P200M file is there for its pages.
 
 The file for each control is named by `facts_id` in `src/dialect.rs`. CamCraftLabs is where facts are added and checked: fix a fact there first, then copy the file here again with the new commit in this README. Do not edit these copies.
 
