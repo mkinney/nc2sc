@@ -7,9 +7,27 @@ use std::f64::consts::TAU;
 use nc_lint::token::Block;
 
 use crate::dialect::Control;
-use crate::interp::{CycleState, Interp, Move, MoveKind};
+use crate::interp::{CycleState, Interp, Move};
 use crate::issue::{Severity, Units};
 use crate::words::has_axis;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveKind {
+    Rapid,
+    Feed,
+}
+
+/// An arc in the XY plane, kept whole beside its chords (a helix when its moves change Z).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Arc {
+    /// Its chords in [`crate::interp::Program::moves`].
+    pub moves: std::ops::Range<usize>,
+    pub centre: [f64; 2],
+    pub radius: f64,
+    /// Start angle and signed sweep (radians, counter-clockwise positive).
+    pub start: f64,
+    pub sweep: f64,
+}
 
 /// Farthest coordinate that gcode-sim follows (mm, 1 km): far past any machine, so a number beyond
 /// it is a mistake. A bound of the simulation, not a limit of a control (#35).
@@ -310,6 +328,7 @@ impl Interp<'_> {
             ));
         }
         let count = count as usize;
+        let first = self.out.moves.len();
         for k in 1..=count {
             let f = k as f64 / count as f64;
             let ang = a0 + signed * f;
@@ -327,6 +346,15 @@ impl Interp<'_> {
                 ));
             }
             self.emit(line, MoveKind::Feed, p.map(Some), false);
+        }
+        if n == 2 {
+            self.out.arcs.push(Arc {
+                moves: first..self.out.moves.len(),
+                centre: [c[0], c[1]],
+                radius: (r0 + r1) / 2.0,
+                start: a0,
+                sweep: signed,
+            });
         }
         Ok(())
     }

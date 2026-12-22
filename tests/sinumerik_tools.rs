@@ -6,6 +6,7 @@ mod common;
 use std::path::PathBuf;
 
 use common::{config, h, rules};
+use gcode_sim::rebuild::rebuild;
 use gcode_sim::tools;
 
 /// The comment after `;` gives a tool its shape; a tool that taps takes no assumed angle (#54).
@@ -48,6 +49,50 @@ fn tools_from_comments_and_tapping() {
             "{tap}: {found:?}"
         );
     }
+}
+
+/// A tool with no shape, or no tool at all, in a cycle or a tapping code is named, although the
+/// block is refused and moves nothing (#63).
+#[test]
+fn a_tool_with_no_shape_in_a_cycle_is_named() {
+    for hole in [
+        "CYCLE83(5,0,1,-9)",
+        "MCALL CYCLE81(5,0,1,-9)",
+        "CYCLE84(5,0,1,-4)",
+        "G331 Z-4 K1",
+        "G33 Z-4 K1",
+        "G63 Z-4",
+    ] {
+        for (load, name) in [("T8 M6\n", "T8"), ("T8\n", "before the first tool change")] {
+            let text = format!("G17 G90 G71\n{load}{hole}\nM30\n");
+            let o = gcode_sim::run(&text, "test.mpf", None, &config("sinumerik")).unwrap();
+            let unknown = o.report.issues.iter().filter(|i| i.rule == "tool-unknown");
+            let texts: Vec<_> = unknown.map(|i| i.text.as_str()).collect();
+            assert_eq!(texts.len(), 1, "{load}{hole}: {texts:?}");
+            assert!(texts[0].contains(name), "{load}{hole}: {texts:?}");
+        }
+    }
+}
+
+/// The arcs of this reader stay whole for `--rebuild` (#75), as the ISO ones do.
+#[test]
+fn a_program_with_cr_and_centre_arcs_is_rebuilt_as_the_iso_one() {
+    let part = |control: &str, units: &str, arcs: &str| {
+        let text = format!(
+            "G17 G90 {units}\nT1 M6\nS5000 M3\nG0 X10 Y0\nZ5\nG1 Z-3 F200\n{arcs}\nG0 Z5\nM30\n"
+        );
+        let cfg = config(control);
+        let o = gcode_sim::run(&text, "test.mpf", None, &cfg).unwrap();
+        assert_eq!(o.report.errors, 0, "{:?}", o.report.issues);
+        let r = rebuild(&o, &cfg).unwrap();
+        assert!(r.matches, "{control}: {:?}", r.check);
+        (o.program.arcs, serde_json::to_value(&r.floors).unwrap())
+    };
+    let mpf = "G3 X-10 Y0 CR=10\nG3 X10 Y0 I=AC(0) J=AC(0)";
+    let mpf = part("sinumerik", "G710", mpf);
+    let iso = part("linuxcnc", "G21", "G3 X-10 Y0 R10\nG3 X10 Y0 I10 J0");
+    assert_eq!(mpf.0.len(), 2);
+    assert_eq!(mpf, iso);
 }
 
 /// `--facts`: each code that is run is in the facts of the control, but for M8 (no fact names it).

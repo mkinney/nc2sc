@@ -354,10 +354,8 @@ impl Interp<'_> {
         let call = upper.strip_prefix("MCALL").unwrap_or(&upper).trim_start();
         if call.starts_with("CYCLE84") {
             self.taps(line, "CYCLE84".into());
-        } else if call.starts_with("CYCLE")
-            && let Some(t) = self.st.tool
-        {
-            self.cycled.insert(t);
+        } else if call.starts_with("CYCLE") {
+            self.out.cycled_tools.insert(self.st.tool);
         }
         // `T="DRILL"`: the tool is not known, so M6 does not load the one selected before it, and
         // with an M6 in the same block the tool in the spindle is not known either.
@@ -370,11 +368,12 @@ impl Interp<'_> {
         self.st.motion = None;
     }
 
-    /// The tool in the spindle taps, so it takes no assumed angle (#54).
+    /// The tool in the spindle taps, so it takes no assumed angle (#54). A tool with no shape, or no
+    /// tool, is reported although the block moves nothing (#63).
     fn taps(&mut self, line: usize, code: String) {
         if let Some(t) = self.st.tool {
             self.tapping.entry(t).or_insert((line, code));
-            self.cycled.insert(t);
         }
+        self.out.cycled_tools.insert(self.st.tool);
     }
 }

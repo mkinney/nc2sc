@@ -41,7 +41,27 @@ The drill (T4), the spot drill (T231) and the tap (T51) then have no shape, so t
 
 ## Against the model
 
-[part4.step](part4.step) is the model of the part (SolidCraft, AP242, mm, the bottom at Z0). To compare, place it 0.750 in down (`--model-offset 0,0,-19.05`, a build with `--features step`). Today gcode-sim's STEP reader refuses this model with `face 110 (cone): a boundary point is not on its surface`. That is [#47](https://github.com/mkinney/nc2sc/issues/47). Until it is fixed, the page above is made from the program alone.
+[part4.step](part4.step) is the model of the part (SolidCraft, AP242, mm, the bottom at Z0). To compare, place it 0.750 in down, in a build with `--features step`:
+
+```sh
+cargo run --release --features step -- examples/part4/part4-cut.nc --facts data/ncfacts \
+    --control tormach --stock -50.8,-31.75,-19.05,50.8,31.75,0 \
+    --drill-angle 118 --spot-angle 90 \
+    --model examples/part4/part4.step --model-offset 0,0,-19.05 --format brief --out part4-out
+```
+
+It prints, with the findings of the page:
+
+```
+deviation at tol 0.05 mm, res 0.1 mm: max over-cut 0.0029 mm (line 16285), max under-cut 1.5338 mm (line 16235), uncut stock left 0.0000 mm (0 columns over tol, 0 more given to another setup): out of tolerance
+```
+
+- **No gouge.** Nowhere is the cut more than 0.003 mm into the model.
+- **One hole is not as deep as the model.** Line 16235 drills the blind hole at X0.55 Y-0.35 to Z-0.42, measured at the point of the drill. The model has its full diameter down to that depth. The difference is the length of the drill's point: 1.534 mm for a 0.201 in drill at 118 degrees.
+- **Other places keep up to 0.35 mm more than the model.** `undercut_by_line` in the JSON report lists the 20 worst lines.
+- **The run does not pass.** These places are out of tolerance, and the tap (T51) is not simulated.
+
+The page above is still made from the program alone.
 
 ## Where the files come from
 

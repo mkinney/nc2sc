@@ -9,7 +9,7 @@ use gcode_sim::deviation::Region;
 use gcode_sim::dexel::Stock;
 use gcode_sim::issue::Units;
 use gcode_sim::tools::AssumedAngles;
-use gcode_sim::{Config, StockSpec, limits, mesh, model, tools, write};
+use gcode_sim::{Config, StockSpec, limits, mesh, model, rebuild, tools, write};
 
 const USAGE: &str = "usage:
   gcode-sim <program.nc> --control <linuxcnc|tormach|fanuc|centroid|haas|sinumerik>
@@ -17,7 +17,7 @@ const USAGE: &str = "usage:
             [--model-offset X,Y,Z] [--tol <mm>] [--res <mm>] [--units mm|inch]
             [--facts <ncfacts dir>] [--out <dir>] [--format json|brief] [--chord <mm>]
             [--probe X,Y]... [--other-setup xmin,ymin,xmax,ymax]...
-            [--drill-angle <deg>] [--spot-angle <deg>]
+            [--drill-angle <deg>] [--spot-angle <deg>] [--rebuild]
 
 --stock: X,Y,Z (a size in mm, centred on X0 Y0, top at Z0), or xmin,ymin,zmin,xmax,ymax,zmax
 (mm), or model[,XY,TOP] (the model's box grown by XY mm on each side and TOP mm on top).
@@ -29,11 +29,13 @@ a tool is then an error. Each tool cut with an assumed angle is a warning.
 --other-setup: a rectangle (mm) whose uncut stock another setup removes; without it, stock over
 the model that the program never cut fails the run.
 A STEP model is meshed to within a tenth of --tol; an STL model is compared as it is.
+--rebuild writes <out>/<name>.solidcraft.json, a SolidCraft command script of the cut part (flat
+floors, walls, bores and drilled holes), and checks it against the simulation.
 --probe prints the top of the column at X,Y (mm) and the line that last cut it, on stderr.
 --tol and --res default to 0.05 mm and 0.1 mm. --units is the unit before G20/G21
 (SINUMERIK: before G70, G71, G700 or G710).
 Writes <out>/<name>.part.stl, .part.3mf, .deviation.ply, .deviation.3mf and .report.json.
-Exit 0: no error and within tolerance; 1: an error or out of tolerance; 2: usage.";
+Exit 0: no error and within tolerance (and the rebuilt model matches the cut); 1: not so; 2: usage.";
 
 struct Args {
     program: PathBuf,
@@ -44,6 +46,7 @@ struct Args {
     out: PathBuf,
     brief: bool,
     probes: Vec<[f64; 2]>,
+    rebuild: bool,
 }
 
 fn nums(s: &str) -> Result<Vec<f64>, String> {
@@ -109,6 +112,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         out: PathBuf::from("."),
         brief: false,
         probes: Vec::new(),
+        rebuild: false,
     };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -153,6 +157,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 }
                 _ => return Err("--other-setup takes xmin,ymin,xmax,ymax (mm)".into()),
             },
+            "--rebuild" => a.rebuild = true,
             "-h" | "--help" => return Err(String::new()),
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             s => program = Some(PathBuf::from(s)),
@@ -192,10 +197,15 @@ fn save(dir: &Path, file: String, bytes: &[u8]) -> Result<(), String> {
     std::fs::write(&p, bytes).map_err(|e| format!("{}: {e}", p.display()))
 }
 
+/// The whole run passes: the simulation, and the rebuilt model when one was asked for.
+fn passes(r: &gcode_sim::Report) -> bool {
+    r.pass && r.rebuild.as_ref().is_none_or(|b| b.matches)
+}
+
 /// The run's verdict for the brief output: PASS only when the whole run passes, else what failed
-/// it (#43).
+/// it (#43). With `--rebuild`, a model that is not the whole cut fails the run too (#75).
 fn verdict(r: &gcode_sim::Report) -> String {
-    if r.pass {
+    if passes(r) {
         return "PASS".into();
     }
     let mut why = Vec::new();
@@ -206,6 +216,9 @@ fn verdict(r: &gcode_sim::Report) -> String {
     }
     if r.deviation.as_ref().is_some_and(|d| !d.pass) {
         why.push("out of tolerance".into());
+    }
+    if r.rebuild.as_ref().is_some_and(|b| !b.matches) {
+        why.push("the rebuilt model differs".into());
     }
     if why.is_empty() {
         "FAIL".into()
@@ -229,7 +242,7 @@ fn go(a: &Args) -> Result<bool, String> {
         .unwrap_or("program")
         .to_string();
     let model = load_model(a)?;
-    let out = gcode_sim::run(&text, &name, model.as_ref(), &a.cfg)?;
+    let mut out = gcode_sim::run(&text, &name, model.as_ref(), &a.cfg)?;
     std::fs::create_dir_all(&a.out).map_err(|e| format!("{}: {e}", a.out.display()))?;
     let part = mesh::part(&out.dexel, 0.001);
     save(&a.out, format!("{stem}.part.stl"), &write::stl(&part))?;
@@ -244,6 +257,13 @@ fn go(a: &Args) -> Result<bool, String> {
             format!("{stem}.deviation.3mf"),
             &write::three_mf(&cmap)?,
         )?;
+    }
+    if a.rebuild {
+        let r = rebuild::rebuild(&out, &a.cfg)?;
+        let script = serde_json::to_string_pretty(&rebuild::script::script(&out.report, &r))
+            .map_err(|e| e.to_string())?;
+        save(&a.out, format!("{stem}.solidcraft.json"), script.as_bytes())?;
+        out.report.rebuild = Some(r);
     }
     let json = serde_json::to_string_pretty(&out.report).map_err(|e| e.to_string())?;
     save(&a.out, format!("{stem}.report.json"), json.as_bytes())?;
@@ -290,6 +310,9 @@ fn go(a: &Args) -> Result<bool, String> {
                 }
             );
         }
+        if let Some(b) = &r.rebuild {
+            println!("{}", b.brief());
+        }
         // An assumed angle is never cut (#54): it comes first, then the first 20 other findings.
         let (assumed, rest): (Vec<_>, Vec<_>) =
             r.issues.iter().partition(|i| i.rule == "assumed-angle");
@@ -300,7 +323,7 @@ fn go(a: &Args) -> Result<bool, String> {
     } else {
         println!("{json}");
     }
-    Ok(r.pass)
+    Ok(passes(r))
 }
 
 fn main() -> ExitCode {
