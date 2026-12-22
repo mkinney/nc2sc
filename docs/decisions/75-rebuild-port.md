@@ -16,7 +16,7 @@
 Two commits touch only the lane or the documents: `53b2c0e5` moved the lane into the shared `ci.yml` of CamCraftLabs, and `a8976436` moved its decision file to a new format. Neither changes the converter. Each ported commit keeps its author and date and has a `Ported-from: CamCraftLabs@<sha>` line.
 
 **What is different here.**
-- *The pin moves* from `d026dabd` to `083ca6a5b5a576200d806c56e81dfeba84f70188`, the first commit on CamCraftLabs `main` with both later STEP reader fixes: the drill point (`4dfdd74b`) and the stop at the triangle cap while a file is meshed (`98d68d7f`). Without the first, the lane cannot read back a design with a drilled hole. No external crate changes its version.
+- *The pin moves* from `d026dabd` to `083ca6a5b5a576200d806c56e81dfeba84f70188`, the first commit on CamCraftLabs `main` with both later STEP reader fixes: the drill point (`4dfdd74b`) and the stop at the triangle cap while a file is meshed (`98d68d7f`). Without the first, the lane cannot read back a design with a drilled hole. No external crate changes its version. #47 later moved the pin to `c581e596` ([668-nc2sc-move.md](668-nc2sc-move.md)).
 - *The verdict includes the rebuild.* The port alone printed `verdict: PASS` and gave exit status 1 when the rebuilt model was not the whole cut. The line now says `FAIL (the rebuilt model differs)`. The `pass` field of the JSON report is still for the simulation only; the rebuild has its own `rebuild.matches`.
 - *The lane uses SolidCraft 0.67.0*, the release that the web page's test uses, not the 0.58.0 of CamCraftLabs: one version in this repository.
 
