@@ -346,6 +346,7 @@ impl Interp<'_> {
             }
         }
         self.note_cycle(b, &gs);
+        self.mach_lone_r(b, &gs);
         let dwell = self.dwell_with_x(b);
         if !dwell {
             self.check_whole_numbers(b);
@@ -355,6 +356,7 @@ impl Interp<'_> {
         } else if let Some(g) = non_modal {
             self.home_or_machine(b, g);
         } else if has_axis(b) || (matches!(self.st.motion, Some(20 | 30)) && has_centre(b)) {
+            self.mach_feed(b);
             match self.st.motion {
                 Some(m @ (0 | 10)) => self.linear(b, m),
                 Some(m @ (20 | 30)) => self.arc(b, m == 30),

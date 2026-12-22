@@ -19,10 +19,10 @@ const RADIUS_CHOICE: &str = "no fact gives a number for the arc radius check; gc
 
 /// Codes whose axis words are an offset, a scale or a centre, not a move, times ten: G10, G51, G52,
 /// G68 and G92. The interpreter reports each of them.
-const NO_MOVE: &[i64] = &[100, 510, 520, 680, 920];
+pub(crate) const NO_MOVE: &[i64] = &[100, 510, 520, 680, 920];
 /// Codes that move the tool in a way that gcode-sim does not run, for their own block only: G28.1,
 /// the probe moves G31 to G31.3, G32, G65 and G66.
-const OTHER_MOVE: &[i64] = &[281, 310, 311, 312, 313, 320, 650, 660];
+pub(crate) const OTHER_MOVE: &[i64] = &[281, 310, 311, 312, 313, 320, 650, 660];
 /// The circular pockets G12 and G13, which end where they start (Mach3 p.123). They are motion
 /// codes on Mach4 (p.11), so a later block with no code is not run as the motion before them.
 const POCKETS: &[i64] = &[120, 130];
@@ -37,6 +37,8 @@ pub(crate) struct Said {
     tool_alone: bool,
     /// The Q in force for G73 or G83, in the program's unit: only its sign is used.
     peck: Option<f64>,
+    /// G93 is in force.
+    pub(crate) inverse_time: bool,
 }
 
 /// Mach3Mill.
@@ -134,7 +136,7 @@ fn plane_words(plane: u8) -> ([char; 2], [char; 2]) {
 }
 
 impl Interp<'_> {
-    fn mach(&self) -> bool {
+    pub(crate) fn mach(&self) -> bool {
         matches!(self.d.control, Control::Mach3 | Control::Mach4)
     }
 
@@ -172,10 +174,9 @@ impl Interp<'_> {
                     self.st.cycle.z = None;
                     self.st.cycle.r = None;
                 }
-                590 if b.word('P').is_some_and(|w| w.value == Some(0.0)) => {
-                    let text = "G59 P0 selects machine coordinates: later moves are not where gcode-sim shows them";
-                    self.issue(b.line, Severity::Error, "not-simulated", text.into());
-                }
+                540..=599 => self.mach_work_offset(b, g),
+                930 => self.st.said.inverse_time = true,
+                940 | 950 => self.st.said.inverse_time = false,
                 _ => {}
             }
         }
@@ -300,6 +301,10 @@ impl Interp<'_> {
         } else if no_peck {
             let text = "without a positive Q: the peck depth is positive on";
             Some(format!("{cycle} {text} {name}"))
+        } else if self.st.said.inverse_time && self.d.control == Control::Mach3 {
+            Some(format!(
+                "{cycle} in G93: {name} runs no canned cycle in inverse time (p.130)"
+            ))
         } else {
             None
         };
