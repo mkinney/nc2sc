@@ -34,16 +34,18 @@ fn beside_percent(text: &str) -> Option<String> {
             ';' if !comment => break,
             '(' => comment = true,
             ')' => comment = false,
-            c if comment || c == '%' || c.is_whitespace() => {}
+            c if comment || c == '%' || c.is_whitespace() || c.is_control() => {}
             c => out.push(c),
         }
     }
     Some(out)
 }
 
-/// The line has more than comments.
+/// The line has more than comments and control characters (an old editor ends a file with one).
 pub(crate) fn is_text(b: &Block) -> bool {
-    b.is_macro || !b.words.is_empty() || (!b.is_percent && !b.format_issues.is_empty())
+    let shown = |c: char| !c.is_control() && !c.is_whitespace();
+    let other = !b.is_percent && !b.format_issues.is_empty() && b.text.contains(shown);
+    b.is_macro || !b.words.is_empty() || other
 }
 
 /// The part of the text that a line is in.

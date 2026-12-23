@@ -75,6 +75,9 @@ fn an_ordinary_end_gives_no_message() {
             "M30\nM30\n",
             "M2\nN90 M30\n",
             "M30\n% (END)\n",
+            "M30\n\u{1a}",
+            "M30\n%\n\0\0\n",
+            "M5\nM30\nM9\n",
         ] {
             let o = run(control, &format!("%\n{}{end}", head(control)), None);
             assert_eq!(errors(&o), [], "{control} {end:?}");
