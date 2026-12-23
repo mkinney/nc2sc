@@ -134,7 +134,7 @@ pub(crate) struct Rates {
     surface_speed: bool,
     /// FANUC M29 is in force: G74 and G84 turn the spindle themselves, with no M3 or M4 (FANUC
     /// America D74F-0210-PB11/02.1 p.189).
-    rigid: bool,
+    pub(crate) rigid: bool,
     /// No M3 or M4 since the last M6. M6 stops the spindle (LinuxCNC p.606 and p.979, Haas 96-8210
     /// p.471). The facts of the other controls do not say it, and nothing there says that it turns.
     pub(crate) after_change: bool,
@@ -235,10 +235,12 @@ impl Interp<'_> {
         if self.st.rates.rigid {
             (self.st.spindle_on, self.st.rates.after_change) = (true, false);
         }
-        self.tap(b.line, code, at, [top, bottom], pitch);
+        let out = self.tap_out(b);
+        self.tap(b.line, code, at, [top, bottom], pitch, out);
         (self.st.spindle_on, self.st.rates.after_change) = before;
     }
 
+    /// `out`: how many times faster the way up is (#21).
     fn tap(
         &mut self,
         line: usize,
@@ -246,10 +248,11 @@ impl Interp<'_> {
         at: [f64; 2],
         [top, bottom]: [f64; 2],
         pitch: Option<f64>,
+        out: f64,
     ) {
         let first = self.out.moves.len();
-        self.st.rates.words.turn = Some(pitch);
-        for z in [bottom, top] {
+        for (z, times) in [(bottom, 1.0), (top, out)] {
+            self.st.rates.words.turn = Some(pitch.map(|p| p * times));
             let to = [Some(at[0]), Some(at[1]), Some(z)];
             self.emit(line, MoveKind::Feed, to, true);
         }
@@ -329,7 +332,7 @@ impl Interp<'_> {
         if bottom >= top {
             return Err("G33.1 that does not go down: not simulated".into());
         }
-        self.tap(b.line, "G33.1", [x, y], [top, bottom], Some(pitch));
+        self.tap(b.line, "G33.1", [x, y], [top, bottom], Some(pitch), 1.0);
         Ok(())
     }
 

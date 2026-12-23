@@ -27,6 +27,8 @@ pub(crate) struct CycleState {
     pub p: Option<f64>,
     /// The P word in force, which is the dwell of some cycles (#21).
     pub dwell: Option<nc_lint::token::Word>,
+    /// The J in force of a tapping cycle: the speed of the way out (#21).
+    pub tap_out: Option<f64>,
 }
 
 impl Interp<'_> {
@@ -71,6 +73,7 @@ impl Interp<'_> {
         if let Some(p) = b.word('P') {
             self.st.cycle.dwell = Some(p.clone());
         }
+        self.keep_tap_out(b, m);
         let (Some(zw), Some(rw)) = (self.st.cycle.z, self.st.cycle.r) else {
             self.issue(
                 b.line,

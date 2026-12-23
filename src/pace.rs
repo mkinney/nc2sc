@@ -8,6 +8,7 @@ use nc_lint::token::{Block, Word};
 use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::Units;
+use crate::pace_rules::small_unit_feed;
 use crate::sinumerik::{Does, whole};
 use crate::sinumerik_lex::{Line, Value};
 
@@ -36,6 +37,8 @@ pub struct Stop {
     /// How many moves of [`crate::interp::Program::moves`] come before it.
     pub at: usize,
     pub line: usize,
+    /// The line in the main program: that of the call for a stop in a subprogram.
+    pub main_line: usize,
     /// The tool in the spindle, after the change for a tool change.
     pub tool: Option<u32>,
     pub what: Pause,
@@ -77,6 +80,14 @@ pub struct Clock {
     pub mode_assumed: Seen,
     /// Feed moves on SINUMERIK, where a setting of the control can decide the unit of F.
     pub unit_assumed: Seen,
+    /// Feed moves whose F has no decimal point, and dwells of Okuma as those, where a setting of
+    /// the control can read it in a smaller unit.
+    pub whole_feeds: Seen,
+    pub whole_dwells: Seen,
+    /// Tapped holes whose way out a setting of the control can make faster.
+    pub tap_out_open: Seen,
+    /// The line of the call, while a subprogram runs.
+    pub(crate) called_at: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -97,6 +108,8 @@ pub(crate) struct FeedWords {
     mode: Mode,
     /// F as written, and the unit in force there.
     feed: Option<(f64, Option<Units>)>,
+    /// That F has no decimal point.
+    whole: bool,
     /// S in turns a minute; `None` under G96, a surface speed.
     speed: Option<f64>,
     surface: bool,
@@ -136,6 +149,13 @@ impl FeedWords {
         if s.is_some() {
             self.speed = s;
         }
+    }
+
+    /// The F in force has no decimal point, and a setting of the control can decide its unit.
+    fn small_unit(&self, c: Control) -> bool {
+        let mm = self.feed.is_some_and(|f| f.1 == Some(Units::Mm));
+        let minute = matches!(self.mode, Mode::Unset | Mode::Minute);
+        self.whole && small_unit_feed(c, mm && minute)
     }
 
     fn pace(&self, units: Option<Units>) -> Pace {
@@ -237,8 +257,16 @@ impl Interp<'_> {
         // The F of a dwell is its time (Okuma).
         let f = word('F').filter(|_| !pause);
         let units = self.st.units;
-        self.st.rates.words.read(&gs, f, word('S'), units);
+        let words = &mut self.st.rates.words;
+        words.read(&gs, f, word('S'), units);
+        if f.is_some() {
+            words.whole = b.word('F').is_some_and(|w| !w.has_decimal);
+        }
         if pause {
+            let time = b.word('P').or_else(|| b.word('F'));
+            if self.d.control == Control::Okuma && time.is_some_and(|w| !w.has_decimal) {
+                self.out.clock.whole_dwells.at(b.line);
+            }
             self.note_dwell(b.line, dwell(self.d.control, b));
         }
         if b.codes('M').any(|c| matches!(c.1, 0 | 10)) {
@@ -279,9 +307,11 @@ impl Interp<'_> {
 
     fn stop(&mut self, line: usize, tool: Option<u32>, what: Pause) {
         let at = self.out.moves.len();
+        let main_line = self.out.clock.called_at.unwrap_or(line);
         self.out.clock.stops.push(Stop {
             at,
             line,
+            main_line,
             tool,
             what,
         });
@@ -304,6 +334,11 @@ impl Interp<'_> {
         if let Some(p) = &self.st.cycle.dwell {
             let seconds = hole_dwell(self.d.control, g, p);
             self.note_dwell(line, seconds);
+            // FANUC rigid tapping pauses again at R (B-64694EN-2/01 p.77 and p.81).
+            let rigid = self.d.control == Control::Fanuc && self.st.rates.rigid;
+            if rigid && matches!(g, 740 | 840) && seconds.is_some() {
+                self.note_dwell(line, seconds);
+            }
         }
     }
 
@@ -317,6 +352,9 @@ impl Interp<'_> {
             Control::Fanuc | Control::Haas | Control::Grbl | Control::GrblHal
         );
         let clock = &mut self.out.clock;
+        if pace != Pace::Unknown && words.small_unit(self.d.control) {
+            clock.whole_feeds.at(line);
+        }
         // The pitch of a tapping feed does not ask for the mode.
         if words.mode == Mode::Unset && words.turn.is_none() && !known {
             clock.mode_assumed.at(line);

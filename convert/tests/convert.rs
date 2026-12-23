@@ -288,3 +288,17 @@ fn the_details_have_the_cycle_time() {
     assert_eq!(t["machine"]["rapid_assumed"], true);
     assert_eq!(t["machine"]["tool_change_assumed"], true);
 }
+
+/// #21: the time table lists 100 tools, and the details say how many there are.
+#[test]
+fn the_details_count_the_tools_of_the_time_table() {
+    let mut text = String::from("G21 G90 G94\nS1000 M3\nT1 M6\nG0 X0. Y0. Z5.\nG1 Z-1. F600.\n");
+    for t in 2..=103 {
+        text.push_str(&format!("T{t} M6\nG0 X0. Y0. Z5.\nG1 X9. F600.\n"));
+    }
+    text.push_str("M30\n");
+    let params = json!({"control": "linuxcnc", "tools": "1 flat 6", "stock": "40,40,10"});
+    let details = convert(&text, params).unwrap().report["details"].clone();
+    assert_eq!(details["time"]["by_tool"].as_array().unwrap().len(), 100);
+    assert_eq!(details["time_tools_count"], 103);
+}

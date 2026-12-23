@@ -367,3 +367,18 @@ test("the machine times go to the converter, and a changed one discards the resu
   await release();
   assert.equal(sent.tool_change_s, null);
 });
+
+// The tables list 100 rows at most: the rest is said (#21).
+test("the tools that the time table does not list are counted", async () => {
+  const { showTime } = await import(pathToFileURL(join(dir, "time.js")));
+  const texts = (e) => [e.textContent, ...e.children.flatMap(texts)];
+  const shown = (count) => {
+    const row = { ...NO_TIME.total, tool: 1 };
+    const time = { ...NO_TIME, by_tool: Array(100).fill(row) };
+    const root = new Element();
+    showTime(root, { time, time_tools_count: count, operations_count: 0 });
+    return texts(root).filter((t) => /not listed/.test(t));
+  };
+  assert.deepEqual(shown(100), []);
+  assert.deepEqual(shown(103), ["And 3 more tools not listed."]);
+});

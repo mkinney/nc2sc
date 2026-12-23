@@ -259,6 +259,7 @@ pub fn cut(
         .map(|op| json!({"name": op.name, "tool": op.tool, "first_line": op.first_line, "moves": op.moves.len()}))
         .collect();
     let mut time = cycle_time(&prog, &s.run.met, &ops, &opts.machine, errors);
+    let time_tools = time.by_tool.len();
     time.by_tool.truncate(LISTED);
     time.by_operation.truncate(LISTED);
     let guess_note = if guessed { " (guessed)" } else { "" };
@@ -302,7 +303,7 @@ pub fn cut(
             "moves_stopped_at_line": moves_cut, "operations_merged": ops_merged,
             "operations": ops_list, "tools": tools_list,
             "operations_count": ops.len(), "tools_count": tools.len(),
-            "time": time,
+            "time": time, "time_tools_count": time_tools,
         }
     });
     let tool_names = tools.values().map(|t| (t.number, tool_name(t))).collect();

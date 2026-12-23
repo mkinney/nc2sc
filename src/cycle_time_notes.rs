@@ -30,6 +30,21 @@ pub(crate) fn notes(clock: &Clock, no_pace: Seen, blind: usize, errors: usize) -
             "Neither the program nor a fact of the control settles how long they are.",
         ),
         (
+            clock.whole_feeds,
+            "Feed moves whose F has no decimal point",
+            "F is taken in whole units; a setting of the control can read it in a smaller unit, and the real time is then much longer.",
+        ),
+        (
+            clock.whole_dwells,
+            "Dwells whose time has no decimal point",
+            "It is taken in seconds; a setting of the control can read it in a smaller unit.",
+        ),
+        (
+            clock.tap_out_open,
+            "Tapped holes whose way out can be faster",
+            "It is timed as the way in, or at the J of an earlier block of the cycle; a setting of the control, or a J that is not read here, can make it faster.",
+        ),
+        (
             clock.pecked,
             "Holes of G73 or G83",
             "Each is timed as one feed: the way out and back of each peck has no time.",

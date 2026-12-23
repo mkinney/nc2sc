@@ -12,6 +12,8 @@ pub struct Operation {
     pub name: String,
     pub tool: Option<u32>,
     pub first_line: usize,
+    /// The line of the comment that starts it; `None`: a tool change does.
+    pub comment_line: Option<usize>,
     pub moves: Range<usize>,
 }
 
@@ -55,7 +57,7 @@ pub fn operations(text: &str, prog: &Program, max: usize) -> (Vec<Operation>, bo
         };
         let mut named = None;
         while next < marks.len() && marks[next].0 <= at {
-            named = Some(marks[next].1.clone());
+            named = Some(marks[next].clone());
             next += 1;
         }
         // A tool change starts an operation, unless the one open has not cut yet (a retract
@@ -74,13 +76,16 @@ pub fn operations(text: &str, prog: &Program, max: usize) -> (Vec<Operation>, bo
         }
         fed |= m.kind == MoveKind::Feed;
         if new && ops.len() < max {
+            let comment_line = named.as_ref().map(|n| n.0);
             let name = named
+                .map(|n| n.1)
                 .filter(|n| !n.is_empty())
                 .unwrap_or_else(|| default_name(m.tool));
             ops.push(Operation {
                 name,
                 tool: m.tool,
                 first_line: m.line,
+                comment_line,
                 moves: k..k,
             });
         } else if new {

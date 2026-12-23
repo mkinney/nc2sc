@@ -239,10 +239,13 @@ impl Table<'_> {
 
     fn stop(&mut self, s: &Stop, before: usize, after: usize) {
         self.close();
+        // A dwell is of the operation before it, but not past the comment that starts the next.
         let same_tool = self.ops.get(before).is_some_and(|o| o.tool == s.tool);
+        let comment = self.ops.get(after).and_then(|o| o.comment_line);
+        let stays = same_tool && comment.is_none_or(|line| s.main_line < line);
         let (what, seconds, op) = match s.what {
             Pause::ToolChange => (What::ToolChange, self.machine.tool_change_s, after),
-            Pause::Dwell(t) => (What::Dwell, t, if same_tool { before } else { after }),
+            Pause::Dwell(t) => (What::Dwell, t, if stays { before } else { after }),
         };
         self.add(what, seconds, s.tool, op);
         if what == What::Dwell {

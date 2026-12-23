@@ -190,5 +190,8 @@ impl Interp<'_> {
         for h in &mut self.out.helices {
             h.tool = h.tool.or(Some(tool));
         }
+        for s in &mut self.out.clock.stops {
+            s.tool = s.tool.or(Some(tool));
+        }
     }
 }

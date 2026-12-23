@@ -167,9 +167,11 @@ gcode-sim part.nc --control haas --stock 100,80,20 --format brief --time \
 
 - **Cutting** is a feed move that removes metal or cuts a thread. **Air** is a feed move that removes nothing: an approach, a retract at feed, or a pass over metal that is already gone. A move that cuts for a part of its length counts as cutting. The feed of a tool with no shape has a column of its own.
 - `--rapid <mm/min>` or `--rapid X,Y,Z`: the rapid rate of the machine. The axis that takes longest gives the time of a move. `--tool-change <s>`: the time of one tool change. Take both from the machine's manual, or measure them. Without them, 10,000 mm/min and 10 s are assumed. They are round numbers, not those of a machine, and the output says `assumed`.
-- An operation starts at a tool change or at an `(OPERATION: ...)` comment. A tool change belongs to the operation that it starts.
+- An operation starts at a tool change or at an `(OPERATION: ...)` comment. A tool change belongs to the operation that it starts, and a dwell after the comment to the operation of that comment.
 - A stretch is a run of moves of one kind, with one tool, in one operation. A dwell is one too; a tool change is not.
 - G94, G95 (with S) and G93 are followed, and a tapping feed is the pitch times S. The time of a G4, and of the P of a cycle that dwells, is in the unit of the control: for example, on Haas `P500` is 0.5 s and `P2.` is 2 s.
+- An F with no decimal point is taken in whole units, and a note says so where a setting of the control can read it in a smaller one: on Haas, Mazak and Okuma, and on FANUC in inch, G93 or G95. Write the decimal point.
+- On Haas, the J of a tapping cycle is how many times faster the tap comes out than it goes in. With no J a setting decides: the way out is timed as the way in, with a note.
 
 What has no time is listed under the tables with its count and its first line: a feed move with no feed in force, a dwell whose unit no fact settles (every G4 on Mach3 and Mazak), the way out and back of each peck of G73 and G83, moves to a machine position, M0 and M1. Acceleration, corners, the start and stop of the spindle and overrides are never in it, so the machine is usually slower. The reasons are in the [decision](decisions/21-cycle-time.md).
 

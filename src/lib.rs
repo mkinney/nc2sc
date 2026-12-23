@@ -46,6 +46,7 @@ pub mod operations;
 mod options;
 mod oword;
 pub mod pace;
+mod pace_rules;
 pub mod plain_drill;
 pub mod reach;
 pub mod rebuild;

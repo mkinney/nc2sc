@@ -64,7 +64,7 @@ function table([head, ...body]) {
   return box;
 }
 
-// The tables list at most 100 rows, as the operations of the report do.
+// Each table lists at most 100 rows, and says how many more there are.
 function rest(shown, count, what) {
   return count > shown ? [element("p", "help", `And ${count - shown} more ${what} not listed.`)] : [];
 }
@@ -77,6 +77,7 @@ export function showTime(root, details) {
     element("h2", "", `Estimated time: ${clock(time.total.total_s)}`),
     element("p", "help", "An estimate from the program's feeds and the machine times below. Air cutting is a feed move that removes nothing: an approach, a retract, or a pass that cuts nothing."),
     table(rows(time, [{ ...time.total, all: true }, ...time.by_tool], "Tool", (r) => (r.all ? "Whole program" : toolName(r.tool)))),
+    ...rest(time.by_tool.length, details.time_tools_count, "tools"),
     table(rows(time, time.by_operation, "Operation", (r) => `${r.name} (line ${r.first_line})`)),
     ...rest(time.by_operation.length, details.operations_count, "operations"),
     element("h3", "", "The longest stretches"),
