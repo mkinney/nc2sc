@@ -60,8 +60,11 @@ pub(super) fn goes_on(c: &Case, k: usize, out: &mut Say) -> bool {
         let (soon, late) = (between(runs, *at, to), between(runs, to, end));
         let lap = |way: f64| way > (round / 4.0).max(4.0 * cut.kerf);
         if p.kind != Kind::Part {
+            // A slug is waste, and the lead-out goes back along it: no word about a short way.
             on |= lap(soon);
-        } else if lap(soon) {
+            continue;
+        }
+        if lap(soon) {
             let text = tr!(
                 "sheet.wire.check.second_lap",
                 n = k + 1,
@@ -81,7 +84,7 @@ pub(super) fn goes_on(c: &Case, k: usize, out: &mut Say) -> bool {
             out.say(Severity::Warning, cut.lines[0], "cut-after-drop", text);
             continue;
         }
-        if soon > 4.0 * cut.kerf && !lap(soon) {
+        if soon > 4.0 * cut.kerf {
             let text = tr!(
                 "sheet.wire.check.overlap",
                 n = k + 1,

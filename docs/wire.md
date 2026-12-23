@@ -35,7 +35,7 @@ At a stop (M00, or M01 when it is on) a loose slug or a piece of waste is taken 
 | `taper` | error | The wire leans. Said once; the pieces shown are wrong |
 | `cut-after-drop` | error | A pass along a part that already dropped, such as a skim after the full contour of a punch. A warning when M00 or M01 is between the drop and the pass. Also a pass that cuts into a loose slug, or starts in one, with no stop before it. In one pass: more than a quarter of the part's outline after it came free (a second lap) |
 | `slug-drop` | warning | A piece drops, and the wire cuts on with no M00 or M01 to take it out, in the next pass or in the same one. A lead-out is no such cut |
-| `overlap` | note | A pass goes on along a piece for a short way after it came free |
+| `overlap` | note | A pass goes on along a part for a short way after it came free |
 | `optional-stop` | warning | Only an M01 stops for a loose piece, and no `FLAG2D1` says that M01 is on |
 | `kerf-wrong-side` | error | The start hole is on one side of the path, and G41 or G42 puts the wire on the other |
 | `not-closed` | error | The path comes back near itself, but nothing comes free, and no later pass cuts the rest |

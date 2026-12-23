@@ -65,6 +65,7 @@ fn a_second_opening_in_the_same_pass_needs_a_stop_before_it() {
         let r = go_with(&format!("{start}{one}"), &moved());
         clean(&r);
         assert_eq!(has(&r, "overlap"), 0, "{:?}", r.issues);
+        assert_eq!(has(&go(&opening(0.0, "G41")), "overlap"), 0);
         let r = go_with(&format!("{start}{one}{two}"), &moved());
         assert_eq!(pieces(&r, Kind::Scrap).len(), 2);
         assert_eq!(warnings(&r), ["slug-drop"], "{two}: {:?}", r.issues);
