@@ -199,18 +199,29 @@ impl Interp<'_> {
         }
     }
 
-    /// R, I, J or K on a G0 or G1 that moves. On Haas the R of a G1 rounds the corner (96-8210
-    /// p.246), and FANUC and Haas have a corner word after a comma (D74F-0210 p.131, 96-8210 p.357).
+    /// R, I, J or K on a G0 or G1 that moves, or on a G53, G28 or G30, where no fact names them.
+    /// On Haas the R of a G1 rounds the corner (96-8210 p.246), and FANUC and Haas have a corner word after a comma (D74F-0210 p.131, 96-8210 p.357).
     /// No fact gives the words a meaning on the others; perhaps a G2 or G3 was meant. Cutter
     /// compensation reports the I, J and K that it does not follow, and Mazak its comma words.
     pub(crate) fn words_on_a_line(&mut self, b: &Block) {
         let codes = |l: char| b.codes(l).map(|c| c.1).collect::<Vec<_>>();
         let (ms, gs) = (codes('M'), codes('G'));
+        // The words are those of an arc or a cycle beside a G53, G28 or G30, which grblHAL's own
+        // check refuses (`grblhal_block.rs`).
+        let straight = |g: &i64| matches!(g, 0 | 10 | 280 | 300 | 530) || !moves(*g);
+        if self.d.control == Control::GrblHal && !gs.iter().all(straight) {
+            return;
+        }
         let corner = self.d.control == Control::Mazak && has_comma(&b.text);
         let r = b.has('R') && !corner && !self.r_of_another(&ms, &gs);
-        let mut here = self.out.issues.iter().rev();
-        let told = here.any(|i| i.line == b.line && i.rule == "cutter-comp");
-        let centre = has_centre(b) && !corner && !told;
+        // Only the findings of this block, the last ones: a look through all of them on each move
+        // makes the time grow with their square. An earlier run of the line ends in this finding.
+        let told = || {
+            let last = self.out.issues.iter().rev();
+            let mut here = last.take_while(|i| i.line == b.line && i.rule != "not-simulated");
+            here.any(|i| i.rule == "cutter-comp")
+        };
+        let centre = has_centre(b) && !corner && !told();
         if !r && !centre {
             return;
         }
@@ -219,7 +230,7 @@ impl Interp<'_> {
             .map(|w| w.raw.as_str())
             .collect();
         let text = format!(
-            "{} on a straight move (G0 or G1): a corner word, or a word of a G2 or G3, and gcode-sim ran the plain straight move",
+            "{} on a straight move (G0, G1, G53, G28 or G30): a corner word, or a word of a G2 or G3, and gcode-sim ran the plain straight move",
             crate::comments::quote(&words.join(" "))
         );
         self.issue(b.line, Severity::Error, "not-simulated", text);

@@ -13,12 +13,14 @@
 | M61 with no whole Q from zero up | error, and no tool is known | LinuxCNC p.982, PathPilot p.21 |
 | An arc with R and a centre that give two arcs | error | Haas uses the centre (Workbook p.41), Mazak the R (p.52, so no error there); no fact for the others |
 | The same, when both give one arc | warning | the cut is the same either way |
-| R, I, J or K on a G0 or G1 | error | a corner word on Haas (p.246, p.357) and FANUC (p.131); no fact for the others |
+| R beside a centre word that is not of the plane (K in G17) | error; not on Mazak | no fact for a K there; Mazak uses the R (p.52) |
+| R, I, J or K on a G0 or G1, or on a G53, G28 or G30 | error | a corner word on Haas (p.246, p.357) and FANUC (p.131); no fact for the others |
 | G2 or G3 with R or P, no end and no centre | error | LinuxCNC p.937, PathPilot p.6, Haas p.359, FANUC p.101, Centroid p.242 |
 | X, Y or Z beside G5.1, G43.1 or G50.1 | error, and no move | no fact says that it is a move. FANUC G50.1 is run as before (#11) |
 | G43.1 Z on LinuxCNC and PathPilot | warning, and no move | it is the new length offset (LinuxCNC p.952). X or Y, or a motion code beside it, is an error |
 | Repeat count below zero or not whole | error | LinuxCNC p.963, PathPilot p.16, FANUC p.40, Haas Workbook p.32 |
 | Repeat count 0 | error on LinuxCNC, PathPilot and Centroid; drills nothing on FANUC and Haas | the same pages; Haas also goes to the X and Y of the block (96-8210 p.465) |
+| The place after a count of 0, but on Haas | kept on each axis where the block names the place of the tool; else not known, and a move below the top of the stock or the fixtures that needs it is an error, the cycle block too | no fact says if the tool goes to the X and Y |
 | M66 with L, or with the Q of a peck cycle, in the block of a hole | error on LinuxCNC, PathPilot and FANUC | both can own the word (LinuxCNC p.982). M66 has no L on Haas (p.480) |
 | Mach3 and Mach4: M61, M72 | error | no fact names them |
 | Mach3 and Mach4: G8, G61.1, G103, G187 | warning | no fact names them, and gcode-sim takes them to move nothing |
@@ -28,6 +30,7 @@
 - **Centroid repeats a cycle with K** (p.259), not L. Before, `K3` drilled one hole and the L of G83, a dwell (p.267), drilled more. An L on another Centroid cycle is an error.
 - **FANUC counts with K.** L is the word of the Series 15 program format (p.207): it is still taken when there is no K, with a warning.
 - **"One arc"** means that the middle points and the two radii differ by no more than LinuxCNC's limits for the radii of an arc (`LCNC_RADIUS`, p.934), so rounded words do not fail.
+- **A count of 0 at another X or Y.** Above the stock and the fixtures it does not matter where a move starts, so nothing is reported there. Below, the move is an error and is not cut: before, it came down at its end, and a rapid through a wall passed. In polar coordinates a radius or an angle that such a block changes is not known afterwards.
 - **The coordinate limit** (#35) holds for the programmed end of a compensated move, not only for the tool centre.
 
 **Why.** Each case passed with no message, and most of them changed or lost a cut. An unknown reading is refused, because a pass would prove nothing. A warning is used only when the simulated path does not depend on the answer (the feed in G93), or when an option or two manuals decide.
@@ -36,6 +39,7 @@
 - *An error for R beside I and J that agree.* The cut is the same whichever word the control uses.
 - *Corner rounding for R on a Haas G1.* It needs the next move, and is a feature of its own.
 - *An error for the Haas G0 lead-in.* One manual allows it. A person has to read both pages again (#108).
+- *Making X and Y unknown after each count of 0.* It refused the ordinary use, the data stored where the tool is and then a list of holes.
 - *R alone in a canned cycle* (#101, third case). It is fixed with #98.
 
 **Cost to change.** One rule each in `src/offsets.rs`, `src/inverse_time.rs`, `src/repeat.rs` and `src/own_words.rs`, with `tests/own_words.rs`, `tests/repeats.rs` and `tests/cutter_comp_limits.rs`. A new fact changes one arm.

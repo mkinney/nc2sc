@@ -9,6 +9,10 @@ use crate::dialect::Control;
 use crate::interp::{Interp, MoveKind, fmt_code};
 use crate::issue::Severity;
 use crate::mazak_words::whole;
+use crate::transform::{Kind, Transform};
+
+/// Two positions closer than this (mm) are one: float noise of G91 and of polar coordinates.
+const SAME_MM: f64 = 1e-6;
 
 impl Interp<'_> {
     /// How often the cycle `m` drills in this block, or why that is not known. The count is K on
@@ -63,30 +67,71 @@ impl Interp<'_> {
     }
 
     /// A count of zero drills nothing. Haas goes to the X and Y of the block (96-8210 p.465); for the
-    /// other controls no fact says if the tool moves there, so these axes are not known afterwards.
-    pub(crate) fn no_hole(&mut self, b: &Block, scale: f64) {
-        if self.d.control != Control::Haas {
+    /// other controls no fact says if the tool moves there. An axis where it makes no difference stays
+    /// known. The others are not known afterwards, and a move that needs them is reported
+    /// (`sim.rs`). `given` is the transform with the polar radius and angle of this block.
+    pub(crate) fn no_hole(
+        &mut self,
+        b: &Block,
+        scale: f64,
+        polar: Option<[f64; 2]>,
+        given: Transform,
+    ) {
+        let mut to = self.st.pos;
+        for (axis, l) in ['X', 'Y'].into_iter().enumerate() {
+            if let Some(p) = polar {
+                to[axis] = Some(p[axis]);
+            } else if let Some(v) = b.word(l).and_then(|w| w.value) {
+                to[axis] = if self.st.absolute {
+                    Some(v * scale)
+                } else {
+                    to[axis].map(|p| p + v * scale)
+                };
+            }
+        }
+        if self.d.control == Control::Haas {
             for (axis, l) in ['X', 'Y'].into_iter().enumerate() {
-                if b.has(l) {
-                    self.forget(axis);
+                if self.st.absolute && b.has(l) {
+                    self.reach.written(axis, self.st.tool);
                 }
+            }
+            if b.has('X') || b.has('Y') {
+                self.emit(b.line, MoveKind::Rapid, to, true);
             }
             return;
         }
-        let mut to = self.st.pos;
-        for (axis, l) in ['X', 'Y'].into_iter().enumerate() {
-            let Some(v) = b.word(l).and_then(|w| w.value) else {
-                continue;
-            };
-            if self.st.absolute {
-                self.reach.written(axis, self.st.tool);
-                to[axis] = Some(v * scale);
-            } else {
-                to[axis] = to[axis].map(|p| p + v * scale);
-            }
+        forget_polar(&mut self.st.transform.kind, &given.kind);
+        let from = self.st.pos;
+        let same = |axis: usize| match (from[axis], to[axis]) {
+            (Some(p), Some(q)) => (p - q).abs() < SAME_MM,
+            (None, None) => true,
+            _ => false,
+        };
+        let moved: Vec<usize> = (0..2).filter(|axis| !same(*axis)).collect();
+        if moved.is_empty() {
+            return;
         }
-        if b.has('X') || b.has('Y') {
-            self.emit(b.line, MoveKind::Rapid, to, true);
+        // If the tool does go there, it goes at this Z.
+        if let Some(z) = self.st.transform.apply(from)[2] {
+            self.out.blind_z.push((b.line, z));
         }
+        moved.into_iter().for_each(|axis| self.forget(axis));
+        self.after_zero = true;
+    }
+}
+
+/// No fact says if the polar radius and angle of a block with a count of zero are kept: one that this
+/// block changes is not known afterwards, and a later move that needs it is an error.
+fn forget_polar(now: &mut Kind, given: &Kind) {
+    if let (
+        Kind::Polar { radius, angle },
+        Kind::Polar {
+            radius: r,
+            angle: a,
+        },
+    ) = (now, given)
+    {
+        *radius = radius.filter(|v| Some(*v) == *r);
+        *angle = angle.filter(|v| Some(*v) == *a);
     }
 }

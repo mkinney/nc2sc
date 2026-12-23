@@ -136,8 +136,8 @@ impl Interp<'_> {
         }
         if repeats == 0 {
             // Nothing is drilled, so the next move is still the first one after a transform.
-            self.st.transform = before;
-            self.no_hole(b, scale);
+            let given = std::mem::replace(&mut self.st.transform, before);
+            self.no_hole(b, scale, polar, given);
             return;
         }
         let tapping = dialect::tapping_codes(self.d.control).contains(&m);

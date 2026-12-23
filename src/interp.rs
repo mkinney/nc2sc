@@ -59,7 +59,7 @@ pub struct Program {
     pub cycled_tools: BTreeSet<Option<u32>>,
     pub units: Option<Units>,
     pub work_offsets: BTreeSet<String>,
-    /// Z moves at an XY that is not known (after G28, G30 or G53): line and Z (mm).
+    /// Z at an XY that is not known (after G28, G30, G53 or a repeat count of zero): line and Z (mm).
     pub blind_z: Vec<(usize, f64)>,
     /// Moves of X or Y to a machine position (G28, G30, G53) with Z at a known level: line and
     /// that Z (mm).
@@ -114,6 +114,8 @@ pub(crate) struct Interp<'a> {
     pub max_moves: usize,
     pub full: bool,
     pub reach: Reach,
+    /// X or Y is not known because of a cycle with a repeat count of zero (`repeat.rs`).
+    pub after_zero: bool,
 }
 
 pub use crate::limits::MAX_MOVES;
@@ -202,6 +204,7 @@ fn run<'a>(
         max_moves,
         full: false,
         reach,
+        after_zero: false,
     };
     it.note_once(
         0,
@@ -362,6 +365,7 @@ impl Interp<'_> {
         } else if let Some(g) = non_modal.filter(|_| axes) {
             self.inverse_g53(b, g);
             self.home_or_machine(b, g);
+            self.words_on_a_line(b);
         } else if axes && (has_axis(b) || arc || tap) {
             self.inverse_feed(b);
             match self.st.motion {

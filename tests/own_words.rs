@@ -179,12 +179,29 @@ fn an_arc_with_r_and_another_centre_is_an_error() {
     }
     clean(&FIVE, &format!("{DOWN}G2 X4. Y0. R2."));
     clean(&FIVE, &format!("{DOWN}G2 X4. Y0. I2."));
+    // A centre word that is not of the plane of the arc.
+    for arc in ["G2 X4. Y0. R2. K5.", "G18 G2 X4. Z-1. R2. J5."] {
+        refused(&FIVE, "arc", &format!("{DOWN}{arc}"));
+    }
 }
 
 #[test]
 fn r_or_a_centre_on_a_straight_move_is_an_error() {
     for line in ["G1 X10. R5.", "G1 X10. I5. J0.", "G0 Z5. R1.", "X10. K1."] {
         refused(&FIVE, "not-simulated", &format!("{DOWN}{line}"));
+    }
+    // On a move to a machine position too.
+    for line in [
+        "G53 G0 Z0. R5.",
+        "G53 G1 Z0. I5. J2. F100.",
+        "G91 G28 Z0. R5.",
+        "G91 G30 Z0. K1.",
+    ] {
+        for control in FIVE {
+            let o = go(control, &format!("{DOWN}{line}\nG90 G0 X0. Y0."));
+            let errors = found(&o, Severity::Error);
+            assert_eq!(errors, [("not-simulated", 7)], "{control}: {line}");
+        }
     }
     // The comma of a corner word is not read (FANUC D74F-0210 p.131, Haas 96-8210 p.357).
     let corner = format!("{DOWN}G1 X10. ,R5.");

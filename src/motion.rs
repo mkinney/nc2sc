@@ -78,11 +78,17 @@ impl Interp<'_> {
             return;
         };
         if from[0].is_none() || from[1].is_none() {
-            // From an unknown XY, the tool is taken to come down at the end point.
-            let from = [Some(x), Some(y), None];
+            // From an unknown XY, the tool is taken to come down at the end point. After a repeat
+            // count of zero its Z is known, and `sim.rs` reports a move that needs the start.
+            let from = if std::mem::take(&mut self.after_zero) {
+                from
+            } else {
+                [Some(x), Some(y), None]
+            };
             self.push(line, kind, from, [x, y, z], cycle);
             return;
         }
+        self.after_zero = false;
         self.push(line, kind, from, [x, y, z], cycle);
     }
 

@@ -71,6 +71,86 @@ fn a_count_of_zero() {
     assert_eq!(errors(&go("fanuc", &step("K0"))), [("cycle", 6)]);
 }
 
+/// The controls that take a count of zero, and whose facts do not say if the tool moves on it.
+const ZERO: [(&str, &str); 3] = [("fanuc", "K0"), ("mach3", "L0"), ("mach4", "L0")];
+const START: &str = "G21 G90 G17 G94\nT1 M6\nM3 S1000\n";
+
+#[test]
+fn a_count_of_zero_where_the_tool_is_keeps_its_place() {
+    for (control, zero) in ZERO {
+        // Two holes with a wall between them: the move of line 11 goes through it.
+        let wall = |last: &str| {
+            let text = format!(
+                "{START}G0 X-10. Y0. Z5.\nG1 Z-3. F100.\nG0 Z5.\nG0 X10. Y0.\nG1 Z-3. F100.\nG98 G81 X10. Y0. Z-5. R1. {zero} F100.\nG80\n{last}\nG0 Z5.\nM30\n"
+            );
+            run(control, &text, None)
+        };
+        let o = wall("G0 X-10. Y0.");
+        assert_eq!(errors(&o), [("rapid-into-stock", 11)], "{control}");
+        let o = wall("G1 X-10. Y0.");
+        assert_eq!(errors(&o), [], "{control}");
+        assert!(h(&o.dexel, 0.0, 0.0) < -2.9, "{control}: the slot is cut");
+        // The data of a list of holes, each with one axis word.
+        for first in ["X0. Y0. Z-3. R1.", "Y0. Z-3. R1.", "G91 X0. Y0. Z-4. R-4."] {
+            if first.starts_with("G91") && control != "fanuc" {
+                continue; // Mach3 and Mach4: G91 levels are an error of their own (`mach.rs`).
+            }
+            let text = format!(
+                "{START}G0 X0. Y0.\nG0 Z5.\nG99 G81 {first} {zero} F100.\nG90 X10. Z-3. R1.\nX-10.\nG80\nG0 Z5.\nM30\n"
+            );
+            let o = run(control, &text, None);
+            assert_eq!(errors(&o), [], "{control} {first}");
+            let at = |x: f64| h(&o.dexel, x, 0.0) < -2.9;
+            assert!(at(10.0) && at(-10.0) && !at(0.0), "{control} {first}");
+        }
+    }
+}
+
+#[test]
+fn a_move_from_an_unknown_place_after_a_count_of_zero() {
+    for (control, zero) in ZERO {
+        let go = |z: &str, last: &str| {
+            let text = format!(
+                "{START}G0 X-10. Y0. Z5.\nG1 Z{z} F100.\nG98 G81 X10. Y0. Z-5. R1. {zero} F100.\nG80\n{last}\nM30\n"
+            );
+            run(control, &text, None)
+        };
+        // In the air it does not matter where the tool starts.
+        for last in ["G0 X0. Y0.\nG1 Z-3.", "G0 X0. Y0. Z1.\nG1 X5. Z-1."] {
+            assert_eq!(errors(&go("2.", last)), [], "{control} {last}");
+        }
+        // It matters here: the tool does not come down at the end of the move.
+        for last in ["G1 X0. Y0. Z-3.", "G1 X0. Z-3."] {
+            let o = go("2.", last);
+            assert_eq!(errors(&o), [("unknown-xy", 8)], "{control} {last}");
+            assert_eq!(h(&o.dexel, 0.0, 0.0), 0.0, "{control} {last}");
+        }
+        // The cycle block itself may go through the part, also when the next move is up.
+        let o = go("-3.", "G0 Z5.");
+        assert_eq!(errors(&o), [("unknown-xy", 6)], "{control}");
+        let o = go("-3.", "G0 X0. Y0.");
+        let both = [("unknown-xy", 6), ("unknown-xy", 8)];
+        assert_eq!(errors(&o), both, "{control}");
+    }
+}
+
+#[test]
+fn a_count_of_zero_in_polar_coordinates() {
+    let go = |zero: &str, next: &str| {
+        let text = format!(
+            "{START}G0 X10. Y0. Z5.\nG16\nG99 G81 X10. Y0. Z-3. R1. F100.\n{zero} K0\n{next}\nG80\nG15\nG0 Z5.\nM30\n"
+        );
+        run("fanuc", &text, None)
+    };
+    // The same place, and the same radius for the next hole.
+    let o = go("X10. Y0.", "Y90.");
+    assert_eq!(errors(&o), []);
+    assert!(h(&o.dexel, 0.0, 10.0) < -2.9);
+    // Another radius: no fact says which one the next hole has.
+    assert_eq!(errors(&go("X15. Y0.", "Y90.")), [("cycle", 8)]);
+    assert_eq!(errors(&go("X15. Y0.", "X15. Y90.")), []);
+}
+
 #[test]
 fn centroid_counts_with_k() {
     // CNC12 mill manual p.259; the L of G83 is a dwell (p.267).

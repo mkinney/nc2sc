@@ -73,6 +73,11 @@ impl Interp<'_> {
         let closed = (0..3).all(|i| (e[i] - start[i]).abs() < 1e-9);
         let centred = offs[a].is_some() || offs[bb].is_some();
         let no_r = self.d.control == Control::Mazak && closed && centred;
+        // Mazak uses the R (p.52); no fact says what the others do with both.
+        let stray = (0..3).any(|i| i != a && i != bb && offs[i].is_some());
+        if stray && b.has('R') && self.d.control != Control::Mazak {
+            return Err("R beside a centre word that is not of the plane of the arc".into());
+        }
         let mut centre = start;
         for axis in [a, bb] {
             match offs[axis].map(|v| v * scale) {

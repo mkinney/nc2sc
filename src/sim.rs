@@ -212,6 +212,17 @@ pub fn run_with_fixtures(
         sum.tools
             .entry(tool.number)
             .or_insert_with(|| tool.origin.clone());
+        // Only after a cycle with a repeat count of zero is Z known and X or Y not (`repeat.rs`).
+        if let [None, _, Some(z)] | [_, None, Some(z)] = m.from
+            && z.min(m.to[2]) < above - TOUCH_MM
+        {
+            let text = format!(
+                "a move at Z{:.3} (below the top of the stock and the fixtures) from an XY that is not known: no fact says if the tool goes to the X and Y of a cycle with a repeat count of zero; not simulated",
+                z.min(m.to[2])
+            );
+            add(&mut issues, "unknown-xy", Severity::Error, m.line, text);
+            continue;
+        }
         if threaded {
             // A thread removes nothing, but its shank, holder and fixtures are still checked.
             checker.pass(dex, tool, from, m.to, m.line);
@@ -272,7 +283,7 @@ pub fn run_with_fixtures(
     for &(line, z) in &prog.blind_z {
         if z < above {
             let text = format!(
-                "Z{z:.3} (below the {top}) at an XY that is not known (after G28, G30 or G53): not simulated"
+                "Z{z:.3} (below the {top}) at an XY that is not known (after G28, G30, G53 or a cycle with a repeat count of zero): not simulated"
             );
             add(&mut issues, "unknown-xy", Severity::Error, line, text);
         }
