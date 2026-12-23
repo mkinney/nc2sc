@@ -68,7 +68,7 @@ Two things are warnings: a Haas `M98` (`subprogram-file`: the control runs a pro
 
 On Grbl, grblHAL, Mazak and SINUMERIK no call is run: each is an error. A call or a return while cutter compensation (G41/G42) is on is a `cutter-comp` error, because no fact says how the control looks ahead through it; G41 to G40 inside one subprogram is run.
 
-On the five controls of the table the closing `%` ends the program. Program text after it is an error (`after-end`), and it is not run. On Grbl, grblHAL and Mazak no fact says that, so what follows a `%` is run.
+On the five controls of the table the closing `%` ends the program. Program text after it is an error (`after-end`), and it is not run. On Grbl, grblHAL and Mazak no fact says that, so what follows a `%` is run. SINUMERIK has its own rule ([SINUMERIK](#sinumerik)).
 
 ## Mazak EIA/ISO
 
@@ -101,7 +101,8 @@ Errors, for example: X, Y, Z, I, J, K, R or L twice in one block (`word-twice`: 
 | G53, G153, SUPA | A move to a machine position, for its own block |
 | T with a number, M6, D1 | A move after D0, and any other D, is an error |
 | No effect on the path | G4, G9, G40, G60, G601 to G603, G64 (a note: the control rounds corners), G93 to G95, F, S, N, M0, M1, M7 to M9, M40 to M45, MSG, WORKPIECE, a first line that starts with `%`, comments after `;` |
-| M3, M4, M5, M19, M2, M17, M30 | The spindle, and the end of the program |
+| M3, M4, M5, M19 | The spindle |
+| M2, M17, M30 | The end of the run. Program text after it is not run, and is an error (`after-end`): a file with a subprogram first (it ends with M17) does not run its main program. Blank lines, comments and lines that start with `%` are no error |
 
 Errors, for example: `T="NAME"`, G41 and G42, G58 and G59 (their meaning differs between SINUMERIK controls), G74, G75, thread codes (G33, G63, G331, G332), CYCLE and MCALL, TRANS, ROT and the other frames, R parameters and expressions, subprogram calls, a comment in brackets. No fact gives the limit of this control's arc radius check, so LinuxCNC's is used. A block that starts with `/` is run. The reasons are in the [decision](decisions/5-sinumerik.md).
 

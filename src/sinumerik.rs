@@ -157,7 +157,11 @@ impl Interp<'_> {
             }
             let b = read(line);
             modes.begun |= !b.words.is_empty() || b.refused.is_some();
-            if !self.sinumerik_block(&mut modes, i + 1, &b) || self.full {
+            let goes_on = self.sinumerik_block(&mut modes, i + 1, &b);
+            if !goes_on && !self.full {
+                self.sinumerik_after_end(text, i + 1);
+            }
+            if !goes_on || self.full {
                 break;
             }
         }

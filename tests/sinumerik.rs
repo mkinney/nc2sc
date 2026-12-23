@@ -390,6 +390,10 @@ fn tool_changes() {
 fn the_program_ends_at_m2_m17_and_m30() {
     for end in ["M2", "M17", "M30", "M02"] {
         let p = read(&format!("G0 X1 Y1 Z1 {end}\nTRANS X5\n"));
-        assert_eq!((errors(&p), p.moves.len()), (vec![], 1), "{end}");
+        assert_eq!(
+            (errors(&p), p.moves.len()),
+            (vec![("after-end", 5)], 1),
+            "{end}"
+        );
     }
 }
