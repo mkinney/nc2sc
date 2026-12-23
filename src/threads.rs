@@ -319,6 +319,8 @@ impl Interp<'_> {
             return false;
         }
         self.st.cycle = CycleState::default();
+        // Neither motion is known to be in force, in any word order.
+        self.st.motion = Some(crate::mazak_words::NOT_RUN);
         let text = t("threads.g33_1_another_motion_code");
         self.issue(b.line, Severity::Error, "rigid-tap", text.into());
         self.unknown_axes(b);

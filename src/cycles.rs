@@ -8,9 +8,11 @@
 use crate::catalog::{f4, t, tr};
 use nc_lint::token::Block;
 
+use crate::block_codes::haas_one_shot;
 use crate::dialect::{self, Control};
 use crate::interp::{Interp, MoveKind, fmt_code};
 use crate::issue::Severity;
+use crate::words::has_axis;
 
 /// Most holes one cycle block may repeat (a bound on the run time, not a control limit).
 const MAX_REPEATS: usize = 10_000;
@@ -264,6 +266,25 @@ impl Interp<'_> {
     pub(crate) fn haas_code_given(&mut self) {
         if self.d.control == Control::Haas {
             self.st.cycle.code = None;
+        }
+    }
+
+    /// An R in a Haas block that drills no hole is the R of the next holes, in the mode that it is
+    /// given in, and the row of the Workbook (p.78) ends there. The R of G68 and of M19 is an angle;
+    /// beside a one-shot code no fact says whose it is, so it only ends the row.
+    pub(crate) fn haas_lone_r(&mut self, b: &Block, gs: &[i64]) {
+        let one_shot = haas_one_shot(gs);
+        let angle = gs.contains(&680) || b.has_code(('M', 190));
+        if self.d.control != Control::Haas || angle || (has_axis(b) && !one_shot) {
+            return;
+        }
+        let Some(r) = b.word('R').and_then(|w| w.value) else {
+            return;
+        };
+        self.st.cycle.code = None;
+        if !one_shot && self.st.cycle.r.is_some() {
+            self.st.cycle.r = Some(r * self.scale(b.line));
+            self.st.cycle.absolute[1] = self.st.absolute;
         }
     }
 

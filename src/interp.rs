@@ -353,6 +353,7 @@ impl Interp<'_> {
         }
         self.note_cycle(b, &gs);
         self.mach_lost_motion(b, &gs);
+        self.haas_lone_r(b, &gs);
         let axes = !self.dwell_with_x(b);
         if axes {
             self.check_whole_numbers(b);

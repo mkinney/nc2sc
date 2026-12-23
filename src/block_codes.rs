@@ -110,19 +110,14 @@ const TRANSFORMS: &[Group] = &[
     (Loses::Axes, &[150, 160]),
 ];
 
-const SPINDLE: &[i64] = &[30, 40, 50];
-/// The other M groups of LinuxCNC (p.924), PathPilot (KB 1100MX p.4) and Mach3 (Using Mach3Mill
-/// p.118): stop, coolant, override.
-const FAMILY_M: &[&[i64]] = &[&[0, 10, 20, 300, 600], &[70, 80, 90], &[480, 490]];
-
-/// The output and input pins: M group 5 of LinuxCNC (p.924). PathPilot takes one relay in a block
-/// (UM10564 p.190); no fact gives it the others as a group.
-const LINUXCNC_PINS: &[i64] = &[620, 630, 640, 650, 660, 670, 680];
-const PATHPILOT_PINS: &[i64] = &[640, 650];
+/// A one-shot code of Haas is in the block.
+pub(crate) fn haas_one_shot(gs: &[i64]) -> bool {
+    gs.iter().any(|g| HAAS_ONE_SHOT.1.contains(g))
+}
 
 /// The groups are those of LinuxCNC, and no two words of one may be in a block (Mach3: Using
 /// Mach3Mill p.116 and p.118).
-fn linuxcnc_groups(c: Control) -> bool {
+pub(crate) fn linuxcnc_groups(c: Control) -> bool {
     matches!(c, Control::LinuxCnc | Control::Tormach | Control::Mach3)
 }
 
@@ -173,7 +168,7 @@ fn groups(c: Control, gs: &[i64]) -> Vec<Group> {
 
 /// The codes of `all` in the group, when they clash: two words, or, on a control that runs the last
 /// of them, two that differ (the same code twice is then that code).
-fn clash(all: &[i64], group: &[i64], strict: bool) -> Vec<i64> {
+pub(crate) fn clash(all: &[i64], group: &[i64], strict: bool) -> Vec<i64> {
     let named: Vec<i64> = all.iter().copied().filter(|n| group.contains(n)).collect();
     let differ = named.iter().any(|n| Some(n) != named.first());
     if differ || (strict && named.len() > 1) {
@@ -183,7 +178,7 @@ fn clash(all: &[i64], group: &[i64], strict: bool) -> Vec<i64> {
     }
 }
 
-fn names(letter: char, codes: &[i64]) -> String {
+pub(crate) fn names(letter: char, codes: &[i64]) -> String {
     let each: Vec<String> = codes
         .iter()
         .map(|n| format!("{letter}{}", fmt_code(*n)))
@@ -237,48 +232,27 @@ impl Interp<'_> {
 
     /// Two codes of one modal group in the block: an error, and none of them is run (#100). LinuxCNC
     /// (p.920), PathPilot (KB 1100MX p.1), Mach3 (Using Mach3Mill p.116) and Haas (p.236) refuse the
-    /// block. FANUC (FANUC America training p.115), Centroid (p.240) and Mach4 (p.10) run the last
-    /// one, except that on FANUC G90 and G91 each hold for the words after them (p.115).
+    /// block. FANUC (FANUC America training p.115), Centroid (p.240) and Mach4 (p.10, not in group 00)
+    /// run the last one, except that on FANUC G90 and G91 each hold for the words after them (p.115).
     fn drop_clashes(&mut self, b: &mut Cow<Block>) {
         let control = self.d.control;
         let strict = linuxcnc_groups(control) || control == Control::Haas;
         let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
-        let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
         for (loses, group) in groups(control, &gs) {
             let named = clash(&gs, group, strict);
             if named.is_empty() {
                 continue;
             }
-            self.report_clash(b.line, &names('G', &named));
+            // Mach4 p.10 leaves group 00 out of the rule that the last code is run.
+            let open = control == Control::Mach4 && group == MACH4_ONE_SHOT.1;
+            self.report_clash(b.line, &names('G', &named), open);
             let b = b.to_mut();
             let gone = |c| matches!(c, Some(('G', g)) if named.contains(&g));
             b.words.retain(|w| !gone(w.code()));
             self.lose(b, loses);
         }
         self.drop_cancelled_cycle(b);
-        let m_groups: &[&[i64]] = if linuxcnc_groups(control) {
-            FAMILY_M
-        } else {
-            &[]
-        };
-        let pins: &[&[i64]] = match control {
-            Control::LinuxCnc => &[LINUXCNC_PINS],
-            Control::Tormach => &[PATHPILOT_PINS],
-            _ => &[],
-        };
-        // The run still ends at the M2 or M30 of a stop group.
-        for group in m_groups.iter().chain(pins) {
-            let named = clash(&ms, group, strict);
-            if !named.is_empty() {
-                self.report_clash(b.line, &names('M', &named));
-            }
-        }
-        let named = clash(&ms, SPINDLE, strict);
-        if !named.is_empty() {
-            self.report_clash(b.line, &names('M', &named));
-            let spindle = |c| matches!(c, Some(('M', m)) if SPINDLE.contains(&m));
-            b.to_mut().words.retain(|w| !spindle(w.code()));
-        }
+        self.drop_m_clashes(b, strict);
     }
 
     /// G0 to G3 beside a cycle, on a control where they are two groups. On FANUC the cycle is then
@@ -305,8 +279,13 @@ impl Interp<'_> {
         self.lose(b, Loses::Motion);
     }
 
-    fn report_clash(&mut self, line: usize, names: &str) {
-        let text = tr!("block_codes.one_modal_group", names = names);
+    /// `open`: no fact says what the control does with the block.
+    pub(crate) fn report_clash(&mut self, line: usize, names: &str, open: bool) {
+        let text = if open {
+            tr!("block_codes.one_group_not_known", names = names)
+        } else {
+            tr!("block_codes.one_modal_group", names = names)
+        };
         self.issue(line, Severity::Error, "modal-group", text);
     }
 
@@ -337,6 +316,11 @@ impl Interp<'_> {
         let rest = shown.strip_prefix('%').unwrap_or(shown);
         let mark = rest.len() < shown.len();
         let alone = matches!(self.d.control, Control::LinuxCnc | Control::Haas);
+        if self.colon_number(shown) {
+            let text = tr!("block_codes.colon_number_skipped", line = quote(&b.text));
+            self.once(b.line, Severity::Warning, "word-format", text);
+            return;
+        }
         if !shown.is_empty() && !(mark && (rest.is_empty() || !alone)) {
             self.report_words(b);
             return;
@@ -348,5 +332,15 @@ impl Interp<'_> {
             tr!("block_codes.no_print_skipped", line = line)
         };
         self.once(b.line, Severity::Warning, "word-format", text);
+    }
+
+    /// `:1234` on FANUC before any unit or move, where the program number stands. It is reported that
+    /// older controls write the number so, but no manual page read here says it: a warning.
+    fn colon_number(&self, shown: &str) -> bool {
+        let digits = |n: &str| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit());
+        self.d.control == Control::Fanuc
+            && self.st.units.is_none()
+            && self.out.moves.is_empty()
+            && shown.strip_prefix(':').is_some_and(digits)
     }
 }
