@@ -177,6 +177,46 @@ fn word(s: &str) -> Option<(Word, &str)> {
     }
 }
 
+/// What a refused text may do with the tool: (select one, load one). It is not read, so each
+/// spelling counts: `T2`, `T="DRILL"` and `T1=2` select; `M6`, `M=06` and `M1=6` load, and so may an
+/// M with a value that is not a plain number (`M=R1`). Texts in quotes do not count.
+pub(crate) fn tool_use(text: &str) -> (bool, bool) {
+    let parts: Vec<&str> = text.split('"').collect();
+    // With an even number of parts, the last quote does not close: its text counts.
+    let open = parts.len() - 1 + parts.len() % 2;
+    let read = |i: &usize| i.is_multiple_of(2) || *i == open;
+    let (mut selects, mut loads) = (false, false);
+    for part in (0..parts.len()).filter(read).map(|i| parts[i]) {
+        let mut before = ' ';
+        for (i, c) in part.char_indices() {
+            // `TRANS`, `MCALL` and `P_M6` are names, not an address and its value.
+            let name = |c: char| c.is_ascii_alphabetic() || c == '_';
+            if matches!(c, 'T' | 't' | 'M' | 'm') && !name(before) {
+                let after = part[i + 1..].trim_start();
+                if !after.starts_with(name) {
+                    let tool = c.eq_ignore_ascii_case(&'T');
+                    selects |= tool;
+                    loads |= !tool && may_be_six(after);
+                }
+            }
+            before = c;
+        }
+    }
+    (selects, loads)
+}
+
+/// The text after an M is a 6, or a value that gcode-sim does not read.
+fn may_be_six(after_m: &str) -> bool {
+    let digits = |s: &str| run(s, |c| c.is_ascii_digit());
+    // `M1=6` is M6 for the first spindle.
+    let extended = after_m[digits(after_m)..].trim_start().strip_prefix('=');
+    let value = extended.unwrap_or(after_m).trim_start();
+    let (number, rest) = value.split_at(digits(value));
+    let plain = rest.trim_start().chars().next();
+    let plain = plain.is_none_or(|c| c.is_ascii_alphabetic());
+    !plain || number.parse::<u32>().map_or(true, |m| m == 6)
+}
+
 /// Reads a line. A `/` before it (skipped on the control only when the operator asks, p.18) and a
 /// `:` with a block number (p.1180) are taken off.
 pub(crate) fn read(line: &str) -> Line {

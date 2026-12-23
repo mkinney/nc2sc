@@ -336,8 +336,7 @@ impl Interp<'_> {
             ));
         }
         let count = count as usize;
-        let first = self.out.moves.len();
-        for k in 1..=count {
+        let point = |k: usize| {
             let f = k as f64 / count as f64;
             let ang = a0 + signed * f;
             let rad = r0 + (r1 - r0) * f;
@@ -345,15 +344,17 @@ impl Interp<'_> {
             p[a] = c[a] + rad * ang.cos();
             p[bb] = c[bb] + rad * ang.sin();
             p[n] = start[n] + (e[n] - start[n]) * f;
-            if k == count {
-                p = e;
-            }
-            if !p.into_iter().all(in_range) {
-                return Err(format!(
-                    "the arc goes more than {MAX_COORD_MM} mm from zero: not simulated from there"
-                ));
-            }
-            self.emit(line, MoveKind::Feed, p.map(Some), false);
+            if k == count { e } else { p }
+        };
+        // Before the first chord is cut: a refused arc makes no move.
+        if !(1..=count).all(|k| point(k).into_iter().all(in_range)) {
+            return Err(format!(
+                "the arc goes more than {MAX_COORD_MM} mm from zero: not simulated"
+            ));
+        }
+        let first = self.out.moves.len();
+        for k in 1..=count {
+            self.emit(line, MoveKind::Feed, point(k).map(Some), false);
         }
         if n == 2 {
             self.out.arcs.push(Arc {

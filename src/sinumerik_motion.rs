@@ -6,7 +6,7 @@
 use nc_lint::token::Block;
 
 use crate::interp::{Interp, MoveKind};
-use crate::issue::Severity;
+use crate::issue::{Severity, Units};
 use crate::motion::ArcBy;
 use crate::sinumerik::{Does, Modes, whole};
 use crate::sinumerik_lex::{Line, Value};
@@ -65,6 +65,11 @@ impl Interp<'_> {
             return true;
         }
         self.shifted(modes, line);
+        // With no unit in force, the move takes the assumed one. It is settled (`scale`: reported,
+        // and the waiting tool comments read) only after the move is run: a refused one keeps none.
+        let unset = self.st.units.is_none();
+        let assumed = self.o.default_units.unwrap_or(Units::Mm);
+        self.st.units = self.st.units.or(Some(assumed));
         let done = match self.st.motion {
             Some(m @ (20 | 30)) => self.sinumerik_arc(line, b, m == 30).map_err(|e| ("arc", e)),
             m => self
@@ -81,6 +86,10 @@ impl Interp<'_> {
         if let Err((rule, text)) = done {
             self.error(line, rule, text);
             return false;
+        }
+        if unset {
+            self.st.units = None;
+            self.scale(line);
         }
         true
     }

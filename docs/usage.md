@@ -46,7 +46,7 @@ A CI lane runs the scripts of three programs in SolidCraft and compares the STEP
 
 ## SINUMERIK
 
-`--control sinumerik` reads a first part of the language of the SINUMERIK 828D (#5). It is closed by default: what is not in this table is an error, never skipped. Its block is not run and changes no mode or unit; the tool's position and the motion code are then not known until the program gives them again, and neither is a tool that the block names. Only G41, G42, another D and another M code leave the moves running, with the error.
+`--control sinumerik` reads a first part of the language of the SINUMERIK 828D (#5). It is closed by default: what is not in this table is an error, never skipped. Its block is not run and changes no mode or unit; the tool's position and the motion code are then not known until the program gives them again, and neither is a tool that the block selects or loads, or may (`M=R1`). Only G41, G42, another D and another M code leave the moves running, with the error.
 
 | Read | Notes |
 |---|---|

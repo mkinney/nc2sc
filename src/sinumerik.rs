@@ -11,7 +11,7 @@ use crate::comments::quote;
 use crate::dialect::{Control, Dialect, LCNC_RADIUS};
 use crate::interp::{Interp, State};
 use crate::issue::{Severity, Units};
-use crate::sinumerik_lex::{Line, Value, read};
+use crate::sinumerik_lex::{Line, Value, read, tool_use};
 use crate::words::blocks;
 
 const DOC: &str = "SINUMERIK 828D NC programming, Programming Manual, A5E48764001B AH (07/2024)";
@@ -239,6 +239,7 @@ impl Interp<'_> {
             let plain = matches!(w.value, Some(Value::Plain(_)));
             let (rule, text) = match name {
                 "G" | "M" | "N" | "T" | "D" if whole(w.value).is_none() => {
+                    does.tool_change |= name == "M"; // `M=AC(6)` may be a tool change
                     ("word-format", format!("{name} without a whole number"))
                 }
                 "F" | "S" | "CR" if !plain => ("word-format", format!("{name} with AC() or IC()")),
@@ -367,6 +368,9 @@ impl Interp<'_> {
                 "`{shown}` is not simulated: it may move the tool, or shift the moves after it"
             ),
         );
+        let (selects, loads) = tool_use(text);
+        does.names_tool |= selects;
+        does.tool_change |= loads;
         let upper = text.to_ascii_uppercase();
         let call = upper.strip_prefix("MCALL").unwrap_or(&upper).trim_start();
         if call.starts_with("CYCLE84") {
@@ -374,13 +378,6 @@ impl Interp<'_> {
         } else if call.starts_with("CYCLE") {
             self.out.cycled_tools.insert(self.st.tool);
         }
-        // `T="DRILL"`: the tool is not known, so M6 does not load the one selected before it. With
-        // an M6 in the text (`R1=5 T2 M6` too) the tool in the spindle is not known either.
-        does.tool_change |= upper.contains("M6") || upper.contains("M06");
-        does.names_tool = upper.split_whitespace().any(|w| {
-            w.strip_prefix('T')
-                .is_some_and(|n| !n.starts_with(|c: char| c.is_ascii_alphabetic()))
-        });
     }
 
     /// The tool in the spindle taps, so it takes no assumed angle (#54). A tool with no shape, or no

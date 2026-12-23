@@ -85,7 +85,7 @@ These are known limits of this version.
 - **Start position:** at the start, and after a tool change, G28, G30 or G53, the tool is taken to be above the stock. A move of X or Y to a machine position with Z below the stock top is an error.
 - **Units:** if a program moves before G20 or G21, the converter takes the unit from `--units` (a note). Without `--units` it takes mm and reports an error.
 - **Decimal points:** for FANUC and Haas, a length without a decimal point (`Z-5`) is an error, because the control may read it in the smallest unit.
-- **Range:** a move or an arc that goes more than 1 km (1,000,000 mm) from zero is an error and is not simulated from there.
+- **Range:** a move or an arc that goes more than 1 km (1,000,000 mm) from zero is an error, and nothing of it is simulated.
 - **Resolution:** walls are placed to within half a grid cell (`--res`, 0.1 mm unless you change it), and smaller features may be lost.
 - **File sizes:** a program over 64 MiB, a program line over 64 KiB, a tool table over 1 MiB and a model file over 256 MiB are refused.
 - **Size:** a program of more than 4,000,000 moves is an error and is not simulated from there. An arc is many moves.

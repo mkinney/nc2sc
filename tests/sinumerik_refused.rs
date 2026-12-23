@@ -131,6 +131,86 @@ fn a_chord_tolerance_that_is_not_above_zero_is_an_error() {
     }
 }
 
+/// Each spelling of a tool change or a tool word that the refused text can hold (the review of
+/// 058bf5d). A text that cannot change the tool keeps it.
+#[test]
+fn a_refused_text_that_may_change_the_tool_forgets_it() {
+    for (change, tool) in [
+        ("T=\"DRILL\" M=6", None),
+        ("T=\"DRILL\" M = 06", None),
+        ("R1=5 M=6", None),
+        ("R1=5 M 6", None),
+        ("R1=5 m006", None),
+        ("R1=5 M1=6", None),
+        ("R1=6 M=R1", None),
+        ("R1=6 M=(R1)", None),
+        ("R1=6 M=3+3", None),
+        ("M=AC(6)", None),
+        ("MSG(\"a M6", None),
+        ("X=R1M6", None),
+        ("X=R1T2\nM6", None),
+        ("R1=2 T=R1\nM6", None),
+        ("R1=2 T1=2\nM6", None),
+        ("R1=5 M3", Some(1)),
+        ("R1=5 M=3", Some(1)),
+        ("R1=5 M60", Some(1)),
+        ("MSG(\"T2 M6\"<<R1)", Some(1)),
+        ("MIRROR X0", Some(1)),
+        ("TRANS X1\nM6", Some(1)),
+    ] {
+        let p = read(
+            "sinumerik",
+            &format!("G17 G71\nT1 M6\n{change}\nG0 X0 Y0 Z1\n"),
+        );
+        assert_eq!(p.moves.last().unwrap().tool, tool, "{change}");
+        assert!(!errors(&p).is_empty(), "{change}");
+    }
+}
+
+/// A refused move with no unit in force assumes none: the tool comments wait for the program's unit.
+#[test]
+fn a_refused_move_does_not_settle_the_unit() {
+    let comment = "; T8 rough - BULL-NOSE D6 R0.5\n";
+    let tail = "G70 G17\nT8 M6\nG0 X0 Y0 Z1\n";
+    let good = read("sinumerik", &format!("{comment}{tail}"));
+    assert!(good.comment_tools.contains_key(&8), "{:?}", good.issues);
+    for bad in ["G3 X5 Y5", "G1 X=IC(1)", "G2 X5 CR=3"] {
+        let p = read("sinumerik", &format!("{comment}{bad}\n{tail}"));
+        assert_eq!(p.comment_tools, good.comment_tools, "{bad}");
+        assert_eq!(p.units, Some(Units::Inch), "{bad}");
+        // No move ran before G70, so no unit was assumed.
+        assert!(p.issues.iter().all(|i| i.rule != "units-unset"), "{bad}");
+    }
+    // A move that is run still takes the unit, for the comments before it too, and says so.
+    for (default_units, unit) in [(None, Units::Mm), (Some(Units::Inch), Units::Inch)] {
+        let o = Options {
+            default_units,
+            ..Options::default()
+        };
+        let d = Dialect::by_name("sinumerik").unwrap();
+        let p = interpret(&format!("{comment}G17 G0 X1 Y1 Z1\n"), &d, &o);
+        assert_eq!(p.units, Some(unit));
+        assert_eq!(p.moves[0].to, [unit.scale(); 3]);
+        assert!(p.comment_tools.contains_key(&8), "{:?}", p.issues);
+        let said = p.issues.iter().filter(|i| i.rule == "units-unset");
+        assert_eq!(said.count(), 1);
+    }
+}
+
+/// An arc that leaves the range is refused whole: none of its chords is cut.
+#[test]
+fn an_arc_that_leaves_the_range_makes_no_move() {
+    for (control, unit) in [("sinumerik", "G71"), ("linuxcnc", "G21")] {
+        let p = read(
+            control,
+            &format!("G17 {unit}\nG0 X999999 Y0 Z0\nG3 I1\nG3 I1 Z-1\n"),
+        );
+        assert!(errors(&p).contains(&("arc", 3)), "{control}");
+        assert!(p.moves.iter().all(|m| m.line == 2), "{control}");
+        assert!(p.arcs.is_empty(), "{control}");
+    }
+}
+
 /// No fact gives the limit of this control, so the message does not say that the control refuses.
 #[test]
 fn the_radius_message_says_whose_limit_it_is() {
