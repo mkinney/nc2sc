@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use gcode_sim::catalog::tr;
 use gcode_sim::dialect::Dialect;
 
 type Codes = &'static [(char, i64)];
@@ -17,7 +18,7 @@ pub fn known_codes(dialect: &Dialect) -> Result<BTreeSet<(char, i64)>, String> {
         .iter()
         .find(|(name, _)| *name == dialect.name)
         .map(|(_, codes)| codes.iter().copied().collect())
-        .ok_or_else(|| format!("no control facts for {}", dialect.name))
+        .ok_or_else(|| tr!("convert.facts.no_control_facts", dialect = dialect.name))
 }
 
 #[cfg(test)]

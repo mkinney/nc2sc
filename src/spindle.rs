@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 use nc_lint::token::Block;
 
+use crate::catalog::{t, tr};
 use crate::dialect::Control;
 use crate::interp::{Interp, Move};
 use crate::issue::{Issue, Severity};
@@ -19,41 +20,25 @@ use crate::sinumerik_lex::{Line, Value};
 pub enum Turning {
     #[default]
     Yes,
-    /// It stands still; the reason ends a message.
+    /// It stands still; the id of the reason, which ends a message.
     No(&'static str),
     /// It may stand still.
     Unsure(Doubt),
 }
 
-const NO_SPEED: &str = " (no S above 0 is in force)";
-const CLEARED: &str = " (the end of rigid tapping sets S to 0, and no new S came)";
-const LATE: &str = " (this control runs the M3 or M4 of the block after its move)";
-const SPEED_UNSET: &str = "the program gives no S before it, so the speed is not known";
-const MAY_CYCLE: &str =
-    "no M3 or M4 came after it stopped, and the facts do not say if the cycle starts it";
+const NO_SPEED: &str = "spindle.no_speed";
+const CLEARED: &str = "spindle.cleared";
+const LATE: &str = "spindle.late";
+const SPEED_UNSET: &str = "spindle.speed_unset";
+const MAY_CYCLE: &str = "spindle.may_cycle";
 
 /// For each [`Cause`]: the end of an error, and the reason in a warning.
 const WHY: [(&str, &str); CAUSES] = [
-    (
-        " (no M3 or M4 since the tool change)",
-        "no M3 or M4 came after the tool change, and no fact says that it turns on this control",
-    ),
-    (
-        " (no M3 or M4 since M0 or M1, which stops the spindle)",
-        "no M3 or M4 came after the program stop (M0, M1 or M60), and no fact says that it turns on this control",
-    ),
-    (
-        " (no M3 or M4 since M19, which turns the spindle to an angle and stops it there)",
-        "no M3 or M4 came after M19, and no fact says that it turns on this control",
-    ),
-    (
-        " (no M3 or M4 since M89, which stops the spindle)",
-        "no M3 or M4 came after M89",
-    ),
-    (
-        " (no M3 or M4 since G76, which ends with M5)",
-        "G76 ends with M5, and no fact says that its next hole starts the spindle",
-    ),
+    ("spindle.since_change", "spindle.after_change"),
+    ("spindle.since_halt", "spindle.after_halt"),
+    ("spindle.since_orient", "spindle.after_orient"),
+    ("spindle.since_coolant_off", "spindle.after_coolant_off"),
+    ("spindle.since_bore", "spindle.after_bore"),
 ];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -187,7 +172,7 @@ impl Interp<'_> {
         let Some(last) = all.next_back() else {
             return first.value;
         };
-        let text = "the word S is in the block twice: the control may refuse the block, or use one of the two; write one S";
+        let text = t("spindle.word_twice");
         self.issue(b.line, Severity::Error, "word-twice", text.into());
         last.value
     }
@@ -297,13 +282,13 @@ impl Interp<'_> {
 pub(crate) fn stopped(m: &Move) -> Option<&'static str> {
     match m.turning {
         _ if !m.spindle_on => Some(""),
-        Turning::No(why) => Some(why),
+        Turning::No(why) => Some(t(why)),
         _ => None,
     }
 }
 
 impl Doubt {
-    /// Each cause: its line (0: the whole program) and the reason.
+    /// Each cause: its line (0: the whole program) and the id of the reason.
     fn causes(&self) -> Vec<(u32, &'static str)> {
         let stops = self.since.iter().zip(WHY).filter(|(line, _)| **line > 0);
         let mut all: Vec<_> = stops.map(|(line, why)| (*line, why.1)).collect();
@@ -328,16 +313,21 @@ impl Doubts {
         };
         let mut causes = doubt.causes();
         causes.retain(|c| self.0.insert(*c));
-        let warning = |(since, why): (u32, &str)| {
+        let warning = |(since, why): (u32, &'static str)| {
             let from = match since {
                 0 => String::new(),
-                n => format!(" (line {n})"),
+                n => tr!("spindle.from_line", n = n),
             };
             Issue {
                 line: m.line,
                 severity: Severity::Warning,
                 rule: "spindle-unsure",
-                text: format!("the spindle may stand still in this cut: {why}{from}: {what}"),
+                text: tr!(
+                    "spindle.may_stand_still",
+                    why = t(why),
+                    from = from,
+                    what = what
+                ),
             }
         };
         causes.into_iter().map(warning).collect()

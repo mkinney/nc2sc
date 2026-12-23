@@ -3,6 +3,7 @@
 //! Provenance: ncfacts claims (`data/ncfacts/tormach-pathpilot.jsonl`, qualifier `plasma`,
 //! page-checked), in our own words.
 
+use gcode_sim::catalog::tr;
 use gcode_sim::dialect::{Dialect, RadiusRule};
 use nc_lint::token::Code;
 
@@ -95,20 +96,20 @@ impl Table {
                 acts: TORMACH_PLASMA,
                 arc_radius_rule: Dialect::by_name("tormach")?.arc_radius_rule,
                 sources: vec![
-                    format!("{UM10770} p.130: G15 finds the sheet and makes it Z zero"),
-                    format!("{UM10770} p.130: G16 pierces and starts the cut"),
-                    format!("{UM10770} p.148: M203 starts the torch, M205 stops it"),
-                    format!(
-                        "{UM10770} p.99: M200 looks the cutting values up; M207 to M211 set them"
-                    ),
-                    format!(
-                        "{UM10770} p.135: G41.1 and G42.1 offset the path to its left or right by half of D"
-                    ),
-                    format!("{UM10770} p.135: the first offset move is at least the offset long"),
-                    format!("{UM10770} p.131: G28 and G30 with the offset on are an alarm"),
+                    tr!("sheet.codes.p_130_g15_finds_sheet", um10770 = UM10770),
+                    tr!("sheet.codes.p_130_g16_pierces_starts", um10770 = UM10770),
+                    tr!("sheet.codes.p_148_m203_starts_torch", um10770 = UM10770),
+                    tr!("sheet.codes.p_99_m200_looks_cutting", um10770 = UM10770),
+                    tr!("sheet.codes.p_135_g41_1_g42_1_offset", um10770 = UM10770),
+                    tr!("sheet.codes.p_135_first_offset_move", um10770 = UM10770),
+                    tr!("sheet.codes.p_131_g28_g30_offset", um10770 = UM10770),
                 ],
             }),
-            other => Err(format!("unknown control `{other}`; use one of: {NAMES}")),
+            other => Err(tr!(
+                "sheet.codes.unknown_control_use",
+                other = other,
+                names = NAMES
+            )),
         }
     }
 

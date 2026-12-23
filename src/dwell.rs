@@ -5,6 +5,7 @@
 
 use nc_lint::token::{Block, Word};
 
+use crate::catalog::{t, tr};
 use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::Severity;
@@ -49,10 +50,10 @@ fn check(c: Control, w: &Word) -> Option<(Severity, String)> {
         // LinuxCNC p.937, PathPilot p.8, and below the range of Haas and Centroid.
         let sure = matches!(c, Control::LinuxCnc | Control::Tormach) || range(c).is_some();
         return Some(if sure {
-            let text = "the control does not take a time below zero";
+            let text = t("dwell.time_below_zero");
             (Severity::Error, text.into())
         } else {
-            let text = "a time below zero, and no fact says what the control does";
+            let text = t("dwell.time_below_zero_unknown");
             (Severity::Warning, text.into())
         });
     }
@@ -61,7 +62,7 @@ fn check(c: Control, w: &Word) -> Option<(Severity, String)> {
     let ms = c == Control::Haas && !w.has_decimal;
     let seconds = if ms { v / 1000.0 } else { v };
     (!(min..=max).contains(&seconds)).then(|| {
-        let text = format!("the time is not in the control's range, {min} to {max} s");
+        let text = tr!("dwell.time_not_in_range", min = min, max = max);
         (Severity::Warning, text)
     })
 }
@@ -79,7 +80,11 @@ impl Interp<'_> {
             && let Some(severity) = no_time(control)
         {
             let names: Vec<String> = letters.iter().map(char::to_string).collect();
-            let text = format!("G4 without a time ({}) on {control:?}", names.join(" or "));
+            let text = tr!(
+                "dwell.g4_without_time",
+                words = names.join(t("dwell.or")),
+                control = format!("{control:?}")
+            );
             self.issue(b.line, severity, "dwell", text);
         }
         // Centroid reads X only when there is no P (p.244).
@@ -93,12 +98,10 @@ impl Interp<'_> {
     /// The time of a SINUMERIK G4 is F (p.369, optional there). An S beside it is not checked.
     pub(crate) fn sinumerik_dwell(&mut self, line: usize, b: &Line) {
         let text = match b.get("F") {
-            None if !b.has("S") => "G4 without F: no fact says how long it is",
-            Some(Value::Plain(f)) if f < 0.0 => {
-                "G4 with an F below zero: no fact says what the control does"
-            }
+            None if !b.has("S") => "dwell.g4_without_f",
+            Some(Value::Plain(f)) if f < 0.0 => "dwell.g4_f_below_zero",
             _ => return,
         };
-        self.issue(line, Severity::Warning, "dwell", text.into());
+        self.issue(line, Severity::Warning, "dwell", t(text).into());
     }
 }

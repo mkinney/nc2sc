@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 
+use gcode_sim::catalog::{f3, t, tr};
 use gcode_sim::issue::{Issue, Severity};
 
 use crate::cuts::Cut;
@@ -137,35 +138,35 @@ pub fn check(
         let [on, off] = c.lines;
         let mark = c.pts.len() < 2;
         if mark {
-            let text =
-                format!("cut {n} is a pierce with no move: taken as a mark, it cuts no edge");
+            let text = tr!("sheet.checks.cut_pierce_no_move", n = n);
             say(Severity::Note, on, "mark", text);
         }
         if e.in_loose {
-            let text = format!(
-                "cut {n} is in a piece that earlier cuts already let go: it may have moved or dropped; cut it before the outline around it"
-            );
+            let text = tr!("sheet.checks.cut_piece_earlier_cuts", n = n);
             say(Severity::Error, on, "cut-after-drop", text);
         }
         // A lead-out that ends in the part has its own rule below.
         if e.in_own && !e.in_loose && !b.end.in_part() {
-            let text = format!(
-                "cut {n} lets a part go and then cuts on in it with no stop: it may have moved or dropped; cut the outline around it last"
-            );
+            let text = tr!("sheet.checks.cut_lets_part_go", n = n);
             say(Severity::Error, on, "cut-after-drop", text);
         }
         let back = c.closest_return();
         let gone = leaves_sheet(&c.pts, c.kerf, sheet);
         if gone {
             let what = if e.nothing {
-                "is a closed path off the sheet: it cuts no piece"
+                t("sheet.checks.closed_path_off_sheet")
             } else {
-                "is a closed path that leaves the sheet: the piece is cut off by the sheet's edge"
+                t("sheet.checks.closed_path_leaves_sheet")
             };
-            say(Severity::Error, on, "off-sheet", format!("cut {n} {what}"));
+            say(
+                Severity::Error,
+                on,
+                "off-sheet",
+                tr!("sheet.checks.cut_what", n = n, what = what),
+            );
         }
         if e.nothing && !gone {
-            let text = format!("cut {n} removes nothing: it is off the sheet or on earlier cuts");
+            let text = tr!("sheet.checks.cut_removes_nothing_off", n = n);
             say(Severity::Warning, on, "cuts-nothing", text);
         }
         if e.nothing || mark {
@@ -178,14 +179,16 @@ pub fn check(
             let near = back.filter(|(d, along)| *d <= 5.0 * c.kerf && *d < 0.25 * along);
             match near {
                 Some((d, _)) => {
-                    let text = format!(
-                        "cut {n} does not close: its end is {d:.3} mm from its path and the kerf is {:.3} mm wide, so the piece stays on the sheet",
-                        c.kerf
+                    let text = tr!(
+                        "sheet.checks.cut_does_not_close",
+                        n = n,
+                        gap = f3(d),
+                        kerf = f3(c.kerf)
                     );
                     say(Severity::Error, off, "not-closed", text);
                 }
                 None => {
-                    let text = format!("cut {n} is an open cut: it parts no piece from the sheet");
+                    let text = tr!("sheet.checks.cut_open_cut_parts", n = n);
                     say(Severity::Warning, off, "open-cut", text);
                 }
             }
@@ -195,29 +198,33 @@ pub fn check(
             plain.push(n);
         }
         if b.pierce.in_part() {
-            let text = format!(
-                "cut {n} pierces in {}: the lead-in is on the part's side of the edge",
-                b.pierce.name
+            let text = tr!(
+                "sheet.checks.cut_pierces_lead_part",
+                n = n,
+                pierce = b.pierce.name
             );
             say(Severity::Error, on, "lead-in-part", text);
         } else if b.pierce.part > 0 {
-            let text = format!("cut {n} pierces on the edge of {}", b.pierce.name);
+            let text = tr!(
+                "sheet.checks.cut_pierces_edge",
+                n = n,
+                pierce = b.pierce.name
+            );
             say(Severity::Error, on, "pierce-on-edge", text);
         } else if b.near_pierce.part > 0 {
-            let text = format!(
-                "cut {n} pierces less than half a kerf from the edge of {}: a pierce hole is wider than the kerf",
-                b.near_pierce.name
+            let text = tr!(
+                "sheet.checks.cut_pierces_less_half",
+                n = n,
+                near_pierce = b.near_pierce.name
             );
             say(Severity::Warning, on, "pierce-near-edge", text);
         }
         if b.end.in_part() {
-            let text = format!("cut {n} ends in {}: the lead-out cuts the part", b.end.name);
+            let text = tr!("sheet.checks.cut_ends_lead_out", n = n, end = b.end.name);
             say(Severity::Error, off, "lead-out-in-part", text);
         }
         if b.wrong_side > b.right_side {
-            let text = format!(
-                "cut {n}: G41 or G42 puts the kerf on the part, not on the scrap: the part loses the kerf's width"
-            );
+            let text = tr!("sheet.checks.cut_g41_g42_puts", n = n);
             say(Severity::Error, on, "kerf-wrong-side", text);
         }
     }
@@ -225,10 +232,11 @@ pub fn check(
         let some = plain.len() < cuts.iter().filter(|c| c.pts.len() > 1).count();
         let list: Vec<String> = plain.iter().take(20).map(usize::to_string).collect();
         let more = if plain.len() > 20 { ", ..." } else { "" };
-        let text = format!(
-            "no kerf offset (G41 or G42) in {}cuts {}{more}: the path is taken as the middle of the kerf, so each edge is half a kerf from it; right when the CAM moved the path (say so with --offset-path), else the parts are too small and their holes too large",
-            if some { "" } else { "any cut: " },
-            list.join(", ")
+        let text = tr!(
+            "sheet.checks.no_kerf_offset_g41",
+            any = if some { "" } else { t("sheet.checks.any_cut") },
+            cuts = list.join(", "),
+            more = more
         );
         out.push(Issue {
             line: cuts[plain[0] - 1].lines[0],

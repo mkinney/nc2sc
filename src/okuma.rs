@@ -4,6 +4,7 @@
 //! Provenance: ncfacts `okuma-osp-p300` and `okuma-osp-p200m` (page-checked claims, in our own
 //! words; the pages are in [`crate::okuma_sources`]) and our own code.
 
+use crate::catalog::{t, tr};
 use nc_lint::token::Block;
 
 use crate::calls::{Cursor, read};
@@ -12,6 +13,7 @@ use crate::cycles::CycleState;
 use crate::dialect::tapping_codes;
 use crate::interp::{Interp, fmt_code};
 use crate::issue::{Severity, Units};
+use crate::okuma_line::{is_program_name, without_comments};
 use crate::words::{has_axis, has_centre, inexact_code};
 
 /// The G codes that are run, by modal group (tenths, as `Code`); two of one group in a block are
@@ -63,26 +65,6 @@ pub(crate) fn refusal<T>(rule: &'static str, text: impl Into<String>) -> Result<
     Err((rule, text.into()))
 }
 
-/// The line without its `( )` comments; `None` when a comment is not closed.
-fn without_comments(line: &str) -> Option<String> {
-    let mut out = String::new();
-    let mut rest = line;
-    while let Some((before, after)) = rest.split_once('(') {
-        out.push_str(before);
-        out.push(' ');
-        rest = after.split_once(')')?.1;
-    }
-    out.push_str(rest);
-    Some(out)
-}
-
-/// `O` and 1 to 4 letters or digits, alone in its block.
-fn is_program_name(line: &str) -> bool {
-    line.strip_prefix(['O', 'o']).is_some_and(|name| {
-        (1..=4).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric())
-    })
-}
-
 /// A whole number from `min` to `max`.
 pub(crate) fn whole(b: &Block, letter: char, min: u32, max: u32) -> Option<u32> {
     let v = b.word(letter)?.value?;
@@ -95,18 +77,16 @@ fn check_form(b: &Block, bare: &str) -> Result<(), Refusal> {
     if b.is_macro {
         return refusal(
             "macro",
-            format!(
-                "not simulated: a subprogram call, a jump, a variable or a word that is not read: `{line}`"
-            ),
+            tr!("okuma.not_simulated_subprogram_call", line = line),
         );
     }
     if !b.format_issues.is_empty() || bare.contains([';', ',']) || bare.matches('/').count() > 1 {
-        return refusal("word-format", format!("not a plain block: `{line}`"));
+        return refusal("word-format", tr!("okuma.not_plain_block", line = line));
     }
     for (i, w) in b.words.iter().enumerate() {
         let again = b.words[..i].iter().any(|o| o.letter == w.letter);
         if again && !matches!(w.letter, 'G' | 'M') {
-            let text = format!("{} is given twice in `{line}`", w.letter);
+            let text = tr!("okuma.given_twice", letter = w.letter, line = line);
             return refusal("word-format", text);
         }
     }
@@ -130,37 +110,37 @@ fn check_words(b: &Block, gs: &[i64], arc: bool) -> Result<(), Refusal> {
                 'A' | 'B' | 'C' | 'U' | 'V' | 'W' => "axis-not-simulated",
                 _ => "word-not-read",
             };
-            let text = format!(
-                "`{}` has no meaning that gcode-sim reads in `{}`: it may change the move",
-                quote(&w.raw),
-                quote(&b.text)
+            let text = tr!(
+                "okuma.no_meaning_reads_may",
+                raw = quote(&w.raw),
+                text = quote(&b.text)
             );
             return refusal(rule, text);
         }
     }
     if any(&[150, 160]) && whole(b, 'H', 0, 200).is_none() {
-        return refusal("work-offset", "G15 and G16 need H, a whole number 0 to 200");
+        return refusal("work-offset", t("okuma.g15_g16_need_whole"));
     }
     if any(&[560]) && whole(b, 'H', 0, 300).is_none() {
-        return refusal("tool-length", "G56 needs H, a whole number 0 to 300");
+        return refusal("tool-length", t("okuma.g56_needs_whole_number"));
     }
     if any(&[300]) && (whole(b, 'P', 1, 32).is_none() || has_axis(b)) {
-        return refusal("home", "G30 needs P1 to P32 and no axis word");
+        return refusal("home", t("okuma.g30_needs_p1_p32"));
     }
     if any(&[40]) && has_axis(b) {
-        return refusal("dwell", "an axis word in a dwell block (G4)");
+        return refusal("dwell", t("okuma.axis_word_dwell_block"));
     }
     if any(&[40]) {
         let times: Vec<_> = b.words.iter().filter(|w| "FP".contains(w.letter)).collect();
         // The control counts it in 0.01 s: 1 to 99999999.
         let ok = |v| (0.01..=999_999.99).contains(&v);
         if !matches!(times[..], [w] if w.value.is_some_and(ok)) {
-            let text = "G4 needs one time from 0.01 to 999999.99 s, in F or in P";
+            let text = t("okuma.g4_needs_time_from");
             return refusal("dwell", text);
         }
     }
     if b.has('T') && whole(b, 'T', 1, 9999).is_none() {
-        return refusal("tool-number", "T needs a whole number 1 to 9999");
+        return refusal("tool-number", t("okuma.t_needs_whole_number"));
     }
     Ok(())
 }
@@ -169,11 +149,11 @@ fn check_words(b: &Block, gs: &[i64], arc: bool) -> Result<(), Refusal> {
 fn check_groups(b: &Block, gs: &[i64], ms: &[i64]) -> Result<(), Refusal> {
     let many = |all: &[i64], group: &[i64]| all.iter().filter(|c| group.contains(c)).count() > 1;
     if G_GROUPS.iter().any(|g| many(gs, g)) || many(ms, M_SPINDLE) || many(ms, &[60]) {
-        let text = format!("two codes of one group in `{}`", quote(&b.text));
+        let text = tr!("okuma.two_codes_group", text = quote(&b.text));
         return refusal("codes-conflict", text);
     }
     if gs.contains(&300) && gs.iter().any(|g| matches!(g, 0..=30 | 40 | 150 | 160)) {
-        let text = "G30 with another motion, dwell or work offset code";
+        let text = t("okuma.g30_another_motion_dwell");
         return refusal("codes-conflict", text);
     }
     Ok(())
@@ -208,7 +188,7 @@ impl Interp<'_> {
             modes.started = true;
             self.read_comments(b);
             self.note_cycle(b, &gs);
-            let text = format!("`{}` is not a code of {}", quote(&w.raw), self.d.name);
+            let text = tr!("okuma.not_code", raw = quote(&w.raw), control = self.d.name);
             self.okuma_refuse(b.line, ("code-not-interpreted", text));
             return true;
         }
@@ -224,7 +204,7 @@ impl Interp<'_> {
         }
         self.read_comments(b);
         let Some(bare) = without_comments(&b.text) else {
-            let text = format!("a comment is not closed: `{}`", quote(&b.text));
+            let text = tr!("okuma.comment_not_closed", text = quote(&b.text));
             self.okuma_refuse(b.line, ("word-format", text));
             return true;
         };
@@ -238,7 +218,7 @@ impl Interp<'_> {
             return true;
         }
         if other_unit {
-            let text = "G20 and G21 only confirm the control's unit, and the program names both";
+            let text = t("okuma.g20_g21_only_confirm");
             self.okuma_refuse(b.line, ("units-conflict", text.into()));
             return true;
         }
@@ -255,7 +235,7 @@ impl Interp<'_> {
             return true;
         }
         if bare.starts_with('/') {
-            let text = "a block with / is taken as run; the BLOCK SKIP switch can skip it";
+            let text = t("okuma.block_taken_run_block");
             self.once(b.line, Severity::Warning, "block-skip", text.into());
         }
         self.okuma_modes(b, &gs, modes);
@@ -282,7 +262,7 @@ impl Interp<'_> {
         // A parameter selects if M0 and M1 stop the spindle: a cut after them must not count on it.
         if ms.iter().any(|m| matches!(m, 0 | 10)) && self.st.spindle_on {
             self.st.spindle_on = false;
-            let text = "M0 and M1 can stop the spindle (a parameter decides): taken as stopped until the next M3 or M4";
+            let text = t("okuma.m0_m1_can_stop");
             self.note_once(b.line, "program-stop", text.into());
         }
         if ms.contains(&60) {
@@ -316,10 +296,10 @@ impl Interp<'_> {
             return true;
         }
         self.note_cycle(b, gs);
-        let text = format!(
-            "{} is not run for {}: it may move the tool or shift later moves",
-            unread.join(" "),
-            self.d.name
+        let text = tr!(
+            "okuma.not_run_may_move",
+            unread = unread.join(" "),
+            control = self.d.name
         );
         self.okuma_refuse(b.line, ("code-not-interpreted", text));
         false
@@ -337,7 +317,12 @@ impl Interp<'_> {
                     self.st.absolute = g == 900;
                     modes.distance_set = true;
                 }
-                410 | 420 => self.issue(b.line, Severity::Error, "cutter-comp", "cutter compensation (G41/G42) is not applied: the path is simulated as programmed".into()),
+                410 | 420 => self.issue(
+                    b.line,
+                    Severity::Error,
+                    "cutter-comp",
+                    t("okuma.cutter_compensation_g41_g42").into(),
+                ),
                 800 => {
                     self.st.cycle = CycleState::default();
                     if !matches!(self.st.motion, Some(0 | 10 | 20 | 30)) {
@@ -379,18 +364,6 @@ mod tests {
         }
         for &m in M_SPINDLE.iter().chain(M_OTHER) {
             assert!(known.contains(&('M', m)), "M{}", fmt_code(m));
-        }
-    }
-
-    #[test]
-    fn comments_and_program_names() {
-        assert_eq!(without_comments("G0 (a) X1").as_deref(), Some("G0   X1"));
-        assert_eq!(without_comments("G0 (a X1"), None);
-        for ok in ["O1000", "OABC", "o1"] {
-            assert!(is_program_name(ok), "{ok}");
-        }
-        for no in ["O", "O12345", "O1 G0", "O1-2", "N1"] {
-            assert!(!is_program_name(no), "{no}");
         }
     }
 }
