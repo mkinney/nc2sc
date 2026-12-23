@@ -67,7 +67,8 @@ impl<'a> Checker<'a> {
     }
 
     /// Cuts the stock with `tool` from `p0` to `p1`, as [`Dexel::sweep`] does, and keeps what the
-    /// rest of the tool hits on the way.
+    /// rest of the tool hits on the way. The cut also has what the tool takes of the material in
+    /// [`Checker::missed`]; the second value is the volume of that, which an earlier cut counted.
     pub fn sweep(
         &mut self,
         dex: &mut Dexel,
@@ -75,7 +76,7 @@ impl<'a> Checker<'a> {
         p0: [f64; 3],
         p1: [f64; 3],
         line: usize,
-    ) -> Cut {
+    ) -> (Cut, f64) {
         let parts = tool.body.parts(tool.radius());
         for (n, f) in self.fixtures.iter().enumerate() {
             for hit in f.hits(tool, &parts, p0, p1) {
@@ -84,12 +85,12 @@ impl<'a> Checker<'a> {
         }
         let low = parts.iter().map(|p| p.up).fold(f64::INFINITY, f64::min);
         if self.missed.is_empty() && p0[2].min(p1[2]) + low + TOUCH_MM >= dex.top {
-            return dex.sweep(tool, p0, p1, line as u32);
+            return (dex.sweep(tool, p0, p1, line as u32), 0.0);
         }
         // In pieces, so that the columns near each piece are few, and only those over the stock.
         let r = (parts.iter().map(|p| p.radius)).fold(tool.radius(), f64::max);
         let Some((s0, s1)) = dex.over_stock(p0, p1, r) else {
-            return Cut::default();
+            return (Cut::default(), 0.0);
         };
         let len = (p1[0] - p0[0]).hypot(p1[1] - p0[1]);
         let n = ((len / r.max(4.0 * dex.cell)).ceil() as usize).max(1);
@@ -99,19 +100,22 @@ impl<'a> Checker<'a> {
         // The lowest part that is no wider than the cutter.
         let up = (parts.iter().filter(|p| !wide(p, tool))).map(|p| p.up);
         let up = up.fold(f64::INFINITY, f64::min);
-        let mut cut = Cut::default();
+        let (mut cut, mut again) = (Cut::default(), 0.0);
         for k in first..last {
             let (q0, q1) = (at(k), at(k + 1));
             self.probe(dex, tool, &parts, [q0, q1], line, true);
-            self.graze(dex, tool, up, [q0, q1]);
+            let kept = self.graze(dex, tool, up, [q0, q1]);
             let c = dex.sweep(tool, q0, q1, line as u32);
             self.probe(dex, tool, &parts, [q0, q1], line, false);
-            cut.volume += c.volume;
-            if c.depth > cut.depth {
-                (cut.depth, cut.at) = (c.depth, c.at);
+            again += kept.volume;
+            for c in [kept, c] {
+                cut.volume += c.volume;
+                if c.depth > cut.depth {
+                    (cut.depth, cut.at) = (c.depth, c.at);
+                }
             }
         }
-        cut
+        (cut, again)
     }
 
     fn keep(&mut self, key: (usize, u32, &'static str, usize), hit: Hit) {
@@ -122,11 +126,14 @@ impl<'a> Checker<'a> {
     }
 
     /// Keeps [`Checker::missed`] right for a piece of a move that the cutter is about to cut. `up` is
-    /// the height above the tip from which nothing of the tool's own width cuts.
-    fn graze(&mut self, dex: &Dexel, tool: &Tool, up: f64, [q0, q1]: [[f64; 3]; 2]) {
+    /// the height above the tip from which nothing of the tool's own width cuts. Returns what the
+    /// cutter takes of the material that the stock does not show, by the rule of [`Dexel::sweep`]
+    /// (the full radius).
+    fn graze(&mut self, dex: &Dexel, tool: &Tool, up: f64, [q0, q1]: [[f64; 3]; 2]) -> Cut {
+        let mut cut = Cut::default();
         let floor = q0[2].min(q1[2]) + up + TOUCH_MM;
         if self.missed.is_empty() && floor >= dex.top {
-            return;
+            return cut;
         }
         let r = tool.radius();
         let along = |k: usize| dex.span(q0[k].min(q1[k]) - r, q0[k].max(q1[k]) + r, k);
@@ -148,6 +155,12 @@ impl<'a> Checker<'a> {
                     self.missed.insert(k, old);
                 } else if kept.is_some() {
                     let new = lowest(tool, q0, q1, x, y).map_or(old, |z| z.min(old));
+                    let new = new.max(dex.bottom);
+                    // What the stock still shows is for its own sweep to count.
+                    cut.volume += (old - new.max(dex.h[k])) * dex.cell * dex.cell;
+                    if old - new > cut.depth {
+                        (cut.depth, cut.at) = (old - new, [x, y, new]);
+                    }
                     if new > dex.h[k] + TOUCH_MM {
                         self.missed.insert(k, new);
                     } else {
@@ -156,6 +169,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        cut
     }
 
     /// Tests the parts over one piece of a move, with the stock as it is before the cutter's pass
@@ -173,7 +187,7 @@ impl<'a> Checker<'a> {
             // What stands higher than a part in the way of the cutter is not cut, also when the part
             // is thinner than the cutter.
             let wide = wide(part, tool);
-            let r = side(if wide { part.radius } else { tool.radius() });
+            let r = side(part.radius).max(side(tool.radius()));
             // A column that is cut down to the stock bottom has no material left.
             let floor = (q0[2].min(q1[2]) + part.up).max(dex.bottom) + TOUCH_MM;
             if floor >= dex.top {

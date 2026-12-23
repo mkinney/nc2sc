@@ -77,3 +77,79 @@ fn a_holder_that_comes_down_behind_a_grazing_cutter_is_seen() {
     assert_eq!(run(-13.5), [("holder-into-stock", 7)]);
     assert_eq!(run(-7.9), []);
 }
+
+/// After T1's grazing pass, `second` goes down to Z-7 with its axis at `x`, by `code` (G0 or G1),
+/// after the line `spindle`. Y0.1 is the middle of a row of columns.
+fn down_after_graze(second: &str, x: f64, code: &str, spindle: &str) -> Outcome {
+    let program = format!(
+        "G21 G90 G17\nT1 M6\nS8000 M3\nG0 X-7.895 Y-9 Z30\nG0 Z-8\nG1 Y9 F100\nG0 Z30\n\
+         T2 M6\n{spindle}\nG0 X{x} Y0.1 Z30\n{code} Z-7 F100\nG0 Z30\n"
+    );
+    let table = format!("1 flat 6 flute=4\n2 {second}\n");
+    go(StockSpec::Size([10.0; 3]), &table, &program)
+}
+
+#[test]
+fn a_rapid_that_cuts_what_a_grazing_pass_left_is_an_error() {
+    // Also with a tool that has no body in the table.
+    for second in ["flat 2 flute=10", "flat 2"] {
+        let o = down_after_graze(second, -5.85, "G0", "S8000 M3");
+        assert_eq!(errors(&o), [("rapid-into-stock", 11)], "{second}");
+        assert_eq!(o.report.run.rapid_into_stock, 1);
+        let all = &o.report.issues;
+        let hit = all.iter().find(|i| i.rule == "rapid-into-stock").unwrap();
+        // The volume is that of the material that stands there, not zero.
+        assert!(hit.text.contains("up to 7.000 mm deep"), "{}", hit.text);
+        assert!(!hit.text.contains("removes 0.000 mm3"), "{}", hit.text);
+        // The cutter's full radius counts, as in stock that no tool touched. Further out it does
+        // not reach the material.
+        let o = down_after_graze(second, -5.895, "G0", "S8000 M3");
+        assert_eq!(errors(&o), [("rapid-into-stock", 11)], "{second}");
+        let o = down_after_graze(second, -6.0, "G0", "S8000 M3");
+        assert_eq!(errors(&o), [], "{second}");
+    }
+}
+
+#[test]
+fn a_rapid_in_very_small_moves_into_what_a_grazing_pass_left_is_an_error() {
+    let mut program = String::from(
+        "G21 G90 G17\nT1 M6\nS8000 M3\nG0 X-7.895 Y-9 Z30\nG0 Z-8\nG1 Y9 F100\nG0 Z30\n\
+         T2 M6\nS8000 M3\nG0 X-6 Y0 Z30\nG0 Z-7\n",
+    );
+    for k in 1..=40 {
+        program.push_str(&format!("G0 X{:.4}\n", -6.0 + 0.004 * k as f64));
+    }
+    let table = "1 flat 6 flute=4\n2 flat 2 flute=10\n";
+    let o = go(StockSpec::Size([10.0; 3]), table, &program);
+    let found = errors(&o);
+    assert!(!found.is_empty(), "{:?}", o.report.issues);
+    let rapid = found.iter().all(|e| e.0 == "rapid-into-stock");
+    assert!(rapid, "{found:?}");
+}
+
+#[test]
+fn a_feed_that_cuts_what_a_grazing_pass_left_is_a_cut() {
+    let small = "flat 2 flute=10";
+    let o = down_after_graze(small, -5.85, "G1", "S8000 M3");
+    assert_eq!(errors(&o), []);
+    assert_eq!(o.report.run.feed_plunges, 1);
+    let o = down_after_graze(small, -5.85, "G1", "M5");
+    assert_eq!(errors(&o), [("cut-spindle-off", 11)]);
+    // The stock showed that material as cut before, so the total does not count it again.
+    let beside = down_after_graze(small, -6.0, "G1", "S8000 M3");
+    let v = [&o, &beside].map(|o| o.report.run.removed_mm3);
+    assert!((v[0] - v[1]).abs() < 1e-6, "{v:?}");
+}
+
+#[test]
+fn a_shank_a_few_micrometres_wider_than_its_cutter_is_tested_with_its_own_radius() {
+    // The first columns are 2.995 mm from the axis: a shank of 6.018 mm goes 0.014 mm past them,
+    // and one of 6.008 mm goes 0.009 mm past them, which is touching.
+    let program = "G21 G90 G17\nT1 M6\nS8000 M3\nG0 X-7.895 Y-9 Z30\nG0 Z-8\nG1 Y9 F100\nG0 Z30\n";
+    let all = ["6", "6.008", "6.012", "6.018", "6.022"].map(|shank| {
+        let table = format!("1 flat 6 flute=4 shank={shank}\n");
+        let o = go(StockSpec::Size([10.0; 3]), &table, program);
+        errors(&o).contains(&("shank-into-stock", 6))
+    });
+    assert_eq!(all, [false, false, true, true, true]);
+}

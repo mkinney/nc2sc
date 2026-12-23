@@ -205,12 +205,12 @@ pub fn run_with_fixtures(
             .entry(tool.number)
             .or_insert_with(|| tool.origin.clone());
         let from = start(m, above);
-        let cut = checker.sweep(dex, tool, from, m.to, m.line);
+        let (cut, again) = checker.sweep(dex, tool, from, m.to, m.line);
         if cut.depth <= TOUCH_MM {
             continue;
         }
         sum.cutting_moves += 1;
-        sum.removed_mm3 += cut.volume;
+        sum.removed_mm3 += cut.volume - again;
         let what = format!(
             "T{} removes {:.3} mm3, up to {:.3} mm deep at X{:.3} Y{:.3} Z{:.3} (mm)",
             tool.number, cut.volume, cut.depth, cut.at[0], cut.at[1], cut.at[2]
