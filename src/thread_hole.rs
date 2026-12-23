@@ -1,6 +1,9 @@
-//! The hole under a thread (#16): how wide it must be, and what is wrong with it.
+//! The hole under a thread (#16): how wide it must be, and what is wrong with it; and how far a
+//! helix turns in the metal around it.
 //! Provenance: our own checks; the minor diameter of a 60 degree thread, D - 1.0825 P, is the basic
 //! profile of ISO 68-1 and ASME B1.1 (public).
+
+use std::f64::consts::TAU;
 
 use crate::dexel::{Cut, Dexel};
 use crate::sim::TOUCH_MM;
@@ -43,6 +46,33 @@ pub(crate) fn metal_text(tool: &Tool, c: &Cut) -> String {
         "T{} meets metal up to {:.3} mm deep at X{:.3} Y{:.3} Z{:.3} (mm)",
         tool.number, c.depth, c.at[0], c.at[1], c.at[2]
     )
+}
+
+/// How far (radians) a helix turns from where it first meets metal to where it last does. The turns
+/// before and after that are in air and cut no thread; a gap between, as at a cross hole, counts.
+#[derive(Debug, Default)]
+pub(crate) struct Turn {
+    metal: f64,
+    /// Since the last metal.
+    air: f64,
+}
+
+impl Turn {
+    /// The next chord turns through `turn`, changes Z by `rise` and meets metal `depth` deep.
+    pub(crate) fn chord(&mut self, turn: f64, rise: f64, depth: f64) {
+        if depth > TOUCH_MM {
+            // Of a chord through the top of the metal, only the part below it.
+            let part = if rise > depth { depth / rise } else { 1.0 };
+            self.metal += std::mem::take(&mut self.air) + turn * part;
+        } else if self.metal > 0.0 {
+            self.air += turn;
+        }
+    }
+
+    /// A full turn, less what the thread of this pitch turns in a cut that is only a touch.
+    pub(crate) fn is_full(&self, pitch: f64) -> bool {
+        self.metal >= TAU * (1.0 - TOUCH_MM / pitch) - 1e-6
+    }
 }
 
 /// A circle this small may hold no column of the grid, so it would look empty.

@@ -95,16 +95,19 @@ fn every_arc_that_cuts_the_thread_must_have_the_pitch() {
     };
     // Two good turns, then half turns of pitch 1 and 2.
     wrong(&HELIX.replace("Z-2.25", "Z-2.5"));
-    // The same half turn apart from the full ones, and a flat turn in the metal.
-    wrong(&HELIX.replace(
-        "G3 X-2 Y0 Z-2.25 I-2\nG3 X2 Y0 Z-1.5 I2",
-        "G1 X0\nG1 X2\nG3 X-2 Y0 Z-2.5 I-2",
-    ));
+    // A flat turn in the metal.
     wrong(&HELIX.replace("\nG1 X0", "\nG3 X2 Y0 I-2\nG1 X0"));
     // One turn 2% long among good ones: the mean pitch is still within 1%.
     wrong("G1 Z-6 F300\nG1 X2\nG3 Z-4.5 I-2\nG3 Z-2.97 I-2\nG3 Z-1.47 I-2\nG1 X0");
     // Straight up along the wall.
     wrong(&HELIX.replace("G1 Z-6 F300\nG1 X2", "G1 Z-6.5 F300\nG1 X2\nG1 Z-6"));
+    // The half turn apart from the full ones: a wrong pitch, and an entry with no full turn.
+    let apart = HELIX.replace(
+        "G3 X-2 Y0 Z-2.25 I-2\nG3 X2 Y0 Z-1.5 I2",
+        "G1 X0\nG1 X2\nG3 X-2 Y0 Z-2.5 I-2",
+    );
+    let o = run(&bored(1.25, -8.0, &apart));
+    assert_eq!(errors(&o), ["thread-pitch", "thread-pitch"]);
 }
 
 #[test]
@@ -133,6 +136,8 @@ fn a_thread_does_not_stand_in_for_a_part_of_one_at_another_axis() {
         "G1 X8\nG3 X4 Z-3.75 I-2\nG1 X6",
         // A cut into the second wall with no turn.
         "G1 X0\nG1 X6\nG1 X8\nG1 X6",
+        // The same after one feed that starts and ends in metal.
+        "G1 X8\nG1 X6",
     ] {
         let o = two_bores(next);
         assert_eq!(errors(&o), ["thread-pitch"], "{next}");
@@ -142,6 +147,28 @@ fn a_thread_does_not_stand_in_for_a_part_of_one_at_another_axis() {
     let o = two_bores("G1 X0\nG1 X6\nG1 X8\nG3 Z-3 I-2\nG1 X6");
     assert!(o.report.pass, "{:?}", o.report.issues);
     assert_eq!(o.report.run.threads_count, 2);
+}
+
+#[test]
+fn a_straight_move_through_cleared_space_ends_the_cut() {
+    // One good turn, then a feed into the opposite wall, where the new thread is half a pitch away.
+    let turn = "G1 Z-6 F300\nG1 X2\nG3 Z-4.5 I-2\n";
+    for (exit, line) in [("G1 X0\nG1 X-2\nG1 X0", 17), ("G1 X-2\nG1 X0", 16)] {
+        let o = run(&bored(1.25, -8.0, &format!("{turn}{exit}")));
+        assert_eq!(errors(&o), ["thread-pitch"], "{exit}");
+        let at = o.report.issues.iter().find(|i| i.rule == "thread-pitch");
+        assert_eq!(at.map(|i| i.line), Some(line), "{exit}");
+        assert!(!o.report.pass);
+    }
+    for mill in [
+        // A whole turn from the opposite wall.
+        format!("{turn}G1 X-2\nG3 Z-3 I2\nG1 X0"),
+        // In and out in two feeds each.
+        "G1 Z-6 F300\nG1 X1.6\nG1 X2\nG3 Z-4.5 I-2\nG1 X1.6\nG1 X0".to_string(),
+    ] {
+        let o = run(&bored(1.25, -8.0, &mill));
+        assert!(o.report.pass, "{mill}: {:?}", o.report.issues);
+    }
 }
 
 #[test]

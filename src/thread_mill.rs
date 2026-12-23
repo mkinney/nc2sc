@@ -10,7 +10,7 @@ use crate::dexel::{Cut, Dexel};
 use crate::interp::{Move, MoveKind};
 use crate::sim::{RunSummary, TOUCH_MM};
 use crate::thread_check::{Checks, Thread, list};
-use crate::thread_hole::{DEPTH_PER_PITCH, coarse_text, meets, metal_text, too_coarse};
+use crate::thread_hole::{DEPTH_PER_PITCH, Turn, coarse_text, meets, metal_text, too_coarse};
 use crate::threads::{Helix, SAME_AXIS_MM, rises_at};
 use crate::tools::Tool;
 
@@ -26,7 +26,7 @@ struct Wrong {
 }
 
 /// The cut in progress: from its first metal to the next rapid, tool change, move out of the
-/// stock's top, or straight move or whole helix that meets no metal.
+/// stock's top, whole helix that meets no metal, or place where a straight move is out of metal.
 #[derive(Debug)]
 struct Pass {
     line: usize,
@@ -35,33 +35,6 @@ struct Pass {
     full_turn: bool,
     /// The helices that cut in it, in `Program::helices`.
     helices: Vec<usize>,
-}
-
-/// How far (radians) a helix turns from where it first meets metal to where it last does. The turns
-/// before and after that are in air and cut no thread; a gap between, as at a cross hole, counts.
-#[derive(Debug, Default)]
-struct Turn {
-    metal: f64,
-    /// Since the last metal.
-    air: f64,
-}
-
-impl Turn {
-    /// The next chord turns through `turn`, changes Z by `rise` and meets metal `depth` deep.
-    fn chord(&mut self, turn: f64, rise: f64, depth: f64) {
-        if depth > TOUCH_MM {
-            // Of a chord through the top of the metal, only the part below it.
-            let part = if rise > depth { depth / rise } else { 1.0 };
-            self.metal += std::mem::take(&mut self.air) + turn * part;
-        } else if self.metal > 0.0 {
-            self.air += turn;
-        }
-    }
-
-    /// A full turn, less what the thread of this pitch turns in a cut that is only a touch.
-    fn is_full(&self, pitch: f64) -> bool {
-        self.metal >= TAU * (1.0 - TOUCH_MM / pitch) - 1e-6
-    }
 }
 
 /// What the checks of thread mills hold between moves.
@@ -126,12 +99,7 @@ impl Checks<'_> {
             if !self.rapid(m, tool, &metal, sum) {
                 self.check_spindle(m, tool, &metal, sum);
                 self.mill_core(m, path, tool, dex);
-                self.mill.pass.get_or_insert(Pass {
-                    line: m.line,
-                    tool: tool.number,
-                    full_turn: false,
-                    helices: Vec::new(),
-                });
+                self.mill_entries(i, path, tool, dex);
                 let [p, q] = path;
                 if p[0] == q[0] && p[1] == q[1] && p[2] != q[2] {
                     let text = format!(
@@ -145,6 +113,34 @@ impl Checks<'_> {
         let in_air = self.mill_helix(i, path, tool, &metal, dex, sum);
         if in_air || path[1][2] >= dex.top {
             self.end_pass();
+        }
+    }
+
+    /// Opens the cut in progress at its first metal. A straight move is looked at in short pieces:
+    /// one that leaves the metal and goes into it again ends one cut and opens the next.
+    fn mill_entries(&mut self, i: usize, [p, q]: [[f64; 3]; 2], tool: &Tool, dex: &mut Dexel) {
+        let (prog, line) = (self.prog, self.prog.moves[i].line);
+        let mut later = prog.helices.iter().skip(self.mill.next_helix);
+        let on_arc = (later.find(|h| h.moves.end > i)).is_some_and(|h| h.moves.contains(&i));
+        let step = dex.cell.max(tool.radius() / 16.0);
+        let long = (q[0] - p[0]).hypot(q[1] - p[1]);
+        let n = if on_arc {
+            1
+        } else {
+            ((long / step).ceil() as usize).max(1)
+        };
+        let at = |k: usize| [0, 1, 2].map(|a| p[a] + (q[a] - p[a]) * k as f64 / n as f64);
+        for k in 0..n {
+            if n > 1 && meets(dex, tool, tool.radius(), [at(k), at(k + 1)]).depth <= TOUCH_MM {
+                self.end_pass();
+                continue;
+            }
+            self.mill.pass.get_or_insert(Pass {
+                line,
+                tool: tool.number,
+                full_turn: false,
+                helices: Vec::new(),
+            });
         }
     }
 
