@@ -219,11 +219,7 @@ impl Interp<'_> {
         }
         let a0 = (start[bb] - c[bb]).atan2(start[a] - c[a]);
         let a1 = (e[bb] - c[bb]).atan2(e[a] - c[a]);
-        let mut sweep = if ccw { a1 - a0 } else { a0 - a1 };
-        sweep = sweep.rem_euclid(TAU);
-        if full || sweep < 1e-12 {
-            sweep = TAU;
-        }
+        let sweep = if full { TAU } else { turn(a0, a1, ccw) };
         Ok(Some(Path::Arc {
             c: [c[a], c[bb]],
             r0,
@@ -267,6 +263,13 @@ impl Interp<'_> {
         }
         Ok(())
     }
+}
+
+/// The angle from `a0` to `a1` in the direction of the arc: above zero, and a full circle when the
+/// two are one angle.
+pub(crate) fn turn(a0: f64, a1: f64, ccw: bool) -> f64 {
+    let sweep = if ccw { a1 - a0 } else { a0 - a1 }.rem_euclid(TAU);
+    if sweep < 1e-12 { TAU } else { sweep }
 }
 
 /// Adds `turns` full circles to an arc, in its own direction.

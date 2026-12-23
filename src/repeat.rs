@@ -101,6 +101,7 @@ impl Interp<'_> {
             return;
         }
         forget_polar(&mut self.st.transform.kind, &given.kind);
+        self.maybe_there(b, to, polar.is_some());
         let from = self.st.pos;
         let same = |axis: usize| match (from[axis], to[axis]) {
             (Some(p), Some(q)) => (p - q).abs() < SAME_MM,
@@ -117,6 +118,25 @@ impl Interp<'_> {
         }
         moved.into_iter().for_each(|axis| self.forget(axis));
         self.after_zero = true;
+    }
+
+    /// The travel check (#18) sees the X and Y of a block with a count of zero, as the tool may go
+    /// there. Where the check stands does not change: the tool may be where it was, too.
+    fn maybe_there(&mut self, b: &Block, to: [Option<f64>; 3], polar: bool) {
+        if !self.reach.is_on() || !(b.has('X') || b.has('Y')) {
+            return;
+        }
+        let mark = self.reach.mark();
+        for (axis, l) in ['X', 'Y'].into_iter().enumerate() {
+            if polar || (self.st.absolute && b.has(l)) {
+                self.reach.written(axis, self.st.tool);
+            }
+        }
+        let [x, y, _] = self.st.transform.apply(to);
+        self.reach.see(b.line, [x, y, None]);
+        self.reach.back_to(mark);
+        let text = t("repeat.zero_in_travel_check");
+        self.once(b.line, Severity::Note, "cycle", text.into());
     }
 }
 

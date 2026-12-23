@@ -5,10 +5,9 @@
 //! Provenance: ncfacts claims (data/ncfacts, page-checked; the pages are named below), in our own
 //! words; the comparison of two arcs is plane geometry.
 
-use std::f64::consts::TAU;
-
 use nc_lint::token::Block;
 
+use crate::arc::turn;
 use crate::catalog::{f4, t, tr};
 use crate::comp::Path;
 use crate::dialect::{Control, LCNC_RADIUS};
@@ -25,6 +24,13 @@ fn moves(g: i64) -> bool {
     )
 }
 
+/// A motion of LinuxCNC and PathPilot that [`moves`] does not have, times ten: the splines G5, G5.1
+/// and G5.2 (LinuxCNC p.938, p.939), and G33 and G33.1 (p.946, p.948; PathPilot KB 1100MX p.4). A
+/// probing move ends its block before.
+fn lcnc_motion(g: i64) -> bool {
+    matches!(g, 50 | 51 | 52 | 330 | 331)
+}
+
 /// The arc from `start` to `end` about `centre`, in the axes of the plane: its middle point, and how
 /// far its two radii differ.
 fn middle(start: [f64; 2], end: [f64; 2], centre: [f64; 2], ccw: bool) -> ([f64; 2], f64) {
@@ -32,7 +38,7 @@ fn middle(start: [f64; 2], end: [f64; 2], centre: [f64; 2], ccw: bool) -> ([f64;
     let to = [end[0] - centre[0], end[1] - centre[1]];
     let (r0, r1) = (from[0].hypot(from[1]), to[0].hypot(to[1]));
     let (a0, a1) = (from[1].atan2(from[0]), to[1].atan2(to[0]));
-    let half = if ccw { a1 - a0 } else { a0 - a1 }.rem_euclid(TAU) / 2.0;
+    let half = turn(a0, a1, ccw) / 2.0;
     let at = if ccw { a0 + half } else { a0 - half };
     let r = (r0 + r1) / 2.0;
     (
@@ -121,24 +127,44 @@ impl Interp<'_> {
             return;
         }
         let named = gs.iter().any(|g| matches!(g, 20 | 30));
-        let p = named && b.has('P') && ms.is_empty() && gs.iter().all(|g| !Self::takes_p(*g));
+        let p = named && b.has('P') && !self.p_of_another(ms, gs);
         if p || (b.has('R') && !self.r_of_another(ms, gs)) {
             let text = t("own_words.arc_no_end");
             self.issue(b.line, Severity::Error, "arc", text.into());
         }
     }
 
-    /// Codes with a P of their own: G4, G8, G10, G30, G51, G54, G54.1, G64, G103 and G187.
-    fn takes_p(g: i64) -> bool {
-        matches!(g, 40 | 80 | 100 | 300 | 510 | 540 | 541 | 640 | 1030 | 1870)
+    /// The P is that of another code: G4, G8, G10, G30, G51, G54, G54.1, G64, G103 and G187, a
+    /// call, or an M code that takes a P on this control. LinuxCNC p.980 to p.982 and p.987 (M100 to
+    /// M199); PathPilot KB 1100MX p.7 (M7 and M8, with an option) and p.21; Centroid CNC12 mill
+    /// manual p.228, p.285 to p.301; Haas 96-8210 p.472 to p.496, Workbook p.122 to p.131. No FANUC
+    /// fact names a P but that of a call.
+    fn p_of_another(&self, ms: &[i64], gs: &[i64]) -> bool {
+        let of_m = |m: i64| match (self.d.control, m / 10) {
+            (_, 98 | 99) => true,
+            (Control::LinuxCnc, n) => matches!(n, 19 | 50..=53 | 62..=66 | 100..=199),
+            (Control::Tormach, n) => matches!(n, 7 | 8 | 50 | 51 | 64..=66),
+            (Control::Centroid, n) => {
+                matches!(n, 93 | 105 | 106 | 115 | 116 | 123 | 125 | 126 | 295 | 299)
+            }
+            (Control::Haas, n) => matches!(
+                n,
+                8 | 19 | 29 | 34..=36 | 46 | 50 | 59 | 69..=71 | 83 | 93 | 96 | 97 | 109 | 138
+                    | 161..=163 | 183 | 300
+            ),
+            _ => false,
+        };
+        let of_g = |g: i64| matches!(g, 40 | 80 | 100 | 300 | 510 | 540 | 541 | 640 | 1030 | 1870);
+        ms.iter().any(|m| of_m(*m)) || gs.iter().any(|g| of_g(*g))
     }
 
-    /// The R is that of another code: the angle of M19 (LinuxCNC p.980, PathPilot, Haas p.473) or
-    /// G68, a value of G10, the level of FANUC G5.1 (B-64694EN-2/01 p.208), the path deviation of
-    /// PathPilot G64 (KB G64/M59 Guide p.1).
+    /// The R is that of another code: the angle of M19 (LinuxCNC p.980, PathPilot KB 1100MX p.7,
+    /// Haas p.473; no fact gives M19 an R on the others) or G68, a value of G10, the level of FANUC
+    /// G5.1 (B-64694EN-2/01 p.208), the path deviation of PathPilot G64 (KB G64/M59 Guide p.1).
     fn r_of_another(&self, ms: &[i64], gs: &[i64]) -> bool {
         let control = self.d.control;
-        ms.contains(&190)
+        let angle = self.d.linuxcnc_family() || control == Control::Haas;
+        (angle && ms.contains(&190))
             || gs.iter().any(|g| match g {
                 100 | 680 => true,
                 51 => control == Control::Fanuc,
@@ -181,7 +207,7 @@ impl Interp<'_> {
     /// and a motion in the same block is an error (LinuxCNC p.952).
     fn length_offset(&mut self, b: &Block, gs: &[i64]) {
         let value = |l: char| b.word(l).and_then(|w| w.value).unwrap_or(0.0);
-        if gs.iter().any(|g| moves(*g)) {
+        if gs.iter().any(|g| moves(*g) || lcnc_motion(*g)) {
             let text = t("own_words.g43_1_with_motion");
             self.issue(b.line, Severity::Error, "not-simulated", text.into());
             self.unknown_axes(b);

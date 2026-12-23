@@ -179,6 +179,10 @@ fn an_arc_with_r_and_another_centre_is_an_error() {
     }
     clean(&FIVE, &format!("{DOWN}G2 X4. Y0. R2."));
     clean(&FIVE, &format!("{DOWN}G2 X4. Y0. I2."));
+    // The end is almost the start: the centre gives a full circle, the R a very short arc.
+    for arc in ["G2 X0.001 I8. R8.", "G3 X0.001 Y0. I8. J0. R8."] {
+        refused(&FIVE, "arc", &format!("{DOWN}{arc}"));
+    }
     // A centre word that is not of the plane of the arc.
     for arc in ["G2 X4. Y0. R2. K5.", "G18 G2 X4. Z-1. R2. J5."] {
         refused(&FIVE, "arc", &format!("{DOWN}{arc}"));
@@ -209,6 +213,9 @@ fn r_or_a_centre_on_a_straight_move_is_an_error() {
     // The R of M19 is an angle (LinuxCNC p.980, Haas p.473).
     let angle = format!("{DOWN}G0 Z5. M19 R90. Q2.");
     clean(&["linuxcnc", "tormach", "haas"], &angle);
+    // No fact gives M19 an R on these.
+    let angle = format!("{DOWN}G1 X10. M19 R5.");
+    refused(&["fanuc", "centroid"], "not-simulated", &angle);
     let mach = format!("{DOWN}G1 X14 R5");
     refused(&["mach3", "mach4"], "not-simulated", &mach);
     // A move under G41 with a centre word has one error, not two.
@@ -233,6 +240,13 @@ fn an_r_arc_with_no_end_is_an_error() {
     }
     clean(&FIVE, &format!("{DOWN}G2\nX10. Y0. R5."));
     clean(&["fanuc"], &format!("{arc}\nG5.1 Q1 R5."));
+    refused(&["fanuc", "centroid"], "arc", &format!("{DOWN}G2 R5. M19"));
+    // An M code hides the P only where it takes one.
+    let with = |m: &str| format!("{DOWN}G2 P2 {m}");
+    refused(&["linuxcnc", "fanuc", "centroid"], "arc", &with("M8"));
+    refused(&FIVE, "arc", &with("M9"));
+    clean(&["haas", "tormach"], &with("M8"));
+    clean(&["linuxcnc"], &with("M64"));
 }
 
 /// The axis words move nothing: no cut to X0 Y0, and no hole under a kept cycle.
@@ -271,6 +285,7 @@ fn g43_1_on_linuxcnc_and_pathpilot_moves_nothing() {
     warned(&FAMILY, "length-offset", "G43.1 Z1.");
     refused(&FAMILY, "not-simulated", "G43.1 X1. Z1.");
     refused(&FAMILY, "not-simulated", "G0 G43.1 Z1.");
+    refused(&FAMILY, "not-simulated", "G43.1 G33.1 Z-4. K1.");
 }
 
 #[test]

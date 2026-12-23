@@ -5,9 +5,10 @@
 
 mod common;
 
-use common::{h, run};
+use common::{config, h, run};
 use gcode_sim::Outcome;
 use gcode_sim::issue::Severity;
+use gcode_sim::travel::Travel;
 
 const HEAD: &str = "G21 G90 G17 G94\nT1 M6\nM3 S1000\nG0 X10. Y5. Z5.\n";
 const HOLE: &str = "G98 G81 X5. Y5. Z-2. R1. F100.";
@@ -131,6 +132,39 @@ fn a_move_from_an_unknown_place_after_a_count_of_zero() {
         let o = go("-3.", "G0 X0. Y0.");
         let both = [("unknown-xy", 6), ("unknown-xy", 8)];
         assert_eq!(errors(&o), both, "{control}");
+    }
+}
+
+/// The tool may go to the X and Y of the block, so they must be in the travel (#18).
+#[test]
+fn the_travel_check_sees_the_place_of_a_count_of_zero() {
+    for (control, zero) in ZERO {
+        let go = |travel: &str, offsets: &[&str], block: &str| {
+            let mut cfg = config(control);
+            let offsets: Vec<String> = offsets.iter().map(|s| s.to_string()).collect();
+            cfg.travel = Travel::parse(Some(travel), &offsets, &[]).unwrap();
+            let text = format!("{START}G0 X0. Y0. Z5.\n{block} {zero} F100.\nG80\nM30\n");
+            errors(&gcode_sim::run(&text, "t.nc", None, &cfg).unwrap())
+        };
+        let hole = |xy: &str| format!("G98 G81 {xy} Z-2. R1.");
+        let size = "40,40,40";
+        assert_eq!(
+            go(size, &[], &hole("X100. Y0.")),
+            [("travel", 5)],
+            "{control}"
+        );
+        assert_eq!(
+            go(size, &[], &hole("X0. Y-41.")),
+            [("travel", 5)],
+            "{control}"
+        );
+        assert_eq!(go(size, &[], &hole("X39. Y0.")), [], "{control}");
+        // The same number in another work offset is another place.
+        let limits = "-50,-50,-50,50,50,50";
+        let offsets = ["G54=0,0", "G55=60,0"];
+        let other = format!("G55 {}", hole("X0. Y0."));
+        assert_eq!(go(limits, &offsets, &other), [("travel", 5)], "{control}");
+        assert_eq!(go(limits, &offsets, &hole("X0. Y0.")), [], "{control}");
     }
 }
 
