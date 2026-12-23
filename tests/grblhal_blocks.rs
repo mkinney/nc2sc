@@ -207,3 +207,34 @@ fn a_code_without_a_word_that_it_needs_is_an_error() {
     let p = format!("{HEAD}G93 G1 Z-1 F2\nX5\nM30\n");
     assert_eq!(errors(&run("grblhal", &p, None)), [("block-refused", 6)]);
 }
+
+#[test]
+fn r_or_p_of_an_arc_with_no_end_and_no_centre_is_an_error() {
+    // There is no arc to cut, so without the error the block would be dropped without a word.
+    for (block, line) in [
+        ("G2 R5. P2 F100", 5),
+        ("G2 R5. F100", 5),
+        ("G3 R5. F100", 5),
+        ("G2 P2 F100", 5),
+        ("G2 X10. R5. F100\nR5.", 6),
+        ("G2 X10. R5. F100\nP2", 6),
+        ("G2 X10. R5. F100\nM66 P1 L3 Q2 R5.", 6),
+    ] {
+        let o = run("grblhal", &format!("{HEAD}{block}\nM30\n"), None);
+        assert_eq!(errors(&o), [("block-refused", line)], "{block}");
+        assert!(!o.report.pass, "{block}");
+    }
+    // A bare mode, a full circle, and a P of another code.
+    for block in [
+        "G2\nX10 R5 F100",
+        "G2 F200",
+        "G2 I5 F100",
+        "G2 X10 R5 F100\nG4 P1",
+        "G2 X10 R5 F100\nM62 P1",
+        "G2 X10 R5 F100\nM66 P1 L3 Q2",
+        "G2 X10 R5 F100\nM56 P1",
+    ] {
+        let o = run("grblhal", &format!("{HEAD}{block}\nM30\n"), None);
+        assert_eq!(errors(&o), [], "{block}: {:?}", o.report.issues);
+    }
+}

@@ -1,7 +1,7 @@
 //! The checks that gcode-sim makes on a whole grblHAL block before it runs any of it (#3): two codes
 //! of one modal group, a word twice, a code without a word that it needs or with a value that the
-//! word cannot have, and a feed move with no feed rate. And a cycle, or the words of one, in a block
-//! that drills nothing.
+//! word cannot have, an arc with no end, and a feed move with no feed rate. And a cycle, or the words
+//! of one, in a block that drills nothing.
 //! Provenance: ncfacts claims (data/ncfacts/grblhal.jsonl, page-checked; the pages are named below),
 //! and for one code of a group and one word of a letter in a block NIST RS274NGC v3 (public), in our
 //! own words.
@@ -56,6 +56,7 @@ impl Interp<'_> {
         let fault = group_fault(b, G_GROUPS, M_GROUPS)
             .or_else(|| word_twice(b))
             .or_else(|| wrong_word(b))
+            .or_else(|| self.hal_arc_fault(b))
             .or_else(|| self.hal_feed_fault(b));
         let Some(fault) = fault else {
             self.note_feed(b);
@@ -64,6 +65,21 @@ impl Interp<'_> {
         let text = format!("{fault}: an error on grblHAL, and gcode-sim runs nothing of the block");
         self.issue(b.line, Severity::Error, "block-refused", text);
         true
+    }
+
+    /// R or P of an arc (p.4) in a block with no end and no centre word: there is no arc to cut. The
+    /// P may be that of a dwell (p.4), of M56 or of an input or output (p.19, p.20).
+    fn hal_arc_fault(&self, b: &Block) -> Option<String> {
+        let named = b.codes('G').map(|c| c.1).find(|g| MOTION.contains(g));
+        let arc = matches!(named.or(self.st.motion), Some(20 | 30));
+        if !arc || has_axis(b) || has_centre(b) {
+            return None;
+        }
+        let other_p = b.has_code(('G', 40))
+            || b.codes('M')
+                .any(|c| matches!(c.1, 560 | 620 | 630 | 640 | 650 | 660));
+        (b.has('R') || (b.has('P') && !other_p))
+            .then(|| "an arc with R or P and no end or centre word".into())
     }
 
     /// G1 needs a feed rate in force, or in its block (p.3), and F is the speed of G2 and G3 too
