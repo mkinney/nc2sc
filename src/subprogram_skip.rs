@@ -1,0 +1,55 @@
+//! What the main program passes and does not run: the definitions of subprograms (#9).
+//! Provenance: the control facts named in `calls.rs`, in our own words; our own code.
+
+use nc_lint::token::Block;
+
+use super::Runner;
+use crate::calls::{Target, label, read};
+use crate::interp::Interp;
+use crate::oword::{Keyword, oword};
+
+impl Interp<'_> {
+    /// Centroid takes a subprogram O9100 to O9999 out of the program into a file: the main
+    /// program does not run it where it is (mill manual p.255, T-Series manual p.35).
+    pub(super) fn skip_own_file(&mut self, r: &mut Runner, b: &Block, n: u64) -> bool {
+        // A comment about a tool counts wherever it is, on the line of the number too (#54).
+        self.read_comments(b);
+        if b.has_code(('M', 990)) {
+            return true;
+        }
+        while let Some((s, next)) = read(r.text, r.at) {
+            if s.is_percent || label(&s).is_some() {
+                break;
+            }
+            r.at = next;
+            self.read_comments(&s);
+            if s.has_code(('M', 990)) {
+                return true;
+            }
+        }
+        self.sub_error(b.line, format!("O{n} has no M99"));
+        false
+    }
+
+    /// The main program passes the definition of a subroutine and does not run it.
+    pub(super) fn skip_sub(&mut self, r: &mut Runner, line: usize, target: &Target) -> bool {
+        while let Some((b, next)) = read(r.text, r.at) {
+            r.at = next;
+            self.read_comments(&b);
+            let Some(w) = b.is_macro.then(|| oword(&b.text)).flatten() else {
+                continue;
+            };
+            match w.keyword {
+                Keyword::Sub => {
+                    let text = format!("a subroutine defined inside {target}: not allowed");
+                    self.sub_error(b.line, text);
+                    return false;
+                }
+                Keyword::EndSub if Target::Sub(w.name) == *target => return true,
+                _ => {}
+            }
+        }
+        self.sub_error(line, format!("{target} has no endsub"));
+        false
+    }
+}

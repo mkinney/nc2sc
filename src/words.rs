@@ -1,15 +1,56 @@
-//! The axis words of a block: the end point of a move, numbers without a decimal point, and the
-//! X word of a dwell. Provenance: RS-274/NGC distance modes (NIST RS274NGC v3, public) and the
-//! ncfacts claims named below, in our own words.
+//! The words of a block: the end point of a move, numbers without a decimal point, the X word of
+//! a dwell, the unit, the tool that M61 names, and the codes that the control's facts do not name.
+//! Provenance: RS-274/NGC distance modes (NIST RS274NGC v3, public) and the ncfacts claims named
+//! below, in our own words.
 
-use nc_lint::token::Block;
+use nc_lint::token::{Block, Code};
 
 use crate::comments::quote;
 use crate::dialect::Control;
-use crate::interp::Interp;
-use crate::issue::Severity;
+use crate::interp::{Interp, fmt_code};
+use crate::issue::{Severity, Units};
+
+/// Codes that change nothing that gcode-sim models (dwell, exact stop, path mode, tool length,
+/// feed mode, spindle speed mode, smoothing). Any other code that is not interpreted is an error:
+/// it may move the tool (a pocket cycle, a macro call), so the run would prove nothing.
+/// The numbers are the code times ten (`G61.1` is 611).
+pub(crate) const NO_GEOMETRY: &[i64] = &[
+    40, 80, 90, 150, 400, 430, 431, 490, 500, 501, 610, 611, 640, 690, 930, 940, 950, 960, 970,
+    1030, 1870,
+];
 
 impl Interp<'_> {
+    /// Millimetres per program unit; a program that moves before G20/G21 takes the default.
+    pub(crate) fn scale(&mut self, line: usize) -> f64 {
+        if let Some(u) = self.st.units {
+            return u.scale();
+        }
+        let (u, sev, text) = match self.o.default_units {
+            Some(u) => (
+                u,
+                Severity::Note,
+                format!("no G20/G21 before the first move: {u:?} assumed (--units)"),
+            ),
+            None => (
+                Units::Mm,
+                Severity::Error,
+                "no G20/G21 before the first move and no --units: mm assumed".to_string(),
+            ),
+        };
+        self.set_units(u);
+        self.once(line, sev, "units-unset", text);
+        u.scale()
+    }
+
+    /// M61 names the tool in the spindle; nothing moves (LinuxCNC p.982, PathPilot KB 1100MX p.21).
+    pub(crate) fn name_loaded_tool(&mut self, b: &Block, ms: &[i64]) {
+        if self.d.linuxcnc_family() && ms.contains(&610) {
+            let q = b.word('Q').and_then(|w| w.value);
+            let q = q.filter(|q| *q >= 0.0 && q.fract() == 0.0);
+            self.st.tool = q.map(|q| q as u32);
+        }
+    }
+
     /// The end point of a move: the given words in the distance mode, the others unchanged.
     pub(crate) fn target(&mut self, b: &Block) -> Result<[Option<f64>; 3], String> {
         self.end_point(b, false)
@@ -41,6 +82,26 @@ impl Interp<'_> {
         Ok(t)
     }
 
+    /// A warning, once, for each G or M code that the control's facts do not name.
+    pub(crate) fn check_known(&mut self, b: &Block) {
+        let Some(known) = &self.o.known_codes else {
+            return;
+        };
+        let missing: Vec<Code> = b
+            .codes('G')
+            .chain(b.codes('M'))
+            .filter(|c| !known.contains(c))
+            .collect();
+        for (l, n) in missing {
+            let text = format!(
+                "{l}{} is not in the ncfacts of {}",
+                fmt_code(n),
+                self.d.facts_id
+            );
+            self.once(b.line, Severity::Warning, "code-not-in-facts", text);
+        }
+    }
+
     pub(crate) fn unknown_axes(&mut self, b: &Block) {
         for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
             if b.has(l) {
@@ -49,7 +110,7 @@ impl Interp<'_> {
         }
     }
 
-    /// FANUC and Haas may read `Z-5` as 5 of the smallest unit (0.005 mm), not as 5 mm. The
+    /// FANUC, Haas and Mazak may read `Z-5` as 5 of the smallest unit (0.005 mm), not as 5 mm. The
     /// simulation takes whole units, so its path may not be the path of the machine: an error.
     pub(crate) fn check_whole_numbers(&mut self, b: &Block) {
         if !self.d.whole_number_is_smallest_unit {
@@ -78,31 +139,37 @@ impl Interp<'_> {
     }
 
     /// G4 on a control where its X is the dwell time, not a move: FANUC (ncfacts `fanuc-0id` and
-    /// `fanuc-0if-mc`, G04) and Centroid (ncfacts `centroid-cnc12`, G04).
+    /// `fanuc-0if-mc`, G04), Centroid (ncfacts `centroid-cnc12`, G04) and Mazak (ncfacts
+    /// `mazak-eia-iso`, G04, p.113).
     pub(crate) fn x_is_dwell_time(&self, b: &Block) -> bool {
         b.codes('G').any(|c| c.1 == 40)
-            && matches!(self.d.control, Control::Fanuc | Control::Centroid)
+            && matches!(
+                self.d.control,
+                Control::Fanuc | Control::Centroid | Control::Mazak
+            )
     }
 
     /// Whether a block, by its own words, runs the cycle kept from an earlier block (#63). X, Y or Z
     /// does, but not the X of a dwell, and not in a G28, G30 or G53 block: its axes go to a machine
-    /// position (`home_or_machine`), and the interpreter does not run the cycle there. R does too:
+    /// position (`home_or_machine`), and the interpreter does not run the cycle there. Nor in a
+    /// Grbl or grblHAL block whose axes are an offset ([`Self::sets_offset`]). R does too:
     /// FANUC drills on it (B-64694EN-2/01 p.48), and on any control counting it can only report
     /// more. Not the R of FANUC G05.1 (a level, B-64694EN-2/01 p.208) or of PathPilot G64 (a path
-    /// deviation, Tormach KB, G64/M59 Guide p.1).
+    /// deviation, Tormach KB, G64/M59 Guide p.1). A cycle block that the Mazak check holds back
+    /// counts too (#7): it has lost these words, and the machine may drill on it.
     pub(crate) fn runs_kept_cycle(&self, b: &Block) -> bool {
         let code = |n: i64| b.codes('G').any(|c| c.1 == n);
         let moves = if self.x_is_dwell_time(b) {
             b.has('Y') || b.has('Z')
         } else {
-            has_axis(b) && ![280, 300, 530].into_iter().any(code)
+            has_axis(b) && ![280, 300, 530].into_iter().any(code) && !self.sets_offset(b)
         };
         let other_r = match self.d.control {
             Control::Fanuc => code(51),
             Control::Tormach => code(640),
             _ => false,
         };
-        moves || (b.has('R') && !other_r)
+        moves || (b.has('R') && !other_r) || self.seen.held_cycle
     }
 
     /// As [`Self::x_is_dwell_time`], and Y or Z in such a block is an error.
@@ -117,10 +184,45 @@ impl Interp<'_> {
     }
 }
 
+/// A rotary or second linear axis, which gcode-sim does not have.
+pub(crate) fn is_other_axis(letter: char) -> bool {
+    matches!(letter, 'A' | 'B' | 'C' | 'U' | 'V' | 'W')
+}
+
 pub(crate) fn has_axis(b: &Block) -> bool {
     b.has('X') || b.has('Y') || b.has('Z')
 }
 
 pub(crate) fn has_centre(b: &Block) -> bool {
     b.has('I') || b.has('J') || b.has('K')
+}
+
+/// The block has a comma outside a comment. The tokenizer skips it, so `,R5.` would read as a plain
+/// R word.
+pub(crate) fn has_comma(text: &str) -> bool {
+    let mut comment = false;
+    for c in text.chars() {
+        match c {
+            '(' => comment = true,
+            ')' => comment = false,
+            ';' if !comment => return false,
+            ',' if !comment => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::has_comma;
+
+    #[test]
+    fn a_comma_counts_only_outside_comments() {
+        assert!(has_comma("G1 X10.,R5."));
+        assert!(has_comma("(a) G1 X10. ,C2. (b)"));
+        for text in ["G1 X10. (a, b)", "G1 X10. ; a, b", "G1 X10. R5.", "(a, b"] {
+            assert!(!has_comma(text), "{text}");
+        }
+    }
 }

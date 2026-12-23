@@ -96,7 +96,6 @@ pub(crate) struct Rules {
 }
 
 /// The rules of a control, or `None` when its facts are not read yet: each call is then an error.
-#[allow(unreachable_patterns)] // a control added later has no rules until its facts are read
 pub(crate) fn rules(c: Control) -> Option<Rules> {
     Some(match c {
         // B-64694EN-2/01 gives L 1 to 9999. No fact covers L0.
@@ -134,7 +133,7 @@ pub(crate) fn rules(c: Control) -> Option<Rules> {
             order: Order::Passed,
             source: "Centroid CNC12 Milling Machine Operators Manual p.286: M98 P9100 to P9999, L0 skips the call; T-Series manual p.35: a subprogram in the program is before its call, up to 20 levels",
         },
-        _ => return None,
+        Control::Grbl | Control::GrblHal | Control::Mazak => return None,
     })
 }
 

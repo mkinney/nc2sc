@@ -17,6 +17,7 @@
 | Text after `o100 call`, `return` or `endsub` | Only values in brackets, a number or a parameter each. Anything else (a formula too) is a macro error, and the line is not run |
 | Numbers and labels | Haas P up to 99999 (Haas Mill Programming Workbook p.32). A PathPilot `O` number has at most five digits, leading zeros included (Programming - 1100MX p.25). On PathPilot (the same page) and LinuxCNC (p.989) a label defined twice is an error, called or not |
 | LinuxCNC `M98 L0` in a program with a `sub` | An error: L0 skips the call, but the two styles still do not mix (p.991) |
+| Grbl, grblHAL and Mazak (#3, #7) | They have no row of rules: each call and return is an error, as before |
 | M99 in the main program | An error: the control runs the program again without end. It is simulated once |
 
 A main program that runs on into a second `O` number with no M30 is now an error too. Before, both programs were run as one.
