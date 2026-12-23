@@ -101,6 +101,14 @@ impl Path {
         Ok(count)
     }
 
+    /// The path with its radii `by` times as large, to count its chords.
+    pub(crate) fn grown(mut self, by: f64) -> Path {
+        if let Path::Arc { r0, r1, .. } = &mut self {
+            (*r0, *r1) = (*r0 * by, *r1 * by);
+        }
+        self
+    }
+
     /// The point at `t`, from 0 (the start) to 1 (the end).
     pub fn point(&self, t: f64) -> P2 {
         match *self {

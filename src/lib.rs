@@ -4,6 +4,9 @@
 //! a 2.5D part as an editable SolidCraft model (level 2, `rebuild`).
 //! Provenance: our own code; control facts from ncfacts (manual and page in dialect.rs).
 
+pub mod body;
+mod calls;
+pub mod collision;
 pub mod comments;
 pub mod comp;
 mod comp_run;
@@ -12,6 +15,7 @@ pub mod cycles;
 pub mod deviation;
 pub mod dexel;
 pub mod dialect;
+pub mod fixture;
 mod grbl;
 mod grbl_block;
 mod grblhal;
@@ -20,18 +24,25 @@ pub mod grid;
 pub mod guess;
 pub mod interp;
 pub mod issue;
+mod labels;
 pub mod limits;
 mod main_tapping;
+mod mazak;
+mod mazak_words;
 pub mod mesh;
 pub mod model;
 pub mod motion;
+mod oword;
 pub mod plain_drill;
 pub mod reach;
 pub mod rebuild;
 pub mod sim;
+mod subprogram;
 pub mod surface;
 pub mod tool_names;
 pub mod tools;
+mod transform;
+mod transform_codes;
 pub mod travel;
 pub mod words;
 pub mod write;
@@ -45,6 +56,7 @@ use serde::Serialize;
 use crate::deviation::{Deviation, Region};
 use crate::dexel::{Dexel, Stock};
 use crate::dialect::Dialect;
+use crate::fixture::Fixture;
 use crate::interp::{Options, Program};
 use crate::issue::{Issue, Severity, Units};
 use crate::model::Model;
@@ -130,11 +142,14 @@ pub const LIMITS: &[&str] = &[
     "3 axes with a vertical tool; one material column per XY cell (Z-dexel): no undercut, T-slot or side cutter",
     "walls are placed to within half a cell: use a resolution at most the tolerance",
     "cutter compensation (G41/G42) is applied in G17 with the radius of tool D of the tools list; each case that is not followed is an error, and a wall that is too close on the other side of the tool is not found",
-    "G10, G52, G68, G92, scaling, polar, macros, probing and subprograms are not applied; each is an error",
+    "G10, G52, G92, macros, probing and calls to a program in another file are not applied; each is an error",
+    "a subprogram in the same program is run (M98, Haas M97, O-word sub); a finding or a move in it has the line of the subprogram",
+    "rotation (G68), mirror (G51.1, G101), polar (G16) and scaling (G51) are applied one at a time in the XY plane, on the controls whose facts give them; any other use, also together with cutter compensation, is an error",
     "all work offsets are taken as one zero (the program's work coordinates)",
     "the tool is taken to be above the stock after G53, G28, G30 and a tool change; a move of X or Y to a machine position with Z below the stock top is an error",
-    "FANUC and Haas may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",
-    "tool holder, shank and flute length are not checked; feeds and speeds are not checked",
+    "FANUC, Haas and Mazak may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",
+    "the shank, the flute length and the holder are checked only for a tool whose line in the tools list gives them, and fixtures only as the boxes given; a holder has no upper end",
+    "feeds and speeds are not checked",
     "machine travel is checked only when it is given (--travel); rotary axes, the tool changer and what is on the table are not part of it",
     "the stock bottom and the sides below the cut are not compared with the model",
 ];
@@ -205,6 +220,17 @@ pub fn run(
     model: Option<&Model>,
     cfg: &Config,
 ) -> Result<Outcome, String> {
+    run_with_fixtures(program, name, model, cfg, &[])
+}
+
+/// [`run`], with boxes that no part of a tool may go into (#17).
+pub fn run_with_fixtures(
+    program: &str,
+    name: &str,
+    model: Option<&Model>,
+    cfg: &Config,
+    fixtures: &[Fixture],
+) -> Result<Outcome, String> {
     limits::check_program(program)?;
     cfg.assumed.check()?;
     check_tool_keys(&cfg.tools)?;
@@ -237,7 +263,7 @@ pub fn run(
         }
     };
     let mut dexel = Dexel::new(&stock, cfg.resolution)?;
-    let (summary, sim_issues) = sim::run(&prog, &cfg.tools, &mut dexel);
+    let (summary, sim_issues) = sim::run_with_fixtures(&prog, &cfg.tools, fixtures, &mut dexel);
     let mut issues = std::mem::take(&mut prog.issues);
     issues.extend(sim_issues);
     if let Some(text) = model.and_then(|m| outside_stock(m, &stock, cfg.tolerance)) {

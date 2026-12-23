@@ -188,7 +188,7 @@ impl Reach {
         self.last[axis] = None;
     }
 
-    /// The tool goes to `to` (program positions, mm; `None` is not known).
+    /// The tool goes to `to` (mm, where the transform in force puts it; `None` is not known).
     pub(crate) fn see(&mut self, line: usize, to: [Option<f64>; 3]) {
         if self.travel.is_none() {
             return;
@@ -204,9 +204,13 @@ impl Reach {
             }
             let offset = self.at.offset[axis];
             let tool = if axis == 2 { self.at.tool } else { 0 };
-            if self.last[axis].replace((v, offset, tool)) == Some((v, offset, tool)) {
+            // A transform (#11) gives an axis that stays the same place but for float noise.
+            if self.last[axis]
+                .is_some_and(|(at, o, t)| (o, t) == (offset, tool) && (v - at).abs() <= NOISE_MM)
+            {
                 continue;
             }
+            self.last[axis] = Some((v, offset, tool));
             let s = self.spans.entry((offset, axis, tool)).or_insert(Span {
                 min: v,
                 min_line: line,

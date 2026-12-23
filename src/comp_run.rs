@@ -6,7 +6,7 @@
 use nc_lint::token::Block;
 
 use crate::comp::{Joint, P2, Path, Side, dist, joint};
-use crate::comp_words::{CROSSES, NO_MOVE, Own, VECTOR};
+use crate::comp_words::{NO_MOVE, Own, VECTOR, short};
 use crate::dialect::Control;
 use crate::interp::{Interp, MoveKind};
 use crate::issue::Severity;
@@ -25,6 +25,13 @@ pub(crate) struct CompState {
     /// After G40: where the tool centre is, and the radius it was offset by, until the next move
     /// (the lead-out) starts there. With what the programmed end was written with.
     leaving: Option<(Pos, f64, Frame)>,
+}
+
+impl CompState {
+    /// On or refused, or before the move after G40.
+    pub fn engaged(&self) -> bool {
+        !matches!(self.mode, Mode::Off) || self.leaving.is_some()
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -68,9 +75,18 @@ const LEFT: f64 = 1e-9;
 impl Interp<'_> {
     /// G41 (`left`) or G42.
     pub(crate) fn comp_on(&mut self, b: &Block, left: bool) {
+        let never = match self.d.control {
+            Control::GrblHal => Some("it needs a plugin on grblHAL"), // p.9
+            // No one checked the rules here against the facts of this control (#7).
+            Control::Mazak => Some("gcode-sim does not follow it on this control (mazak)"),
+            _ => None,
+        };
+        if let Some(why) = never {
+            return self.comp_fail(b.line, why.into());
+        }
         // An alarm on LinuxCNC (p.951) and PathPilot (KB 1100MX p.12). FANUC moves the tool
         // (B-64694EN-2/01 p.138) and Centroid changes side (p.247): not followed.
-        if !matches!(self.comp.mode, Mode::Off) || self.comp.leaving.is_some() {
+        if self.comp.engaged() {
             let why = "G41 or G42 while compensation is on, or before the move after G40";
             return self.comp_fail(b.line, why.into());
         }
@@ -154,6 +170,13 @@ impl Interp<'_> {
                 self.comp_fail(line, why);
                 self.comp.mode = Mode::Off;
             }
+        }
+    }
+
+    /// A call or a return: no fact says how a control looks ahead through it (#9).
+    pub(crate) fn comp_at_call(&mut self, line: usize, what: &str) {
+        if matches!(self.comp.mode, Mode::On(_)) {
+            self.comp_fail(line, format!("{what} while compensation is on"));
         }
     }
 
@@ -294,9 +317,7 @@ impl Interp<'_> {
         if self.d.linuxcnc_family() && (h.kind, kind) == (MoveKind::Rapid, MoveKind::Rapid) {
             return Err("G0 after G0 while compensation is on".into());
         }
-        if self.reach.crosses(&h.own.frame, h.z.is_some()) {
-            return Err(CROSSES.into());
-        }
+        self.comp_crosses(&h.own.frame, h.z.is_some())?;
         act.held = Some(h.clone());
         let off = path.offset(side, r)?;
         off.chords(1.0, self.o.chord_mm)?;
@@ -374,10 +395,4 @@ impl Interp<'_> {
         self.set_own(now);
         act.tool = std::mem::replace(&mut self.st.pos, programmed);
     }
-}
-
-fn short(r: f64) -> String {
-    format!(
-        "a move is too short for the compensation radius {r:.4} mm at an inside corner: the tool would gouge"
-    )
 }

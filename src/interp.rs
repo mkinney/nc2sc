@@ -4,6 +4,7 @@
 //! control facts of `dialect.rs`; our own code.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use nc_lint::token::{Block, Code};
 
@@ -12,10 +13,14 @@ use crate::cycles::CycleState;
 use crate::dialect::{self, Control, Dialect};
 use crate::grbl_block::Feed;
 use crate::issue::{Issue, Severity, Units};
+use crate::mazak::Seen;
 use crate::reach::{Reach, TravelReport};
 use crate::tools::{AssumedAngles, Tool};
+use crate::transform::Transform;
+use crate::transform_codes;
 use crate::travel::Travel;
-use crate::words::{NO_GEOMETRY, blocks, has_axis, has_centre};
+pub(crate) use crate::words::fmt_code;
+use crate::words::{NO_GEOMETRY, has_axis, has_centre};
 
 pub use crate::motion::{Arc, MoveKind};
 
@@ -70,6 +75,8 @@ pub struct Program {
     pub low_home: Vec<(usize, f64)>,
     /// The program's extent against the travel, when one is given (#18).
     pub travel: Option<TravelReport>,
+    /// The moves of each call of the main program, and the line of that call (#9).
+    pub subs: Vec<(Range<usize>, usize)>,
 }
 
 #[derive(Debug, Clone)]
@@ -79,7 +86,9 @@ pub(crate) struct State {
     pub arc_absolute: bool,
     pub plane: u8,
     pub motion: Option<i64>,
+    /// Programmed coordinates; `transform` gives the place of the tool.
     pub pos: [Option<f64>; 3],
+    pub transform: Transform,
     pub spindle_on: bool,
     pub tool_sel: Option<u32>,
     pub tool: Option<u32>,
@@ -103,6 +112,8 @@ pub(crate) struct Interp<'a> {
     pub tapping: BTreeMap<u32, (usize, String)>,
     /// Cutter compensation (G40, G41, G42): `comp_run.rs` (#1).
     pub comp: crate::comp_run::CompState,
+    /// The modes that a Mazak program has set (#7).
+    pub seen: Seen,
     /// Most moves to keep, and whether one more was asked for (which ends the run).
     pub max_moves: usize,
     pub full: bool,
@@ -164,6 +175,7 @@ fn run<'a>(
             // Grbl starts in G0 (wiki p.2).
             motion: (d.control == Control::Grbl).then_some(0),
             pos: [None; 3],
+            transform: Transform::default(),
             spindle_on: false,
             tool_sel: None,
             tool: None,
@@ -177,6 +189,7 @@ fn run<'a>(
         comments: Reading::default(),
         tapping: BTreeMap::new(),
         comp: Default::default(),
+        seen: Seen::default(),
         max_moves,
         full: false,
         reach,
@@ -187,11 +200,7 @@ fn run<'a>(
         "the tool is taken to be above the stock at the start and after G53, G28, G30 and a tool change"
             .into(),
     );
-    for b in blocks(text) {
-        if !it.block(&b) || it.full {
-            break;
-        }
-    }
+    it.run_program(text);
     it.settle_grbl_tool();
     it.comp_off(0);
     it.settle_comment_tools();
@@ -227,7 +236,7 @@ impl Interp<'_> {
     }
 
     /// One block; false ends the run (M2, M30).
-    fn block(&mut self, b: &Block) -> bool {
+    pub(crate) fn block(&mut self, b: &Block) -> bool {
         let go_on = self.run_block(b);
         // After the run: an arc that Grbl refuses gives the unit of its block back.
         self.read_comments(b);
@@ -258,6 +267,8 @@ impl Interp<'_> {
             );
             return true;
         }
+        let checked = self.mazak_checked(b);
+        let b = checked.as_ref();
         // A block with no word but with other text (`123`) is reported on Grbl and grblHAL only.
         let stray = self.d.is_grbl_family() && !b.format_issues.is_empty();
         if b.is_percent || (b.words.is_empty() && !stray) {
@@ -280,6 +291,7 @@ impl Interp<'_> {
         }
         self.report_not_run(b, &ms);
         let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
+        let cancel_words = self.transform_off(b, &gs); // reads the plane before the block
         // The plane is set before G40 to G42, in any word order (LinuxCNC p.927).
         if let Some(g) = gs.iter().rfind(|g| matches!(g, 170 | 180 | 190)) {
             self.st.plane = (g / 10) as u8;
@@ -298,11 +310,9 @@ impl Interp<'_> {
                 980 => self.st.retract_r = false,
                 990 => self.st.retract_r = true,
                 400 => self.comp_cancel(b),
-                410 | 420 if self.d.control == Control::GrblHal => {
-                    self.comp_fail(b.line, "it needs a plugin on grblHAL".into()) // p.9
-                }
                 410 | 420 => self.comp_on(b, g == 410),
                 540..=599 => self.work_offset(b, g),
+                g if transform_codes::runs(self.d.control, g) => {} // in `transform_on`
                 100 | 160 | 510 | 511 | 520 | 680 | 920 => {
                     self.issue(b.line, Severity::Error, "not-simulated", format!("G{} (offsets, rotation, scaling, mirror or polar) not simulated: later moves may be shifted", fmt_code(g)));
                 }
@@ -350,8 +360,9 @@ impl Interp<'_> {
         if axes {
             self.check_whole_numbers(b);
         }
-        // The axis words of an offset are no move.
+        // The axis words of an offset are no move, nor are those of a transform code.
         let axes = axes && !self.only_sets_offset(b, &gs);
+        let axes = !self.transform_on(b, &gs) && !cancel_words && axes;
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
         let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
         if let Some(g) = non_modal.filter(|_| axes) {
@@ -379,14 +390,5 @@ impl Interp<'_> {
             }
         }
         !ms.iter().any(|m| matches!(m, 20 | 300))
-    }
-}
-
-/// `G43.4` from 434, `G1` from 10.
-pub(crate) fn fmt_code(n: i64) -> String {
-    if n % 10 == 0 {
-        format!("{}", n / 10)
-    } else {
-        format!("{}.{}", n / 10, n % 10)
     }
 }
