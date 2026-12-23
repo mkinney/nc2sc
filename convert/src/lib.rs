@@ -42,7 +42,7 @@ impl std::fmt::Display for Refusal {
         match self {
             Refusal::Invalid { field, reason } => write!(f, "{field}: {reason}"),
             Refusal::Unsupported(why) | Refusal::Host(why) => f.write_str(why),
-            Refusal::Cancelled => f.write_str("cancelled"),
+            Refusal::Cancelled => f.write_str(gcode_sim::catalog::t("convert.cancelled")),
         }
     }
 }

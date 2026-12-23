@@ -7,6 +7,8 @@
 
 use std::f64::consts::{PI, TAU};
 
+use crate::catalog::{f4, t, tr};
+
 /// A point of the XY plane (mm).
 pub type P2 = [f64; 2];
 
@@ -88,7 +90,7 @@ impl Path {
         };
         let above_zero = chord_mm > 0.0; // false for a NaN too
         if !above_zero {
-            return Err("the chord tolerance is not above zero: the arc is not simulated".into());
+            return Err(t("comp.chord_tolerance_not_above").into());
         }
         let r = r0.max(r1);
         let step = if r <= chord_mm {
@@ -98,8 +100,10 @@ impl Path {
         };
         let count = ((sweep.abs() * part / step).ceil() as usize).max(1);
         if count > MAX_CHORDS {
-            return Err(format!(
-                "the arc needs more than {MAX_CHORDS} chords to stay within {chord_mm} mm of it: not simulated"
+            return Err(tr!(
+                "comp.arc_needs_more_chords",
+                max_chords = MAX_CHORDS,
+                chord_mm = chord_mm
             ));
         }
         Ok(count)
@@ -166,7 +170,7 @@ impl Path {
     /// `r`: the tool does not fit in it.
     pub fn offset(&self, side: Side, r: f64) -> Result<Path, String> {
         if self.length() < SAME {
-            return Err("a move with no travel in X or Y while compensation is on".into());
+            return Err(t("comp.move_no_travel_while").into());
         }
         match *self {
             Path::Line { a, b } => {
@@ -192,9 +196,10 @@ impl Path {
                 let inside = (sweep > 0.0) == (side == Side::Left);
                 let by = if inside { -r } else { r };
                 if r0.min(r1) + by < 1e-6 {
-                    return Err(format!(
-                        "an inside arc of radius {:.4} mm is not larger than the compensation radius {r:.4} mm: the tool would gouge",
-                        r0.min(r1)
+                    return Err(tr!(
+                        "comp.inside_arc_radius_not",
+                        arc_radius = f4(r0.min(r1)),
+                        radius = f4(r)
                     ));
                 }
                 Ok(Path::Arc {
@@ -301,7 +306,7 @@ pub fn joint(
         return Ok(Joint::Meet { ta: 1.0, tb: 0.0 });
     }
     if turn.abs() > PI - TANGENT {
-        return Err("the path turns back on itself while compensation is on".into());
+        return Err(t("comp.path_turns_back_itself").into());
     }
     let corner = prev.end();
     // A compensation radius of zero (a `comp=0` tool): the offsets are the programmed elements
@@ -327,9 +332,7 @@ pub fn joint(
         .min_by(|a, b| a.2.total_cmp(&b.2));
     match best {
         Some((ta, tb, _)) => Ok(Joint::Meet { ta, tb }),
-        None => Err(format!(
-            "an inside corner has no room for the compensation radius {r:.4} mm: the tool would gouge"
-        )),
+        None => Err(tr!("comp.inside_corner_no_room", radius = f4(r))),
     }
 }
 

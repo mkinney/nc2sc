@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::catalog::tr;
 use crate::collision::side;
 use crate::dexel::Dexel;
 use crate::issue::{Issue, Severity};
@@ -30,9 +31,7 @@ impl Coarse {
             line,
             severity: Severity::Error,
             rule: "grid-too-coarse",
-            text: format!(
-                "T{tool} goes into the stock, and the {cell} mm grid is too coarse to see it: its cuts and its rapids are not checked for sure; use a finer one"
-            ),
+            text: tr!("coarse.goes_into_stock_grid", tool = tool, cell = cell),
         })
     }
 }

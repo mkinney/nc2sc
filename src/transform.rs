@@ -8,6 +8,8 @@
 //! - Centroid (CNC12 mill manual): G51 p.251 and p.252. Its G68 is not run: no fact says what X
 //!   and Y mean on it.
 
+use crate::catalog;
+use crate::catalog::tr;
 use nc_lint::token::Block;
 
 use crate::dialect::Control;
@@ -28,7 +30,7 @@ pub(crate) fn lost_move(
     let moves = |l: char| b.word(l).is_some_and(|w| w.value != Some(0.0));
     let z = b.has('Z') && own.is_some_and(|m| m != 800);
     if g == 501 && (z || ['X', 'Y', 'Z'].into_iter().any(moves)) {
-        return Some("an axis word that may be a move");
+        return Some(catalog::t("transform.axis_word_may_move"));
     }
     // I, J and K on a G51 are its factors, or an error already. The R of a G68 is its angle, and a Haas
     // G100 or G101 block makes no move (96-8210 p.423).
@@ -37,7 +39,7 @@ pub(crate) fn lost_move(
         510 => b.has('R'),
         _ => false,
     };
-    (arc && matches!(own.or(modal), Some(20 | 30))).then_some("the words of an arc")
+    (arc && matches!(own.or(modal), Some(20 | 30))).then_some(catalog::t("transform.words_arc"))
 }
 
 /// A point; an axis that is not known is `None`.
@@ -148,11 +150,11 @@ impl Transform {
 
     pub fn name(&self) -> &'static str {
         match self.kind {
-            Kind::Off => "no transform",
-            Kind::Rotate { .. } => "rotation (G68)",
-            Kind::Scale { mirror: true, .. } => "mirror",
-            Kind::Scale { .. } => "scaling (G51)",
-            Kind::Polar { .. } => "polar coordinates (G16)",
+            Kind::Off => catalog::t("transform.no_transform"),
+            Kind::Rotate { .. } => catalog::t("transform.rotation_g68"),
+            Kind::Scale { mirror: true, .. } => catalog::t("transform.mirror"),
+            Kind::Scale { .. } => catalog::t("transform.scaling_g51"),
+            Kind::Polar { .. } => catalog::t("transform.polar_coordinates_g16"),
         }
     }
 }
@@ -199,10 +201,10 @@ impl Interp<'_> {
                 .into_iter()
                 .all(|l| word(l).is_none_or(|v| v == 0.0));
         if cycle && t.loose[2] {
-            return Err("give Z in a move after G51 or G50, before the cycle".into());
+            return Err(catalog::t("transform.give_move_after_g51").into());
         }
         if cycle && t.factors()[2] != 1.0 && self.d.control != Control::Haas {
-            return Err("a cycle with Z scaled (G51): no fact gives its levels".into());
+            return Err(catalog::t("transform.cycle_scaled_g51_no").into());
         }
         let named = [b.has('X'), b.has('Y'), b.has('Z') && !cycle];
         let xy = named[0] || named[1];
@@ -210,14 +212,10 @@ impl Interp<'_> {
             // The first move is absolute on each axis, also on one that the transform left alone
             // (FANUC B-64694EN-2/01 p.201, for G69).
             if still && b.has(l) && t.loose[i] {
-                return Err(format!(
-                    "{l} in G91 after a rotation, mirror or scaling started or ended: the control may go on from another {l}, so an incremental zero may move it too; give {l} in a G90 move first"
-                ));
+                return Err(tr!("transform.g91_after_rotation_mirror", axis = l));
             }
             if !self.st.absolute && b.has(l) && (t.loose[i] || (t.first && !still)) {
-                return Err(format!(
-                    "incremental {l} in the first move after a rotation, mirror or scaling started or ended: write it in G90"
-                ));
+                return Err(tr!("transform.incremental_first_move_after", axis = l));
             }
         }
         for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
@@ -227,11 +225,9 @@ impl Interp<'_> {
             if named[i] {
                 // Absolute, so it is known again.
             } else if i < 2 && matches!(t.kind, Kind::Rotate { .. }) {
-                return Err("the first move after G68 needs both X and Y".into());
+                return Err(catalog::t("transform.first_move_after_g68").into());
             } else if self.st.pos[i].is_some() {
-                let text = format!(
-                    "{l} is not in the first move after a rotation, mirror or scaling started or ended: it is taken to stay where it is"
-                );
+                let text = tr!("transform.not_first_move_after", axis = l);
                 self.issue(b.line, Severity::Warning, "transform", text);
             }
             self.st.transform.loose[i] = false;
@@ -244,10 +240,10 @@ impl Interp<'_> {
     /// apart (#18), and the centre is a place in the one in force.
     pub(crate) fn centre_here(&self, axis: usize, l: char) -> Result<f64, String> {
         match self.st.pos[axis] {
-            None => Err(format!("with no {l}, from a position that is not known")),
-            Some(_) if self.reach.of_another(axis, self.st.tool) => Err(format!(
-                "with no {l}, from a position of another work offset: its centre is not known"
-            )),
+            None => Err(tr!("transform.no_axis_from_unknown", axis = l)),
+            Some(_) if self.reach.of_another(axis, self.st.tool) => {
+                Err(tr!("transform.no_axis_from_other_offset", axis = l))
+            }
             Some(v) => Ok(v),
         }
     }
@@ -263,12 +259,12 @@ impl Interp<'_> {
             return Ok(None);
         }
         if !absolute {
-            return Err("polar coordinates (G16) in G91 are not simulated".into());
+            return Err(catalog::t("transform.polar_coordinates_g16_g91").into());
         }
         *radius = word('X').map(|v| v * scale).or(*radius);
         *angle = word('Y').or(*angle);
         let (Some(r), Some(a)) = (*radius, *angle) else {
-            return Err("the first move after G16 needs a radius (X) and an angle (Y)".into());
+            return Err(catalog::t("transform.first_move_after_g16").into());
         };
         let (sin, cos) = sin_cos(a);
         Ok(Some([r * cos, r * sin]))
@@ -278,18 +274,15 @@ impl Interp<'_> {
     pub(crate) fn arc_allowed(&self, b: &Block, a: usize, bb: usize) -> Result<(), String> {
         let t = self.st.transform;
         if t.first || t.loose[a] || t.loose[bb] {
-            return Err(
-                "an arc as the first move after a rotation, mirror or scaling started or ended"
-                    .into(),
-            );
+            return Err(catalog::t("transform.arc_first_move_after").into());
         }
         let centre = ['I', 'J', 'K'].into_iter().any(|l| b.has(l));
         if matches!(t.kind, Kind::Polar { .. }) && (centre || !b.has('R')) {
-            return Err("an arc in polar coordinates (G16) needs R, and no I, J or K".into());
+            return Err(catalog::t("transform.arc_polar_coordinates_g16").into());
         }
         let k = t.factors();
         if k[a] != k[bb] {
-            return Err("an arc with uneven scaling (G51) is not simulated".into());
+            return Err(catalog::t("transform.arc_uneven_scaling_g51").into());
         }
         Ok(())
     }

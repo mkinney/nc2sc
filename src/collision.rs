@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use crate::body::Part;
+use crate::catalog::{f3, names, tr};
 use crate::dexel::{Cut, Dexel, ON_RADIUS, lowest};
 use crate::fixture::Fixture;
 use crate::issue::{Issue, Severity};
@@ -298,30 +299,38 @@ impl<'a> Checker<'a> {
         let mut out = Vec::new();
         for ((line, tool, what, fixture), hit) in self.hits {
             let [x, y, z] = hit.at;
-            let at = format!("at X{x:.3} Y{y:.3} Z{z:.3} (mm)");
+            let at = tr!("collision.place", x = f3(x), y = f3(y), z = f3(z));
             let (rule, count, text) = match (fixture, what) {
                 (0, "shank") => (
                     "shank-into-stock",
                     &mut sum.shank_into_stock,
-                    format!(
-                        "T{tool}: the material goes {:.3} mm above the flutes, into the shank, {at}",
-                        hit.depth
+                    tr!(
+                        "collision.material_goes_above_flutes",
+                        tool = tool,
+                        depth = f3(hit.depth),
+                        at = at
                     ),
                 ),
                 (0, _) => (
                     "holder-into-stock",
                     &mut sum.holder_into_stock,
-                    format!(
-                        "T{tool}: the holder goes into stock, {:.3} mm deep {at}",
-                        hit.depth
+                    tr!(
+                        "collision.holder_goes_into_stock",
+                        tool = tool,
+                        depth = f3(hit.depth),
+                        at = at
                     ),
                 ),
                 (n, _) => (
                     "fixture-hit",
                     &mut sum.fixture_hits,
-                    format!(
-                        "T{tool}: the {what} goes into fixture {n}, {:.3} mm below its top, with the tool axis {at}",
-                        hit.depth
+                    tr!(
+                        "collision.goes_into_fixture_below",
+                        tool = tool,
+                        what = names::part(what),
+                        n = n,
+                        depth = f3(hit.depth),
+                        at = at
                     ),
                 ),
             };

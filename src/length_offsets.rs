@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 use nc_lint::token::Block;
 
+use crate::catalog::tr;
 use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::Severity;
@@ -59,8 +60,12 @@ impl Interp<'_> {
             return;
         }
         first.2 = true;
-        let text = format!(
-            "T{tool} is used with the length offsets H{h1} (line {line}) and H{h}: --tool-length gives it one length, so its Z is not checked against the travel for both. Use one offset for each tool, or check the program in parts"
+        let text = tr!(
+            "length_offsets.two_length_offsets",
+            tool = tool,
+            h1 = h1,
+            line = line,
+            h = h
         );
         self.issue(b.line, Severity::Error, "travel-tool-length", text);
     }

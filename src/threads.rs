@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 use std::ops::Range;
 
+use crate::catalog::t;
 use nc_lint::token::Block;
 
 use crate::cycles::CycleState;
@@ -307,7 +308,7 @@ impl Interp<'_> {
             return false;
         }
         self.st.cycle = CycleState::default();
-        let text = "G33.1 with another motion code in its block: not simulated; write one of them";
+        let text = t("threads.g33_1_another_motion_code");
         self.issue(b.line, Severity::Error, "rigid-tap", text.into());
         self.unknown_axes(b);
         true
@@ -315,31 +316,26 @@ impl Interp<'_> {
 
     fn rigid_tap_inner(&mut self, b: &Block) -> Result<(), String> {
         if !b.codes('G').any(|c| c.1 == 331) {
-            return Err(
-                "axis words after G33.1 with no motion code: not simulated; write the motion code"
-                    .into(),
-            );
+            return Err(t("threads.axis_words_after_g33_1").into());
         }
         if !has_axis(b) {
-            return Err("G33.1 with no axis word: the control refuses it".into());
+            return Err(t("threads.g33_1_no_axis_word").into());
         }
         let scale = self.scale(b.line);
         let pitch = b.word('K').and_then(|w| w.value).map(|k| k * scale);
         let pitch = pitch
             .filter(|k| *k > 0.0)
-            .ok_or("G33.1 without a pitch K above 0")?;
+            .ok_or(t("threads.g33_1_without_pitch_above"))?;
         let to = self.target(b)?;
         let ([Some(x), Some(y), Some(top)], [Some(tx), Some(ty), Some(bottom)]) = (self.st.pos, to)
         else {
-            return Err("G33.1 from or to a position that is not known".into());
+            return Err(t("threads.g33_1_from_position_not").into());
         };
         if (tx - x).abs() > 1e-9 || (ty - y).abs() > 1e-9 {
-            return Err(
-                "G33.1 with X or Y taps at an angle: not simulated; move X and Y before it".into(),
-            );
+            return Err(t("threads.g33_1_taps_angle_not").into());
         }
         if bottom >= top {
-            return Err("G33.1 that does not go down: not simulated".into());
+            return Err(t("threads.g33_1_does_not_go").into());
         }
         self.tap(b.line, "G33.1", [x, y], [top, bottom], Some(pitch));
         Ok(())

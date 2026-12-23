@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 
 pub use crate::angles::{AssumedAngles, angle, is_spot};
 use crate::body::Body;
+use crate::catalog;
+use crate::catalog::tr;
 use crate::comments::quote;
 use crate::limits::{MAX_TABLE_BYTES, check_size};
 use crate::tap_feed::TapFeed;
@@ -88,19 +90,19 @@ impl Tool {
 }
 
 fn check(t: &Tool) -> Result<(), String> {
-    let bad = |what: &str| Err(format!("tool T{}: {what}", t.number));
+    let bad = |what: &str| Err(tr!("tools.tool_what", tool = t.number, what = what));
     if !(t.diameter.is_finite() && t.diameter > 0.0) {
-        return bad("the diameter must be above 0");
+        return bad(catalog::t("tools.diameter_must_above"));
     }
     match t.shape {
         Shape::Bull(rc) if !(rc >= 0.0 && rc <= t.radius()) => {
-            bad("the corner radius must be between 0 and the tool radius")
+            bad(catalog::t("tools.corner_radius_must_between"))
         }
         Shape::Drill(a) | Shape::Chamfer(a) if !(a > 0.0 && a < 180.0) => {
-            bad("the included angle must be between 0 and 180 degrees")
+            bad(catalog::t("tools.included_angle_must_between"))
         }
         Shape::Tap(p) | Shape::ThreadMill(p) if !(p > 0.0 && t.core_radius() > 0.0) => {
-            bad("the pitch must be above 0 and fit the diameter")
+            bad(catalog::t("tools.pitch_must_above_fit"))
         }
         _ => {
             let point = t.profile(t.radius()).unwrap_or(0.0);
@@ -121,8 +123,8 @@ fn check(t: &Tool) -> Result<(), String> {
 /// A table over [`MAX_TABLE_BYTES`] is an error (#39), and so is a carriage return inside a line
 /// (#131).
 pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
-    check_size("the tool table", text.len(), MAX_TABLE_BYTES)?;
-    crate::line_ends::check("the tool table", text)?;
+    check_size(catalog::t("tools.tool_table"), text.len(), MAX_TABLE_BYTES)?;
+    crate::line_ends::check(catalog::t("tools.tool_table"), text)?;
     let mut scale = 1.0;
     let mut out = BTreeMap::new();
     for (i, raw) in text.lines().enumerate() {
@@ -130,28 +132,26 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
         if line.is_empty() {
             continue;
         }
-        let at = |e: String| format!("tool table line {}: {e}", i + 1);
+        let at = |e: String| tr!("tools.table_line_error", line = i + 1, error = e);
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].eq_ignore_ascii_case("units") {
             scale = match f.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
                 Some("mm") => 1.0,
                 Some("inch" | "in") => 25.4,
-                _ => return Err(at("`units` takes `mm` or `inch`".into())),
+                _ => return Err(at(catalog::t("tools.units_takes_inch").into())),
             };
             continue;
         }
         if f.len() < 3 {
-            return Err(at(
-                "expected `<T> <kind> <diameter> [r=..] [angle=..]`".into()
-            ));
+            return Err(at(catalog::t("tools.expected_kind_diameter_angle").into()));
         }
         let number: u32 = f[0]
             .trim_start_matches(['T', 't'])
             .parse()
-            .map_err(|_| at(format!("bad tool number `{}`", quote(f[0]))))?;
+            .map_err(|_| at(tr!("tools.bad_tool_number", given = quote(f[0]))))?;
         let num = |s: &str| -> Result<f64, String> {
             s.parse::<f64>()
-                .map_err(|_| at(format!("bad number `{}`", quote(s))))
+                .map_err(|_| at(tr!("tools.bad_number", given = quote(s))))
         };
         let diameter = num(f[2])? * scale;
         let (mut corner, mut angle, mut pitch, mut comp) = (None, None, None, None::<f64>);
@@ -163,44 +163,43 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
                 Some(("pitch", v)) => pitch = Some(num(v)? * scale),
                 Some(("tpi", v)) => pitch = Some(25.4 / num(v)?),
                 Some(("comp" | "wear", _)) if comp.is_some() => {
-                    return Err(at("give `comp=` or `wear=` once, not both".into()));
+                    return Err(at(catalog::t("tools.give_comp_wear_once").into()));
                 }
                 Some(("comp", v)) => comp = Some(num(v)? * scale / 2.0),
                 Some(("wear", v)) => comp = Some(diameter / 2.0 + num(v)? * scale),
                 Some(("f", v)) => TapFeed::set(&mut tap_feed, v).map_err(at)?,
                 Some((k, v)) if body.set(k, v, scale).map_err(at)? => {}
-                _ => return Err(at(format!("unknown field `{}`", quote(kv)))),
+                _ => return Err(at(tr!("tools.unknown_field", kv = quote(kv)))),
             }
             if comp.is_some_and(|r| !(r.is_finite() && r >= 0.0)) {
-                return Err(at(format!(
-                    "`{}`: the compensation radius must be 0 or more",
-                    quote(kv)
+                return Err(at(tr!(
+                    "tools.compensation_radius_must_more",
+                    kv = quote(kv)
                 )));
             }
         }
-        let need_angle = |k: &str| angle.ok_or_else(|| at(format!("a {k} needs angle=<deg>")));
+        let need_angle = |k: &str| angle.ok_or_else(|| at(tr!("tools.needs_angle_deg", kind = k)));
         let need_pitch =
-            |k: &str| pitch.ok_or_else(|| at(format!("a {k} needs pitch=<pitch> or tpi=<number>")));
+            |k: &str| pitch.ok_or_else(|| at(tr!("tools.needs_pitch_pitch_tpi", kind = k)));
         let shape = match f[1].to_ascii_lowercase().as_str() {
             "flat" => Shape::Flat,
             "ball" => Shape::Ball,
-            "bull" => Shape::Bull(corner.ok_or_else(|| at("a bull tool needs r=<corner>".into()))?),
+            "bull" => Shape::Bull(
+                corner.ok_or_else(|| at(catalog::t("tools.bull_tool_needs_corner").into()))?,
+            ),
             "drill" => Shape::Drill(need_angle("drill")?),
             "chamfer" => Shape::Chamfer(need_angle("chamfer")?),
             "tap" => Shape::Tap(need_pitch("tap")?),
             "threadmill" => Shape::ThreadMill(need_pitch("threadmill")?),
             k => {
-                return Err(at(format!(
-                    "unknown kind `{}` (flat, ball, bull, drill, chamfer, tap, threadmill)",
-                    quote(k)
-                )));
+                return Err(at(tr!("tools.unknown_kind_flat_ball", kind = quote(k))));
             }
         };
         let tool = Tool {
             number,
             shape,
             diameter,
-            origin: format!("tool table line {}", i + 1),
+            origin: tr!("tools.table_line", line = i + 1),
             assumed: None,
             body,
             comp,
@@ -268,7 +267,7 @@ impl Said {
             Said::NoAngle { d, spot: false } => (Shape::Drill(assume.drill?), d, Some("drill")),
             Said::Unread => return None,
         };
-        let origin = format!("program comment line {line}");
+        let origin = tr!("tools.program_comment_line", line = line);
         let tool = Tool {
             number,
             shape,

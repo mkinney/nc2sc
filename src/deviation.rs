@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::catalog::t;
 use serde::Serialize;
 
 use crate::dexel::Dexel;
@@ -26,7 +27,7 @@ impl Region {
         if min[0] < max[0] && min[1] < max[1] {
             Ok(Region { min, max })
         } else {
-            Err("a region needs xmin < xmax and ymin < ymax".into())
+            Err(t("deviation.region_needs_xmin_xmax").into())
         }
     }
 

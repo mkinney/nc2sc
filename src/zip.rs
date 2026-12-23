@@ -2,6 +2,8 @@
 //! Provenance: copied from this workspace's crates/plugin-release/src/zip.rs (CamCraftLabs,
 //! Apache-2.0, our own code for the public zip format), with its error type replaced by String.
 
+use crate::catalog::{t, tr};
+
 const LOCAL_SIG: u32 = 0x0403_4b50;
 const CENTRAL_SIG: u32 = 0x0201_4b50;
 const END_SIG: u32 = 0x0605_4b50;
@@ -33,18 +35,18 @@ fn put32(out: &mut Vec<u8>, v: u32) {
 }
 
 fn size32(n: usize, what: &str) -> Result<u32, String> {
-    u32::try_from(n).map_err(|_| format!("{what} is too large for a zip without zip64"))
+    u32::try_from(n).map_err(|_| tr!("zip.too_large_zip_without", what = what))
 }
 
 /// Writes the entries, in order, as one zip archive.
 pub fn write(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
-    let count = u16::try_from(entries.len()).map_err(|_| "too many entries for one zip")?;
+    let count = u16::try_from(entries.len()).map_err(|_| t("zip.too_many_entries_zip"))?;
     let mut out = Vec::new();
     let mut central = Vec::new();
     for (name, data) in entries {
         let name_len =
-            u16::try_from(name.len()).map_err(|_| format!("entry name `{name}` is too long"))?;
-        let offset = size32(out.len(), "the archive")?;
+            u16::try_from(name.len()).map_err(|_| tr!("zip.entry_name_too_long", name = name))?;
+        let offset = size32(out.len(), t("zip.archive"))?;
         let size = size32(data.len(), name)?;
         let crc = crc32(data);
         put32(&mut out, LOCAL_SIG);
@@ -80,8 +82,8 @@ pub fn write(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
         put32(&mut central, offset);
         central.extend_from_slice(name.as_bytes());
     }
-    let central_offset = size32(out.len(), "the archive")?;
-    let central_size = size32(central.len(), "the central directory")?;
+    let central_offset = size32(out.len(), t("zip.archive"))?;
+    let central_size = size32(central.len(), t("zip.central_directory"))?;
     out.extend_from_slice(&central);
     put32(&mut out, END_SIG);
     put16(&mut out, 0);

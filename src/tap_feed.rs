@@ -5,6 +5,7 @@
 
 use nc_lint::token::Block;
 
+use crate::catalog::t;
 use crate::interp::Interp;
 use crate::tools::Shape;
 
@@ -23,11 +24,11 @@ impl TapFeed {
         let read = match v {
             "feed" => TapFeed::Feed,
             "pitch" => TapFeed::Pitch,
-            _ => return Err("`f=` takes `feed` or `pitch`".into()),
+            _ => return Err(t("tap_feed.takes_feed_or_pitch").into()),
         };
         match slot.replace(read) {
             None => Ok(()),
-            Some(_) => Err("give `f=` once".into()),
+            Some(_) => Err(t("tap_feed.give_once").into()),
         }
     }
 
@@ -35,7 +36,7 @@ impl TapFeed {
     pub(crate) fn check(slot: Option<TapFeed>, shape: Shape) -> Result<(), String> {
         match (slot, shape) {
             (None, _) | (_, Shape::Tap(_)) => Ok(()),
-            _ => Err("`f=` is for a tap only".into()),
+            _ => Err(t("tap_feed.for_tap_only").into()),
         }
     }
 }
