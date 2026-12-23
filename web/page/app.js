@@ -19,6 +19,9 @@ const NAMES = {
   grblhal: "grblHAL",
   mach3: "Mach3",
   mach4: "Mach4",
+  mazak: "Mazak EIA/ISO",
+  okuma: "Okuma OSP",
+  sinumerik: "Siemens SINUMERIK 828D",
 };
 // Test part 4 as its README runs it (examples/part4/README.md): 4 x 2.5 x 0.75 in of stock, with
 // G54 at the centre of its top, and the usual drill angles (#54).

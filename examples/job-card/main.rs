@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use gcode_sim::dexel::{Dexel, Stock};
-use gcode_sim::dialect::Dialect;
+use gcode_sim::dialect::{Control, Dialect};
 use gcode_sim::interp::{Options, interpret};
 use gcode_sim::issue::{Issue, Severity, Units};
 use gcode_sim::tools::AssumedAngles;
@@ -150,7 +150,8 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
         assumed: job.assumed,
         tools: table.clone(),
     };
-    let prog = interpret(&text, &Dialect::by_name(&job.control)?, &opts);
+    let dialect = Dialect::by_name(&job.control)?;
+    let prog = interpret(&text, &dialect, &opts);
     let tools = passes::tools(&prog, &table);
     let stock = match job.stock {
         Some(s) => s,
@@ -174,6 +175,7 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
         tolerance: job.tol.unwrap_or(0.05),
         chord: 0.002,
         other_setup: Vec::new(),
+        travel: None,
         assumed: job.assumed,
     };
     let run = gcode_sim::run(&text, &name, model.as_ref(), &cfg)?;
@@ -207,7 +209,11 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
     let card = Card {
         title: job.title.clone().unwrap_or_else(|| stem.replace('-', " ")),
         guessed_stock: job.stock.is_none(),
-        length_words: passes::length_words(&text),
+        // SINUMERIK has no G43 and H: T and D give the length.
+        length_words: match dialect.control {
+            Control::Sinumerik => Vec::new(),
+            c => passes::length_words(&text, c),
+        },
         regions: measure::regions(&d),
         outline: measure::outline(&d),
         part_volume: measure::volume(&d),

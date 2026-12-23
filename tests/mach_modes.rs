@@ -134,6 +134,13 @@ fn axis_words_of_a_code_that_no_fact_names_do_not_pass_as_a_move() {
     let bad = ["G1 Z-1 F100\nG5.1 X0 Y0", "G43.1 Z1", "G5.1 Q1"];
     refused("code-not-interpreted", &bad);
     accepted(&["G43 H2 Z4", "G49", "G61", "G64"]);
+    // G50.1 (mirror off): no fact says that its axis words are a move, and a kept G81 drills on them.
+    let kept = "G98 G81 X5 Y5 Z-2 R1 F100\nG50.1 X20";
+    refused(
+        "not-simulated",
+        &["G1 Z-1 F100\nG50.1 X0 Y0", "G50.1 X0", kept],
+    );
+    accepted(&["G50.1"]);
 }
 
 #[test]

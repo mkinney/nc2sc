@@ -68,10 +68,16 @@ impl Interp<'_> {
     /// An arc or a hole that the block asks for and that is not run. Beside G28, G30 or G53, the axis
     /// words go to the machine position (Mach3 p.128: G53 needs G0 or G1). R or P under G2 or G3
     /// with no end and no centre word is no arc (Mach3 p.121, Mach4 p.15); that P can be the P of
-    /// G4, G30, G54.1, G59 or an M code.
+    /// G4, G30, G54.1, G59 or an M code. No fact says that the axis words of G50.1 (mirror off)
+    /// are a move: the Mach4 facts name it for the lathe only, the Mach3 facts not at all.
     pub(crate) fn mach_lost_motion(&mut self, b: &Block, gs: &[i64]) {
+        self.mach_lone_r(b, gs);
         if !self.mach() {
             return;
+        }
+        if gs.contains(&501) && has_axis(b) {
+            let text = "X, Y or Z beside G50.1 (mirror off): no fact says that it is a move";
+            self.issue(b.line, Severity::Error, "not-simulated", text.into());
         }
         let home = gs.iter().any(|g| matches!(g, 280 | 300 | 530));
         let cut = |g: &&i64| matches!(g, 20 | 30 | 730 | 740 | 760 | 810..=890);

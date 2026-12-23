@@ -23,6 +23,7 @@
 - **G73 and G83:** a Q that is not positive is an error in each block of the cycle (Mach3 p.129 and p.131, Mach4 p.57). Mach3 also needs a Q by the first hole (p.129, p.131); no fact says so for Mach4. A Q is taken to hold for the later blocks of the cycle, as Z and R do: no fact says it for Q.
 - **A motion that would be left out or added** is an error:
   - G5.1 and G43.1, with or without axis words. No fact names them, and `G5.1 X0 Y0` would run as the motion in force. Our choice.
+  - X, Y or Z beside G50.1 (mirror off). The Mach4 facts name G50.1 for the lathe only (Lathe Programming Guide p.27), the Mach3 facts not at all, and none says that its axis words are a move: `G50.1 X0 Y0` would cut, and under a kept G81 `G50.1 X20` would drill. G50.1 alone passes. Our choice.
   - An arc with R or P and no end or centre word (Mach3 p.121, Mach4 p.15). A P that can be the P of G4, G30, G54.1, G59 or an M code is not counted.
   - M66 with L or Q in the block of a hole: they can be those of M66 (Mach4 p.85) or of the cycle. Our choice: no fact says how the control reads the block.
   - An L of a cycle that is below zero or not a whole number. Our choice.

@@ -635,6 +635,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nc2sc-sheet"
+version = "0.1.0"
+dependencies = [
+ "gcode-sim",
+ "nc-lint",
+ "ncfacts",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nc2sc-web"
 version = "0.1.0"
 dependencies = [

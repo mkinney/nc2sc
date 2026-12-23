@@ -4,6 +4,9 @@ The rule, for now: test fixtures are our own hand-written G-code or CamCraft out
 
 | File | Source | Licence |
 |---|---|---|
+| `plasma/center_punch_before_profile.nc` | CamCraft output (its Tormach plasma post), copied unchanged from its `crates/app/tests/golden/nc/tormach-plasma/` at commit `313f4f7ebe5360346686ffaf28eeb4cc2ee1e9e8`; SHA-256 `2e00826e8ec3c3640c3eacf5ce961d6626f7736fef809b6ee068742dcaa137c7` | Apache-2.0 |
+| `plasma/plasma_plate_with_holes_control.nc` | CamCraft output (its Tormach plasma post), copied unchanged from its `crates/app/tests/golden/nc/tormach-plasma/` at commit `313f4f7ebe5360346686ffaf28eeb4cc2ee1e9e8`; SHA-256 `d889975b005d78c6270d5ce0cadb509bf3cdae48a328cc484454d35adce7686a` | Apache-2.0 |
+| `plasma/plasma_plate_with_holes_mm.nc` | CamCraft output (its Tormach plasma post), copied unchanged from its `crates/app/tests/golden/nc/tormach-plasma/` at commit `313f4f7ebe5360346686ffaf28eeb4cc2ee1e9e8`; SHA-256 `808a0066bd198cb48b863709306fd34dce40f3ccf3caa455cf309bb1db27f8e3` | Apache-2.0 |
 | `testpart/fanuc/fanuc.nc` | CamCraft output (its FANUC post, commit `49a77a95ad9a0b6d1fe9a151646695b197915984`), test part LABS-TP1; copied from CamCraftLabs | Apache-2.0 |
 | `testpart/haas/haas.nc` | CamCraft output (its Haas post, same commit and part); copied from CamCraftLabs | Apache-2.0 |
 | `testpart/linuxcnc/linuxcnc.nc` | CamCraft output (its LinuxCNC post, same commit and part); copied from CamCraftLabs | Apache-2.0 |

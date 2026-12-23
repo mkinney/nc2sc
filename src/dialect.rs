@@ -7,8 +7,7 @@ use std::path::Path;
 
 use nc_lint::token::{Code, parse_code};
 
-use crate::grbl;
-use crate::mach;
+use crate::{grbl, mach, mazak};
 
 /// A control that gcode-sim reads programs for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +21,11 @@ pub enum Control {
     GrblHal,
     Mach3,
     Mach4,
+    Mazak,
+    /// Okuma OSP for machining centers, read by its own closed reader (`okuma.rs`, #8).
+    Okuma,
+    /// Siemens SINUMERIK 828D, read by its own closed reader (`sinumerik.rs`, #5).
+    Sinumerik,
 }
 
 /// What one control does with the words that change the cut.
@@ -54,6 +58,14 @@ pub struct RadiusRule {
     pub rel: f64,
     pub inch_mm: Option<f64>,
 }
+
+/// The limits of LinuxCNC, also taken for a control whose facts give no number.
+pub(crate) const LCNC_RADIUS: RadiusRule = RadiusRule {
+    max_mm: 0.5,
+    abs_mm: 0.005,
+    rel: 0.001,
+    inch_mm: None,
+};
 
 /// The float rounding allowance of the arc radius check, as a part of the limit (#51).
 const ALLOW_PER_LIMIT: f64 = 1e-6;
@@ -93,16 +105,9 @@ const FANUC_DOC: &str = "FANUC America Setup, Programming and Machining D74F-021
 const FANUC_0IF: &str =
     "FANUC Series 0i-MODEL F Plus For Machining Center System Operator's Manual, B-64694EN-2/01";
 
-/// LinuxCNC's limits of the arc radius check.
-pub(crate) const LCNC_RADIUS: RadiusRule = RadiusRule {
-    max_mm: 0.5,
-    abs_mm: 0.005,
-    rel: 0.001,
-    inch_mm: None,
-};
-
 /// The names that `--control` accepts.
-pub const NAMES: &str = "linuxcnc, tormach, fanuc, centroid, haas, grbl, grblhal, mach3, mach4";
+pub const NAMES: &str = "linuxcnc, tormach, fanuc, centroid, haas, grbl, grblhal, mach3, mach4, \
+                         mazak, okuma, sinumerik";
 
 impl Dialect {
     /// LinuxCNC, and PathPilot, which is built on it.
@@ -118,25 +123,28 @@ impl Dialect {
 
     /// The canned cycle (times ten) is one that gcode-sim runs for this control. On grblHAL those
     /// whose words the facts give (p.12): G76 is a lathe thread there, and G74, G84, G87 and G88
-    /// have no fact that says what they do. Grbl has no cycle. On Mach3 and Mach4 those of the
-    /// facts (p.129 to p.134, and p.59 to p.75), but not G87, back boring, which cuts upwards
-    /// (p.133, p.72). Mach4 has more: G74, and the rigid tapping of G84.2 and G84.3. Its G76 moves
-    /// the tool aside before it goes up (p.68), which is not simulated.
+    /// have no fact that says what they do. Grbl has no cycle, and the Okuma reader runs none. On
+    /// Mazak not the synchronous tapping codes G84.2 and G84.3 (H740PB0041E p.222-223): they are not
+    /// in what #7 reads. On Mach3 and Mach4 those of the facts (p.129 to p.134, and p.59 to p.75),
+    /// but not G87, back boring, which cuts upwards (p.133, p.72). Mach4 has more: G74, and the
+    /// rigid tapping of G84.2 and G84.3. Its G76 moves the tool aside before it goes up (p.68),
+    /// which is not simulated.
     pub fn runs_cycle(&self, g: i64) -> bool {
         match self.control {
-            Control::Grbl => false,
+            Control::Grbl | Control::Okuma => false,
             Control::GrblHal => matches!(g, 730 | 810 | 820 | 830 | 850 | 860 | 890),
             Control::Mach4 if matches!(g, 740 | 842 | 843) => true,
             Control::Mach3 | Control::Mach4 => {
                 matches!(g, 730 | 810 | 820 | 830 | 840 | 850 | 860 | 880 | 890)
             }
+            Control::Mazak => !matches!(g, 842 | 843),
             _ => true,
         }
     }
 
     /// The dialect of a control by its command-line name.
     pub fn by_name(name: &str) -> Result<Dialect, String> {
-        let d = match name.to_ascii_lowercase().as_str() {
+        let mut d = match name.to_ascii_lowercase().as_str() {
             "linuxcnc" => Dialect {
                 control: Control::LinuxCnc,
                 name: "linuxcnc",
@@ -257,8 +265,22 @@ impl Dialect {
             "grblhal" => grbl::grblhal(),
             "mach3" => mach::mach3(),
             "mach4" => mach::mach4(),
+            "mazak" => mazak::dialect(),
+            "okuma" | "osp" => Dialect {
+                control: Control::Okuma,
+                name: "okuma",
+                facts_id: "okuma-osp-p300",
+                arc_centre_modes: false,
+                g98_higher_of_initial_and_r: false,
+                arc_radius_rule: Some(crate::okuma_motion::ARC_RULE),
+                whole_number_is_smallest_unit: true,
+                sources: crate::okuma_sources::sources(),
+            },
+            "sinumerik" | "828d" | "840d" => crate::sinumerik::dialect(),
             other => return Err(format!("unknown control `{other}`; use one of: {NAMES}")),
         };
+        let calls = crate::calls::rules(d.control);
+        d.sources.extend(calls.map(|r| r.source.to_string()));
         Ok(d)
     }
 }
@@ -280,6 +302,12 @@ impl Dialect {
 ///   none names G74. All three are listed anyway, they can only refuse more.
 /// - Mach3 (Using Mach3Mill): G84 p.132. No fact names G74: listed anyway, it can only refuse more.
 /// - Mach4 (Mill Programming Guide): G84 p.65, G74 p.66, G84.2 and G84.3 rigid tapping p.67.
+/// - Mazak EIA/ISO (H740PB0041E): G74 p.33, G84 p.34, the tapping mode G63 p.107, synchronous
+///   tapping G84.2 p.222 and G84.3 p.223.
+/// - SINUMERIK 828D (A5E48764001B AH): G33 p.229, G63 p.253, G331 and G332 p.249. The other codes
+///   are not cycles there (G74 is a reference move, p.360); its reader is `sinumerik.rs`.
+/// - Okuma OSP-P300M (Pocketbook ME30-004-R1): G74 and G84 p.33, G272 to G274 and G282 to G284
+///   (deep-hole and synchronized tapping) p.36; and thread cutting, G33 p.31, G178 and G179 p.35.
 pub fn tapping_codes(c: Control) -> &'static [i64] {
     match c {
         Control::LinuxCnc | Control::Tormach | Control::GrblHal => &[740, 840, 331],
@@ -287,6 +315,11 @@ pub fn tapping_codes(c: Control) -> &'static [i64] {
         Control::Fanuc | Control::Mach4 => &[740, 840, 842, 843],
         Control::Centroid | Control::Mach3 => &[740, 840],
         Control::Haas => &[740, 840, 1740, 1840, 1550, 1640],
+        Control::Mazak => &[740, 840, 842, 843, 630],
+        Control::Sinumerik => &[330, 630, 3310, 3320],
+        Control::Okuma => &[
+            740, 840, 330, 1780, 1790, 2720, 2730, 2740, 2820, 2830, 2840,
+        ],
     }
 }
 
@@ -303,71 +336,27 @@ pub fn one_block_tapping(c: Control) -> &'static [i64] {
     }
 }
 
-/// The G and M codes that the control's facts name, read from `<dir>/<facts_id>.jsonl`.
+/// The G and M codes that the control's facts name, read from `<dir>/<facts_id>.jsonl`, for Mazak
+/// also from the facts of the 640M.
 pub fn known_codes(dir: &Path, dialect: &Dialect) -> Result<BTreeSet<Code>, String> {
-    let path = dir.join(format!("{}.jsonl", dialect.facts_id));
-    let facts = ncfacts::load_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let more = (dialect.control == Control::Mazak).then_some(mazak::FACTS_640M);
     let mut codes = BTreeSet::new();
-    for f in &facts {
-        let s = f.subject.trim();
-        let first = s.chars().next().map(|c| c.to_ascii_uppercase());
-        if matches!(first, Some('G' | 'M'))
-            && let Ok(code) = parse_code(s)
-        {
-            codes.insert(code);
+    for id in std::iter::once(dialect.facts_id).chain(more) {
+        let path = dir.join(format!("{id}.jsonl"));
+        let facts = ncfacts::load_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        for f in &facts {
+            let s = f.subject.trim();
+            let first = s.chars().next().map(|c| c.to_ascii_uppercase());
+            if matches!(first, Some('G' | 'M'))
+                && let Ok(code) = parse_code(s)
+            {
+                codes.insert(code);
+            }
         }
     }
     Ok(codes)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn names_resolve() {
-        for n in NAMES.split(", ") {
-            assert_eq!(Dialect::by_name(n).unwrap().name, n);
-        }
-        assert!(Dialect::by_name("Haas").is_ok());
-        assert!(Dialect::by_name("sinumerik").is_err());
-    }
-
-    #[test]
-    fn linuxcnc_radius_rule() {
-        let r = RadiusRule {
-            max_mm: 0.5,
-            abs_mm: 0.005,
-            rel: 0.001,
-            inch_mm: None,
-        };
-        for inch in [false, true] {
-            assert!(!r.refuses(10.0, 10.004, inch));
-            assert!(!r.refuses(10.0, 10.009, inch)); // 0.009 < 0.1 % of 10 mm
-            assert!(r.refuses(10.0, 10.02, inch));
-            assert!(r.refuses(1000.0, 1000.6, inch));
-        }
-    }
-
-    #[test]
-    fn rounding_allowance_is_fixed_and_tiny_against_the_limit() {
-        // Tormach: 0.002 mm metric, 0.0002 in (0.00508 mm) inch.
-        let r = RadiusRule {
-            max_mm: 0.002,
-            abs_mm: 0.002,
-            rel: 0.0,
-            inch_mm: Some(0.00508),
-        };
-        // The allowance is 2e-9 mm metric, 5.08e-9 mm inch, at any radius: within it passes,
-        // twice it is refused, small arc or one at the coordinate cap.
-        for r0 in [0.1, 10.0, 999_999.0] {
-            assert!(!r.refuses(r0, r0 + 0.002 + 1e-9, false), "{r0}");
-            assert!(r.refuses(r0, r0 + 0.002 + 4e-9, false), "{r0}");
-            assert!(!r.refuses(r0, r0 + 0.00508 + 2e-9, true), "{r0}");
-            assert!(r.refuses(r0, r0 + 0.00508 + 1e-8, true), "{r0}");
-            // Clearly over (0.003 mm, 0.0003 in) is refused.
-            assert!(r.refuses(r0, r0 + 0.003, false));
-            assert!(r.refuses(r0, r0 + 0.0003 * 25.4, true));
-        }
-    }
-}
+#[path = "dialect_tests.rs"]
+mod tests;
