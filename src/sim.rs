@@ -229,7 +229,7 @@ pub fn run_with_fixtures(
             checker.pass(dex, tool, from, m.to, m.line);
             continue;
         }
-        dex.proper = m.kind != MoveKind::Rapid && m.spindle_on;
+        dex.proper = m.kind != MoveKind::Rapid && crate::spindle::stopped(m).is_none();
         let (cut, again) = checker.sweep(dex, tool, from, m.to, m.line);
         if cut.depth <= TOUCH_MM {
             sum.removed_mm3 += cut.wall;
@@ -257,15 +257,17 @@ pub fn run_with_fixtures(
             );
             continue;
         }
-        if !m.spindle_on {
+        if let Some(why) = crate::spindle::stopped(m) {
             sum.cut_with_spindle_off += 1;
             add(
                 &mut issues,
                 "cut-spindle-off",
                 Severity::Error,
                 m.line,
-                tr!("sim.cut_spindle_stopped", what = what),
+                tr!("sim.cut_spindle_stopped", why = why, what = what),
             );
+        } else {
+            threads.unsure(m, &what);
         }
         let dz = from[2] - m.to[2];
         let run = (m.to[0] - from[0]).hypot(m.to[1] - from[1]);

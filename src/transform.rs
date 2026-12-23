@@ -5,8 +5,9 @@
 //! - FANUC (B-64694EN-2/01): G68 centre, angle and what is refused under it p.199 to p.201, G16
 //!   p.32 to p.36; (D74F-0210-PB11/02.1): G51 p.160, G51.1 and G50.1 p.161.
 //! - Haas (96-8210 Rev V): G68 p.397 to p.400, G51 p.387 to p.392, G101 p.261 and p.423.
-//! - Centroid (CNC12 mill manual): G51 p.251 and p.252. Its G68 is not run: no fact says what X
-//!   and Y mean on it.
+//! - Centroid (CNC12 mill manual): G51 p.251 and p.252. G68 (#85): M-Series Mill Operators Manual,
+//!   CNC12 V4.20, printed p.225: X and Y are the centre in G17, R is in degrees, and the figures
+//!   turn counterclockwise for R45. Its p.284: without a centre, a machine parameter decides.
 
 use crate::catalog;
 use crate::catalog::tr;
@@ -233,6 +234,15 @@ impl Interp<'_> {
             self.st.transform.loose[i] = false;
         }
         self.st.transform.first &= still;
+        Ok(())
+    }
+
+    /// A G68 on Centroid needs both X and Y: bit 4 of machine parameter 2 sets whether a centre that is
+    /// not given is zero or the position of the tool (CNC12 V4.20 mill manual p.225 and p.284).
+    pub(crate) fn needs_centre(&self, b: &Block) -> Result<(), String> {
+        if self.d.control == Control::Centroid && !(b.has('X') && b.has('Y')) {
+            return Err(catalog::t("transform.no_centre_setting_control").into());
+        }
         Ok(())
     }
 

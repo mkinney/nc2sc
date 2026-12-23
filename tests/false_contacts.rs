@@ -105,16 +105,18 @@ fn a_rapid_along_a_wall_that_stopped_short_of_its_edge_is_an_error() {
 #[test]
 fn a_wall_that_only_a_wrong_pass_reached_is_not_excused() {
     // The way out has the spindle stopped, so it is no proper cut. As before #119, the way back is
-    // an error where the rounding left it a column to take.
-    let back = |y: f64| {
-        let program = format!(
-            "G21 G90 G17\nT4 M6\nM5\nG0 X-9 Y{y:.1} Z30\nG1 Z-8 F100\nG1 X9 F100\nG0 X-8\nG0 Z30\n"
-        );
-        let o = go(CUBE, 0.2, "4 flat 6", &program);
-        errors(&o).contains(&("rapid-into-stock", 7))
-    };
-    let found = (-40..=40).filter(|&k| back(f64::from(k) / 10.0)).count();
-    assert!(found > 0);
+    // an error where the rounding left it a column to take. S0 stops it too (#106).
+    for stop in ["M5", "S0 M3"] {
+        let back = |y: f64| {
+            let program = format!(
+                "G21 G90 G17\nT4 M6\n{stop}\nG0 X-9 Y{y:.1} Z30\nG1 Z-8 F100\nG1 X9 F100\nG0 X-8\nG0 Z30\n"
+            );
+            let o = go(CUBE, 0.2, "4 flat 6", &program);
+            errors(&o).contains(&("rapid-into-stock", 7))
+        };
+        let found = (-40..=40).filter(|&k| back(f64::from(k) / 10.0)).count();
+        assert!(found > 0, "{stop}");
+    }
 }
 
 /// T1 grazes the X- side up to Y0.05 and goes up by `retract`; then T2 comes down beside it.

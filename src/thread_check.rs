@@ -12,6 +12,7 @@ use crate::dexel::{Cut, Dexel};
 use crate::interp::{Move, MoveKind, Program};
 use crate::issue::{Issue, Severity};
 use crate::sim::{RunSummary, TOUCH_MM};
+use crate::spindle::{self, Doubts};
 use crate::thread_hole::{hole_fits, meets, metal_text};
 use crate::thread_mill::Mill;
 use crate::threads::{Tapped, same_pitch};
@@ -51,6 +52,7 @@ pub(crate) struct Checks<'a> {
     /// Tools of another kind in a tapping code, with the first line and code.
     not_taps: BTreeMap<u32, (usize, &'static str)>,
     pub issues: Vec<Issue>,
+    doubts: Doubts,
 }
 
 impl<'a> Checks<'a> {
@@ -62,6 +64,7 @@ impl<'a> Checks<'a> {
             uses: BTreeMap::new(),
             not_taps: BTreeMap::new(),
             issues: Vec::new(),
+            doubts: Doubts::default(),
         }
     }
 
@@ -197,7 +200,7 @@ impl<'a> Checks<'a> {
 
     pub fn check_spindle(&mut self, m: &Move, tool: &Tool, metal: &Cut, sum: &mut RunSummary) {
         let Some(why) = stopped(m) else {
-            return;
+            return self.unsure(m, &metal_text(tool, metal));
         };
         sum.cut_with_spindle_off += 1;
         let text = tr!(
@@ -206,6 +209,11 @@ impl<'a> Checks<'a> {
             metal = metal_text(tool, metal)
         );
         self.error(m.line, "cut-spindle-off", text);
+    }
+
+    /// A cut in which the spindle may stand still: a warning, once for each cause.
+    pub fn unsure(&mut self, m: &Move, what: &str) {
+        self.issues.extend(self.doubts.see(m, what));
     }
 
     /// Metal that a threading tool meets at rapid. True when it is one.
@@ -288,7 +296,7 @@ fn stopped(m: &Move) -> Option<&'static str> {
     } else if !m.has_speed {
         Some(t("thread_check.no_above_force"))
     } else {
-        None
+        spindle::stopped(m)
     }
 }
 
