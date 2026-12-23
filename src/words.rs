@@ -49,12 +49,14 @@ impl Interp<'_> {
     }
 
     /// M61 names the tool in the spindle; nothing moves (LinuxCNC p.982, PathPilot KB 1100MX p.21).
+    /// Then the length offset of the block is noted, for that tool (#120).
     pub(crate) fn name_loaded_tool(&mut self, b: &Block, ms: &[i64]) {
         if self.d.linuxcnc_family() && ms.contains(&610) {
             let q = b.word('Q').and_then(|w| w.value);
             let q = q.filter(|q| *q >= 0.0 && q.fract() == 0.0);
             self.st.tool = q.map(|q| q as u32);
         }
+        self.note_length_offset(b);
     }
 
     /// Reports the words that cannot be read, and the axes past Z. The U of a Mach4 dwell is a time.
@@ -116,7 +118,7 @@ impl Interp<'_> {
             self.issue(b.line, Severity::Error, "travel-work-offset", text.into());
         }
         let p = match b.word('P').and_then(|w| w.value) {
-            Some(p) if extended => format!(" P{p}"),
+            Some(p) if extended && !self.seen.shared_p => format!(" P{p}"),
             _ => String::new(),
         };
         let name = format!("G{}{p}", fmt_code(g));
@@ -215,19 +217,6 @@ impl Interp<'_> {
         }
     }
 
-    /// With a travel to check, an arc cannot start at a number of one work offset and take its end
-    /// or its centre from another: the shape of the arc is not known from the two.
-    pub(crate) fn check_arc_start(&self, b: &Block) -> Result<(), String> {
-        for (axis, (l, centre)) in [('X', 'I'), ('Y', 'J'), ('Z', 'K')].into_iter().enumerate() {
-            let named = (self.st.absolute && b.has(l)) || (self.st.arc_absolute && b.has(centre));
-            let known = self.st.pos[axis].is_some();
-            if named && known && self.reach.of_another(axis, self.st.tool) {
-                return Err(tr!("words.arc_starts_another_work", axis = l));
-            }
-        }
-        Ok(())
-    }
-
     pub(crate) fn unknown_axes(&mut self, b: &Block) {
         for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
             if b.has(l) {
@@ -304,13 +293,7 @@ impl Interp<'_> {
                 && !self.sets_offset(b)
                 && !b.codes('G').any(|c| takes_axes(control, c.1))
         };
-        let other_r = match control {
-            Control::Fanuc => code(51) || code(680),
-            Control::Haas => code(680),
-            Control::Tormach => code(640),
-            _ => false,
-        };
-        moves || (b.has('R') && !other_r) || self.seen.held_cycle
+        moves || (b.has('R') && !self.other_r(b)) || self.seen.held_cycle
     }
 
     /// As [`Self::x_is_dwell_time`], and Y or Z in such a block is an error.

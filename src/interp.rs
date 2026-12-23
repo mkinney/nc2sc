@@ -14,7 +14,6 @@ use crate::cycles::CycleState;
 use crate::dialect::{self, Control, Dialect};
 use crate::grbl_block::Feed;
 use crate::issue::{Issue, Severity, Units};
-use crate::length_offsets::LengthOffsets;
 use crate::mazak::Seen;
 use crate::reach::{Reach, TravelReport};
 use crate::spindle::Turning;
@@ -119,7 +118,7 @@ pub(crate) struct Interp<'a> {
     pub max_moves: usize,
     pub full: bool,
     pub reach: Reach,
-    pub lengths: LengthOffsets,
+    pub lengths: crate::length_offsets::LengthOffsets,
 }
 
 pub use crate::limits::MAX_MOVES;
@@ -208,7 +207,7 @@ fn run<'a>(
         max_moves,
         full: false,
         reach,
-        lengths: LengthOffsets::default(),
+        lengths: Default::default(),
     };
     it.note_once(0, "assume-high", t("interp.tool_taken_above_stock").into());
     match d.control {
@@ -253,6 +252,7 @@ impl Interp<'_> {
             );
             return true;
         }
+        self.check_shared_p(b);
         let checked = self.mazak_checked(b);
         let b = checked.as_ref();
         // A block with no word but with other text (`123`) is reported on Grbl and grblHAL only.
@@ -267,12 +267,13 @@ impl Interp<'_> {
         if refused {
             return true;
         }
+        let checked = self.words_checked(b);
+        let b = checked.as_ref();
         self.note_rates(b);
         self.check_hal_codes(b);
         let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
         self.select_tool(b, ms.contains(&60));
         self.name_loaded_tool(b, &ms);
-        self.note_length_offset(b);
         if ms.iter().any(|m| matches!(m, 30 | 40)) {
             self.st.spindle_on = true;
         }
@@ -316,7 +317,7 @@ impl Interp<'_> {
                 730 | 740 | 760 | 810..=890 if !self.d.runs_cycle(g) => {
                     self.tapping_not_run(b.line, g)
                 }
-                0 | 10 | 20 | 30 | 730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
+                0 | 10 | 20 | 30 | 730 | 740 | 760 | 810..=890 => self.motion_code(g),
                 800 => {
                     // Back to G1 on grblHAL (p.13).
                     self.st.motion = (self.d.control == Control::GrblHal).then_some(10);
@@ -362,11 +363,13 @@ impl Interp<'_> {
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
         let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
         let tap = self.st.motion == Some(331) && gs.contains(&331);
-        if self.rigid_tap_clash(b, &gs) {
+        let cancelled = self.cycle_cancelled(b, &gs, non_modal);
+        let here = self.cycle_without_axes(b, &gs);
+        if cancelled || self.rigid_tap_clash(b, &gs) || self.cycle_beside(b, &gs, non_modal) {
             // An error: no motion of the block is run.
         } else if let Some(g) = non_modal.filter(|_| axes) {
             self.home_or_machine(b, g);
-        } else if axes && (has_axis(b) || arc || tap) {
+        } else if axes && (has_axis(b) || arc || tap || here) {
             self.mach_feed(b);
             match self.st.motion {
                 Some(331) => self.rigid_tap(b),
