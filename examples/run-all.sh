@@ -17,8 +17,8 @@ card $e/before-you-rerun/cover.nc --control tormach --also haas --tools $e/befor
 card $e/compare-with-model/first-part.nc --control fanuc --tools $e/compare-with-model/tools.txt \
     --stock -50,-30,0,50,30,20 --model $e/compare-with-model/first-part.stl --tol 0.1 \
     --title "First part, against its model" --out $e/compare-with-model/out
-# Test part 4 from its program only: the STEP model is refused today (#47). The drill angles are
-# those that the web page assumes (#54).
+# Test part 4 from its program only; its README compares it with the STEP model. The drill angles
+# are those that the web page assumes (#54).
 card $e/part4/part4-cut.nc --control tormach --drill-angle 118 --spot-angle 90 \
     --stock -50.8,-31.75,-19.05,50.8,31.75,0 --title "Test part 4, from its program" --out $e/part4/out
 for p in before after; do

@@ -59,6 +59,19 @@ struct Past {
     limit: f64,
 }
 
+/// What the current position of each axis was written with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Frame {
+    /// The work offset of each axis, by its place in the names.
+    offset: [usize; 3],
+    /// The tool that Z was written with (0 before the first tool change): M61 names another one and
+    /// moves nothing.
+    tool: u32,
+    /// What to add to the current position of each axis for its number in that work offset. Not
+    /// zero only after a cycle whose return level is one of another offset or tool.
+    delta: [f64; 3],
+}
+
 /// What the interpreter keeps for the check; nothing without a travel.
 #[derive(Debug, Clone)]
 pub(crate) struct Reach {
@@ -66,13 +79,10 @@ pub(crate) struct Reach {
     /// The work offsets of the program; the first is in force at the start.
     names: Vec<String>,
     now: usize,
-    /// The work offset that the current position of each axis was written in.
-    written_in: [usize; 3],
-    /// What to add to the current position of each axis for its number in that work offset. Not
-    /// zero only after a cycle whose return level is one of another offset.
-    delta: [f64; 3],
-    /// The Z before the first hole of a cycle, in the work offset it was written in.
-    initial: Option<(f64, usize)>,
+    /// Compensation cuts a move after later blocks are read, and puts its own frame back for it.
+    pub(crate) at: Frame,
+    /// The Z before the first hole of a cycle, with the work offset and the tool it was written in.
+    initial: Option<(f64, usize, u32)>,
     /// The last position of each axis, with its work offset and tool: an axis that stays there on
     /// the next lines is not reported again.
     last: [Option<(f64, usize, u32)>; 3],
@@ -89,8 +99,11 @@ impl Reach {
             travel: travel.cloned(),
             names: vec!["G54".into()],
             now: 0,
-            written_in: [0; 3],
-            delta: [0.0; 3],
+            at: Frame {
+                offset: [0; 3],
+                tool: 0,
+                delta: [0.0; 3],
+            },
             initial: None,
             last: [None; 3],
             spans: BTreeMap::new(),
@@ -109,17 +122,31 @@ impl Reach {
         };
     }
 
-    /// The program gives this axis an absolute position: it is one of the work offset in force. An
-    /// axis that the block does not name stays where it was, a position of the offset before.
-    pub(crate) fn written(&mut self, axis: usize) {
-        self.written_in[axis] = self.now;
-        self.delta[axis] = 0.0;
+    /// The program gives this axis an absolute position: it is one of the work offset in force, and
+    /// Z of the tool in the spindle. An axis that the block does not name stays where it was.
+    pub(crate) fn written(&mut self, axis: usize, tool: Option<u32>) {
+        self.at.offset[axis] = self.now;
+        self.at.delta[axis] = 0.0;
+        if axis == 2 {
+            self.at.tool = tool.unwrap_or(0);
+        }
     }
 
-    /// The current number of this axis is not one of the work offset in force, so it cannot be
-    /// taken together with a new one (the start and the end of an arc).
-    pub(crate) fn of_another_offset(&self, axis: usize) -> bool {
-        self.travel.is_some() && (self.written_in[axis] != self.now || self.delta[axis] != 0.0)
+    /// The current number of this axis is not one of the work offset in force (Z: and of the tool),
+    /// so it cannot be taken together with a new one (the start and the end of an arc).
+    pub(crate) fn of_another(&self, axis: usize, tool: Option<u32>) -> bool {
+        let at = &self.at;
+        let tool = axis == 2 && at.tool != tool.unwrap_or(0);
+        self.travel.is_some() && (at.offset[axis] != self.now || at.delta[axis] != 0.0 || tool)
+    }
+
+    /// A position written with `from` and the current one do not have the same zero. `z` is false
+    /// when the Z of the first is not known.
+    pub(crate) fn crosses(&self, from: &Frame, z: bool) -> bool {
+        let to = &self.at;
+        let differs = |k: usize| from.offset[k] != to.offset[k] || from.delta[k] != to.delta[k];
+        self.travel.is_some()
+            && (differs(0) || differs(1) || z && (differs(2) || from.tool != to.tool))
     }
 
     /// The axis goes to a place that is not known: what comes after it is a new move.
@@ -129,34 +156,43 @@ impl Reach {
 
     /// A cycle starts from this Z.
     pub(crate) fn cycle_starts(&mut self, z: Option<f64>) {
-        self.initial = z.map(|z| (z + self.delta[2], self.written_in[2]));
+        self.initial = z.map(|z| (z + self.at.delta[2], self.at.offset[2], self.at.tool));
     }
 
     /// An incremental cycle counts its levels from `z`, the Z it started from.
     pub(crate) fn count_from_initial(&mut self, z: f64) {
-        if let Some((at, offset)) = self.initial {
-            (self.written_in[2], self.delta[2]) = (offset, at - z);
+        if let Some((at, offset, tool)) = self.initial {
+            self.level(at - z, offset, tool);
         }
     }
 
+    fn level(&mut self, delta: f64, offset: usize, tool: u32) {
+        (self.at.delta[2], self.at.offset[2], self.at.tool) = (delta, offset, tool);
+    }
+
     /// G98: an absolute cycle goes from R back to `back`: the Z it started from, or with `higher`
-    /// the higher of that and R. The two can be numbers of different work offsets.
+    /// the higher of that and R. The two can be of different work offsets and tools.
     pub(crate) fn returns(&mut self, r: f64, back: f64, higher: bool) {
-        let Some((at, offset)) = self.initial else {
+        let Some((at, offset, tool)) = self.initial else {
             return;
         };
-        let zero = |o: usize| self.travel.as_ref()?.zero(&self.names[o], 2);
+        // R was written just now.
+        let (now, new) = (self.at.offset[2], self.at.tool);
+        let zero = |o: usize, t: u32| self.travel.as_ref()?.level(&self.names[o], t);
         let to_r = higher
-            && match (zero(offset), zero(self.now)) {
+            && match (zero(offset, tool), zero(now, new)) {
                 (Some(a), Some(b)) => at + a < r + b,
                 _ => at < r,
             };
-        let (at, offset) = if to_r { (r, self.now) } else { (at, offset) };
-        (self.written_in[2], self.delta[2]) = (offset, at - back);
+        if to_r {
+            self.level(r - back, now, new);
+        } else {
+            self.level(at - back, offset, tool);
+        }
     }
 
     /// The tool goes to `to` (program positions, mm; `None` is not known).
-    pub(crate) fn see(&mut self, line: usize, to: [Option<f64>; 3], tool: Option<u32>) {
+    pub(crate) fn see(&mut self, line: usize, to: [Option<f64>; 3]) {
         if self.travel.is_none() {
             return;
         }
@@ -165,9 +201,9 @@ impl Reach {
                 self.left(axis);
                 continue;
             };
-            let v = v + self.delta[axis];
-            let offset = self.written_in[axis];
-            let tool = if axis == 2 { tool.unwrap_or(0) } else { 0 };
+            let v = v + self.at.delta[axis];
+            let offset = self.at.offset[axis];
+            let tool = if axis == 2 { self.at.tool } else { 0 };
             if self.last[axis].replace((v, offset, tool)) == Some((v, offset, tool)) {
                 continue;
             }

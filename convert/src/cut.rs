@@ -9,6 +9,7 @@ use gcode_sim::dialect::Dialect;
 use gcode_sim::guess::guess_stock;
 use gcode_sim::interp::{Options, Program, interpret_up_to};
 use gcode_sim::issue::{Issue, Severity};
+use gcode_sim::surface::Surface;
 use gcode_sim::tools::{self, Shape, Tool};
 use gcode_sim::{mesh, sim};
 use serde_json::{Value, json};
@@ -16,7 +17,8 @@ use serde_json::{Value, json};
 use crate::design::{self, Parts, Written};
 use crate::json::Writer;
 use crate::limits::{
-    self, CHORD_MM, MAX_CELLS, MAX_MOVES, MAX_OPERATIONS, MAX_PROGRAM_BYTES, MAX_QUADS, QUANT_MM,
+    self, CHORD_MM, MAX_CELLS, MAX_MOVES, MAX_OPERATIONS, MAX_PROGRAM_BYTES, MAX_TRIANGLES,
+    QUANT_MM,
 };
 use crate::options::ImportOptions;
 use crate::report::{clip, issue_items, item};
@@ -79,7 +81,7 @@ struct Simulated {
     issues: Vec<Issue>,
     cell: f64,
     /// The mesh size at a finer grid, when that mesh was too large.
-    too_many_quads: Option<u64>,
+    too_many_triangles: Option<u64>,
 }
 
 /// Cuts the stock; a grid whose mesh is too large to hand over is made coarser (#19).
@@ -90,7 +92,7 @@ fn simulate(
     host: &mut dyn Host,
 ) -> Result<Simulated, Refusal> {
     let mut cell = limits::cell_size(stock, opts.cell_mm);
-    let mut too_many_quads = None;
+    let mut too_many_triangles = None;
     host.progress(0.4, "Cutting the stock");
     loop {
         let mut dexel = Dexel::new(stock, cell).map_err(|e| Refusal::invalid("stock", e))?;
@@ -98,19 +100,18 @@ fn simulate(
         if host.cancelled() {
             return Err(Refusal::Cancelled);
         }
-        let mut quads = 0u64;
-        mesh::part_quads(&dexel, QUANT_MM, |_| quads += 1);
-        if quads <= MAX_QUADS {
+        let triangles = Surface::new(&dexel, QUANT_MM).triangles();
+        if triangles <= MAX_TRIANGLES {
             return Ok(Simulated {
                 dexel,
                 run,
                 issues,
                 cell,
-                too_many_quads,
+                too_many_triangles,
             });
         }
-        too_many_quads.get_or_insert(quads);
-        cell = limits::coarser_cell(cell, quads);
+        too_many_triangles.get_or_insert(triangles);
+        cell = limits::coarser_cell(cell, triangles);
         host.progress(0.4, "Cutting the stock again on a coarser grid");
     }
 }
@@ -144,11 +145,13 @@ fn limit_items(
             code,
         ));
     }
-    let (cell, too_many_quads) = sim;
+    let (cell, too_many_triangles) = sim;
     if cell > opts.cell_mm {
-        let why = match too_many_quads {
-            Some(q) => {
-                format!("at a finer cell the mesh had {q} faces, more than the {MAX_QUADS} allowed")
+        let why = match too_many_triangles {
+            Some(n) => {
+                format!(
+                    "at a finer cell the mesh had {n} triangles, more than the {MAX_TRIANGLES} allowed"
+                )
             }
             None => format!(
                 "a finer grid of this {} stock would have more than {MAX_CELLS} cells",
@@ -210,6 +213,7 @@ pub fn cut(
         chord_mm: CHORD_MM,
         known_codes: Some(known),
         assumed: opts.assumed,
+        tools: opts.tools.clone(),
     };
     let mut prog = interpret_up_to(text, &dialect, &o, MAX_MOVES);
     let (ops, ops_merged) = operations(text, &prog);
@@ -237,7 +241,7 @@ pub fn cut(
     let (errors, warnings) = (count(Severity::Error), count(Severity::Warning));
     let moves_cut = issues.iter().find(|i| i.rule == "too-many-moves");
     let moves_cut = moves_cut.map(|i| i.line);
-    let sim = (s.cell, s.too_many_quads);
+    let sim = (s.cell, s.too_many_triangles);
     let mut items = limit_items(opts, &stock, sim, moves_cut, ops_merged);
     items.extend(issue_items(&issues));
 

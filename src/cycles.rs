@@ -12,6 +12,15 @@ use crate::issue::Severity;
 /// Most holes one cycle block may repeat (a bound on the run time, not a control limit).
 const MAX_REPEATS: usize = 10_000;
 
+/// The words of the cycle in force.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CycleState {
+    /// Z before the first hole of the cycle (`Some(None)`: above the stock, not known).
+    pub initial: Option<Option<f64>>,
+    pub z: Option<f64>,
+    pub r: Option<f64>,
+}
+
 impl Interp<'_> {
     pub(crate) fn cycle(&mut self, b: &Block, m: i64) {
         if self.st.plane != 17 {
@@ -135,7 +144,7 @@ impl Interp<'_> {
             if self.st.absolute {
                 for (axis, l) in ['X', 'Y'].into_iter().enumerate() {
                     if b.has(l) {
-                        self.reach.written(axis);
+                        self.reach.written(axis, self.st.tool);
                     }
                 }
             }
@@ -173,8 +182,7 @@ impl Interp<'_> {
                 self.emit(b.line, MoveKind::Rapid, [Some(x), Some(y), back], true);
             } else {
                 // The same number, but it can be one of another work offset.
-                self.reach
-                    .see(b.line, [Some(x), Some(y), back], self.st.tool);
+                self.reach.see(b.line, [Some(x), Some(y), back]);
             }
         }
     }
@@ -183,7 +191,7 @@ impl Interp<'_> {
     /// distances from the Z that the cycle started from.
     fn reach_levels(&mut self, initial: Option<f64>) {
         if self.st.absolute {
-            self.reach.written(2);
+            self.reach.written(2, self.st.tool);
         } else if let Some(z) = initial {
             self.reach.count_from_initial(z);
         }

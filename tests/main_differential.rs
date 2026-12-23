@@ -3,7 +3,8 @@
 //! drill-angle option, with main's outcome of each as data. An error on main is an error here,
 //! unless main's only error is the missing angle of the drill (`tool-unknown`) and every comment
 //! that holds the tool's number is on the allow list (`gcode_sim::plain_drill`). Main's
-//! `assumed-angle-tapping` is reported here too. Provenance: our own programs; main's outcomes from
+//! `assumed-angle-tapping` is reported here too. A pass of main for a shapeless tool in a G84
+//! that moves nothing is `tool-unknown` here (#63). Provenance: our own programs; main's outcomes from
 //! `print_outcomes` run on a build of 12c97b0.
 
 mod common;
@@ -21,7 +22,8 @@ const USUAL: AssumedAngles = AssumedAngles {
 };
 
 /// The cycles of T8, one hole at X0 Y0; the last is a G84 alone, which moves nothing (the review
-/// of 1967730, finding 1).
+/// of 1967730, finding 1). With no move before it and no comment, T8 has no shape and makes no
+/// move: main passed it, and it is `tool-unknown` here (#63).
 const CYCLES: &[&str] = &[
     "G81 X0 Y0 Z-5 R1 F100",
     "G83 X0 Y0 Z-5 R1 Q2 F100",
@@ -255,8 +257,14 @@ fn an_error_on_main_is_an_error_here_unless_only_the_angle_was_missing() {
                     if on && kind == ";" && h == 'P' && bracketed != Some('P') {
                         wrong.push(format!("{at}: passes after `;` only"));
                     }
+                    // A shapeless tool in a cycle that moves nothing is an error now (#63), the
+                    // one change from main for comments on the allow list.
+                    let no_move = before.is_empty() && *cycle == "G84";
+                    if no_move && comments.is_empty() && h != 'U' {
+                        wrong.push(format!("{at}: no comment, no move, not tool-unknown (#63)"));
+                    }
                     // Comments on the allow list change nothing from main.
-                    if allowed && m != h {
+                    if allowed && m != h && !(no_move && m == 'P' && h == 'U') {
                         wrong.push(format!("{at}: allowed"));
                     }
                 }

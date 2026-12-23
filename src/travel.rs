@@ -132,6 +132,12 @@ impl Travel {
         self.offsets.get(name)?[axis]
     }
 
+    /// The machine position of Z0 of a work offset with a tool, to compare two levels. A length that
+    /// is not given counts as 0 here: it is an error of its own.
+    pub(crate) fn level(&self, name: &str, tool: u32) -> Option<f64> {
+        Some(self.zero(name, 2)? + self.lengths.get(&tool).unwrap_or(&0.0))
+    }
+
     /// What to add to a program position for the machine position, when all of it is given. In Z
     /// that is the work offset and the length of the tool.
     pub(crate) fn shift(&self, name: &str, axis: usize, tool: u32) -> Option<f64> {

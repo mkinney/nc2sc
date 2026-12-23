@@ -79,6 +79,7 @@ impl Demo {
             chord_mm: 0.002,
             known_codes: None,
             assumed: Default::default(),
+            tools: self.cfg.tools.clone(),
         };
         let d = Dialect::by_name(&self.cfg.control).unwrap();
         let prog = interpret(&self.program, &d, &o);
@@ -134,6 +135,7 @@ fn the_stock_guess_holds_the_part() {
         chord_mm: 0.002,
         known_codes: None,
         assumed: Default::default(),
+        tools: Default::default(),
     };
     let p = text("examples/lost-model/bracket.nc");
     let prog = interpret(&p, &Dialect::by_name("fanuc").unwrap(), &o);

@@ -16,6 +16,7 @@ fn guess_with_chords(program: &str, chord_mm: f64) -> Stock {
         chord_mm,
         known_codes: None,
         assumed: Default::default(),
+        tools: Default::default(),
     };
     let prog = interpret(program, &Dialect::by_name("linuxcnc").unwrap(), &o);
     let tools = parse_table("T1 flat 6\nT2 flat 10").unwrap();

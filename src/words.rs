@@ -1,13 +1,13 @@
-//! The axis words of a block: the end point of a move, numbers without a decimal point, and the
-//! X word of a dwell. Provenance: RS-274/NGC distance modes (NIST RS274NGC v3, public) and the
-//! ncfacts claims named below, in our own words.
+//! The words of a block: the end point of a move, numbers without a decimal point, the X word of
+//! a dwell, and the codes that the control's facts do not name. Provenance: RS-274/NGC distance
+//! modes (NIST RS274NGC v3, public) and the ncfacts claims named below, in our own words.
 
 use nc_lint::token::{Block, Code, tokenize};
 
 use crate::comments::quote;
 use crate::dialect::Control;
 use crate::interp::{Interp, fmt_code};
-use crate::issue::Severity;
+use crate::issue::{Severity, Units};
 
 /// The blocks of a program, one line at a time: the words of a whole program take many times the
 /// memory of its text (#39).
@@ -19,6 +19,28 @@ pub(crate) fn blocks(text: &str) -> impl Iterator<Item = Block> {
 }
 
 impl Interp<'_> {
+    /// Millimetres per program unit; a program that moves before G20/G21 takes the default.
+    pub(crate) fn scale(&mut self, line: usize) -> f64 {
+        if let Some(u) = self.st.units {
+            return u.scale();
+        }
+        let (u, sev, text) = match self.o.default_units {
+            Some(u) => (
+                u,
+                Severity::Note,
+                format!("no G20/G21 before the first move: {u:?} assumed (--units)"),
+            ),
+            None => (
+                Units::Mm,
+                Severity::Error,
+                "no G20/G21 before the first move and no --units: mm assumed".to_string(),
+            ),
+        };
+        self.set_units(u);
+        self.once(line, sev, "units-unset", text);
+        u.scale()
+    }
+
     /// The end point of a move: the given words in the distance mode, the others unchanged.
     pub(crate) fn target(&mut self, b: &Block) -> Result<[Option<f64>; 3], String> {
         self.end_point(b, false)
@@ -38,7 +60,7 @@ impl Interp<'_> {
                 continue;
             };
             t[i] = if self.st.absolute {
-                self.reach.written(i);
+                self.reach.written(i, self.st.tool);
                 Some(v * scale)
             } else {
                 match self.st.pos[i] {
@@ -49,6 +71,41 @@ impl Interp<'_> {
             };
         }
         Ok(t)
+    }
+
+    /// A warning, once, for each G or M code that the control's facts do not name.
+    pub(crate) fn check_known(&mut self, b: &Block) {
+        let Some(known) = &self.o.known_codes else {
+            return;
+        };
+        let missing: Vec<Code> = b
+            .codes('G')
+            .chain(b.codes('M'))
+            .filter(|c| !known.contains(c))
+            .collect();
+        for (l, n) in missing {
+            let text = format!(
+                "{l}{} is not in the ncfacts of {}",
+                fmt_code(n),
+                self.d.facts_id
+            );
+            self.once(b.line, Severity::Warning, "code-not-in-facts", text);
+        }
+    }
+
+    /// With a travel to check, an arc cannot start at a number of one work offset and take its end
+    /// or its centre from another: the shape of the arc is not known from the two.
+    pub(crate) fn check_arc_start(&self, b: &Block) -> Result<(), String> {
+        for (axis, (l, centre)) in [('X', 'I'), ('Y', 'J'), ('Z', 'K')].into_iter().enumerate() {
+            let named = (self.st.absolute && b.has(l)) || (self.st.arc_absolute && b.has(centre));
+            let known = self.st.pos[axis].is_some();
+            if named && known && self.reach.of_another(axis, self.st.tool) {
+                return Err(format!(
+                    "the arc starts at a {l} of another work offset, so its path is not known and its travel is not checked: move {l} in the new work offset before the arc"
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn unknown_axes(&mut self, b: &Block) {
@@ -95,35 +152,41 @@ impl Interp<'_> {
 
     /// G4 on a control where its X is the dwell time, not a move: FANUC (ncfacts `fanuc-0id` and
     /// `fanuc-0if-mc`, G04) and Centroid (ncfacts `centroid-cnc12`, G04).
+    pub(crate) fn x_is_dwell_time(&self, b: &Block) -> bool {
+        b.codes('G').any(|c| c.1 == 40)
+            && matches!(self.d.control, Control::Fanuc | Control::Centroid)
+    }
+
+    /// Whether a block, by its own words, runs the cycle kept from an earlier block (#63). X, Y or Z
+    /// does, but not the X of a dwell, and not in a G28, G30 or G53 block: its axes go to a machine
+    /// position (`home_or_machine`), and the interpreter does not run the cycle there. R does too:
+    /// FANUC drills on it (B-64694EN-2/01 p.48), and on any control counting it can only report
+    /// more. Not the R of FANUC G05.1 (a level, B-64694EN-2/01 p.208) or of PathPilot G64 (a path
+    /// deviation, Tormach KB, G64/M59 Guide p.1).
+    pub(crate) fn runs_kept_cycle(&self, b: &Block) -> bool {
+        let code = |n: i64| b.codes('G').any(|c| c.1 == n);
+        let moves = if self.x_is_dwell_time(b) {
+            b.has('Y') || b.has('Z')
+        } else {
+            has_axis(b) && ![280, 300, 530].into_iter().any(code)
+        };
+        let other_r = match self.d.control {
+            Control::Fanuc => code(51),
+            Control::Tormach => code(640),
+            _ => false,
+        };
+        moves || (b.has('R') && !other_r)
+    }
+
+    /// As [`Self::x_is_dwell_time`], and Y or Z in such a block is an error.
     pub(crate) fn dwell_with_x(&mut self, b: &Block) -> bool {
-        let dwell = b.codes('G').any(|c| c.1 == 40)
-            && matches!(self.d.control, Control::Fanuc | Control::Centroid);
+        let dwell = self.x_is_dwell_time(b);
         if dwell && (b.has('Y') || b.has('Z')) {
             let text = "Y or Z in a dwell block (G4): not simulated, it may move the tool".into();
             self.issue(b.line, Severity::Error, "not-simulated", text);
             self.unknown_axes(b);
         }
         dwell
-    }
-
-    /// Reports each code that the control's facts do not name.
-    pub(crate) fn check_known(&mut self, b: &Block) {
-        let Some(known) = &self.o.known_codes else {
-            return;
-        };
-        let missing: Vec<Code> = b
-            .codes('G')
-            .chain(b.codes('M'))
-            .filter(|c| !known.contains(c))
-            .collect();
-        for (l, n) in missing {
-            let text = format!(
-                "{l}{} is not in the ncfacts of {}",
-                fmt_code(n),
-                self.d.facts_id
-            );
-            self.once(b.line, Severity::Warning, "code-not-in-facts", text);
-        }
     }
 }
 

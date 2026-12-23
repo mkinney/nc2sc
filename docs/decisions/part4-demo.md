@@ -7,7 +7,7 @@ There is no issue for this PR, so the file has no number. It follows [demos-gall
 - Nothing else of the job is published: no probe program, no project file, no tool library, no setup notes, no pictures from other tools, no other test part.
 - Before the copy, both files were checked for personal metadata, user names, local paths and machine connection details. The program's comments are the program number, the setup and operation names, the tool names and three spindle belt notes. The STEP header has empty author, organisation and authorisation fields. Neither file needed a change.
 - The program comes from a CamCraft build of `main` at `3e682947d`, posted with CamCraft's built-in Tormach PathPilot post. The examples README says so, as it does for the catalogue programs.
-- The page is made from the program alone, because the STEP reader refuses the model today (#47). When #47 is fixed, the page can compare with the model.
+- The page is made from the program alone, because the STEP reader refused the model then (#47). Since #47 is fixed, the README shows the comparison with the model, from the command line.
 
 **Why.** It is the first demo of a real, many-operation job, and it found two problems in gcode-sim itself (#45, #47).
 

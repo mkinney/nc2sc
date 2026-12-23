@@ -6,18 +6,34 @@ use std::f64::consts::TAU;
 
 use nc_lint::token::Block;
 
+use crate::comp::Path;
+use crate::cycles::CycleState;
 use crate::dialect::Control;
-use crate::interp::{CycleState, Interp, Move, MoveKind};
+use crate::interp::{Interp, Move};
 use crate::issue::Severity;
 use crate::words::has_axis;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveKind {
+    Rapid,
+    Feed,
+}
+
+/// An arc in the XY plane, kept whole beside its chords (a helix when its moves change Z).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Arc {
+    /// Its chords in [`crate::interp::Program::moves`].
+    pub moves: std::ops::Range<usize>,
+    pub centre: [f64; 2],
+    pub radius: f64,
+    /// Start angle and signed sweep (radians, counter-clockwise positive).
+    pub start: f64,
+    pub sweep: f64,
+}
 
 /// Farthest coordinate that gcode-sim follows (mm, 1 km): far past any machine, so a number beyond
 /// it is a mistake. A bound of the simulation, not a limit of a control (#35).
 pub const MAX_COORD_MM: f64 = 1e6;
-
-/// Most chords of one arc. An arc that needs more (a helix of hundreds of turns) is refused: longer
-/// chords would leave the arc by more than the chord tolerance.
-const MAX_CHORDS: usize = 100_000;
 
 /// The coordinate is a number, and within [`MAX_COORD_MM`].
 fn in_range(v: f64) -> bool {
@@ -47,7 +63,7 @@ impl Interp<'_> {
                 );
             }
         }
-        self.reach.see(line, to, self.st.tool);
+        self.reach.see(line, to);
         let from = self.st.pos;
         self.st.pos = to;
         let [Some(x), Some(y), Some(z)] = to else {
@@ -102,6 +118,27 @@ impl Interp<'_> {
         });
     }
 
+    /// Keeps an arc of the XY plane whole, from the parameter `span.0` to `span.1` of `path`; its
+    /// chords are the moves from `first` on. A line is no arc.
+    pub(crate) fn keep_arc(&mut self, first: usize, path: &Path, span: (f64, f64)) {
+        if let Path::Arc {
+            c: centre,
+            r0,
+            r1,
+            a0,
+            sweep,
+        } = *path
+        {
+            self.out.arcs.push(Arc {
+                moves: first..self.out.moves.len(),
+                centre,
+                radius: (r0 + r1) / 2.0,
+                start: a0 + sweep * span.0,
+                sweep: sweep * (span.1 - span.0),
+            });
+        }
+    }
+
     pub(crate) fn linear(&mut self, b: &Block, m: i64) {
         self.st.cycle = CycleState::default();
         match self.target(b) {
@@ -111,7 +148,9 @@ impl Interp<'_> {
                 } else {
                     MoveKind::Feed
                 };
-                self.emit(b.line, kind, t, false);
+                if !self.comp_move(b, kind, None, t) {
+                    self.emit(b.line, kind, t, false);
+                }
             }
             Err(e) => {
                 self.issue(b.line, Severity::Error, "position", e);
@@ -163,20 +202,6 @@ impl Interp<'_> {
             self.issue(b.line, Severity::Error, "arc", e);
             self.unknown_axes(b);
         }
-    }
-
-    /// With a travel to check, an arc cannot start at a number of one work offset and take its end
-    /// or its centre from another: the shape of the arc is not known from the two.
-    fn check_arc_start(&self, b: &Block) -> Result<(), String> {
-        for (axis, (l, centre)) in [('X', 'I'), ('Y', 'J'), ('Z', 'K')].into_iter().enumerate() {
-            let named = (self.st.absolute && b.has(l)) || (self.st.arc_absolute && b.has(centre));
-            if named && self.reach.of_another_offset(axis) {
-                return Err(format!(
-                    "the arc starts at a {l} of another work offset, so its path is not known and its travel is not checked: move {l} in the new work offset before the arc"
-                ));
-            }
-        }
-        Ok(())
     }
 
     fn arc_inner(&mut self, b: &Block, ccw: bool) -> Result<(), String> {
@@ -287,19 +312,18 @@ impl Interp<'_> {
             );
         }
         let signed = if ccw { sweep } else { -sweep };
-        let rmax = r0.max(r1);
-        let step = if rmax <= self.o.chord_mm {
-            TAU / 8.0
-        } else {
-            2.0 * (1.0 - self.o.chord_mm / rmax).acos()
+        let round = Path::Arc {
+            c: [c[0], c[1]],
+            r0,
+            r1,
+            a0,
+            sweep: signed,
         };
-        let count = ((sweep / step).ceil() as usize).max(1);
-        if count > MAX_CHORDS {
-            return Err(format!(
-                "the arc needs more than {MAX_CHORDS} chords to stay within {} mm of it: not simulated",
-                self.o.chord_mm
-            ));
+        let count = round.chords(1.0, self.o.chord_mm)?;
+        if self.comp_move(b, MoveKind::Feed, Some(round), end) {
+            return Ok(());
         }
+        let first = self.out.moves.len();
         for k in 1..=count {
             let f = k as f64 / count as f64;
             let ang = a0 + signed * f;
@@ -317,6 +341,9 @@ impl Interp<'_> {
                 ));
             }
             self.emit(b.line, MoveKind::Feed, p.map(Some), false);
+        }
+        if n == 2 {
+            self.keep_arc(first, &round, (0.0, 1.0));
         }
         Ok(())
     }

@@ -148,6 +148,7 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
         chord_mm: 0.002,
         known_codes: None,
         assumed: job.assumed,
+        tools: table.clone(),
     };
     let prog = interpret(&text, &Dialect::by_name(&job.control)?, &opts);
     let tools = passes::tools(&prog, &table);
