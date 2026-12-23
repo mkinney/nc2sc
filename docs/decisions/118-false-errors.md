@@ -4,7 +4,7 @@
 
 Contacts at exactly a radius (#119):
 
-- A column within 1e-9 mm of a tool's radius is on it, and the tool takes it (`dexel::ON_RADIUS`). Before, the rounding decided, so a way back along the same slot could take a column that the way out had left: a false `rapid-into-stock`. The column is taken and not left, because leaving it would hide a rapid that goes half a cell into raw stock.
+- A column within 1e-9 mm of a tool's radius (`dexel::ON_RADIUS`) is taken or left by the rounding of its distance, so a way back along the same slot could take a column that the way out had left: a false `rapid-into-stock`. The tool still takes it, but it is no cut to report when the next column towards the tool's axis is already down: the wall is there, and it is only known to half a cell. At the raw side of the stock there is no such column, so a rapid that takes it there stays an error.
 - A side contact of exactly 0.01 mm is touching, as the text of the check says.
 - A tool that goes straight up from a graze (contact of up to 0.01 mm) does cut with its flutes what stands beside them on the way. That is no finding, and only what the flutes do not reach stays remembered. This corrects [17-holder-fixture.md](17-holder-fixture.md), which kept all of it, so that one retract in one block or in two gave different findings.
 
@@ -25,7 +25,7 @@ Travel (#120):
 
 **Dropped.**
 
-- To leave a column at exactly the radius: a rapid that reaches the first column of the stock at its radius would pass.
+- To take each column at exactly the radius, or to leave each: the way back agrees then, but each wall on a column moves by half a cell. Taking them made the removed volume of the LinuxCNC and Haas test parts 0.39% too large at a 0.05 mm grid (0.007% without), and the rebuild lane fails over 0.2%. Leaving them would also hide a rapid into the raw side of the stock.
 - To take F on Mazak as a feed when F over S fits the pitch of the tool, and as the pitch when F does: then the program is checked against a reading that was chosen to fit it.
 - To make `--tool-length` take H numbers: a new format of the option, and the simple rule (one offset for each tool) covers ordinary programs.
 - To read the grid finer under a small tool: `--res` is the user's choice, and the memory grows with it.

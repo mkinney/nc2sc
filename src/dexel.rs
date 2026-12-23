@@ -5,6 +5,7 @@
 
 use serde::Serialize;
 
+use crate::sim::TOUCH_MM;
 use crate::tools::Tool;
 
 /// A box of stock in work coordinates (mm).
@@ -40,8 +41,7 @@ pub struct Dexel {
 /// A cell centre this near a limit (in cells) is on it: the rounding of `(v - origin) / cell`.
 const ON_LIMIT: f64 = 1e-6;
 
-/// A column this near (mm) to a tool's radius is on it, and the tool takes it: the rounding of the
-/// distance must not decide, or the way back along a slot takes what the way out left (#119).
+/// A column this near (mm) to a tool's radius is on it: rounding decides if the tool takes it.
 pub(crate) const ON_RADIUS: f64 = 1e-9;
 
 /// The first of `n` cells from `origin` whose centre is at or past `v`: the one rule for which
@@ -59,6 +59,9 @@ pub struct Cut {
     pub depth: f64,
     /// Where the deepest cut of the sweep is (cell centre, new top).
     pub at: [f64; 3],
+    /// The part of `volume` that is only the rounding of a wall that was there: `depth` leaves it
+    /// out ([`Dexel::on_wall`]).
+    pub wall: f64,
 }
 
 impl Dexel {
@@ -229,12 +232,16 @@ impl Dexel {
                     };
                     let new = f.max(self.bottom);
                     if new < old - 1e-9 {
+                        let volume = (old - new) * self.cell * self.cell;
+                        let wall = line.is_some() && self.on_wall([q0, q1], r, [i, j], new);
                         if let Some(line) = line {
                             self.h[k] = new;
                             self.line[k] = line;
                         }
-                        cut.volume += (old - new) * self.cell * self.cell;
-                        if old - new > cut.depth {
+                        cut.volume += volume;
+                        if wall {
+                            cut.wall += volume;
+                        } else if old - new > cut.depth {
                             cut.depth = old - new;
                             cut.at = [x, y, new];
                         }
@@ -243,6 +250,40 @@ impl Dexel {
             }
         }
         cut
+    }
+
+    /// The column is at exactly the radius `r` of a tool that moves from `q0` to `q1`, and the next
+    /// column towards the axis is already down to `new`: the tool runs along a wall, and only the
+    /// rounding of the distance decides if it takes the column. So the way back along a slot can take
+    /// what the way out left, which is no cut (#119). At the edge of the grid there is no next column,
+    /// so what a tool takes of the raw side of the stock is a cut.
+    fn on_wall(&self, [q0, q1]: [[f64; 3]; 2], r: f64, [i, j]: [usize; 2], new: f64) -> bool {
+        let (x, y) = self.centre(i, j);
+        let (ux, uy) = (q1[0] - q0[0], q1[1] - q0[1]);
+        let uu = ux * ux + uy * uy;
+        let s = if uu < 1e-18 {
+            0.0
+        } else {
+            (((x - q0[0]) * ux + (y - q0[1]) * uy) / uu).clamp(0.0, 1.0)
+        };
+        let (dx, dy) = (q0[0] + s * ux - x, q0[1] + s * uy - y);
+        if dx.hypot(dy) < r - ON_RADIUS {
+            return false;
+        }
+        let step = |v: f64, k: usize| {
+            if v > 0.0 {
+                k.checked_add(1)
+            } else {
+                k.checked_sub(1)
+            }
+        };
+        let next = if dx.abs() >= dy.abs() {
+            step(dx, i).map(|i| (i, j))
+        } else {
+            step(dy, j).map(|j| (i, j))
+        };
+        next.filter(|&(i, j)| i < self.nx && j < self.ny)
+            .is_some_and(|(i, j)| self.h[j * self.nx + i] <= new + TOUCH_MM)
     }
 }
 
@@ -253,24 +294,19 @@ pub(crate) fn stl_step(v: f64) -> f64 {
 }
 
 /// The lowest point of the tool's lower envelope over the column (x, y) while the tip moves from
-/// `q0` to `q1`, or `None` when the tool does not pass over the column. A column at the radius is
-/// under the tool ([`ON_RADIUS`]).
+/// `q0` to `q1`, or `None` when the tool does not pass over the column.
 pub fn lowest(tool: &Tool, q0: [f64; 3], q1: [f64; 3], x: f64, y: f64) -> Option<f64> {
     let r = tool.radius();
-    let reach = r + ON_RADIUS;
     let (ux, uy, dz) = (q1[0] - q0[0], q1[1] - q0[1], q1[2] - q0[2]);
     let (wx, wy) = (x - q0[0], y - q0[1]);
     let uu = ux * ux + uy * uy;
     let ww = wx * wx + wy * wy;
     if uu < 1e-18 {
-        let d = ww.sqrt();
-        if d > reach {
-            return None;
-        }
-        return Some(q0[2].min(q1[2]) + tool.profile(d.min(r))?);
+        let h = tool.profile(ww.sqrt())?;
+        return Some(q0[2].min(q1[2]) + h);
     }
     let wu = wx * ux + wy * uy;
-    let disc = wu * wu - uu * (ww - reach * reach);
+    let disc = wu * wu - uu * (ww - r * r);
     if disc < 0.0 {
         return None;
     }

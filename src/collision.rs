@@ -115,6 +115,7 @@ impl<'a> Checker<'a> {
             again += kept.volume;
             for c in [kept, c] {
                 cut.volume += c.volume;
+                cut.wall += c.wall;
                 if c.depth > cut.depth {
                     (cut.depth, cut.at) = (c.depth, c.at);
                 }
@@ -167,7 +168,7 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 let (x, y) = dex.centre(i, j);
-                let reach = within(q0, q1, [x, y], r + ON_RADIUS);
+                let reach = within(q0, q1, [x, y], r);
                 let (Some((c, d)), Some(low)) = (reach, lowest(tool, q0, q1, x, y)) else {
                     continue;
                 };
@@ -369,7 +370,7 @@ fn lowest_tip(
 ) -> Option<f64> {
     let (a, b) = within(q0, q1, column, r)?;
     let z = |s: f64| q0[2] + (q1[2] - q0[2]) * s;
-    match (within(q0, q1, column, cutter + ON_RADIUS), before) {
+    match (within(q0, q1, column, cutter), before) {
         (None, true) => Some(z(a).min(z(b))),
         (None, false) => None,
         (Some((c, _)), true) if c < a => Some(z(c)),
