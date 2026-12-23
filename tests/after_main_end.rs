@@ -173,6 +173,22 @@ fn an_arc_is_over_the_limit_between_two_chord_ends() {
     assert_eq!(over("G0 X0. Y-999999.001 Z0.\nG3 X-2. I-1. F100.\n"), 0);
 }
 
+/// The radius goes from that of the start to that of the end, so the farthest point is not at 0
+/// degrees: this arc is 0.0004 mm over the limit, about 2 degrees past it.
+#[test]
+fn an_arc_whose_radius_grows_is_over_the_limit_beside_the_axis() {
+    let arcs = |control: &str, start: &str, end: &str| {
+        let arc =
+            format!("G0 X{start} Y-0.019999 Z0.\nG3 X{end} Y0.100313 I-0.999800 J0.019999 F100.\n");
+        let o = run(control, &format!("G17 G90 G21\n{arc}M30\n"), None);
+        errors(&o).iter().filter(|e| e.0 == "arc").count()
+    };
+    for control in ["linuxcnc", "tormach"] {
+        assert_eq!(arcs(control, "999999.998600", "999999.998580"), 1);
+        assert_eq!(arcs(control, "999999.998100", "999999.998080"), 0);
+    }
+}
+
 #[test]
 fn a_sinumerik_move_over_the_limit_is_refused_with_its_modes() {
     let o = run(

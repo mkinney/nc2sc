@@ -27,9 +27,13 @@ fn only(b: &Block, codes: &[i64]) -> bool {
         && b.words.iter().all(|w| w.letter == 'N' || fits(w.code()))
 }
 
-/// A block with only M2, M30 or M99.
-fn ends_only(b: &Block) -> bool {
-    only(b, &[20, 300, 990])
+/// The block ends as the skipped block does, and does no more. A caller goes on after a return, so
+/// there the spindle off is more, and an M2 or M30 is another end.
+fn same_end(b: &Block, d: &Dialect, returns: bool) -> bool {
+    if returns {
+        return is_return(b, d) && (b.is_macro || only(b, &[990, 90]));
+    }
+    b.codes('M').any(|c| matches!(c.1, 20 | 300 | 990)) && does_nothing(b)
 }
 
 /// A block that ends, or that only turns the spindle or the coolant off.
@@ -65,9 +69,10 @@ impl Interp<'_> {
         }
         let returns = is_return(b, self.d);
         let ends = returns || b.codes('M').any(|c| matches!(c.1, 20 | 300));
+        // Read ahead once for each line: a subprogram may run many times.
         if ends
-            && self.hides_blocks(text, next, returns)
             && self.said.insert(format!("block-skip-end:{}", b.line))
+            && self.hides_blocks(text, next, returns)
         {
             let text = "a / before the end of the program or of a subprogram: with the block delete switch on, the control runs on into the blocks below, and gcode-sim did not check that";
             self.issue(b.line, Severity::Error, "block-skip", text.into());
@@ -77,16 +82,17 @@ impl Interp<'_> {
     /// Without the end before `at`, the control comes to a block that does more than end. The other
     /// blocks with `/` are skipped too. The end of the file ends a program, but no subprogram.
     fn hides_blocks(&self, text: &str, mut at: Cursor, returns: bool) -> bool {
+        // The coolant is not checked. The spindle off counts only when a caller goes on.
+        let off: &[i64] = if returns { &[90] } else { &[50, 90] };
         while let Some((b, next)) = read(text, at, self.d) {
             at = next;
             if b.is_percent {
                 break;
             }
-            // The spindle and the coolant off move nothing.
-            if slashed(&b) || !is_text(&b) || only(&b, &[50, 90]) {
+            if slashed(&b) || !is_text(&b) || only(&b, off) {
                 continue;
             }
-            return !ends_only(&b) && !is_return(&b, self.d);
+            return !same_end(&b, self.d, returns);
         }
         returns
     }

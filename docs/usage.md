@@ -105,13 +105,13 @@ A comment between `M98` and `P` is a comment (`M98 (drill) P9`). `M98 (name)` wi
 
 ## Blocks with a slash
 
-A block that starts with `/` is run, as with the block delete switch off. The report has one warning for each program (`block-skip`), at the first such block: with the switch on, the part can be another one. When the `/` stands before the end of the program or of a subprogram (`/M30`, `/M99`, `/o9 return`), and other blocks follow before the next end, it is an error: with the switch on, the control runs into blocks that were not checked.
+A block that starts with `/` is run, as with the block delete switch off. The report has one warning for each program (`block-skip`), at the first such block: with the switch on, the part can be another one. When the `/` stands before the end of the program or of a subprogram (`/M30`, `/M99`, `/o9 return`), and other blocks follow before the next end, it is an error: with the switch on, the control runs into blocks that were not checked. After a `/` before a return, an M5 before the next return, or an M30 in place of it, is such a block too, because the caller goes on.
 
 ## Words that nothing uses
 
 A word that no code in its block uses is an error (`word-not-read`), because the program asks for something that the part does not show:
 
-- I, J or K beside G4, G28, G30, G53 or G50.1. No arc is cut.
+- I, J or K beside G4, G28, G30, G53 or G50.1. No arc is cut. A G4 may stand beside an arc, which uses the word, but on a straight move beside a G4 the word is an error.
 - L beside these codes, or on a G0 or G1 move. On Centroid the L of G28, G30 and G53 is a feed, and is no error.
 - the centre word across the plane of an arc (K in G17). A zero is only a warning. Centroid and grblHAL ignore the word: a note.
 

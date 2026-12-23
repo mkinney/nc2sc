@@ -67,6 +67,28 @@ fn a_dwell_and_an_arc_in_one_block_stay_as_they_were() {
 }
 
 #[test]
+fn a_centre_word_on_a_straight_move_beside_a_dwell_is_an_error() {
+    for control in ["linuxcnc", "tormach", "haas", "mach3"] {
+        let at_8 = |lines: &str| rules(&case(control, lines)).contains(&("word-not-read", 8));
+        for line in ["G4 P1 G1 X5. I5.", "G4 P1 X5. J5.", "G4 P1 G53 G0 X5. I5."] {
+            let found = errors(&case(control, &format!("{line}\n")));
+            let n = found.iter().filter(|e| **e == ("word-not-read", 8)).count();
+            assert_eq!(n, 1, "{control} {line}: {found:?}");
+        }
+        // The move is run.
+        let o = case(control, "G4 P1 G1 X5. I5.\n");
+        assert_eq!(h(&o.dexel, 5.05, 0.05), -1.0, "{control}");
+        // An arc uses the word, also when its G2 is from an earlier block.
+        assert!(!at_8("G4 P1 G2 X-10. Y0. I-10.\n"), "{control}");
+        let o = case(control, &format!("{ARC}G4 P1 X10. Y0. I10.\n"));
+        assert!(!rules(&o).contains(&("word-not-read", 9)), "{control}");
+        // But G53 makes no arc.
+        let o = case(control, &format!("{ARC}G4 P1 G53 Z0. I5.\n"));
+        assert!(errors(&o).contains(&("word-not-read", 9)), "{control}");
+    }
+}
+
+#[test]
 fn a_mirror_cancel_makes_no_move_and_no_arc() {
     for control in ["linuxcnc", "tormach", "haas", "centroid"] {
         for line in ["G50.1 X0. I5.", "G50.1 X0."] {

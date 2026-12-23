@@ -40,7 +40,9 @@ impl Interp<'_> {
     /// Reports I, J, K and L beside G4, G28, G30, G53 and G50.1. True: the block makes no move and
     /// no arc in the motion mode in force.
     pub(crate) fn unused_words(&mut self, b: &Block, gs: &[i64]) -> bool {
-        let Some(&g) = gs.iter().find(|g| takes_no_centre(**g)) else {
+        // A G4 leaves the axis words to the other code.
+        let mut found = gs.iter().filter(|g| takes_no_centre(**g));
+        let Some(&g) = found.clone().find(|g| **g != 40).or(found.next()) else {
             return false;
         };
         let place = format!("beside G{}", fmt_code(g));
@@ -65,6 +67,10 @@ impl Interp<'_> {
             // A G4 takes no axis word, so a block that names an end point, or G2 or G3, is the arc.
             let motion = gs.iter().any(|g| matches!(g, 20 | 30)) || has_axis(b);
             if motion && !self.x_is_dwell_time(b) {
+                let straight = matches!(self.st.motion, Some(0 | 10));
+                if let Some(l) = centre.filter(|_| straight) {
+                    self.not_read(b, l, "on a straight move beside G4");
+                }
                 return false;
             }
             if let Some(l) = centre {
