@@ -264,9 +264,10 @@ impl Interp<'_> {
             self.st.tool_sel = Some(t);
         }
         // M3 and M4 come with the move; M0, M1, M5, M19 and M6 after it.
-        if ms.iter().any(|m| matches!(m, 30 | 40)) {
-            self.st.spindle_on = true;
-        }
+        let start = ms.iter().any(|m| matches!(m, 30 | 40));
+        self.st.spindle_on |= start;
+        let (control, s) = (self.d.control, b.word('S').and_then(|w| w.value));
+        (self.st.rates.spindle).note(control, b.line, s, false, start);
         if gs.contains(&300) {
             self.home_or_machine(b, 300);
         } else if has_axis(b) || (arc && (has_centre(b) || b.has('R'))) {
@@ -285,6 +286,7 @@ impl Interp<'_> {
             self.note_once(b.line, "program-stop", text.into());
         }
         if ms.contains(&60) {
+            (self.st.rates.spindle).note(control, b.line, None, true, false);
             self.st.tool = self.st.tool_sel;
             self.forget(2);
             modes.length = false;

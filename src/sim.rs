@@ -238,15 +238,17 @@ pub fn run_with_fixtures(
             );
             continue;
         }
-        if !m.spindle_on {
+        if let Some(why) = crate::spindle::stopped(m) {
             sum.cut_with_spindle_off += 1;
             add(
                 &mut issues,
                 "cut-spindle-off",
                 Severity::Error,
                 m.line,
-                format!("cut with the spindle stopped: {what}"),
+                format!("cut with the spindle stopped{why}: {what}"),
             );
+        } else {
+            threads.unsure(m, &what);
         }
         let dz = from[2] - m.to[2];
         let run = (m.to[0] - from[0]).hypot(m.to[1] - from[1]);

@@ -94,22 +94,22 @@ fn grbl_refuses_each_block_with_a_code_it_does_not_have() {
 fn grbl_has_one_tool() {
     let cut = "G0 X0 Y0\nG1 Z-1 F100\nG0 Z5\n";
     // A T with no M6 names the tool, also after the first move.
-    let p = format!("G21 G90\nM3\nG0 Z5\nT1\n{cut}M30\n");
+    let p = format!("G21 G90\nM3 S1000\nG0 Z5\nT1\n{cut}M30\n");
     let o = run("grbl", &p, None);
     assert_eq!(errors(&o), []);
     assert_eq!(h(&o.dexel, 2.05, 0.05), -1.0);
     // Another T changes nothing at the machine: T1 (6 mm) cuts on, not T5 (10 mm).
-    let p = format!("G21 G90\nT1\nM3\nG0 Z5\n{cut}T5\n{cut}M30\n");
+    let p = format!("G21 G90\nT1\nM3 S1000\nG0 Z5\n{cut}T5\n{cut}M30\n");
     let o = run("grbl", &p, None);
     assert_eq!(errors(&o), [("tool-change", 8)]);
     assert_eq!(h(&o.dexel, 4.05, 0.05), 0.0);
     // M6 is refused, and the report still shows the cut.
-    let p = format!("G21 G90\nT1 M6\nM3\nG0 Z5\n{cut}M30\n");
+    let p = format!("G21 G90\nT1 M6\nM3 S1000\nG0 Z5\n{cut}M30\n");
     let o = run("grbl", &p, None);
     assert_eq!(errors(&o), [("not-on-control", 2)]);
     assert_eq!(h(&o.dexel, 0.05, 0.05), -1.0);
     // No T at all: tool 0, which the tool table gives.
-    let p = format!("G21 G90\nM3\nG0 Z5\n{cut}M30\n");
+    let p = format!("G21 G90\nM3 S1000\nG0 Z5\n{cut}M30\n");
     assert_eq!(errors(&run("grbl", &p, None)), [("tool-unknown", 0)]);
     let mut cfg = config("grbl");
     cfg.tools = tools::parse_table("0 flat 4").unwrap();

@@ -188,9 +188,11 @@ impl Interp<'_> {
         if let Some(&t) = b.numbers("T").first() {
             self.st.tool_sel = u32::try_from(t).ok();
         }
-        for m in b.numbers("M") {
+        let ms = b.numbers("M");
+        for &m in &ms {
             self.m_code(line, m, &mut does);
         }
+        self.sinumerik_spindle(line, b, &ms, does.dwell);
         match b.numbers("D").first() {
             Some(0) => modes.no_length = true,
             Some(1) => modes.no_length = false,
@@ -222,6 +224,7 @@ impl Interp<'_> {
             if let Some(u) = units {
                 self.set_units(u);
             }
+            self.program_stop(line, &ms.iter().map(|m| m * 10).collect::<Vec<_>>());
             let offsets = gs.iter().filter(|g| matches!(g, 54..=57 | 505..=599));
             self.out
                 .work_offsets
