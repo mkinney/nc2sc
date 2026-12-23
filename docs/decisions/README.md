@@ -30,6 +30,7 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | CamCraftLabs#668 | A STEP model is meshed to a tenth of the tolerance, so facets neither fail a correct round wall nor hide a gouge; the pages and plugins of CamCraftLabs keep their mesh | [668-step-mesh.md](668-step-mesh.md) |
 | CamCraftLabs#668 | Clean-room problem reports: the reporting page, the issue form with a required clean-room box, the fixture rule | [668-nc2sc-reporting.md](668-nc2sc-reporting.md) |
 | CamCraftLabs#668 | The move to this repository: history kept, Apache-2.0, CamCraftLabs crates as pinned git dependencies, data copied with provenance | [668-nc2sc-move.md](668-nc2sc-move.md) |
+| #8 | Okuma OSP for machining centers: its own closed reader, no FANUC meanings, the 0.020 mm arc check, a G56 required before a Z move, no fixed cycles yet | [8-okuma-osp.md](8-okuma-osp.md) |
 | #7 | Mazak EIA/ISO: a closed code list and a check of each block before the shared reader, errors for what a parameter sets or the facts leave open; LinuxCNC's arc radius limits, because no fact gives this control's | [7-mazak-eia.md](7-mazak-eia.md) |
 | #3 | The Grbl v1.1 and grblHAL dialects: which codes each accepts; on Grbl every canned cycle and M6 is an error, and the first T names the one tool | [3-grbl-dialects.md](3-grbl-dialects.md) |
 | #71 | The `nc2sc` label is dropped; the problem form adds only `bug` | [71-drop-nc2sc-label.md](71-drop-nc2sc-label.md) |

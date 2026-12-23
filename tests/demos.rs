@@ -16,7 +16,7 @@ mod png;
 use std::path::PathBuf;
 
 use gcode_sim::dexel::{Dexel, Stock};
-use gcode_sim::dialect::Dialect;
+use gcode_sim::dialect::{Control, Dialect};
 use gcode_sim::interp::{Options, interpret};
 use gcode_sim::issue::{Severity, Units};
 use gcode_sim::model::read_stl;
@@ -265,7 +265,7 @@ fn each_planted_mistake_is_flagged_at_its_line() {
     );
     d.cfg.units = Some(Units::Inch);
     assert_eq!(d.found(), vec![("rapid-into-stock", 15)]);
-    let words = passes::length_words(&d.program);
+    let words = passes::length_words(&d.program, Control::Fanuc);
     assert_eq!(words.len(), 1);
     assert_eq!(words[0].0, 23);
 }
@@ -287,10 +287,32 @@ fn one_control_refuses_the_arc() {
 fn the_length_word_check_takes_a_good_program() {
     for p in ["lost-model/bracket", "caught-it/before", "two-controls/arc"] {
         let t = text(&format!("examples/{p}.nc"));
-        assert_eq!(passes::length_words(&t), vec![], "{p}");
+        assert_eq!(passes::length_words(&t, Control::Fanuc), vec![], "{p}");
     }
-    let none = passes::length_words("T5 M6\nG0 X1.\nG0 Z1.\n");
+    let none = passes::length_words("T5 M6\nG0 X1.\nG0 Z1.\n", Control::Fanuc);
     assert_eq!(none.first().map(|w| w.0), Some(3));
+}
+
+#[test]
+fn the_length_word_of_okuma_is_g56() {
+    let lines = |t: &str| {
+        let words = passes::length_words(t, Control::Okuma);
+        words.iter().map(|w| w.0).collect::<Vec<_>>()
+    };
+    assert!(lines("T5 M6\nG16 H0 Z300.\nG56 H5 Z1.\n").is_empty());
+    assert_eq!(lines("T5 M6\nG56 H4 Z1.\n"), vec![2]);
+    // G43 and G53 do not set the length or go to a machine position there.
+    assert_eq!(lines("T5 M6\nG43 H5\nG53 Z1.\n"), vec![3]);
+    // G15 H0 holds until the next G15, also from before the tool change; G16 is for its block.
+    assert!(lines("T5 M6\nG15 H0\nG0 Z300.\nG15 H1\nG56 H5 Z1.\n").is_empty());
+    assert!(lines("G15 H0\nT5 M6\nG0 Z300.\n").is_empty());
+    assert_eq!(lines("T5 M6\nG15 H0\nG15 H1\nG0 Z1.\n"), vec![4]);
+    assert_eq!(lines("T5 M6\nG15 H0\nG16 H2 Z1.\n"), vec![3]);
+    // M6 comes after the move and the G56 of its block: they belong to the tool before it.
+    assert!(lines("T1 M6\nG56 H1 Z5.\nG0 Z20. T2 M6\nG56 H2 Z5.\n").is_empty());
+    assert_eq!(lines("T1 M6\nG56 H1 Z5.\nG0 Z20. T2 M6\nZ5.\n"), vec![4]);
+    assert_eq!(lines("T1 M6\nG56 H2 Z5. T2 M6\nZ1.\n"), vec![2, 3]);
+    assert_eq!(lines("T1 M6\nG0 Z20. T2 M6\nT3 Z5.\n"), vec![2, 3]);
 }
 
 #[test]

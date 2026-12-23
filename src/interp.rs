@@ -163,7 +163,11 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         "the tool is taken to be above the stock at the start and after G53, G28, G30 and a tool change"
             .into(),
     );
-    it.run_program(text);
+    if d.control == Control::Okuma {
+        it.run_okuma(text);
+    } else {
+        it.run_program(text);
+    }
     it.settle_grbl_tool();
     it.comp_off(0);
     it.settle_comment_tools();
