@@ -3,6 +3,7 @@
 //! inside/outside) and for the nearest-surface distance. Provenance: our own code for the public
 //! STL format; point-triangle distance by projection onto the plane, else the nearest edge.
 
+use crate::catalog::{t, tr};
 use crate::comments::quote;
 use crate::limits::{MAX_MODEL_BYTES, check_size};
 
@@ -25,8 +26,9 @@ pub(crate) fn check_triangles(n: usize) -> Result<(), String> {
     if n <= MAX_TRIANGLES {
         return Ok(());
     }
-    Err(format!(
-        "the model has more than {MAX_TRIANGLES} triangles, the most that gcode-sim compares with: use a coarser mesh"
+    Err(tr!(
+        "model.model_more_triangles_most",
+        max_triangles = MAX_TRIANGLES
     ))
 }
 
@@ -35,13 +37,13 @@ impl Model {
     pub fn new(tris: Vec<[V; 3]>) -> Result<Model, String> {
         check_triangles(tris.len())?;
         if tris.is_empty() {
-            return Err("the model has no triangle".into());
+            return Err(t("model.model_no_triangle").into());
         }
         let mut min = [f64::MAX; 3];
         let mut max = [f64::MIN; 3];
         for p in tris.iter().flatten() {
             if p.iter().any(|v| !v.is_finite()) {
-                return Err("the model has a corner that is not a finite number".into());
+                return Err(t("model.model_corner_not_finite").into());
             }
             for k in 0..3 {
                 min[k] = min[k].min(p[k]);
@@ -66,7 +68,7 @@ impl Model {
 /// Reads an STL file, binary or text (units as written). A file over [`MAX_MODEL_BYTES`] is an
 /// error (#39).
 pub fn read_stl(bytes: &[u8]) -> Result<Model, String> {
-    check_size("the model", bytes.len(), MAX_MODEL_BYTES)?;
+    check_size(t("model.model"), bytes.len(), MAX_MODEL_BYTES)?;
     let text_start = bytes
         .get(..5)
         .is_some_and(|b| b.eq_ignore_ascii_case(b"solid"));
@@ -93,9 +95,9 @@ pub fn read_stl(bytes: &[u8]) -> Result<Model, String> {
         return Model::new(tris);
     }
     if !text_start {
-        return Err("not an STL file (neither binary nor text)".into());
+        return Err(t("model.not_stl_file_neither").into());
     }
-    let text = std::str::from_utf8(bytes).map_err(|_| "text STL is not UTF-8".to_string())?;
+    let text = std::str::from_utf8(bytes).map_err(|_| t("model.text_stl_not_utf").to_string())?;
     let mut tris = Vec::new();
     let mut corners: Vec<V> = Vec::new();
     for line in text.lines() {
@@ -108,7 +110,7 @@ pub fn read_stl(bytes: &[u8]) -> Result<Model, String> {
             *v = w
                 .next()
                 .and_then(|s| s.parse().ok())
-                .ok_or_else(|| format!("bad STL vertex line `{}`", quote(line)))?;
+                .ok_or_else(|| tr!("model.bad_stl_vertex_line", line = quote(line)))?;
         }
         corners.push(p);
         if corners.len() == 3 {
@@ -130,7 +132,7 @@ pub fn step_deflection(tol: f64) -> f64 {
 /// machinability-web's reader and face mesher. A file over [`MAX_MODEL_BYTES`] is an error (#39).
 #[cfg(feature = "step")]
 pub fn read_step(text: &str, deflection: f64) -> Result<Model, String> {
-    check_size("the model", text.len(), MAX_MODEL_BYTES)?;
+    check_size(t("model.model"), text.len(), MAX_MODEL_BYTES)?;
     let brep = machinability_web::step::read_within(text, deflection)?;
     check_triangles(brep.faces.iter().map(|f| f.triangles.len()).sum())?;
     let mut tris = Vec::new();
@@ -147,7 +149,7 @@ pub fn read_step(text: &str, deflection: f64) -> Result<Model, String> {
 
 #[cfg(not(feature = "step"))]
 pub fn read_step(_text: &str, _deflection: f64) -> Result<Model, String> {
-    Err("this build reads no STEP: convert the model to STL (or build with --features step)".into())
+    Err(t("model.build_reads_no_step").into())
 }
 
 fn sub(a: V, b: V) -> V {

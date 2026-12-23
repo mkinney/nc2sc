@@ -1,0 +1,23 @@
+//! The English texts of `sheet/src/checks.rs`; the rules are in catalog/en.rs. Provenance: our own wording.
+
+use findings::catalog::Entries;
+
+#[rustfmt::skip]
+pub const ENTRIES: Entries = &[
+    ("sheet.checks.cut_pierce_no_move", "cut {n} is a pierce with no move: taken as a mark, it cuts no edge"),
+    ("sheet.checks.cut_piece_earlier_cuts", "cut {n} is in a piece that earlier cuts already let go: it may have moved or dropped; cut it before the outline around it"),
+    ("sheet.checks.cut_lets_part_go", "cut {n} lets a part go and then cuts on in it with no stop: it may have moved or dropped; cut the outline around it last"),
+    ("sheet.checks.closed_path_off_sheet", "is a closed path off the sheet: it cuts no piece"),
+    ("sheet.checks.closed_path_leaves_sheet", "is a closed path that leaves the sheet: the piece is cut off by the sheet's edge"),
+    ("sheet.checks.cut_what", "cut {n} {what}"),
+    ("sheet.checks.cut_removes_nothing_off", "cut {n} removes nothing: it is off the sheet or on earlier cuts"),
+    ("sheet.checks.cut_does_not_close", "cut {n} does not close: its end is {gap} mm from its path and the kerf is {kerf} mm wide, so the piece stays on the sheet"),
+    ("sheet.checks.cut_open_cut_parts", "cut {n} is an open cut: it parts no piece from the sheet"),
+    ("sheet.checks.cut_pierces_lead_part", "cut {n} pierces in {pierce}: the lead-in is on the part's side of the edge"),
+    ("sheet.checks.cut_pierces_edge", "cut {n} pierces on the edge of {pierce}"),
+    ("sheet.checks.cut_pierces_less_half", "cut {n} pierces less than half a kerf from the edge of {near_pierce}: a pierce hole is wider than the kerf"),
+    ("sheet.checks.cut_ends_lead_out", "cut {n} ends in {end}: the lead-out cuts the part"),
+    ("sheet.checks.cut_g41_g42_puts", "cut {n}: G41 or G42 puts the kerf on the part, not on the scrap: the part loses the kerf's width"),
+    ("sheet.checks.no_kerf_offset_g41", "no kerf offset (G41 or G42) in {any}cuts {cuts}{more}: the path is taken as the middle of the kerf, so each edge is half a kerf from it; right when the CAM moved the path (say so with --offset-path), else the parts are too small and their holes too large"),
+    ("sheet.checks.any_cut", "any cut: "),
+];

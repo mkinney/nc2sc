@@ -42,7 +42,7 @@ fn the_design_has_the_cut_result_as_one_mesh_body() {
     assert_eq!(design["format"], FORMAT);
     let body = &design["features"][0];
     assert_eq!(body["type"], "mesh_import");
-    assert_eq!(body["body_names"], json!([BODY]));
+    assert_eq!(body["body_names"], json!([gcode_sim::catalog::t(BODY)]));
     assert_eq!(body["file"], "first-part.nc");
     let m = &body["meshes"][0];
     let positions = m["positions"].as_array().unwrap();

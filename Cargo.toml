@@ -29,14 +29,17 @@ repository.workspace = true
 # - serde, serde_json (already CamCraftLabs workspace dependencies): the JSON report.
 # - machinability-web (CamCraftLabs, pinned commit, optional `step` feature only): its STEP reader
 #   and face mesher read a STEP model. Off by default because it brings monstertruck and spade.
-# The three CamCraftLabs crates are git dependencies on one commit of mkinney/CamCraftLabs; move
-# the `rev` of all three together.
+# - findings (CamCraftLabs, pinned commit; nc-lint already brings it): the lookup of the text
+#   catalogs, so that they have the form of the Labs plugins (#33).
+# The CamCraftLabs crates are git dependencies on one commit of mkinney/CamCraftLabs; move
+# the `rev` of all of them together.
 [features]
 default = []
 step = ["dep:machinability-web"]
 
 [dependencies]
 nc-lint = { git = "https://github.com/mkinney/CamCraftLabs", rev = "c581e596bba5b3c8b48d28e7e5398ffcfcb73726" }
+findings = { git = "https://github.com/mkinney/CamCraftLabs", rev = "c581e596bba5b3c8b48d28e7e5398ffcfcb73726" }
 ncfacts = { git = "https://github.com/mkinney/CamCraftLabs", rev = "c581e596bba5b3c8b48d28e7e5398ffcfcb73726" }
 serde = { workspace = true }
 serde_json = { workspace = true }

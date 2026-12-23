@@ -2,6 +2,7 @@
 // layouts are those of web/src/view.rs. Original code; WebGL 1.0 is a public Khronos standard.
 
 import { Camera } from "./camera.js";
+import { text } from "./text.js";
 
 const PART_VERTEX = 16;
 const PATH_VERTEX = 12;
@@ -33,7 +34,7 @@ function program(gl, vertex) {
   }
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) {
-    throw new Error(`shader: ${gl.getProgramInfoLog(p)}`);
+    throw new Error(text("view.shader", { error: gl.getProgramInfoLog(p) }));
   }
   return p;
 }
@@ -61,7 +62,7 @@ export class View {
   constructor(canvas) {
     this.#canvas = canvas;
     this.#gl = canvas.getContext("webgl", { antialias: true });
-    if (!this.#gl) throw new Error("this browser has no WebGL");
+    if (!this.#gl) throw new Error(text("view.no_webgl"));
     canvas.addEventListener("webglcontextlost", (e) => {
       e.preventDefault();
       this.#gpu = null;

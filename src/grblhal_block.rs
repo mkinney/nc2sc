@@ -6,6 +6,7 @@
 //! and for one code of a group and one word of a letter in a block NIST RS274NGC v3 (public), in our
 //! own words.
 
+use crate::catalog::{t, tr};
 use nc_lint::token::Block;
 
 use crate::dialect::Control;
@@ -62,7 +63,7 @@ impl Interp<'_> {
             self.note_feed(b);
             return false;
         };
-        let text = format!("{fault}: an error on grblHAL, and gcode-sim runs nothing of the block");
+        let text = tr!("grblhal_block.error_grblhal_runs_nothing", fault = fault);
         self.issue(b.line, Severity::Error, "block-refused", text);
         true
     }
@@ -79,7 +80,7 @@ impl Interp<'_> {
             || b.codes('M')
                 .any(|c| matches!(c.1, 560 | 620 | 630 | 640 | 650 | 660));
         (b.has('R') || (b.has('P') && !other_p))
-            .then(|| "an arc with R or P and no end or centre word".into())
+            .then(|| t("grblhal_block.arc_no_end_centre").into())
     }
 
     /// G1 needs a feed rate in force, or in its block (p.3), and F is the speed of G2 and G3 too
@@ -91,7 +92,7 @@ impl Interp<'_> {
             Some(20 | 30) => self.moves_axes(b) || has_centre(b),
             _ => false,
         };
-        (feeds && !self.st.feed.holds(b)).then(|| "a feed move with no feed rate F".into())
+        (feeds && !self.st.feed.holds(b)).then(|| t("grblhal_block.feed_move_no_feed").into())
     }
 
     /// The axis words of the block are for its motion code: no offset, home or machine code takes
@@ -107,7 +108,7 @@ impl Interp<'_> {
         let named = b.codes('G').map(|c| c.1).find(|g| MOTION.contains(g));
         let moves = self.moves_axes(b) && !b.has_code(('G', 530));
         if named == Some(800) && moves {
-            let text = "axis words in the block of G80: no grblHAL fact says if they move the tool";
+            let text = t("grblhal_block.axis_words_block_g80");
             self.issue(b.line, Severity::Error, "not-simulated", text.into());
         }
         let Some(m) = named.or(self.st.motion).filter(|m| self.d.runs_cycle(*m)) else {
@@ -120,10 +121,7 @@ impl Interp<'_> {
         // The axis words are an offset (p.10) or the point on the way home (p.8), not the hole.
         let taken = self.sets_offset(b) || b.codes('G').any(|c| matches!(c.1, 280 | 300));
         if named.is_some() && taken {
-            let text = format!(
-                "G{} in one block with a code that takes the axis words: the cycle has no hole to drill, and no grblHAL fact says what it does",
-                fmt_code(m)
-            );
+            let text = tr!("grblhal_block.block_code_takes_axis", code = fmt_code(m));
             self.issue(b.line, Severity::Error, "cycle", text);
             return;
         }
@@ -147,10 +145,10 @@ impl Interp<'_> {
                 && (named.is_some() || !of_other(w.letter))
         });
         if let Some(w) = stray {
-            let text = format!(
-                "the word {} of G{} in a block that drills no hole: the grblHAL document does not say what it does",
-                w.letter,
-                fmt_code(m)
+            let text = tr!(
+                "grblhal_block.word_block_drills_no",
+                letter = w.letter,
+                code = fmt_code(m)
             );
             self.issue(b.line, Severity::Error, "cycle", text);
         }
@@ -172,21 +170,28 @@ fn wrong_word(b: &Block) -> Option<String> {
             // The dwell time (p.4), M56 (p.19), and the pin of a digital output (p.19).
             40 | 560 | 620 | 630 | 640 | 650 if !b.has('P') => "P",
             // An analog input takes only L0; a wait needs its time (p.20).
-            660 if !b.has('P') && !b.has('E') => "P or E",
-            660 if b.has('E') && value('L').is_some_and(|l| l != 0.0) => "L0 with E",
+            660 if !b.has('P') && !b.has('E') => t("grblhal_block.p_or_e"),
+            660 if b.has('E') && value('L').is_some_and(|l| l != 0.0) => {
+                t("grblhal_block.l0_with_e")
+            }
             660 if value('L').is_some_and(|l| l > 0.0) && !value('Q').is_some_and(|q| q > 0.0) => {
-                "a Q above zero with this L"
+                t("grblhal_block.above_zero")
             }
             // The pin and value of an analog output (p.20).
-            670 | 680 if !b.has('E') || !b.has('Q') => "E and Q",
-            40 if value('P').is_some_and(|p| p < 0.0) => "a P of zero or more",
-            560 if !whole('P') || above('P', 1.0) => "P0 or P1",
-            660 if !whole('L') || above('L', 4.0) => "a whole L from 0 to 4",
-            620 | 630 | 640 | 650 | 660 if !whole('P') => "a pin number in P",
-            660 | 670 | 680 if !whole('E') => "a pin number in E",
+            670 | 680 if !b.has('E') || !b.has('Q') => t("grblhal_block.e_and_q"),
+            40 if value('P').is_some_and(|p| p < 0.0) => t("grblhal_block.zero_more"),
+            560 if !whole('P') || above('P', 1.0) => t("grblhal_block.p0_p1"),
+            660 if !whole('L') || above('L', 4.0) => t("grblhal_block.whole_from"),
+            620 | 630 | 640 | 650 | 660 if !whole('P') => t("grblhal_block.pin_number_in_p"),
+            660 | 670 | 680 if !whole('E') => t("grblhal_block.pin_number_in_e"),
             _ => continue,
         };
-        return Some(format!("{letter}{} needs {need}", fmt_code(n)));
+        return Some(tr!(
+            "grblhal_block.needs",
+            letter = letter,
+            code = fmt_code(n),
+            need = need
+        ));
     }
     None
 }

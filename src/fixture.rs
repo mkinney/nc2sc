@@ -4,6 +4,7 @@
 //! search are public textbook methods).
 
 use crate::body::Part;
+use crate::catalog::t;
 use crate::collision::{Hit, side};
 use crate::sim::TOUCH_MM;
 use crate::tools::Tool;
@@ -22,7 +23,7 @@ impl Fixture {
         if ok {
             Ok(Fixture { min, max })
         } else {
-            Err("the fixture must have a size above 0 in X, Y and Z".into())
+            Err(t("fixture.fixture_must_size_above").into())
         }
     }
 
