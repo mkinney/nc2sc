@@ -1,6 +1,7 @@
 //! Tools: the shape of each cutter (flat, ball, bull-nose, drill or chamfer cone) as the height of
 //! its lower envelope at a distance from the axis, read from a tool table or from the tool comments
-//! that CamCraft's posts write. Taps and thread mills come from the table only (#16).
+//! that CamCraft's posts write. Thread mills come from the table only (#16); a tap also from a comment
+//! that gives its thread (#59, `tap_comment.rs`).
 //! Provenance: our own geometry and our own table format.
 
 use std::collections::BTreeMap;
@@ -213,8 +214,8 @@ pub enum Said {
     /// A plain drill or spot drill with a diameter (mm) and no angle: the whole comment matches
     /// the grammar of [`crate::plain_drill`]. Only such a tool may take an assumed angle.
     NoAngle { d: f64, spot: bool },
-    /// Anything else: a kind that is not read (a tap), no diameter, an angle that is not read or
-    /// not valid, or a drill without an angle that is not a plain drill.
+    /// Anything else: a kind that is not read, a tap with no thread, no diameter, an angle that is
+    /// not read or not valid, or a drill without an angle that is not a plain drill.
     Unread,
 }
 
@@ -277,7 +278,10 @@ impl Said {
 /// unit `scale` (25.4 in G20): its tool number and what it says, or `None` when it is not a tool
 /// comment. A drill or chamfer angle is taken only from an `<N>deg` in the name.
 pub fn read_comment(text: &str, scale: f64) -> Option<(u32, Said)> {
-    read_comment_with(text, scale, crate::plain_drill::read)
+    let (number, said) = read_comment_with(text, scale, crate::plain_drill::read)?;
+    let tap = || crate::tap_comment::read(number, text, scale);
+    let said = Some(said).filter(|s| *s != Said::Unread).or_else(tap);
+    Some((number, said.unwrap_or(Said::Unread)))
 }
 
 /// The grammar of a plain drill: tool number, name, kind and G20 to its diameter and spot.

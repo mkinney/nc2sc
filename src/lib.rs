@@ -50,6 +50,7 @@ mod sinumerik_lex;
 mod sinumerik_motion;
 mod subprogram;
 pub mod surface;
+mod tap_comment;
 pub mod thread_check;
 pub mod thread_hole;
 pub mod thread_mill;

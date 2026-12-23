@@ -54,10 +54,12 @@ test("the demo gives the numbers of its README, and both files", async () => {
     details.run.assumed_angles.map((a) => [a.tool, a.kind, a.angle_deg]),
     [[4, "drill", 118], [231, "spot drill", 90]],
   );
-  // The one error is the tap, which has no shape (#59).
+  // The tap is read from its comment and is good (#59): no error, one warning.
   const failed = done.report.items.filter((i) => i.severity === "degraded").map((i) => i.message);
-  assert.equal(failed.length, 1, JSON.stringify(failed));
-  assert.ok(failed[0].startsWith("T51 has no shape"), failed[0]);
+  assert.equal(failed.length, 0, JSON.stringify(failed));
+  const threads = done.report.items.filter((i) => i.code === "thread-not-shown").map((i) => i.message);
+  assert.equal(threads.length, 1, JSON.stringify(threads));
+  assert.ok(threads[0].startsWith("T51: 1 threads"), threads[0]);
   // Without the angles the drills are errors, as on the command line.
   const strict = converter.convert(file, { control, stock }, program);
   const [, strictErrors] = readme.match(/assumes no angle\. It prints:\s+```\s+part4-cut\.nc: (\d+) errors/);
