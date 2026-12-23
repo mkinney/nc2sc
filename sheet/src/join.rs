@@ -15,6 +15,8 @@ pub struct Join {
     points: Vec<u32>,
     /// The piece reaches the edge of the sheet.
     held: Vec<bool>,
+    /// A part of the last state is in the piece.
+    part: Vec<bool>,
     tiles: usize,
 }
 
@@ -27,6 +29,8 @@ pub struct Effect {
     pub frees: Vec<u32>,
     /// It cuts in a piece that was loose already.
     pub in_loose: bool,
+    /// After it let a part go, it cuts on in that part.
+    pub in_own: bool,
     /// It takes away no material.
     pub nothing: bool,
 }
@@ -42,6 +46,7 @@ impl Join {
             up: (0..n as u32).collect(),
             points: vec![1; n],
             held: vec![false; n],
+            part: vec![false; n],
             tiles,
         };
         for t in 0..tiles {
@@ -107,6 +112,7 @@ impl Join {
         self.up[b as usize] = a;
         self.points[a as usize] = self.points[a as usize].saturating_add(self.points[b as usize]);
         self.held[a as usize] |= self.held[b as usize];
+        self.part[a as usize] |= self.part[b as usize];
         a
     }
 
@@ -171,66 +177,96 @@ impl Join {
     }
 
     /// Puts the cuts back from the last to the first and says what each one did. `pieces` are the
-    /// roots of the last state to follow, `sliver` the number of points under which a piece is
-    /// dust.
-    pub fn undo(mut self, f: &Field, list: &[Cut], pieces: &[u32], sliver: u32) -> Vec<Effect> {
+    /// roots of the last state to follow, `parts` those of them that are parts, `sliver` the number
+    /// of points under which a piece is dust.
+    pub fn undo(
+        mut self,
+        f: &Field,
+        list: &[Cut],
+        pieces: &[u32],
+        parts: &[u32],
+        sliver: u32,
+    ) -> Vec<Effect> {
+        for r in parts {
+            self.part[*r as usize] = true;
+        }
         let cuts = list.len();
-        let mut of: Vec<Vec<Node>> = vec![Vec::new(); cuts];
+        // The points that each cut takes away, with their steps.
+        let mut of: Vec<Vec<(u32, Node)>> = vec![Vec::new(); cuts];
         for (&t, &slot) in &f.kept {
             let t = t as usize;
             let corner = (((t % f.tiles[0]) * T) as i64, ((t / f.tiles[0]) * T) as i64);
             for k in 0..T * T {
                 let c = f.first[slot * T * T + k];
                 let n = (corner.0 + (k % T) as i64, corner.1 + (k / T) as i64);
-                if c != NEVER && f.on_sheet(n) && (c as usize) < cuts {
-                    of[c as usize].push(n);
+                if c != NEVER && f.on_sheet(n) {
+                    of[f.steps[c as usize] as usize].push((c, n));
                 }
             }
         }
+        for v in &mut of {
+            v.sort_unstable();
+        }
         // The pieces of the last state that nothing has joined yet: root now -> root then.
         let mut alone: BTreeMap<u32, u32> = pieces.iter().map(|r| (*r, *r)).collect();
-        let there = |f: &Field, n: Node, k: usize| {
+        // The point is material just before the step `s`.
+        let there = |f: &Field, n: Node, s: usize| {
             f.on_sheet(n)
                 && f.index(n)
-                    .is_none_or(|i| f.edge[i] > 0.0 || f.first[i] as usize >= k)
+                    .is_none_or(|i| f.edge[i] > 0.0 || f.first[i] as usize >= s)
         };
         let mut out = vec![Effect::default(); cuts];
         for k in (0..cuts).rev() {
+            // The steps of this cut are `lo` to `hi`, `hi` not included.
+            let lo = f.steps.partition_point(|c| (*c as usize) < k);
+            let hi = f.steps.partition_point(|c| (*c as usize) <= k);
             // It takes no points away, so there is nothing to put back.
             if list[k].pts.len() < 2 {
-                out[k] = self.pierce(f, &list[k], sliver, |n| there(f, n, k));
+                out[k] = self.pierce(f, &list[k], sliver, |n| there(f, n, lo));
                 continue;
             }
             let e = &mut out[k];
             e.nothing = of[k].is_empty();
             // The pieces beside the cut before it is put back.
             let mut beside = BTreeSet::new();
-            for n in &of[k] {
+            for (_, n) in &of[k] {
                 for d in NEAR {
                     let m = (n.0 + d.0, n.1 + d.1);
-                    if there(f, m, k + 1) {
+                    if there(f, m, hi) {
                         let id = self.id(f, m);
                         beside.insert(self.root(id));
                     }
                 }
             }
             beside.retain(|r| self.points[*r as usize] >= sliver);
-            for n in &of[k] {
-                let id = self.id(f, *n);
-                let rim =
-                    n.0 == 0 || n.1 == 0 || n.0 as usize == f.last[0] || n.1 as usize == f.last[1];
-                if rim {
-                    let r = self.root(id);
-                    self.held[r as usize] = true;
-                }
-                for d in NEAR {
-                    let m = (n.0 + d.0, n.1 + d.1);
-                    if there(f, m, k) {
-                        let b = self.id(f, m);
-                        self.unite(id, b);
+            // Step by step from its end, and count the points in a part that hangs on nothing.
+            let mut own = 0;
+            for step in of[k].chunk_by(|a, b| a.0 == b.0).rev() {
+                for (s, n) in step {
+                    let id = self.id(f, *n);
+                    let rim = n.0 == 0
+                        || n.1 == 0
+                        || n.0 as usize == f.last[0]
+                        || n.1 as usize == f.last[1];
+                    if rim {
+                        let r = self.root(id);
+                        self.held[r as usize] = true;
+                    }
+                    for d in NEAR {
+                        let m = (n.0 + d.0, n.1 + d.1);
+                        if there(f, m, *s as usize) {
+                            let b = self.id(f, m);
+                            self.unite(id, b);
+                        }
                     }
                 }
+                for (_, n) in step {
+                    let id = self.id(f, *n);
+                    let r = self.root(id) as usize;
+                    own += u32::from(self.part[r] && !self.held[r]);
+                }
             }
+            e.in_own = own >= sliver;
             let after: BTreeSet<u32> = beside.iter().map(|r| self.root(*r)).collect();
             e.parts = after.len() < beside.len();
             if e.parts {
@@ -242,7 +278,7 @@ impl Join {
                     }
                 }
             }
-            for n in &of[k] {
+            for (_, n) in &of[k] {
                 let id = self.id(f, *n);
                 let r = self.root(id) as usize;
                 e.in_loose |= !self.held[r] && self.points[r] >= sliver;

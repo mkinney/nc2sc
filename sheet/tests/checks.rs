@@ -45,6 +45,47 @@ fn a_hole_after_the_outline_is_an_error() {
 }
 
 #[test]
+fn a_cut_in_a_part_that_the_same_cut_let_go_is_an_error() {
+    let cfg = Config {
+        offset_path: true,
+        ..config()
+    };
+    let run = |cuts: &[String]| go_with(cuts, &cfg).report;
+    for (at, blocks) in [
+        // Two parts with a shared edge, the edge last: the pair is loose when it is cut.
+        (
+            "X20. Y-5.",
+            "G1 Y0. F1000.\nX40.\nY30.\nX0.\nY0.\nX20.\nY35.",
+        ),
+        // Into the part and back out on the same line.
+        (
+            "X20. Y40.",
+            "G1 Y30. F1000.\nX40.\nY0.\nX0.\nY30.\nX20.\nY15.\nY40.",
+        ),
+    ] {
+        let r = run(&[cut(at, blocks)]);
+        assert_eq!(rules(&r), ["cut-after-drop"], "{blocks}\n{:?}", r.issues);
+        assert!(!r.pass);
+    }
+    // The shared edge first.
+    let r = run(&[cut(
+        "X20. Y35.",
+        "G1 Y0. F1000.\nX40.\nY30.\nX0.\nY0.\nX20.",
+    )]);
+    assert_eq!(rules(&r), Vec::<&str>::new(), "{:?}", r.issues);
+    assert_eq!(of(&r, Kind::Part).len(), 2);
+    // Past the start on the path that is cut already.
+    let r = run(&[cut(
+        "X20. Y35.",
+        "G1 Y30. F1000.\nX40.\nY0.\nX0.\nY30.\nX25.",
+    )]);
+    assert_eq!(rules(&r), Vec::<&str>::new(), "{:?}", r.issues);
+    // The lead-out of a hole is in its slug, which is loose too but is no part.
+    let r = go(&[hole(), outline()]).report;
+    assert_eq!(rules(&r), Vec::<&str>::new(), "{:?}", r.issues);
+}
+
+#[test]
 fn a_pierce_on_the_edge_or_in_the_part_is_an_error() {
     let on = cut("X20. Y30.5", "G1 X40.5 F2000.\nY-0.5\nX-0.5\nY30.5\nX20.");
     let r = go(&[on]).report;

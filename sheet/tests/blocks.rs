@@ -84,7 +84,13 @@ fn two_codes_of_one_modal_group_in_a_block_are_an_error() {
 fn a_dwell_does_not_hide_the_move_of_its_block() {
     // The rapid is seen, and a feed beside G4 cuts as it does alone.
     let r = go(&[outline_with("G40\n", "G40\nG4 P1. G0 X15.\nG1 X20.\n")]).report;
-    assert_eq!(rules(&r), ["rapid-with-head-on"], "{:?}", r.issues);
+    // With the offset off, it goes from Y30.5 to Y30: into the part, which is loose by then.
+    assert_eq!(
+        rules(&r),
+        ["cut-after-drop", "rapid-with-head-on"],
+        "{:?}",
+        r.issues
+    );
     let plain = go(&[outline()]).report;
     let r = go(&[outline_with("X40.\n", "G4 P1. X40.\n")]).report;
     assert_eq!(rules(&r), Vec::<&str>::new(), "{:?}", r.issues);

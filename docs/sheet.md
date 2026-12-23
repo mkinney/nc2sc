@@ -36,7 +36,7 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 |---|---|---|
 | `not-closed` | error | The path comes back near itself, but not to within a kerf: the piece stays on the sheet |
 | `open-cut` | warning | A path that parts nothing (a slot, or a forgotten side) |
-| `cut-after-drop` | error | A cut, or a pierce with no move, in a piece that an earlier cut already let go |
+| `cut-after-drop` | error | A cut, or a pierce with no move, in a piece that an earlier cut already let go, or a cut that goes on in a part that it let go itself |
 | `cuts-nothing` | warning | A cut or a pierce that meets no material |
 | `pierce-on-edge` | error | The pierce is on the edge of a part |
 | `pierce-near-edge` | warning | The pierce is less than half a kerf from the edge of a part |
@@ -57,6 +57,7 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 ## Limits
 
 - The kerf is a slot of one width with upright walls: no taper, no wider pierce hole, and no rounding of corners by the control.
+- A cut that goes on in a part that it let go itself counts from one kerf squared of material; less is taken as the roughness of the grid.
 - Edges are placed to within a twentieth of the grid step, sharp corners to within one step.
 - Feeds, power, gas, heights and pierce values are listed, not checked.
 - Work offsets are one zero; a second one in a program is an error. Subprograms, macros, G10, G52, G68 and G92 are errors.

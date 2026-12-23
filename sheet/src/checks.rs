@@ -147,6 +147,13 @@ pub fn check(
             );
             say(Severity::Error, on, "cut-after-drop", text);
         }
+        // A lead-out that ends in the part has its own rule below.
+        if e.in_own && !e.in_loose && !b.end.in_part() {
+            let text = format!(
+                "cut {n} lets a part go and then cuts on in it with no stop: it may have moved or dropped; cut the outline around it last"
+            );
+            say(Severity::Error, on, "cut-after-drop", text);
+        }
         let back = c.closest_return();
         let gone = leaves_sheet(&c.pts, c.kerf, sheet);
         if gone {

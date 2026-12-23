@@ -1,6 +1,6 @@
 //! The kerf on a grid of points over the sheet: for each point near a cut, the distance to the
-//! edge of the kerf (below zero in the kerf) and the first cut that takes it away. Points are kept
-//! in tiles of 64 by 64, only where a cut passes, so a large sheet with a thin kerf stays small.
+//! edge of the kerf (below zero in the kerf) and the first step of a cut that takes it away. Points
+//! are kept in tiles of 64 by 64, only where a cut passes, so a large sheet with a thin kerf stays small.
 //! Provenance: distance to a line segment and union-find, both elementary; our own code.
 
 use std::collections::HashMap;
@@ -38,7 +38,11 @@ pub struct Field {
     pub tiles: [usize; 2],
     pub kept: HashMap<u32, usize>,
     pub edge: Vec<f32>,
+    /// The first step that takes the point away. A step is a short piece of a cut's path; they are
+    /// numbered through the program.
     pub first: Vec<u32>,
+    /// The cut of each step.
+    pub steps: Vec<u32>,
 }
 
 impl Field {
@@ -63,6 +67,7 @@ impl Field {
             kept: HashMap::new(),
             edge: Vec::new(),
             first: Vec::new(),
+            steps: Vec::new(),
         })
     }
 
@@ -110,7 +115,7 @@ impl Field {
         self.on_sheet(n) && self.value(n) > 0.0
     }
 
-    /// Takes the kerf of cut number `k` away.
+    /// Takes the kerf of cut number `k` away. The cuts come in the order of the program.
     pub fn cut(&mut self, k: u32, cut: &Cut) -> Result<(), String> {
         let half = cut.kerf / 2.0;
         // The points beside the kerf need their distance too: the edge is found between points.
@@ -123,13 +128,15 @@ impl Field {
                 [0, 1].map(|c| w[0][c] + (w[1][c] - w[0][c]) * f)
             };
             for i in 0..n {
-                self.piece(k, at(i), at(i + 1), half, reach)?;
+                let step = self.steps.len() as u32;
+                self.steps.push(k);
+                self.piece(step, at(i), at(i + 1), half, reach)?;
             }
         }
         Ok(())
     }
 
-    fn piece(&mut self, k: u32, a: P, b: P, half: f64, reach: f64) -> Result<(), String> {
+    fn piece(&mut self, step: u32, a: P, b: P, half: f64, reach: f64) -> Result<(), String> {
         let lim = |c: usize| {
             let (lo, hi) = (a[c].min(b[c]) - reach, a[c].max(b[c]) + reach);
             let at = |v: f64| (v - self.sheet.min[c]) / self.step[c];
@@ -149,7 +156,7 @@ impl Field {
                 let e = (d - half) as f32;
                 self.edge[at] = self.edge[at].min(e);
                 if e <= 0.0 && self.first[at] == NEVER {
-                    self.first[at] = k;
+                    self.first[at] = step;
                 }
             }
         }
