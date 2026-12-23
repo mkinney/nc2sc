@@ -7,12 +7,16 @@ use gcode_sim::catalog::tr;
 use gcode_sim::dialect::{Dialect, RadiusRule};
 use nc_lint::token::Code;
 
+use crate::wire::codes::Codes;
+
 /// How the sheet is cut.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Process {
     Plasma,
     Laser,
     Waterjet,
+    /// Wire EDM: its codes are in `wire/codes.rs`.
+    Wire,
 }
 
 impl Process {
@@ -21,6 +25,7 @@ impl Process {
             Process::Plasma => "plasma",
             Process::Laser => "laser",
             Process::Waterjet => "waterjet",
+            Process::Wire => "wire",
         }
     }
 }
@@ -66,7 +71,7 @@ pub struct Table {
 }
 
 /// The names that `--control` accepts.
-pub const NAMES: &str = "tormach-plasma";
+pub const NAMES: &str = "tormach-plasma, sodick-mark25, sodick-ln2w";
 
 const UM10770: &str = "Tormach UM10770 PathPilot User Guide for Plasma (1223A)";
 
@@ -89,6 +94,16 @@ const TORMACH_PLASMA: &[(Code, Act)] = &[
 
 impl Table {
     pub fn by_name(name: &str) -> Result<Table, String> {
+        if let Some(w) = Codes::by_name(&name.to_ascii_lowercase()) {
+            return Ok(Table {
+                name: w.name,
+                process: Process::Wire,
+                acts: &[],
+                // No fact gives this control's limit, so LinuxCNC's holds, as for Mazak (#7).
+                arc_radius_rule: Dialect::by_name("linuxcnc")?.arc_radius_rule,
+                sources: w.sources(),
+            });
+        }
         match name.to_ascii_lowercase().as_str() {
             "tormach-plasma" => Ok(Table {
                 name: "tormach-plasma",

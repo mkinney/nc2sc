@@ -8,6 +8,8 @@ cargo run --release -p nc2sc-sheet -- part.nc --control tormach-plasma --thickne
 solidcraft-cli run sheet/part.solidcraft.json --save part.sc --out part.step
 ```
 
+Wire EDM programs have controls, options and checks of their own: [wire.md](wire.md).
+
 ## Options
 
 | Option | Meaning |

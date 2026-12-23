@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use gcode_sim::catalog::{f1, f2, from_command_line, names, set_language, t, tr};
 use gcode_sim::limits;
 use nc2sc_sheet::field::Sheet;
-use nc2sc_sheet::{Config, Report, script, svg};
+use nc2sc_sheet::{Config, Report, script, svg, wire};
 
 const USAGE: &str = "sheet.main.usage";
 
@@ -37,6 +37,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             kerf: None,
             resolution: None,
             offset_path: false,
+            wire: wire::Options::default(),
         },
         out: PathBuf::from("."),
         brief: false,
@@ -47,7 +48,16 @@ fn parse(args: &[String]) -> Result<Args, String> {
         match arg.as_str() {
             "--control" => control = Some(val()?.clone()),
             "--thickness" => thickness = Some(num(arg, val()?)?),
-            "--kerf" => a.cfg.kerf = Some(num(arg, val()?)?),
+            "--kerf" => {
+                let v = val()?;
+                if v.contains('=') {
+                    a.cfg.wire.kerfs = wire::Options::list(arg, 'C', v)?;
+                } else {
+                    a.cfg.kerf = Some(num(arg, v)?);
+                }
+            }
+            "--offset" => a.cfg.wire.offsets = wire::Options::list(arg, 'H', val()?)?,
+            "--units" => a.cfg.wire.units = Some(wire::Options::unit(val()?)?),
             "--res" => a.cfg.resolution = Some(num(arg, val()?)?),
             "--sheet" => {
                 let v: Vec<f64> = val()?

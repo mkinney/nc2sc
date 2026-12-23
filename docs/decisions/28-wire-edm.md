@@ -1,0 +1,29 @@
+## #28 - Wire EDM programs in two axes
+
+**Decided.**
+
+1. Wire EDM is a process of `sheet-sim`, with two controls: `sodick-mark25` (Mark 21 and Mark 25) and `sodick-ln2w` (LN1W and LN2W). The grid, the pieces, the offset of the path and the output files are shared with plasma. The reader and the checks are its own (`sheet/src/wire/`), since a wire is threaded and not switched on, and since the workpiece round an opening can be the part.
+2. Each control is a closed table, made from the page-checked facts of its own manual (`data/ncfacts/sodick-edm.jsonl`); a test compares them. Each other code or word is an error. A code that moves nothing and that only the manual of the other Sodick control names (`T94` on the LN2W) is read with a warning.
+3. **A wire that leans is an error**, said once: G51 or G52 with an angle, G74, G141, G142, and U or V that is not zero. The pieces are still shown, as if the wire were upright, and the text says that they are wrong. `G51 A0.` and `U0. V0.` are upright and pass.
+4. What the program does not say is an option, and a missing one is an error: `--offset H001=0.165` for each offset register, `--units` when no G20 or G21 is there. The head of a Sodick program can hold the registers, but how many of their digits are decimals is a setting of the control (`DIGIT`, PDF p.71), so they are not taken from there. On the LN2W the unit is a setting (PDF p.105), so G20 and G21 are errors on it.
+5. The kerf width of a pass is `--kerf` (one width, or one for each condition, `C001=0.33`), else twice the offset, with a note.
+6. **Slug or part.** A start hole is never made in the part. So a loose piece with the start hole in it is a slug, and any other loose piece is a part (a punch). A smaller loose piece can be waste between two leads; the side of the offset says so, or the leads when there is no offset. When the start hole says one side and G41 or G42 the other, it is an error.
+7. **What drops.** A pass along a part that an earlier pass let go is an error (`cut-after-drop`): a full contour of a punch and then its skims. With an M00 or M01 between them it is a warning, since the operator can fix the part there. A slug that drops while the wire cuts on with no stop is a warning (`slug-drop`).
+8. A rapid with the wire threaded through solid material is an error when the size of the workpiece is given (`--sheet`), else a warning.
+9. Where no fact settles what the control does, it is an error or a warning: G00 with the offset on, G41 while G42 is on, and G40 with no straight cut in its block are errors; an arc that ends where it starts is a warning. The limit for the radii of an arc is LinuxCNC's, as for Mazak ([7-mazak-eia.md](7-mazak-eia.md)), because it is a setting of this control and no fact gives its value.
+10. The JSON report keeps its form. `cuts` are the passes; `values` has the number of the `condition`.
+
+**Why.**
+
+- Sodick is the wire control with the most complete facts and with programs of CamCraft's own posts to test on.
+- A drop is what makes a two-axis program wrong with a correct path. The grid already knows which cut lets which piece go, so the order of the passes is checked on the pieces, not on the text of the program.
+- A register or a unit that is guessed gives a wrong size with no sign of it.
+
+**Dropped.**
+
+- A table beside plasma's in `codes.rs`, on the plasma reader: G01 cuts here without a torch code, C and H words have meanings of their own, and `G04 X` is a time.
+- Part or slug from how the pieces lie in each other, as for plasma: the slug of an opening would be called the part.
+- An option that says punch or die: one program can have both.
+- A limit for the taper from the machine files of CamCraftLabs (`machines/wire-edm/`): with taper refused, there is no angle to compare. They are for level 2.
+
+**Cost to change.** Another wire control is one table and its facts, if its words are like these. The Charmilles and AgieVision facts of CamCraftLabs are not read yet. Taper needs a second contour for the upper face and pieces that are ruled solids; the reader has one place that refuses it (`leans`).

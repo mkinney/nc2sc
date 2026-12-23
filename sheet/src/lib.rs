@@ -1,4 +1,4 @@
-//! The core for 2D cutting programs (plasma, laser, waterjet): reads where the head cuts, takes
+//! The core for 2D cutting programs (plasma, laser, waterjet, wire EDM): reads where the head cuts, takes
 //! the kerf out of the sheet and gives the parts, the skeleton and what is wrong with the cuts
 //! (#24). One control is one table in `codes.rs`; the first is the Tormach plasma table.
 //! Provenance: our own code; control facts from ncfacts (manual and page in codes.rs).
@@ -16,6 +16,7 @@ pub mod read;
 pub mod ring;
 pub mod script;
 pub mod svg;
+pub mod wire;
 
 use std::collections::BTreeMap;
 
@@ -23,7 +24,7 @@ use gcode_sim::catalog::{f1, f2, f3, t, tr};
 use gcode_sim::issue::{Issue, Severity, Units};
 use serde::Serialize;
 
-use crate::codes::Table;
+use crate::codes::{Process, Table};
 use crate::cuts::Cut;
 use crate::field::{Field, Sheet};
 use crate::geom::P;
@@ -45,6 +46,8 @@ pub struct Config {
     pub resolution: Option<f64>,
     /// The program's path is the middle of the kerf already.
     pub offset_path: bool,
+    /// What only a wire EDM program needs.
+    pub wire: wire::Options,
 }
 
 /// One cut, for the report.
@@ -202,7 +205,16 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         above_zero(t("sheet.lib.resolution"), r)?;
     }
     let table = Table::by_name(&cfg.control)?;
-    let read = read::read(program, &table, cfg.kerf);
+    let codes = wire::codes::Codes::by_name(table.name);
+    let (read, wired) = match codes {
+        Some(w) => {
+            let rule = table.arc_radius_rule;
+            let (read, wired) = wire::read::read(program, w, rule, &cfg.wire, cfg.kerf);
+            (read, Some(wired))
+        }
+        None if !cfg.wire.is_empty() => return Err(wire::not_a_wire(table.name)),
+        None => (read::read(program, &table, cfg.kerf), None),
+    };
     let mut issues = read.issues;
     let (paths, bad) = comp::apply(&read.items);
     issues.extend(bad.into_iter().map(|(line, text)| Issue {
@@ -280,6 +292,10 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
             ),
         });
     }
+    let seen = wired.as_ref().map(|w| {
+        wire::sort::sort(&field, &mut join, &mut pieces, &cuts, w);
+        wire::look::look(&field, &mut join, &pieces, &cuts, w)
+    });
     let beside = checks::look(&field, &mut join, &pieces, &cuts);
     let points = (dust / (field.step[0] * field.step[1])).max(1.0) as u32;
     let roots: Vec<u32> = pieces.iter().map(|p| p.root).collect();
@@ -296,13 +312,22 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
             }
         }
     }
-    issues.extend(checks::check(
-        &cuts,
-        &beside,
-        &effects,
-        &sheet,
-        cfg.offset_path,
-    ));
+    issues.extend(match (&wired, &seen) {
+        (Some(wired), Some(seen)) => {
+            let case = wire::check::Case {
+                cuts: &cuts,
+                wired,
+                seen,
+                effects: &effects,
+                pieces: &pieces,
+                sheet: &sheet,
+                sheet_given: cfg.sheet.is_some(),
+                offset_path: cfg.offset_path,
+            };
+            wire::check::check(&field, &case)
+        }
+        _ => checks::check(&cuts, &beside, &effects, &sheet, cfg.offset_path),
+    });
     issues.sort_by_key(|i| (i.severity, i.line));
     let count = |s| issues.iter().filter(|i| i.severity == s).count();
     let (errors, warnings) = (count(Severity::Error), count(Severity::Warning));
@@ -324,6 +349,10 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
             values_from_table: c.values.from_table,
         })
         .collect();
+    let limits = match table.process {
+        Process::Wire => wire::LIMITS,
+        _ => LIMITS,
+    };
     let report = Report {
         tool: "sheet-sim",
         version: env!("CARGO_PKG_VERSION"),
@@ -343,7 +372,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         warnings,
         issues: cap(issues),
         pass: errors == 0,
-        limits: LIMITS.iter().map(|id| t(id)).collect(),
+        limits: limits.iter().map(|id| t(id)).collect(),
     };
     Ok(Outcome { report, cuts })
 }

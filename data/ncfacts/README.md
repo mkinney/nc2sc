@@ -17,6 +17,9 @@ The first nine files are copied unchanged from [CamCraftLabs](https://github.com
 | `okuma-osp-p300.jsonl` (a selection) | `okuma` |
 | `okuma-osp-p200m.jsonl` (a selection) | `okuma`: the rules of arcs, G4, G15, G16 and the power-on modes |
 | `sinumerik-828d-mill.jsonl` | `sinumerik` |
+| `sodick-edm.jsonl` | `sodick-mark25` and `sodick-ln2w` of `sheet-sim` (the `qualifier` says which) |
+
+`sodick-edm.jsonl` is the whole file, unchanged, at CamCraftLabs commit `c9674a64d050c25b34343b318ac504ba138dcdec` (#28).
 
 `sinumerik-828d-mill.jsonl` is a **selection**: 82 lines of the 6,399 of that file at the same commit, each line unchanged. They are the facts of the words that gcode-sim reads or names for this control (#5). To read more of its language, copy the lines (or the whole file) from CamCraftLabs.
 

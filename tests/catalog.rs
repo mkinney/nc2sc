@@ -32,6 +32,7 @@ const NOT_TEXT: &[&str] = &[
     "spot drill",
     // The names of the controls.
     "linuxcnc, tormach, ",
+    "tormach-plasma, ",
     // The titles of the manuals that a finding names as its source.
     "LinuxCNC Documentation",
     "Tormach ",
@@ -46,6 +47,9 @@ const NOT_TEXT: &[&str] = &[
     "Okuma OSP-",
     "SINUMERIK 828D NC programming",
     "ROMI Programming",
+    "Sodick Wire EDM ",
+    // The machine that a fact of the Sodick data file names.
+    "Mark25",
 ];
 
 /// The literals of `source` that read as text and are in no list above.
