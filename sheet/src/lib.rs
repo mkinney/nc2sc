@@ -272,7 +272,6 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
             text: format!("{slivers} pieces smaller than {dust:.2} mm2 are left out"),
         });
     }
-    let beside = checks::look(&field, &mut join, &pieces, &cuts);
     let points = (dust / (field.step[0] * field.step[1])).max(1.0) as u32;
     let roots: Vec<u32> = pieces.iter().map(|p| p.root).collect();
     let parts: Vec<u32> = pieces
@@ -280,7 +279,8 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         .filter(|p| p.kind == Kind::Part)
         .map(|p| p.root)
         .collect();
-    let effects = join.undo(&field, &cuts, &roots, &parts, points);
+    let effects = join.clone().undo(&field, &cuts, &roots, &parts, points);
+    let beside = checks::look(&field, &mut join, &pieces, &cuts, &effects);
     for (k, e) in effects.iter().enumerate() {
         for p in pieces.iter_mut().filter(|p| p.kind != Kind::Sheet) {
             if e.frees.contains(&p.root) {

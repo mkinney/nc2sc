@@ -11,10 +11,10 @@ One pull request for #94, #95, #96 and #121. #95 is a plain error fix and decide
    - the distance is less than a quarter of the way between them, and less than twice the area inside divided by its perimeter;
    - at one of the two places the path runs towards the other one (to 60 degrees), and behind them its two sides go apart (to twice the distance within three times the distance);
    - near them the path does not run beside itself the same way (a turn of a spiral);
-   - after the last cut, the metal between them is still one piece with most of the metal along the inside of the path, and with the metal just outside of it. When a later cut lets the piece go, it is not;
+   - after the last cut, the metal between them is still one piece with most of the metal along the inside of the path, and with the metal just outside of it. When a later cut lets the piece go, it is not. A piece that is loose must also be most of the metal along the outside of the path: the leads of a hole lie in its slug, so a loose slug is on both sides of them;
    - the path itself does not cross between them.
 
-   In a cut that does part a piece, the same is a warning, when the area inside is larger than what the cut let go. It is an error when only dust came off (less than one kerf squared, for example between a lead-out and the edge). The rule for the ends of a cut is unchanged.
+   In a cut that does part a piece, the same is a warning, when the area inside is more than twice what the cut let go along the path between the two places (the area inside has those pieces in it, so more stays than came off). The other parts of a chain of parts do not count. It is an error when only dust came off (less than one kerf squared, for example between a lead-out and the edge). The rule for the ends of a cut is unchanged.
 5. *Chords follow the grid* (#121). An arc's chords in `sheet-sim` are within a hundredth of the step of it, and 0.002 mm at most.
 
 **Why.**
@@ -37,6 +37,6 @@ One pull request for #94, #95, #96 and #121. #95 is a plain error fix and decide
 - A second grid from the far side of the stock, to compare the strip: it still leaves half a cell, as each grid does.
 - A bridge wider than 5 kerfs as an error: that is a side left open, and a slot on purpose looks the same.
 
-**Can be wrong without notice.** A cut that goes less than 0.02 of a cell into the side of the stock is not named. These give the warning `open-cut`, not the error: a last side that passes beside the start (a wrong coordinate across the path, which looks like a turn of a spiral), a lead-in that comes over the missed end at less than about 14 degrees, and a missed tip of a wedge sharper than about 19 degrees. The other way round, a tab on purpose with a narrow neck and a wide head, whose cut stays in the sheet and lets nothing go, is an error: it cannot be told from a missed end.
+**Can be wrong without notice.** A cut that goes less than 0.02 of a cell into the side of the stock is not named. These give the warning `open-cut`, not the error: a last side that passes beside the start (a wrong coordinate across the path, which looks like a turn of a spiral), a lead-in that comes over the missed end at less than about 14 degrees, a missed tip of a wedge sharper than about 19 degrees, a gap of nearly half the width of the piece (more than about 4.5 mm on a square of 10 mm), and a missed hole in a loose part when less than half of the metal round the hole is that part. In a cut that parts something else, a chain of parts for example, these say nothing at all. The other way round, a tab on purpose with a narrow neck and a wide head, whose cut stays in the sheet and lets nothing go, is an error: it cannot be told from a missed end.
 
 **Cost to change.** One number for each limit: `MAX_STEPS`, `IN` in `src/rebuild/sides.rs`, `WIDEST` in `sheet/src/gap.rs`, `chord` in `sheet/src/geom.rs`. A reader of the JSON report may now depend on `not_compared`.

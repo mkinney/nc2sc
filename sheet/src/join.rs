@@ -10,6 +10,7 @@ use crate::cuts::Cut;
 use crate::field::{Field, NEVER, Node, T};
 
 /// The pieces of the sheet as sets of points; a tile that no cut passes is one point.
+#[derive(Clone)]
 pub struct Join {
     up: Vec<u32>,
     points: Vec<u32>,

@@ -10,7 +10,7 @@ use gcode_sim::issue::{Issue, Severity};
 
 use crate::cuts::Cut;
 use crate::field::Field;
-use crate::gap::bridge;
+use crate::gap::{Metal, bridge};
 use crate::geom::{P, add, dist, left, mul, unit};
 use crate::join::{Effect, Join};
 use crate::pieces::{Kind, Piece};
@@ -83,12 +83,19 @@ impl Look<'_> {
 }
 
 /// Looks at the sheet beside each cut.
-pub fn look(f: &Field, join: &mut Join, pieces: &[Piece], cuts: &[Cut]) -> Vec<Beside> {
+pub fn look(
+    f: &Field,
+    join: &mut Join,
+    pieces: &[Piece],
+    cuts: &[Cut],
+    effects: &[Effect],
+) -> Vec<Beside> {
     let of = pieces.iter().map(|p| (p.root, p)).collect();
     let mut l = Look { f, join, of };
     let gap = 2.0 * f.cell();
     cuts.iter()
-        .map(|c| {
+        .zip(effects)
+        .map(|(c, e)| {
             let half = c.kerf / 2.0;
             let mut b = Beside::default();
             let (Some(first), Some(last)) = (c.pts.first(), c.pts.last()) else {
@@ -97,8 +104,13 @@ pub fn look(f: &Field, join: &mut Join, pieces: &[Piece], cuts: &[Cut]) -> Vec<B
             b.pierce = l.around(*first, half + gap);
             b.near_pierce = l.around(*first, c.kerf.max(half + gap));
             b.end = l.around(*last, half + gap);
-            b.bridge = bridge(&c.pts, c.kerf, half + gap, |p| {
-                l.join.piece(l.f, l.f.nearest(p))
+            let loose = e.frees.iter().filter_map(|r| l.of.get(r));
+            let loose = loose.filter(|p| p.kind != Kind::Sheet);
+            let freed = loose.map(|p| (p.root, p.area_mm2)).collect();
+            b.bridge = bridge(&c.pts, c.kerf, half + gap, &freed, |p| {
+                let piece = l.join.piece(l.f, l.f.nearest(p))?;
+                let held = l.join.is_held(piece);
+                Some(Metal { piece, held })
             });
             for (w, by) in c.pts.windows(2).zip(&c.by).filter(|(_, by)| **by != 0.0) {
                 if dist(w[0], w[1]) < 1e-9 {
@@ -204,13 +216,11 @@ pub fn check(
             continue;
         }
         // It parts something, a slug at a corner for example, and a larger piece was meant to come
-        // out. A lead-in is as near to the edge of a piece that did come out.
-        let loose = pieces.iter().filter(|p| p.kind != Kind::Sheet);
-        let freed = loose.filter(|p| e.frees.contains(&p.root));
-        let freed: f64 = freed.map(|p| p.area_mm2).sum();
-        if let Some(r) = b.bridge.filter(|r| r.area > freed) {
+        // out.
+        if let Some(r) = b.bridge {
             // Only dust between the leads came off: nothing says that the cut is right.
-            let (severity, what) = if freed > 0.0 {
+            let mut loose = pieces.iter().filter(|p| p.kind != Kind::Sheet);
+            let (severity, what) = if loose.any(|p| e.frees.contains(&p.root)) {
                 (Severity::Warning, "parts a piece, but its path also")
             } else {
                 (Severity::Error, "does not close: its path")

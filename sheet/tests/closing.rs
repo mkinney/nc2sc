@@ -4,6 +4,7 @@
 mod common;
 
 use common::*;
+use nc2sc_sheet::field::Sheet;
 use nc2sc_sheet::pieces::Kind;
 use nc2sc_sheet::{Config, Report};
 
@@ -85,6 +86,72 @@ fn leads_near_each_other_and_slots_on_purpose_are_no_errors() {
 /// A T slot (neck 3 mm wide) at the top of a 60 by 40 mm part, and the rest of the outline.
 const T_SLOT: &str = "G1 Y40. F1000.\nX28.5\nY30.\nX20.\nY20.\nX40.\nY30.\nX31.5\nY40.\nX50.\nY46.";
 const REST: &str = "G1 Y40. F1000.\nX60.\nY0.\nX0.\nY40.\nX10.\nY46.";
+
+/// The cuts of a hole round X0 Y0, and then the outline of a part 51 mm square.
+fn round_a_hole(cuts: &[String]) -> Report {
+    let square = "G1 X-26. F1000.\nY26.\nX26.\nY-26.\nX-26.\nY0.\nX-30. Y-4.";
+    let cfg = Config {
+        sheet: Some(Sheet {
+            min: [-35.0; 2],
+            max: [35.0; 2],
+        }),
+        ..moved()
+    };
+    go_with(&[cuts, &[cut("X-30. Y0.", square)]].concat(), &cfg).report
+}
+
+#[test]
+fn a_loose_slug_on_both_sides_of_its_leads_is_not_held() {
+    // Missed by 4 mm, and a second cut takes the rest. The block `Y3.` changes nothing.
+    let split = "G1 X14. Y8. F1000.\nY15.\nX-15.\nY-15.\nX15.\nY3.\nY4.\nX12. Y-5.";
+    let rest = cut("X12. Y0.", "G1 X15. Y4. F1000.\nX14. Y8.\nX10. Y11.");
+    for blocks in [split, split.replace("Y3.\n", "").as_str()] {
+        let missed = cut("X9. Y2.", blocks);
+        let r = round_a_hole(&[missed.clone(), rest.clone()]);
+        assert_eq!(rules(&r), ["open-cut"], "{:?}", r.issues);
+        let slug = of(&r, Kind::Scrap)[0];
+        assert_eq!(slug.freed_by_cut, Some(2));
+        assert!((slug.area_mm2 - 808.0).abs() < 1.0, "{slug:?}");
+        // Without the second cut the slug stays in the loose part: still an error.
+        let r = round_a_hole(&[missed]);
+        assert_eq!(rules(&r), ["not-closed"], "{:?}", r.issues);
+        assert!(!r.pass);
+    }
+    // A round hole that closes exactly, with both leads in its slug.
+    let round = cut("X5. Y-4.", "G1 X13. Y0. F1000.\nG3 I-13. J0.\nG1 X2. Y0.");
+    let r = round_a_hole(&[round]);
+    assert_eq!(rules(&r), Vec::<&str>::new(), "{:?}", r.issues);
+    assert_eq!(of(&r, Kind::Scrap)[0].freed_by_cut, Some(1));
+}
+
+/// Two squares of 20 mm in one cut, and a third up to its last side.
+const CHAIN: &str = "G1 X0. Y0. F1000.\nY20.\nX20.\nY0.\nX0.\nY-8.\nX30.\nY0.\nY20.\nX50.\nY0.\nX30.\nY-8.\nX60.\nY0.\nY20.\nX80.\nY0.";
+
+#[test]
+fn a_missed_part_in_a_chain_of_parts_is_named() {
+    for (last, parts, wanted) in [
+        ("X62.\nY-15.", 2, vec!["not-closed"]),
+        ("X60.\nY-15.", 3, vec![]),
+    ] {
+        let r = check(&[cut("X-10. Y-10.", &format!("{CHAIN}\n{last}"))]);
+        assert_eq!(rules(&r), wanted, "{last}: {:?}", r.issues);
+        assert_eq!(of(&r, Kind::Part).len(), parts);
+    }
+}
+
+#[test]
+fn the_way_from_part_to_part_does_not_hide_a_missed_one() {
+    // Two rows of squares in one cut, the ways between them in the gaps. In the first program the
+    // second square stops 2 mm short, and a longer way round it comes near itself too. In the other
+    // one each part comes out, and only a strip of the skeleton is left between the ways.
+    let missed = "G1 X0. Y0. F1000.\nX20.\nY20.\nX0.\nY0.\nY-1.6\nX23.\nY0.\nY20.\nX43.\nY0.\nX25.3\nY-1.6\nX46.\nY0.\nX66.\nY20.\nX46.\nY0.\nY21.6\nX0.\nY23.\nY43.\nX20.\nY23.\nX0.\nX-3. Y21.6";
+    let right = "G1 X0. Y0. F1000.\nY16.\nX16.\nY0.\nX0.\nY-4.\nX24.\nY0.\nX40.\nY16.\nX24.\nY0.\nY20.\nX0.\nY24.\nY40.\nX16.\nY24.\nX0.\nX-3. Y20.";
+    for (blocks, wanted) in [(missed, vec!["not-closed"]), (right, vec![])] {
+        let r = check(&[cut("X-10. Y-10.", blocks)]);
+        assert_eq!(rules(&r), wanted, "{:?}", r.issues);
+        assert_eq!(of(&r, Kind::Part).len(), 3);
+    }
+}
 
 #[test]
 fn a_part_that_a_later_cut_lets_go_is_no_error() {
