@@ -98,6 +98,18 @@ impl Interp<'_> {
             );
             self.once(b.line, Severity::Error, "tool-length", text);
         }
+        // G16 Hn is work offset n for its own block only (Programming Manual p.56).
+        let before = self.reach.now;
+        if let Some(h) = whole(b, 'H', 1, 200).filter(|_| one_shot) {
+            self.reach.select(&format!("G15 H{h}"));
+        }
+        let moved = self.okuma_path(b, motion, modes);
+        self.reach.now = before;
+        moved
+    }
+
+    /// The path of a move in a work offset.
+    fn okuma_path(&mut self, b: &Block, motion: i64, modes: &Modes) -> Result<(), Refusal> {
         if motion < 20 {
             self.linear(b, motion);
             return Ok(());

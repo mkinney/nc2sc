@@ -16,6 +16,7 @@
 - A subprogram (#9) runs in the work offset and with the tool in force at the call, each time that it runs.
 - On Mazak (#7), a cycle block with L0 stores the data and moves nothing. The start level is that of this block, in its work offset.
 - M61 names a tool and moves nothing. Z then stays a position of the tool that it was written with, until the program writes a Z.
+- On Okuma (#8), G15 Hn selects work offset n for the blocks after it and G16 Hn for its own block (ncfacts `okuma-osp-p200m`, Programming Manual p.56); `--work-offset "G15 H3=X,Y,Z"` gives its position. Before the first G15 the control keeps the offset that was used last, which no option can name: with `--work-offset`, a move there is an error, never a position of G54.
 - Grbl has one tool for the whole program (#3), so its length holds before the first `T` too. A block that Grbl refuses does not select its work offset.
 - G53 positions are checked against the limits as they are. The unit must be set before one that is not zero; without limits no G53 number is read.
 - The JSON report gets `travel`, only when `--travel` is given. No other field changes.

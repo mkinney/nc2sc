@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use crate::dialect::Control;
+
 /// The travel of X, Y and Z (mm).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -159,16 +161,45 @@ fn numbers(s: &str) -> Result<Vec<f64>, String> {
         .collect()
 }
 
+/// The work offset of the moves before the first G15 on Okuma: the control keeps the one used last
+/// (ncfacts `okuma-osp-p200m`, G15), so it cannot be given.
+pub(crate) const BEFORE_G15: &str = "the offset before the first G15";
+
+/// The work offset in force at the start of a program.
+pub(crate) fn start(c: Control) -> &'static str {
+    match c {
+        Control::Okuma => BEFORE_G15,
+        _ => "G54",
+    }
+}
+
+/// How to give the machine position of a work offset that is not given.
+pub(crate) fn to_give(name: &str) -> String {
+    if name == BEFORE_G15 {
+        "write G15 H1 or higher before the first move: the control keeps the offset used last"
+            .into()
+    } else {
+        format!("give --work-offset \"{name}=X,Y,Z\"")
+    }
+}
+
 /// The name of a work offset as the interpreter writes it: `G54` to `G59`, `G59.1` to `G59.3`,
-/// `G54.1 P3`, `G54 P3`.
+/// `G54.1 P3`, `G54 P3`, and on Okuma `G15 H3` (G16 H3 is the same offset for one block; H1 to
+/// H200 as the Okuma reader takes them, H0 is machine positions).
 fn offset_name(s: &str) -> Result<String, String> {
     let bad = || {
         format!(
-            "work offset `{s}`: use G54 to G59, G59.1 to G59.3, or G54.1 P1 and up (G54 P1 where the control has it)"
+            "work offset `{s}`: use G54 to G59, G59.1 to G59.3, or G54.1 P1 and up (G54 P1 where the control has it); on Okuma G15 H1 to G15 H200"
         )
     };
     let s: String = s.split_whitespace().collect();
     let s = s.to_ascii_uppercase();
+    if let Some(h) = s.strip_prefix("G15H") {
+        return match h.parse::<u32>() {
+            Ok(h) if (1..=200).contains(&h) => Ok(format!("G15 H{h}")),
+            _ => Err(bad()),
+        };
+    }
     let (code, p) = match s.split_once('P') {
         Some((code, p)) => (code, Some(p.parse::<u32>().map_err(|_| bad())?)),
         None => (s.as_str(), None),
@@ -199,7 +230,7 @@ mod tests {
         assert_eq!(t.machine(), &Machine::Size([762.0, 406.0, 508.0]));
         let t = parse(
             LIMITS,
-            &["g54=-300,-200,-400", "G54.1p3=-1,-2"],
+            &["g54=-300,-200,-400", "G54.1p3=-1,-2", "g15 h200=-5,-6"],
             &["T1=100", "2=50"],
         );
         let t = t.unwrap().unwrap();
@@ -209,11 +240,14 @@ mod tests {
         assert_eq!(t.shift("G54", 2, 9), None);
         assert_eq!(t.shift("G54.1 P3", 1, 1), Some(-2.0));
         assert_eq!(t.shift("G54.1 P3", 2, 1), None);
+        assert_eq!(t.shift("G15 H200", 0, 1), Some(-5.0));
+        assert!(!t.has_offset(BEFORE_G15));
         assert_eq!(Travel::parse(None, &[], &[]), Ok(None));
     }
 
     #[test]
     fn refuses_what_it_cannot_use() {
+        let before = format!("{BEFORE_G15}=1,2,3");
         for (travel, offsets, lengths) in [
             ("1,2", vec![], vec![]),
             ("1,2,0", vec![], vec![]),
@@ -227,6 +261,12 @@ mod tests {
             (LIMITS, vec!["G53=1,2,3"], vec![]),
             (LIMITS, vec!["G54.1=1,2,3"], vec![]),
             (LIMITS, vec!["G55 P1=1,2,3"], vec![]),
+            // H0 is machine positions; the Okuma reader takes H up to 200; G16 is for one block.
+            (LIMITS, vec!["G15 H0=1,2,3"], vec![]),
+            (LIMITS, vec!["G15 H201=1,2,3"], vec![]),
+            (LIMITS, vec!["G15=1,2,3"], vec![]),
+            (LIMITS, vec!["G16 H1=1,2,3"], vec![]),
+            (LIMITS, vec![before.as_str()], vec![]),
             (LIMITS, vec!["G54=1,2,3", "g54=1,2,3"], vec![]),
             (LIMITS, vec!["G54=1,2,3"], vec!["T1"]),
             (LIMITS, vec!["G54=1,2,3"], vec!["Tx=1"]),

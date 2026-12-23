@@ -34,8 +34,9 @@ a tool is then an error. Each tool cut with an assumed angle is a warning.
 --travel: the machine's travel in mm: X,Y,Z (the length of each axis), or the lowest and highest
 machine positions, xmin,ymin,zmin,xmax,ymax,zmax. A program that does not fit is an error.
 --work-offset: the machine position (mm) of the program zero, so that each move is checked against
-the limits; needs --travel with 6 numbers. With a Z, also give the --tool-length (the length
-offset, mm) of each tool; T0 is before the first tool change. Without a Z, Z is checked by size.
+the limits; needs --travel with 6 numbers. On Okuma the name is G15 H1 to G15 H200. With a Z,
+also give the --tool-length (the length offset, mm) of each tool; T0 is before the first tool
+change. Without a Z, Z is checked by size.
 --fixture: a box (mm, work coordinates), such as a vise jaw, that no part of a tool may go into.
 --other-setup: a rectangle (mm) whose uncut stock another setup removes; without it, stock over
 the model that the program never cut fails the run.

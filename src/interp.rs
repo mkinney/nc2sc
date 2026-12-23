@@ -146,11 +146,11 @@ pub fn interpret_on(
     }
     // Grbl changes no tool, and names the one in the spindle only at its first T: a first run finds
     // it, because the travel check needs the length of the moves before that T too.
+    let reach = |t, loaded| Reach::new(t, loaded, crate::travel::start(d.control));
     let loaded = (travel.is_some() && d.control == Control::Grbl)
-        .then(|| run(text, d, o, max_moves, Reach::new(None, 0)).st.tool)
+        .then(|| run(text, d, o, max_moves, reach(None, 0)).st.tool)
         .flatten();
-    let reach = Reach::new(travel, loaded.unwrap_or(0));
-    let mut it = run(text, d, o, max_moves, reach);
+    let mut it = run(text, d, o, max_moves, reach(travel, loaded.unwrap_or(0)));
     let (travel, found) = it.reach.finish();
     it.out.travel = travel;
     it.out.issues.extend(found);

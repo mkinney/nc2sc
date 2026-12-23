@@ -92,7 +92,7 @@ pub(crate) struct Reach {
     names: Vec<String>,
     /// The place of each name: a program can have very many (`G54.1 P1` and up).
     places: BTreeMap<String, usize>,
-    now: usize,
+    pub(crate) now: usize,
     /// Compensation cuts a move after later blocks are read, and puts its own frame back for it.
     pub(crate) at: Frame,
     initial: Option<cycle::Initial>,
@@ -109,12 +109,13 @@ pub(crate) struct Reach {
 }
 
 impl Reach {
-    pub(crate) fn new(travel: Option<&Travel>, loaded: u32) -> Reach {
+    /// `start` is the work offset in force at the start: G54, or on Okuma the one used last.
+    pub(crate) fn new(travel: Option<&Travel>, loaded: u32, start: &str) -> Reach {
         Reach {
             travel: travel.cloned(),
             loaded,
-            names: vec!["G54".into()],
-            places: BTreeMap::from([("G54".into(), 0)]),
+            names: vec![start.into()],
+            places: BTreeMap::from([(start.into(), 0)]),
             now: 0,
             at: Frame {
                 offset: [0; 3],
@@ -309,7 +310,8 @@ impl Reach {
             if travel.places() && !travel.has_offset(name) {
                 if unplaced.insert(offset) {
                     let text = format!(
-                        "{name} is used and its machine position is not given, so its moves are not checked against the limits: give --work-offset \"{name}=X,Y,Z\""
+                        "{name} is used and its machine position is not given, so its moves are not checked against the limits: {}",
+                        crate::travel::to_give(name)
                     );
                     add(span.min_line, Severity::Error, "travel-work-offset", text);
                 }
