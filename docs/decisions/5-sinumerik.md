@@ -6,7 +6,7 @@
 - The control is the 828D, the one with page-checked facts. Where the facts say that SINUMERIK controls differ (G58 and G59: a work offset or a shift of the zero), the code is an error.
 - Moves that are run, but where the tool tip may not be at the programmed place, are errors: after D0, after G500, and in G18 or G19 (the plane decides the axis of the tool length). The plane at power-on is G18 (p.63), so a program that moves before G17 gets that error. M6 does not end D0, because it takes the offset that D selected.
 - Where no fact gives the answer, the block is an error: axis words beside M6, `CR=` with a centre or with `TURN=`, `TURN=` on an arc that ends where it starts, incremental words with G53, G153 or SUPA. The arguments of MSG are texts, and those of WORKPIECE texts and numbers; a variable or an expression there is an error.
-- An arc that needs more than 100,000 chords for its tolerance is an error on each control, not a coarser arc. An arc that leaves the coordinate range (#35) is refused whole on each control: none of its chords is cut.
+- An arc that needs more than 100,000 chords for its tolerance is an error on each control, not a coarser arc. An arc that leaves the coordinate range (#35) is refused whole on each control: none of its chords is cut. The chord limit holds for a path of G41 and G42 (#1) too.
 - The arc radius check uses LinuxCNC's limits (0.5 mm, or 0.005 mm and 0.1 % of the radius). No fact gives this control's number; the report's sources say so.
 - `data/ncfacts/sinumerik-828d-mill.jsonl` is a selection of unchanged lines from CamCraftLabs, not the whole file (2.4 MB).
 
@@ -14,7 +14,7 @@
 
 **Dropped.**
 
-- Extending the shared reader with exceptions for this control: each of its rules would need a second look for the five other controls.
+- Extending the shared reader with exceptions for this control: each of its rules would need a second look for the other controls.
 - No radius check (as for FANUC): an arc with a wrong centre would then pass with no message.
 - Assuming G1 when no motion code is in force, and the tool number of `T="NAME"`: both are guesses.
 - Frames, cycles and R parameters: the issue leaves them for later.

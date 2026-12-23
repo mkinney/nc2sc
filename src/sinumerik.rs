@@ -5,14 +5,13 @@
 //! Provenance: ncfacts claims (data/ncfacts/sinumerik-828d-mill.jsonl, page-checked), in our own
 //! words.
 
-use nc_lint::token::Block;
+use nc_lint::token::{Block, tokenize};
 
 use crate::comments::quote;
 use crate::dialect::{Control, Dialect, LCNC_RADIUS};
 use crate::interp::{Interp, State};
 use crate::issue::{Severity, Units};
 use crate::sinumerik_lex::{Line, Value, read, tool_use};
-use crate::words::blocks;
 
 const DOC: &str = "SINUMERIK 828D NC programming, Programming Manual, A5E48764001B AH (07/2024)";
 const ROMI: &str = "ROMI Programming and Operation Manual, ROMI D Line, CNC Siemens 828D (T45698A)";
@@ -284,7 +283,7 @@ impl Interp<'_> {
         });
         let m = b.numbers("M").into_iter().map(|m| format!("M{m} "));
         let codes: String = g.chain(m).collect();
-        if let Some(block) = blocks(&codes).next() {
+        if let Some(block) = tokenize(&codes).into_iter().next() {
             self.check_known(&Block { line, ..block });
         }
     }

@@ -3,14 +3,13 @@
 //! Provenance: ncfacts claims (data/ncfacts/sinumerik-828d-mill.jsonl, page-checked), in our own
 //! words; the pages are in `sinumerik.rs`.
 
-use nc_lint::token::Block;
+use nc_lint::token::{Block, tokenize};
 
+use crate::arc::{ArcBy, more_turns};
 use crate::interp::{Interp, MoveKind};
 use crate::issue::{Severity, Units};
-use crate::motion::ArcBy;
 use crate::sinumerik::{Does, Modes, whole};
 use crate::sinumerik_lex::{Line, Value};
-use crate::words::blocks;
 
 const AXES: [&str; 3] = ["X", "Y", "Z"];
 const CENTRES: [&str; 3] = ["I", "J", "K"];
@@ -59,7 +58,7 @@ impl Interp<'_> {
         if does.machine {
             let named = AXES.iter().filter(|a| b.has(a));
             let words: String = named.map(|a| format!("{a}0 ")).collect();
-            if let Some(block) = blocks(&words).next() {
+            if let Some(block) = tokenize(&words).into_iter().next() {
                 self.home_or_machine(&Block { line, ..block }, 530);
             }
             return true;
@@ -158,7 +157,7 @@ impl Interp<'_> {
             if b.has("TURN") || CENTRES.iter().any(|c| b.has(c)) {
                 return Err("CR with I, J, K or TURN in one arc: no fact covers it".into());
             }
-            return self.arc_path(line, ccw, start, end, ArcBy::Radius(r * scale), 0.0);
+            return self.sinumerik_cut(line, ccw, start, end, ArcBy::Radius(r * scale), 0.0);
         }
         if b.has(CENTRES[normal]) {
             return Err(format!(
@@ -186,6 +185,23 @@ impl Interp<'_> {
                     .into(),
             );
         }
-        self.arc_path(line, ccw, start, end, ArcBy::Centre(centre), turns as f64)
+        self.sinumerik_cut(line, ccw, start, end, ArcBy::Centre(centre), turns as f64)
+    }
+
+    /// Checks and cuts an arc with `turns` full circles more.
+    fn sinumerik_cut(
+        &mut self,
+        line: usize,
+        ccw: bool,
+        start: [f64; 3],
+        end: [f64; 3],
+        by: ArcBy,
+        turns: f64,
+    ) -> Result<(), String> {
+        if let Some(mut round) = self.arc_path(line, ccw, start, end, by)? {
+            more_turns(&mut round, turns);
+            self.arc_cut(line, start, end, &round)?;
+        }
+        Ok(())
     }
 }
