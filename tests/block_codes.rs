@@ -1,0 +1,157 @@
+//! Two codes in one block (#112, #61): the P of a work offset beside an arc, G80 beside a motion
+//! code, whose limit the arc radius text names, and the axis words of Haas G174 and G184.
+//! Provenance: our own hand-written programs; the control facts are named in `src/block_codes.rs`.
+
+mod common;
+
+use common::{rules, run};
+use gcode_sim::dialect::Dialect;
+use gcode_sim::interp::{Program, interpret};
+use gcode_sim::issue::Severity;
+
+const HEAD: &str = "G21 G90 G17\nT1 M6\nS1000 M3\nG0 X10. Y0. Z5.\n";
+
+fn read(control: &str, body: &str) -> Program {
+    let d = Dialect::by_name(control).unwrap();
+    interpret(&format!("{HEAD}{body}\nM30\n"), &d, &Default::default())
+}
+
+fn errors(p: &Program) -> Vec<(&'static str, &str)> {
+    let bad = p.issues.iter().filter(|i| i.severity == Severity::Error);
+    bad.map(|i| (i.rule, i.text.as_str())).collect()
+}
+
+/// `body` has no error, and moves the tool as `plain` does.
+fn same(control: &str, body: &str, plain: &str) {
+    let (a, b) = (read(control, body), read(control, plain));
+    assert_eq!(errors(&a), [], "{control} {body}");
+    let path = |p: &Program| -> Vec<_> { p.moves.iter().map(|m| (m.kind, m.from, m.to)).collect() };
+    assert!(path(&a).len() > 1, "{control} {body}");
+    assert_eq!(path(&a), path(&b), "{control} {body}");
+}
+
+#[test]
+fn the_p_of_a_work_offset_is_no_count_of_turns() {
+    let arc = "G3 X-10. Y0. I-10. F100.";
+    for control in ["fanuc", "haas", "centroid", "mazak"] {
+        same(control, &format!("G54.1 P7 {arc}"), arc);
+        same(control, &format!("{arc} G54.1 P7"), arc);
+        // A P with no work offset in the block is still of the arc.
+        let p = read(control, &format!("{arc} P7"));
+        assert_eq!(errors(&p)[0].0, "arc-turns", "{control}");
+    }
+    same("mazak", &format!("G54.1 {arc}"), arc); // the check adds a P1
+    same("centroid", &format!("G54 P3 {arc}"), arc);
+    // No fact says that the P is of G54 on FANUC; one of two P words is not explained.
+    for body in [format!("G54 P3 {arc}"), format!("G54.1 P7 {arc} P2")] {
+        let p = read("fanuc", &body);
+        assert_eq!(errors(&p)[0].0, "arc-turns", "{body}");
+    }
+    // LinuxCNC counts turns with it.
+    let turns = read("linuxcnc", &format!("{arc} P3"));
+    assert_eq!(errors(&turns), []);
+    assert!(turns.arcs[0].sweep > 12.0);
+}
+
+#[test]
+fn g80_after_a_motion_code_does_not_end_it_where_the_groups_differ() {
+    for control in ["fanuc", "haas", "centroid", "mazak"] {
+        same(control, "G0 G80 X0. Y0.", "G80 G0 X0. Y0.");
+        same(control, "G0 G80\nX0. Y0.", "G80 G0\nX0. Y0.");
+        same(control, "G1 G80 X0. F100.", "G80 G1 X0. F100.");
+        same(
+            control,
+            "G2 G80 X0. Y-10. I-10. F100.",
+            "G80 G2 X0. Y-10. I-10. F100.",
+        );
+        // It still ends the cycle.
+        let drill = "G99 G81 X0. Y0. Z-2. R1. F100.\n";
+        same(
+            control,
+            &format!("{drill}G0 G80 X5."),
+            &format!("{drill}G80\nG0 X5."),
+        );
+        // Alone, or after a cycle code, it leaves no motion.
+        for body in ["G80\nX0.", "G0 G81 G80 X0."] {
+            let p = read(control, body);
+            assert!(!errors(&p).is_empty(), "{control} {body}");
+        }
+    }
+    for control in ["linuxcnc", "tormach"] {
+        let p = read(control, "G0 G80 X0. Y0.");
+        let found = errors(&p);
+        assert_eq!(found[0].0, "no-motion-mode", "{control}");
+        assert!(found[0].1.contains("G0 and G80 in one block"), "{found:?}");
+    }
+}
+
+#[test]
+fn the_words_of_an_arc_beside_g80_are_not_lost_in_a_mirror_block() {
+    let p = read("fanuc", "G2 G80 G51.1 X0. I5. J0. F100.");
+    let found = errors(&p);
+    assert!(
+        found.iter().any(|e| e.1.contains("words of an arc")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn the_radius_text_says_when_the_limit_is_not_the_controls_own() {
+    // Mach needs both end points and the centre mode.
+    let arc = "G91.1\nG3 X-10.2 Y0. I-10. J0. F100.";
+    for (control, own) in [
+        ("linuxcnc", true),
+        ("tormach", true),
+        ("mazak", false),
+        ("grbl", false),
+        ("grblhal", false),
+        ("mach3", false),
+        ("mach4", false),
+    ] {
+        let p = read(control, arc);
+        let found = errors(&p);
+        let text = found.iter().find(|e| e.0 == "arc-radius").unwrap().1;
+        assert_eq!(text.contains("the control refuses the arc"), own, "{text}");
+        assert_eq!(text.contains("over LinuxCNC's limits"), !own, "{text}");
+    }
+}
+
+#[test]
+fn a_haas_one_shot_tap_makes_no_rapid_of_its_words() {
+    let start = "(T1 118deg drill - DRILL D6)\nG21 G90 G17\nT1 M6\nS500 M3\nG0 X0. Y0. Z5.\n";
+    for code in ["G174", "G184"] {
+        for block in [
+            format!("{code} Z-5. F100."),
+            format!("G0 {code} X0. Y0. Z-5. F100."),
+        ] {
+            let o = run("haas", &format!("{start}{block}\nX5.\nG80\nM30\n"), None);
+            // Before, also `rapid-into-stock` on lines 6 and 7.
+            let bad = |i: &&gcode_sim::issue::Issue| i.severity == Severity::Error;
+            let found: Vec<_> = (o.report.issues.iter().filter(bad))
+                .map(|i| (i.rule, i.line))
+                .collect();
+            assert_eq!(found, [("code-not-interpreted", 6)], "{block}");
+            assert_eq!(o.report.run.rapid_into_stock, 0, "{block}");
+            assert!(!o.report.pass);
+        }
+        // Its words are no hole of a cycle in force, and the place after it is not known.
+        let cycle = "G99 G81 X0. Y0. Z-2. R1. F100.\n";
+        let p = read("haas", &format!("{cycle}{code} X8. Y0. Z-5.\nG80"));
+        assert!(p.moves.iter().all(|m| m.to[0] != 8.0), "{code}");
+        let p = read("haas", &format!("{code} X8. Y0. Z-5. F100.\nG91 G1 X1."));
+        let found = errors(&p);
+        assert!(
+            found
+                .iter()
+                .any(|e| e.1.contains("incremental X from an unknown")),
+            "{found:?}"
+        );
+    }
+    // The motion before it stays (group 00 is for one block): once Z is given, X5 is a rapid again.
+    let o = run(
+        "haas",
+        &format!("{start}G174 Z-5. F100.\nX0. Y0. Z-1.\nX5.\nM30\n"),
+        None,
+    );
+    assert!(rules(&o).contains(&("rapid-into-stock", 8)));
+}

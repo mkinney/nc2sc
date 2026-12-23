@@ -5,6 +5,7 @@
 
 use nc_lint::token::Block;
 
+use crate::block_codes::{own_motion, start_fault};
 use crate::dialect::Control;
 use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
@@ -68,13 +69,11 @@ impl Interp<'_> {
         let mut words_used = false;
         // A cycle takes the X and Y of a mirror cancel too. The motion codes of the block count, and
         // they are not run yet.
-        let motion = gs
-            .iter()
-            .rfind(|g| matches!(g, 0 | 10 | 20 | 30 | 800) || is_cycle(**g));
-        let cycle = motion.map_or(self.in_cycle(), |g| is_cycle(*g));
+        let motion = own_motion(self.d.control, gs);
+        let cycle = motion.map_or(self.in_cycle(), is_cycle);
         for &g in gs {
             if takes_axes(self.d.control, g)
-                && let Some(what) = lost_move(b, g, motion.copied(), self.st.motion)
+                && let Some(what) = lost_move(b, g, motion, self.st.motion)
             {
                 self.no_transform(b, format!("G{} with {what}", fmt_code(g)));
             }
@@ -88,7 +87,7 @@ impl Interp<'_> {
                         by, mirror: false, ..
                     },
                 ) => {
-                    if by[2] != 1.0 && self.in_cycle() {
+                    if by[2] != 1.0 && cycle {
                         self.no_transform(b, "G50 with a canned cycle in force".into());
                     }
                     self.set_transform(Kind::Off);
@@ -195,7 +194,9 @@ impl Interp<'_> {
                     "a transform starts while compensation is on, or before the move after G40";
                 self.comp_fail(b.line, format!("G{}: {why}", fmt_code(g)));
             }
-            let started = self.may_start(g, gs).and_then(|()| match g {
+            let clear = start_fault(self.d.control, b, g, gs);
+            let started = clear.and_then(|()| self.may_start(g, gs));
+            let started = started.and_then(|()| match g {
                 680 => self.rotation(b),
                 510 => self.scaling(b),
                 160 => Ok(Kind::Polar {

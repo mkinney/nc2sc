@@ -8,6 +8,7 @@ use std::ops::Range;
 
 use nc_lint::token::Block;
 
+use crate::block_codes;
 use crate::comments::{Reading, Refused, quote};
 use crate::cycles::CycleState;
 use crate::dialect::{self, Control, Dialect};
@@ -309,8 +310,7 @@ impl Interp<'_> {
                 }
                 0 | 10 | 20 | 30 | 730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
                 800 => {
-                    // Back to G1 on grblHAL (p.13).
-                    self.st.motion = (self.d.control == Control::GrblHal).then_some(10);
+                    self.st.motion = block_codes::after_g80(self.d.control, &gs);
                     self.st.cycle = CycleState::default();
                 }
                 382..=385 => {
@@ -356,7 +356,7 @@ impl Interp<'_> {
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
         let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
         let tap = self.st.motion == Some(331) && gs.contains(&331);
-        if self.rigid_tap_clash(b, &gs) {
+        if self.rigid_tap_clash(b, &gs) || self.one_shot_tap(&gs) {
             // An error: no motion of the block is run.
         } else if let Some(g) = non_modal.filter(|_| axes) {
             self.home_or_machine(b, g);
@@ -376,12 +376,7 @@ impl Interp<'_> {
                 Some(m @ (730 | 740 | 760 | 810..=890)) if self.d.runs_cycle(m) => self.cycle(b, m),
                 // A tapping code or cycle that is not run (`tapping_not_run`): its axes are not known after.
                 Some(_) => self.unknown_axes(b),
-                None => self.issue(
-                    b.line,
-                    Severity::Error,
-                    "no-motion-mode",
-                    "axis words with no motion mode in force: the move is not simulated".into(),
-                ),
+                None => self.no_motion(b, &gs),
             }
         }
         !ms.iter().any(|m| matches!(m, 20 | 300))

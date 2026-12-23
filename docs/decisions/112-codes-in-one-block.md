@@ -1,0 +1,35 @@
+## #112 - Codes that share a block, Okuma forms, Haas G174 and G184, and the words around a transform
+
+Also #114, #61 and #117. This file corrects some sentences of [8-okuma-osp.md](8-okuma-osp.md) and [11-transforms.md](11-transforms.md), which stay as they were written.
+
+**Decided.** What is accepted now, and was an error:
+
+- **G54.1 P in the block of an arc** (FANUC, Haas, Centroid, Mazak; on Centroid also `G54 P`). The P is the number of the offset, not a count of turns. A `G54 P` on FANUC (no fact says what it does), a second P, and a P with no such code stay `arc-turns`.
+- **G80 after G0 to G3 in one block** (FANUC, Haas, Centroid, Mazak). G80 is of the group of the cycles and G0 to G3 of another one, so the motion stays in either order. With a cycle code or two motion codes in the block it does not. On LinuxCNC, PathPilot, Mach3 and Mach4 it is still an error, which now names the two codes.
+- **Okuma: a full circle whose block names the third axis where it already is.** The manual limits a helix to less than 360 degrees (5228-E-R9 p.40, PDF p.52), and this is no helix. No fact says that the control refuses the word.
+- **Okuma: a helix whose end is only just off the line of a full turn.** The allowance is float rounding (1e-10 mm, more for coordinates over 56 m or a radius over 50 mm), not 1e-6 mm. In steps of 0.001 mm, an end that is off the line is so by at least 0.000001 / radius mm, so up to a radius of 700 mm no such helix is refused.
+- **Okuma: `N1 /G0`, `/1`, `/2`, `/3`.** Read as `/G0`, with its `block-skip` warning. Any other number after the slash is an error.
+- **`G80 G50` in one block** after a cycle under a scaling: the G80 ends the cycle, as for the mirror cancels.
+
+What is an error now, and passed:
+
+- **Okuma: a dwell over 99999.999 s.** Two manuals give two limits: 99999.999 s for the P200M (5228-E-R9 p.41, PDF p.53) and 999999.99 s for the P300S and P300L (alarm list p.313). The lower one is the safe one: a dwell that long is no normal program.
+- **A start code and its cancel in one block** (`G68 ... G69`). FANUC runs the last code of a group (D74F-0210-PB11/02.1 p.115), so there a cancel before the start is read; not for the mirror, whose two codes both take X and Y.
+- **G68 or G51 with no centre right after a cancel.** The facts say "current position" (Haas 96-8210 p.398) and "last commanded position" (p.388), not which value that is then.
+- **A Z in a block with G43 or G44 and G51.** It may be the move or the centre.
+- **A hole that leaves out an X or Y (a radius or an angle under G16) that only a K0 or L0 block before it gave.** The fact says that K0 stores the cycle and drills nothing (D74F-0210-PB11/02.1 p.180), not whether the control keeps the position. It is no error when the word changes nothing. In G91, a next hole that names the axis is measured from where the tool is, as before.
+
+What the simulation does with a code that it refuses:
+
+- **Haas G174 and G184.** X, Y and Z are the bottom of their own hole (96-8210 p.447), so they are no move of the G0 before them, and X, Y and Z are not known afterwards. The codes are of group 00, for their own block, and the other groups stay (Haas Mill Programming Workbook 2015 p.20), so the next block runs in the motion before them, from the unknown place. The run still fails with `code-not-interpreted`.
+- **The `arc-radius` text** says "over LinuxCNC's limits (this control's own are not known)" for Mazak, Grbl, grblHAL, Mach3 and Mach4, as for SINUMERIK. The limits did not change.
+
+**Correction of #11.** "An arc as first move is an error" holds for a rotation, a mirror and a scaling. After G16 it is allowed: polar coordinates leave no axis open, and a first block with only a radius or only an angle is an error.
+
+**Why.** A false error teaches the user to ignore the errors, and a silent choice between two readings can pass a bad program. The pages are those of the page-checked records in `data/ncfacts`, and for Okuma also those that #114 gives.
+
+**Left to the owner.** #117 item 1: whether an axis that a scaling moved stays open until a G90 move names it. Now a first move without it is a warning, and the axis then counts as known.
+
+**Dropped.** The G80 rule for Mach4: its guide wants G80 on its own line (p.58). A general check of two codes of one group: that is #100. An error on every K0 block with X or Y: `G81 X10. Y0. ... K0` before a list of holes is a normal form.
+
+**Cost to change.** Each rule is one function in `src/block_codes.rs`, `src/cycle_hold.rs` or `src/okuma_skip.rs`, with its tests in `tests/block_codes.rs`, `tests/transforms/one_block.rs` and `tests/okuma_forms.rs`.

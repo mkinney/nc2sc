@@ -6,9 +6,10 @@ use std::f64::consts::TAU;
 
 use nc_lint::token::Block;
 
+use crate::block_codes::offset_takes_p;
 use crate::comp::Path;
 use crate::cycles::CycleState;
-use crate::dialect::Control;
+use crate::dialect::{Control, LCNC_RADIUS};
 use crate::interp::{Interp, MoveKind};
 use crate::issue::{Severity, Units};
 use crate::motion::{MAX_COORD_MM, in_range};
@@ -92,7 +93,7 @@ impl Interp<'_> {
         let Some(mut round) = self.arc_path(b.line, ccw, start, e, by)? else {
             return Ok(false);
         };
-        if let Some(p) = word('P') {
+        if let Some(p) = word('P').filter(|_| !offset_takes_p(self.d, b)) {
             // On grblHAL P is a count of full turns (p.4), and no fact says if the arc itself is
             // one of them: an error. No Mach fact names P on an arc.
             if self.d.linuxcnc_family() && p >= 1.0 {
@@ -193,9 +194,10 @@ impl Interp<'_> {
         if let Some(rule) = self.d.arc_radius_rule
             && rule.refuses(r0, r1, self.st.units == Some(Units::Inch))
         {
-            let who = match self.d.control {
-                Control::Sinumerik => "over LinuxCNC's limits (this control's own are not known)",
-                _ => "the control refuses the arc",
+            let who = if rule == LCNC_RADIUS && self.d.control != Control::LinuxCnc {
+                "over LinuxCNC's limits (this control's own are not known)"
+            } else {
+                "the control refuses the arc"
             };
             let text = format!(
                 "start and end radii differ by {:.4} mm: {who} ({})",

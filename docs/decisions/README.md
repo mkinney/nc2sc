@@ -35,6 +35,7 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | #7 | Mazak EIA/ISO: a closed code list and a check of each block before the shared reader, errors for what a parameter sets or the facts leave open; LinuxCNC's arc radius limits, because no fact gives this control's | [7-mazak-eia.md](7-mazak-eia.md) |
 | #3 | The Grbl v1.1 and grblHAL dialects: which codes each accepts; on Grbl every canned cycle and M6 is an error, and the first T names the one tool | [3-grbl-dialects.md](3-grbl-dialects.md) |
 | #5 | SINUMERIK: its own closed reader for a first part of the language, every other word an error; LinuxCNC's arc radius limits, because no fact gives this control's | [5-sinumerik.md](5-sinumerik.md) |
+| #112 | Codes that share a block (G54.1 P and an arc, G80 and G0, a transform start and its cancel), the X or Y of a K0 block, the Okuma forms of #114 and the words of Haas G174 and G184 (#61, #117) | [112-codes-in-one-block.md](112-codes-in-one-block.md) |
 | #71 | The `nc2sc` label is dropped; the problem form adds only `bug` | [71-drop-nc2sc-label.md](71-drop-nc2sc-label.md) |
 | #69 | Each new issue gets exactly one kind label; the problem form adds `bug` next to `nc2sc` | [69-kind-labels.md](69-kind-labels.md) |
 | #18 | Machine travel is checked only when it is given, no machine is built in; by size without the machine position of the work offset, by position with it; what is missing is an error, not a pass; the report gets `travel` | [18-machine-travel.md](18-machine-travel.md) |

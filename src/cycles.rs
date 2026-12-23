@@ -25,6 +25,8 @@ pub(crate) struct CycleState {
     pub code: Option<i64>,
     pub q: Option<f64>,
     pub p: Option<f64>,
+    /// X and Y that a block with a repeat count of 0 named and no hole used (`cycle_hold.rs`).
+    pub held: [bool; 2],
 }
 
 impl Interp<'_> {
@@ -140,8 +142,12 @@ impl Interp<'_> {
             return;
         }
         if repeats == 0 {
+            self.hold_xy(b, scale, before.kind);
             // Nothing moves, so the next move is still the first one after a transform.
             self.st.transform = before;
+            return;
+        }
+        if self.held_xy_fault(b) {
             return;
         }
         let tapping = dialect::tapping_codes(self.d.control).contains(&m);

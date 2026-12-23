@@ -19,10 +19,6 @@ pub(crate) const ARC_RULE: RadiusRule = RadiusRule {
     inch_mm: None,
 };
 
-/// How far (mm) the end of a full turn may be off the line from the centre through the start: float
-/// rounding only.
-const ROUNDING_MM: f64 = 1e-6;
-
 /// How far (mm) an R may be under half the chord: float rounding of coordinates up to `size` only.
 /// The control's own tolerance is a parameter, 0 as standard. In steps of 0.001 mm, half a chord that
 /// is over R is so by at least 0.00000025 / chord mm, which is over 1e-10 up to a chord of 2.5 m.
@@ -31,12 +27,15 @@ fn r_rounding(size: f64) -> f64 {
 }
 
 /// Whether the end of an arc lies in the direction of its start, both seen from the centre. The end
-/// radius may differ a little ([`ARC_RULE`]), so such an end need not be the start itself.
-fn same_direction(start: [f64; 2], end: [f64; 2]) -> bool {
+/// radius may differ a little ([`ARC_RULE`]), so such an end need not be the start itself. How far
+/// (mm) the end may be off that line is float rounding only: in steps of 0.001 mm, an end that is
+/// off it is so by at least 0.000001 / radius mm (#114). A turn under 1e-12 radians is a full one for
+/// [`Interp::arc_path`], so it is one here too.
+fn same_direction(start: [f64; 2], end: [f64; 2], size: f64) -> bool {
     let radius = start[0].hypot(start[1]);
     let cross = start[0] * end[1] - start[1] * end[0];
     let dot = start[0] * end[0] + start[1] * end[1];
-    dot > 0.0 && cross.abs() < ROUNDING_MM * radius
+    dot > 0.0 && cross.abs() < r_rounding(size).max(2e-12 * radius) * radius
 }
 
 impl Interp<'_> {
@@ -162,7 +161,13 @@ impl Interp<'_> {
             return Err("R0: an arc has no zero radius".into());
         }
         let chord = (u1 - u0).hypot(v1 - v0);
-        if has_centre(b) && b.has(across) {
+        let size = [u0, v0, u1, v1]
+            .into_iter()
+            .fold(0.0, |m: f64, c| c.abs().max(m));
+        // A word that leaves the third axis where it is makes no helix (#114).
+        let n = 3 - u - v;
+        let still = matches!((self.st.pos[n], end[n]), (Some(p), Some(q)) if (p - q).abs() < 1e-9);
+        if has_centre(b) && b.has(across) && !still {
             // The start and the end from the centre; I, J and K are incremental, 0 when left out.
             let centre = [u, v].map(|i| {
                 let word = b.word(['I', 'J', 'K'][i]).and_then(|w| w.value);
@@ -170,7 +175,7 @@ impl Interp<'_> {
             });
             let start = [-centre[0], -centre[1]];
             let end = [u1 - u0 - centre[0], v1 - v0 - centre[1]];
-            if same_direction(start, end) {
+            if same_direction(start, end, size) {
                 return Err(format!(
                     "a full turn with {across}: a helix must be less than one turn"
                 ));
@@ -178,9 +183,6 @@ impl Interp<'_> {
         }
         if let Some(r) = b.word('R').and_then(|w| w.value) {
             let short = chord / 2.0 - r.abs() * scale;
-            let size = [u0, v0, u1, v1]
-                .into_iter()
-                .fold(0.0, |m, c| c.abs().max(m));
             if short > r_rounding(size) {
                 return Err(format!(
                     "R is {short:.2e} mm less than half the distance to the end point"

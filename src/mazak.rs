@@ -7,6 +7,7 @@ use std::borrow::Cow;
 
 use nc_lint::token::Block;
 
+use crate::block_codes::after_g80;
 use crate::comments::quote;
 use crate::dialect::{Control, Dialect, LCNC_RADIUS};
 use crate::interp::Interp;
@@ -80,7 +81,7 @@ pub(crate) fn is_cycle(g: i64) -> bool {
 /// The motion of a block with these codes, after `before`.
 pub(crate) fn motion_after(before: Option<i64>, gs: &[i64]) -> Option<i64> {
     gs.iter().fold(before, |m, &g| match g {
-        800 => None,
+        800 => after_g80(Control::Mazak, gs),
         g if is_motion(g) => Some(g),
         _ => m,
     })

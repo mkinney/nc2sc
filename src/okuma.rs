@@ -152,10 +152,10 @@ fn check_words(b: &Block, gs: &[i64], arc: bool) -> Result<(), Refusal> {
     }
     if any(&[40]) {
         let times: Vec<_> = b.words.iter().filter(|w| "FP".contains(w.letter)).collect();
-        // The control counts it in 0.01 s: 1 to 99999999.
-        let ok = |v| (0.01..=999_999.99).contains(&v);
+        // The lower of two limits, and a count of 0.01 s (`crate::okuma_sources`).
+        let ok = |v| (0.01..=99_999.999).contains(&v);
         if !matches!(times[..], [w] if w.value.is_some_and(ok)) {
-            let text = "G4 needs one time from 0.01 to 999999.99 s, in F or in P";
+            let text = "G4 needs one time from 0.01 to 99999.999 s, in F or in P";
             return refusal("dwell", text);
         }
     }
@@ -186,6 +186,7 @@ impl Interp<'_> {
         let mut at = Cursor::START;
         while let Some((b, next)) = read(text, at, self.d) {
             at = next;
+            let b = crate::okuma_skip::plain(b);
             if !self.okuma_block(&b, &mut modes) || self.full {
                 break;
             }

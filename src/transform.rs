@@ -250,6 +250,11 @@ impl Interp<'_> {
     pub(crate) fn centre_here(&self, axis: usize, l: char) -> Result<f64, String> {
         match self.st.pos[axis] {
             None => Err(format!("with no {l}, from a position that is not known")),
+            // The facts say "current position" and "last commanded position" (Haas 96-8210 p.398 and
+            // p.388), not which value that is after a cancel (#117).
+            Some(_) if self.st.transform.loose[axis] => Err(format!(
+                "with no {l}, right after a rotation, mirror or scaling ended: no fact says which {l} the control takes; give {l}, or move there in G90 first"
+            )),
             Some(_) if self.reach.of_another(axis, self.st.tool) => Err(format!(
                 "with no {l}, from a position of another work offset: its centre is not known"
             )),
