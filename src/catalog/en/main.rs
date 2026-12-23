@@ -18,8 +18,9 @@ pub const ENTRIES: Entries = &[
 --stock: X,Y,Z (a size in mm, centred on X0 Y0, top at Z0), or xmin,ymin,zmin,xmax,ymax,zmax
 (mm), or model[,XY,TOP] (the model's box grown by XY mm on each side and TOP mm on top).
 --tools: one tool per line `<T> <flat|ball|bull|drill|chamfer|tap|threadmill> <diameter>
-[r=<corner>] [angle=<deg>] [pitch=<pitch>|tpi=<n>] [flute=<length>] [shank=<diameter>]
-[stickout=<length> holder=<diameter>x<length>,...]`, `units mm|inch` lines. flute, shank, stickout
+[r=<corner>] [angle=<deg>] [pitch=<pitch>|tpi=<n>] [f=feed|pitch] [flute=<length>]
+[shank=<diameter>] [stickout=<length> holder=<diameter>x<length>,...]`, `units mm|inch` lines.
+f: what F is for a tap on Mazak in G94. flute, shank, stickout
 and holder: report where they go into stock; tools not in the table come from CamCraft tool comments.
 --drill-angle, --spot-angle: the point angle to assume for a drill or a spot drill (its comment
 has the word `spot`) whose comment gives no angle, for example 118 and 90. Off unless given: such

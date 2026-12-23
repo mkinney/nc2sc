@@ -49,12 +49,14 @@ impl Interp<'_> {
     }
 
     /// M61 names the tool in the spindle; nothing moves (LinuxCNC p.982, PathPilot KB 1100MX p.21).
+    /// Then the length offset of the block is noted, for that tool (#120).
     pub(crate) fn name_loaded_tool(&mut self, b: &Block, ms: &[i64]) {
         if self.d.linuxcnc_family() && ms.contains(&610) {
             let q = b.word('Q').and_then(|w| w.value);
             let q = q.filter(|q| *q >= 0.0 && q.fract() == 0.0);
             self.st.tool = q.map(|q| q as u32);
         }
+        self.note_length_offset(b);
     }
 
     /// Reports the words that cannot be read, and the axes past Z. The U of a Mach4 dwell is a time.

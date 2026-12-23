@@ -12,6 +12,7 @@ use crate::catalog;
 use crate::catalog::tr;
 use crate::comments::quote;
 use crate::limits::{MAX_TABLE_BYTES, check_size};
+use crate::tap_feed::TapFeed;
 
 /// The shape of the cutting end.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -45,6 +46,8 @@ pub struct Tool {
     /// The radius (mm) that G41/G42 offset by when D names this tool, where the table gives a
     /// `comp=` diameter or a `wear=`; `None` is half the diameter (#1).
     pub comp: Option<f64>,
+    /// What F is in a tapping cycle on Mazak in G94, for a tap (#118).
+    pub tap_feed: Option<TapFeed>,
 }
 
 impl Tool {
@@ -117,8 +120,9 @@ fn check(t: &Tool) -> Result<(), String> {
 /// comment. `comp` and `wear` are for G41/G42 with this number as D (#1): `comp` is the diameter in
 /// the D register (Centroid offsets by half the D diameter, CNC12 mill manual p.247), `wear` is
 /// added to half the tool diameter and may be negative. One of them at most; the cut itself always
-/// has the tool diameter. A table over [`MAX_TABLE_BYTES`] is an error (#39), and so is a
-/// carriage return inside a line (#131).
+/// has the tool diameter. `f=feed` or `f=pitch` says what F is for a `tap` on Mazak in G94 ([`TapFeed`]).
+/// A table over [`MAX_TABLE_BYTES`] is an error (#39), and so is a carriage return inside a line
+/// (#131).
 pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
     check_size(catalog::t("tools.tool_table"), text.len(), MAX_TABLE_BYTES)?;
     crate::line_ends::check(catalog::t("tools.tool_table"), text)?;
@@ -152,7 +156,7 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
         };
         let diameter = num(f[2])? * scale;
         let (mut corner, mut angle, mut pitch, mut comp) = (None, None, None, None::<f64>);
-        let mut body = Body::default();
+        let (mut body, mut tap_feed) = (Body::default(), None);
         for kv in &f[3..] {
             match kv.split_once('=') {
                 Some(("r", v)) => corner = Some(num(v)? * scale),
@@ -164,6 +168,7 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
                 }
                 Some(("comp", v)) => comp = Some(num(v)? * scale / 2.0),
                 Some(("wear", v)) => comp = Some(diameter / 2.0 + num(v)? * scale),
+                Some(("f", v)) => TapFeed::set(&mut tap_feed, v).map_err(at)?,
                 Some((k, v)) if body.set(k, v, scale).map_err(at)? => {}
                 _ => return Err(at(tr!("tools.unknown_field", kv = quote(kv)))),
             }
@@ -199,8 +204,10 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
             assumed: None,
             body,
             comp,
+            tap_feed,
         };
         check(&tool).map_err(at)?;
+        TapFeed::check(tap_feed, shape).map_err(at)?;
         out.insert(number, tool);
     }
     Ok(out)
@@ -270,6 +277,7 @@ impl Said {
             assumed,
             body: Body::default(),
             comp: None,
+            tap_feed: None,
         };
         check(&tool).ok().map(|()| tool)
     }
@@ -347,6 +355,7 @@ fn said(inner: &str, name: &str, spec: &str, scale: f64) -> Option<Said> {
         assumed: None,
         body: Body::default(),
         comp: None,
+        tap_feed: None,
     };
     check(&tool).ok()?;
     let spot = drill && is_spot(inner);

@@ -48,6 +48,7 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | #35 | A coordinate more than 1 km from zero is an error; the sweep cuts only the part of a move over the stock | [35-coordinate-range.md](35-coordinate-range.md) |
 | #38 | A program has at most 4,000,000 moves; one more is an error | [38-move-cap.md](38-move-cap.md) |
 | #39 | A program over 64 MiB, a line over 64 KiB, a tool table over 1 MiB and a model file over 256 MiB are refused; program text in an issue is cut to 80 characters | [39-size-limits.md](39-size-limits.md) |
+| #118, #119, #120 | A contact at exactly a radius is one answer both ways; a Haas tapping cycle starts the spindle; `f=` says how a Mazak reads F of a tap in G94; a grid that cannot see a tool, and a tool with two length offsets under a travel, are errors | [118-false-errors.md](118-false-errors.md) |
 | #9 | Subprograms in the same program are run, by the rules of each control; a call that no fact covers is an error; a Haas M98 is a warning | [9-subprograms.md](9-subprograms.md) |
 | #45 | Tormach: an arc's start and end radii may differ by 0.0002 in in an inch program, 0.002 mm in a metric one | [45-tormach-inch-arc.md](45-tormach-inch-arc.md) |
 | #51 | An arc whose radii differ by exactly the limit passes, except where long G91 chains far from zero carry more float rounding than the fixed allowance: the allowance is far below the limit, the limits unchanged | [51-arc-radius-rounding.md](51-arc-radius-rounding.md) |
