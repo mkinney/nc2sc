@@ -285,10 +285,12 @@ fn a_peck_that_is_not_positive_is_an_error_in_each_block_of_the_cycle() {
         // The Q of another cycle is no peck.
         assert_eq!(errors_of(control, "G98 G81 Z-2 R1 Q0 F100"), []);
     }
-    // Mach3 needs a Q; the code can stand in a block before the hole.
+    // Mach3 needs a Q by the first hole. The code in a block before it, with no axis word, is an
+    // error of its own (Using Mach3Mill p.10-26, #138).
     let late = "G98 G83 F100\nX15 Z-2 R1";
-    assert_eq!(errors_of("mach3", late), [("cycle", 6)]);
-    assert_eq!(errors_of("mach3", &format!("{late} Q1")), []);
+    let alone = ("cycle-no-axis", 5);
+    assert_eq!(errors_of("mach3", late), [alone, ("cycle", 6)]);
+    assert_eq!(errors_of("mach3", &format!("{late} Q1")), [alone]);
     // The Q of M66 is a time (Mach4 p.85).
     let wait = "G98 G83 Z-2 R1 Q1 F100\nM66 P1 L3 Q0\nX15";
     assert_eq!(errors_of("mach4", wait), []);

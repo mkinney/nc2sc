@@ -7,7 +7,8 @@
 //! - Haas (96-8210 Rev V): G68 p.397 to p.400, G51 p.387 to p.392, G101 p.261 and p.423.
 //! - Centroid (CNC12 mill manual): G51 p.251 and p.252. G68 (#85): M-Series Mill Operators Manual,
 //!   CNC12 V4.20, printed p.225: X and Y are the centre in G17, R is in degrees, and the figures
-//!   turn counterclockwise for R45. Its p.284: without a centre, a machine parameter decides.
+//!   turn counterclockwise for R45. Its p.284: without a centre, a machine parameter decides, for
+//!   G51 too (#133; its p.219 names only the position of the tool).
 
 use crate::catalog;
 use crate::catalog::tr;
@@ -247,6 +248,15 @@ impl Interp<'_> {
     pub(crate) fn needs_centre(&self, b: &Block) -> Result<(), String> {
         if self.d.control == Control::Centroid && !(b.has('X') && b.has('Y')) {
             return Err(catalog::t("transform.no_centre_setting_control").into());
+        }
+        Ok(())
+    }
+
+    /// The same for one `axis` that a G51 on Centroid scales or mirrors (#133). The G51 section gives
+    /// the position of the tool (p.219), the table of parameter 2 zero unless its bit 4 is set (p.284).
+    pub(crate) fn needs_axis_centre(&self, b: &Block, axis: char) -> Result<(), String> {
+        if self.d.control == Control::Centroid && !b.has(axis) {
+            return Err(tr!("transform.no_axis_setting_control", axis = axis));
         }
         Ok(())
     }
