@@ -32,6 +32,9 @@ mod mazak_words;
 pub mod mesh;
 pub mod model;
 pub mod motion;
+mod okuma;
+mod okuma_motion;
+mod okuma_sources;
 mod oword;
 pub mod plain_drill;
 pub mod reach;
@@ -147,7 +150,7 @@ pub const LIMITS: &[&str] = &[
     "rotation (G68), mirror (G51.1, G101), polar (G16) and scaling (G51) are applied one at a time in the XY plane, on the controls whose facts give them; any other use, also together with cutter compensation, is an error",
     "all work offsets are taken as one zero (the program's work coordinates)",
     "the tool is taken to be above the stock after G53, G28, G30 and a tool change; a move of X or Y to a machine position with Z below the stock top is an error",
-    "FANUC, Haas and Mazak may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",
+    "FANUC, Haas, Mazak and Okuma may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",
     "the shank, the flute length and the holder are checked only for a tool whose line in the tools list gives them, and fixtures only as the boxes given; a holder has no upper end",
     "feeds and speeds are not checked",
     "machine travel is checked only when it is given (--travel); rotary axes, the tool changer and what is on the table are not part of it",

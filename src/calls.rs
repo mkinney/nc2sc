@@ -133,7 +133,7 @@ pub(crate) fn rules(c: Control) -> Option<Rules> {
             order: Order::Passed,
             source: "Centroid CNC12 Milling Machine Operators Manual p.286: M98 P9100 to P9999, L0 skips the call; T-Series manual p.35: a subprogram in the program is before its call, up to 20 levels",
         },
-        Control::Grbl | Control::GrblHal | Control::Mazak => return None,
+        Control::Grbl | Control::GrblHal | Control::Mazak | Control::Okuma => return None,
     })
 }
 

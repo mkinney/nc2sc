@@ -20,6 +20,8 @@ pub enum Control {
     Grbl,
     GrblHal,
     Mazak,
+    /// Okuma OSP for machining centers, read by its own closed reader (`okuma.rs`, #8).
+    Okuma,
 }
 
 /// What one control does with the words that change the cut.
@@ -100,7 +102,7 @@ const FANUC_0IF: &str =
     "FANUC Series 0i-MODEL F Plus For Machining Center System Operator's Manual, B-64694EN-2/01";
 
 /// The names that `--control` accepts.
-pub const NAMES: &str = "linuxcnc, tormach, fanuc, centroid, haas, grbl, grblhal, mazak";
+pub const NAMES: &str = "linuxcnc, tormach, fanuc, centroid, haas, grbl, grblhal, mazak, okuma";
 
 impl Dialect {
     /// LinuxCNC, and PathPilot, which is built on it.
@@ -116,11 +118,12 @@ impl Dialect {
 
     /// The canned cycle (times ten) is one that gcode-sim runs for this control. On grblHAL those
     /// whose words the facts give (p.12): G76 is a lathe thread there, and G74, G84, G87 and G88
-    /// have no fact that says what they do. Grbl has no cycle. On Mazak not the synchronous tapping
-    /// codes G84.2 and G84.3 (H740PB0041E p.222-223): they are not in what #7 reads.
+    /// have no fact that says what they do. Grbl has no cycle, and the Okuma reader runs none. On
+    /// Mazak not the synchronous tapping codes G84.2 and G84.3 (H740PB0041E p.222-223): they are not
+    /// in what #7 reads.
     pub fn runs_cycle(&self, g: i64) -> bool {
         match self.control {
-            Control::Grbl => false,
+            Control::Grbl | Control::Okuma => false,
             Control::GrblHal => matches!(g, 730 | 810 | 820 | 830 | 850 | 860 | 890),
             Control::Mazak => !matches!(g, 842 | 843),
             _ => true,
@@ -249,6 +252,16 @@ impl Dialect {
             "grbl" => grbl::grbl(),
             "grblhal" => grbl::grblhal(),
             "mazak" => mazak::dialect(),
+            "okuma" | "osp" => Dialect {
+                control: Control::Okuma,
+                name: "okuma",
+                facts_id: "okuma-osp-p300",
+                arc_centre_modes: false,
+                g98_higher_of_initial_and_r: false,
+                arc_radius_rule: Some(crate::okuma_motion::ARC_RULE),
+                whole_number_is_smallest_unit: true,
+                sources: crate::okuma_sources::sources(),
+            },
             other => return Err(format!("unknown control `{other}`; use one of: {NAMES}")),
         };
         let calls = crate::calls::rules(d.control);
@@ -274,6 +287,8 @@ impl Dialect {
 ///   none names G74. All three are listed anyway, they can only refuse more.
 /// - Mazak EIA/ISO (H740PB0041E): G74 p.33, G84 p.34, the tapping mode G63 p.107, synchronous
 ///   tapping G84.2 p.222 and G84.3 p.223.
+/// - Okuma OSP-P300M (Pocketbook ME30-004-R1): G74 and G84 p.33, G272 to G274 and G282 to G284
+///   (deep-hole and synchronized tapping) p.36; and thread cutting, G33 p.31, G178 and G179 p.35.
 pub fn tapping_codes(c: Control) -> &'static [i64] {
     match c {
         Control::LinuxCnc | Control::Tormach | Control::GrblHal => &[740, 840, 331],
@@ -282,6 +297,9 @@ pub fn tapping_codes(c: Control) -> &'static [i64] {
         Control::Centroid => &[740, 840],
         Control::Haas => &[740, 840, 1740, 1840, 1550, 1640],
         Control::Mazak => &[740, 840, 842, 843, 630],
+        Control::Okuma => &[
+            740, 840, 330, 1780, 1790, 2720, 2730, 2740, 2820, 2830, 2840,
+        ],
     }
 }
 
@@ -329,6 +347,7 @@ mod tests {
             assert_eq!(Dialect::by_name(n).unwrap().name, n);
         }
         assert!(Dialect::by_name("Haas").is_ok());
+        assert!(Dialect::by_name("OSP").is_ok());
         assert!(Dialect::by_name("sinumerik").is_err());
     }
 
