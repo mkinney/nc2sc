@@ -76,6 +76,7 @@ fn the_same_code_twice_is_an_error_only_where_the_control_refuses_it() {
         ("linuxcnc", vec![("modal-group", 5)]),
         ("tormach", vec![("modal-group", 5)]),
         ("haas", vec![("modal-group", 5)]),
+        ("mach3", vec![("modal-group", 5)]),
         ("fanuc", vec![]),
         ("centroid", vec![]),
         ("mach4", vec![]),
@@ -86,14 +87,14 @@ fn the_same_code_twice_is_an_error_only_where_the_control_refuses_it() {
 }
 
 #[test]
-fn g80_is_of_the_motion_group_on_linuxcnc_and_pathpilot_only() {
+fn g80_is_of_the_motion_group_on_linuxcnc_pathpilot_and_mach3_only() {
     for (control, clash) in [
         ("linuxcnc", true),
         ("tormach", true),
         ("fanuc", false),
         ("centroid", false),
         ("haas", false),
-        ("mach3", false),
+        ("mach3", true),
         ("mach4", false),
     ] {
         let o = after_head(control, "G80 G0 X5.");

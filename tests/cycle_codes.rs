@@ -84,8 +84,11 @@ fn every_cycle_that_is_run_is_in_the_facts() {
 fn z_and_r_kept_from_the_other_distance_mode_are_an_error() {
     for control in OLDER {
         // Taken as distances, R is at Z6 and the bottom at Z2: the hole was not cut, in silence.
+        // Haas keeps the levels: `tests/block_codes_controls.rs`.
         let o = after_head(control, "G99 G81 X0. Y0. Z-4. R1. F100.\nG91 X5.");
-        assert_eq!(errors(&o), [("cycle", 6)], "{control}");
+        if control != "haas" {
+            assert_eq!(errors(&o), [("cycle", 6)], "{control}");
+        }
         assert_eq!(h(&o.dexel, 0.05, 0.05), -4.0, "{control}");
         let o = after_head(control, "G91 G99 G81 X0. Y0. Z-5. R-4. F100.\nG90 X5.");
         assert_eq!(errors(&o), [("cycle", 6)], "{control}");

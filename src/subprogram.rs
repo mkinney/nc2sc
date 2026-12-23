@@ -5,6 +5,7 @@
 
 use nc_lint::token::Block;
 
+use crate::block_codes::has_exact_m;
 use crate::calls::{
     Call, Cursor, Index, Order, Rules, Target, call_of, centroid_own_file, label, read, rules,
 };
@@ -174,7 +175,7 @@ impl Interp<'_> {
             self.sub_error(b.line, text);
             return false;
         }
-        if b.is_macro || !b.has_code(('M', 990)) {
+        if b.is_macro || !has_exact_m(b, 990) {
             return goes_on;
         }
         if b.has('P') || b.has('L') || b.has('Q') {

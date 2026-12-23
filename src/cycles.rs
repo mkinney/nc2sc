@@ -80,7 +80,11 @@ impl Interp<'_> {
             return;
         };
         let modes = self.st.cycle.absolute;
-        if self.d.control != Control::Mazak && modes != [self.st.absolute; 2] {
+        // A G91 block with neither Z nor R drills at the levels of the G90 cycle in force: the
+        // example of the Haas Mill Programming Workbook p.78 (a row of holes with G91 X and L).
+        let kept = self.d.control == Control::Haas && modes == [true; 2] && !b.has_code(('G', m));
+        let levels = self.st.absolute || kept;
+        if self.d.control != Control::Mazak && modes != [levels; 2] {
             let text = "Z or R kept from a block in the other of G90 and G91: no fact says how it is read; give both again";
             self.issue(b.line, Severity::Error, "cycle", text.into());
             self.unknown_axes(b);
@@ -127,7 +131,7 @@ impl Interp<'_> {
             );
         }
         // R and the bottom: absolute levels, or R from the start level and Z from R (G91).
-        let (r, bottom) = if self.st.absolute {
+        let (r, bottom) = if levels {
             (rw, zw)
         } else {
             let Some(init) = initial else {
@@ -188,7 +192,7 @@ impl Interp<'_> {
                     let text = "the cycle starts below R: no fact says that this control first goes up to R";
                     self.once(b.line, Severity::Error, "cycle", text.into());
                 }
-                self.reach_levels(initial);
+                self.reach_levels(initial, levels);
                 self.emit(
                     b.line,
                     MoveKind::Rapid,
@@ -206,7 +210,7 @@ impl Interp<'_> {
             }
             let z_now = self.st.pos[2];
             self.emit(b.line, MoveKind::Rapid, [Some(x), Some(y), z_now], true);
-            self.reach_levels(initial);
+            self.reach_levels(initial, levels);
             self.emit(b.line, MoveKind::Rapid, [Some(x), Some(y), Some(r)], true);
             if tapping {
                 self.tap_cycle(b, m, [x, y], r, bottom);
@@ -227,7 +231,7 @@ impl Interp<'_> {
             } else {
                 initial
             };
-            if self.st.absolute
+            if levels
                 && !self.st.retract_r
                 && let Some(back) = back
             {
@@ -260,10 +264,10 @@ impl Interp<'_> {
         at[2].unwrap_or(z)
     }
 
-    /// The travel check takes R and the bottom as levels of the work offset in force, or in G91 as
-    /// distances from the Z that the cycle started from.
-    fn reach_levels(&mut self, initial: Option<f64>) {
-        if self.st.absolute {
+    /// The travel check takes R and the bottom as levels of the work offset in force, or (`levels` is
+    /// false, G91) as distances from the Z that the cycle started from.
+    fn reach_levels(&mut self, initial: Option<f64>, levels: bool) {
+        if levels {
             self.reach.written(2, self.st.tool);
         } else if let Some(z) = initial {
             let z = self.placed_z(z);

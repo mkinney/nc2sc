@@ -276,6 +276,9 @@ impl Dialect {
                     format!("{HAAS_DOC} p.371: G28 with no axis word moves all axes together"),
                     format!("{HAAS_DOC} p.249-252: G41/G42 need D; D0 is no offset"),
                     format!(
+                        "{HAAS_WORKBOOK} p.78: a row of holes, G91 X or Y with L after a G90 cycle, is drilled at the Z and R of that cycle"
+                    ),
+                    format!(
                         "{HAAS_WORKBOOK} p.34: the last digit of X, Y or Z without a decimal point is 0.001 mm or 0.0001 inch (gcode-sim takes I, J, K and R the same way; no fact confirms that yet)"
                     ),
                 ],

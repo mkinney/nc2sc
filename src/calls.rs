@@ -7,8 +7,8 @@ use std::fmt;
 
 use nc_lint::token::{Block, Word, tokenize};
 
+use crate::block_codes::{has_exact_m, line_comments};
 use crate::dialect::{Control, Dialect};
-use crate::mach::plain_comments;
 use crate::oword::{Keyword, OWord, oword};
 
 /// Most different subprograms that one program may call. A bound of the simulation (it keeps the
@@ -34,12 +34,12 @@ impl Cursor {
 
 /// The block at `c` and the start of the next line. One line at a time: the words of a whole
 /// program take many times the memory of its text (#39).
-/// On Mach3 a `//` or `%` comment is read as one (`plain_comments`).
+/// The comments that only one control has are read as such (`line_comments`).
 pub(crate) fn read(text: &str, c: Cursor, d: &Dialect) -> Option<(Block, Cursor)> {
     let rest = text.get(c.at..).filter(|r| !r.is_empty())?;
     let end = rest.find('\n').map_or(rest.len(), |i| i + 1);
     let line = rest[..end].lines().next().unwrap_or_default();
-    let block = tokenize(&plain_comments(d, line)).into_iter().next();
+    let block = tokenize(&line_comments(d, line)).into_iter().next();
     let block = block.unwrap_or_default();
     let next = Cursor {
         at: c.at + end,
@@ -183,7 +183,7 @@ pub(crate) fn label(b: &Block) -> Option<u64> {
 
 /// The call of an M97 or M98 block (`None`: the block has neither, or is a macro statement).
 pub(crate) fn call_of(b: &Block, d: &Dialect) -> Option<Result<Call, String>> {
-    let m = b.codes('M').find(|c| matches!(c.1, 970 | 980))?.1;
+    let m = [970, 980].into_iter().find(|m| has_exact_m(b, *m))?;
     (!b.is_macro).then(|| read_call(b, d, m == 970))
 }
 

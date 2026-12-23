@@ -5,6 +5,7 @@
 use nc_lint::token::Block;
 
 use super::Runner;
+use crate::block_codes::has_exact_m;
 use crate::calls::{Target, label, read};
 use crate::interp::Interp;
 use crate::issue::Severity;
@@ -16,7 +17,7 @@ impl Interp<'_> {
     pub(super) fn skip_own_file(&mut self, r: &mut Runner, b: &Block, n: u64) -> bool {
         // A comment about a tool counts wherever it is, on the line of the number too (#54).
         self.read_comments(b);
-        if b.has_code(('M', 990)) {
+        if has_exact_m(b, 990) {
             return true;
         }
         while let Some((s, next)) = read(r.text, r.at, self.d) {
@@ -25,7 +26,7 @@ impl Interp<'_> {
             }
             r.at = next;
             self.read_comments(&s);
-            if s.has_code(('M', 990)) {
+            if has_exact_m(&s, 990) {
                 return true;
             }
         }

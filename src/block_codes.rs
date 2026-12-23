@@ -8,11 +8,12 @@ use std::borrow::Cow;
 use nc_lint::token::Block;
 
 use crate::comments::quote;
-use crate::dialect::Control;
+use crate::dialect::{Control, Dialect};
 use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
+use crate::mach::plain_comments;
 use crate::mazak_words::NOT_RUN;
-use crate::words::inexact_code;
+use crate::words::{inexact_code, is_inexact};
 
 /// What is not known when the control's choice between two codes of a group is not known.
 #[derive(Clone, Copy, PartialEq)]
@@ -49,8 +50,8 @@ const UNITS_MACH3: Group = (Loses::Axes, &[200, 210, 700, 710]);
 const DISTANCE: Group = (Loses::Axes, &[900, 910]);
 const ARC_CENTRE: Group = (Loses::Mode, &[901, 911]);
 
-/// LinuxCNC and PathPilot (KB 1100MX p.4): G80 and the cycles are in the group of G0 to G3. G33.1
-/// has its own check (`rigid_tap_clash`).
+/// LinuxCNC, PathPilot (KB 1100MX p.4) and Mach3 (Using Mach3Mill p.118): G80 and the cycles are in
+/// the group of G0 to G3. G33.1 has its own check (`rigid_tap_clash`).
 const FAMILY: &[Group] = &[
     (
         Loses::Motion,
@@ -65,12 +66,21 @@ const FAMILY: &[Group] = &[
     ),
 ];
 /// The other controls: G0 to G3 and the cycles are two groups (FANUC 01 and 09, Haas 01 and 09,
-/// Centroid A and G, Mach4 01 and 09). G28, G30 and G53 are not modal, and each takes the axis words.
+/// Centroid A and G, Mach4 01 and 09). The one-shot codes are a group too: FANUC 00 (p.27-29),
+/// Centroid B (p.239-240), Mach4 00 (p.11-13).
 const OTHERS: &[Group] = &[
     (Loses::Motion, &[0, 10, 20, 30, 330]),
     (Loses::Motion, CYCLES),
-    (Loses::Axes, &[280, 300, 530]),
+    (Loses::Axes, &[40, 90, 100, 280, 290, 300, 520, 530, 920]),
 ];
+/// Group 00 of Haas has more codes (96-8210 p.351-354).
+const HAAS_ONE_SHOT: Group = (
+    Loses::Axes,
+    &[
+        40, 90, 100, 120, 130, 280, 290, 310, 350, 360, 370, 470, 520, 530, 600, 650, 700, 710,
+        720, 920, 1000, 1010, 1030, 1070, 1360, 1500, 1740, 1840, 1870,
+    ],
+);
 const CYCLES: &[i64] = &[
     730, 740, 760, 800, 810, 820, 830, 840, 842, 843, 850, 860, 870, 880, 890,
 ];
@@ -84,8 +94,15 @@ const TRANSFORMS: &[Group] = &[
 ];
 
 const SPINDLE: &[i64] = &[30, 40, 50];
-/// The other M groups of LinuxCNC (p.924) and PathPilot (KB 1100MX p.4): stop, coolant, override.
+/// The other M groups of LinuxCNC (p.924), PathPilot (KB 1100MX p.4) and Mach3 (Using Mach3Mill
+/// p.118): stop, coolant, override.
 const FAMILY_M: &[&[i64]] = &[&[0, 10, 20, 300, 600], &[70, 80, 90], &[480, 490]];
+
+/// The groups are those of LinuxCNC, and no two words of one may be in a block (Mach3: Using
+/// Mach3Mill p.116 and p.118).
+fn linuxcnc_groups(c: Control) -> bool {
+    matches!(c, Control::LinuxCnc | Control::Tormach | Control::Mach3)
+}
 
 /// The G groups to check on a control. On Mazak, G90 and G91 may both be in a block (p.38), and
 /// `mazak.rs` has its own check of two motion codes; only G80 beside a cycle is left to this one.
@@ -97,7 +114,11 @@ fn groups(c: Control, gs: &[i64]) -> Vec<Group> {
         UNITS
     });
     match c {
-        Control::LinuxCnc | Control::Tormach => all.extend(FAMILY),
+        _ if linuxcnc_groups(c) => all.extend(FAMILY),
+        Control::Haas => {
+            all.extend(&OTHERS[..2]);
+            all.push(HAAS_ONE_SHOT);
+        }
         Control::Mazak if gs.contains(&800) => all.push((Loses::Motion, CYCLES)),
         Control::Mazak => {}
         _ => all.extend(OTHERS),
@@ -137,6 +158,20 @@ fn names(letter: char, codes: &[i64]) -> String {
     each.join(" and ")
 }
 
+/// A line as the tokenizer reads it, with the comments that only one control has written after a `;`.
+/// On Centroid a line with `:` in its first column is a comment (p.194).
+pub(crate) fn line_comments<'a>(d: &Dialect, line: &'a str) -> Cow<'a, str> {
+    match line.strip_prefix(':') {
+        Some(rest) if d.control == Control::Centroid => format!(";{rest}").into(),
+        _ => plain_comments(d, line),
+    }
+}
+
+/// The block has this M code as written: `M98.01` is not M98 (`Word::code` rounds it).
+pub(crate) fn has_exact_m(b: &Block, m: i64) -> bool {
+    (b.words.iter()).any(|w| w.code() == Some(('M', m)) && !is_inexact(w))
+}
+
 impl Interp<'_> {
     /// The block without the codes that cannot be run as written, each reported. Grbl and grblHAL
     /// refuse such a block whole (`grbl_block.rs`, `grblhal_block.rs`).
@@ -171,15 +206,12 @@ impl Interp<'_> {
     }
 
     /// Two codes of one modal group in the block: an error, and none of them is run (#100). LinuxCNC
-    /// (p.920), PathPilot (KB 1100MX p.1) and Haas (p.236) refuse the block. FANUC (FANUC America
-    /// training p.115), Centroid (p.240) and Mach4 (p.10) run the last one, except that on FANUC G90
-    /// and G91 each hold for the words after them (p.115).
+    /// (p.920), PathPilot (KB 1100MX p.1), Mach3 (Using Mach3Mill p.116) and Haas (p.236) refuse the
+    /// block. FANUC (FANUC America training p.115), Centroid (p.240) and Mach4 (p.10) run the last
+    /// one, except that on FANUC G90 and G91 each hold for the words after them (p.115).
     fn drop_clashes(&mut self, b: &mut Cow<Block>) {
         let control = self.d.control;
-        let strict = matches!(
-            control,
-            Control::LinuxCnc | Control::Tormach | Control::Haas
-        );
+        let strict = linuxcnc_groups(control) || control == Control::Haas;
         let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
         let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
         for (loses, group) in groups(control, &gs) {
@@ -194,7 +226,7 @@ impl Interp<'_> {
             self.lose(b, loses);
         }
         self.drop_cancelled_cycle(b);
-        let m_groups: &[&[i64]] = if self.d.linuxcnc_family() {
+        let m_groups: &[&[i64]] = if linuxcnc_groups(control) {
             FAMILY_M
         } else {
             &[]
@@ -260,8 +292,7 @@ impl Interp<'_> {
 
     /// A block with no word that is run. Text with no address letter is an error (#102): the line
     /// may be a move that lost its letter. A tape mark has a line of its own on LinuxCNC (p.908) and
-    /// Haas (Workbook p.28); no fact of the other controls allows or forbids text after it. On
-    /// Centroid a colon starts a comment, in the first column only (p.194).
+    /// Haas (Workbook p.28); no fact of the other controls allows or forbids text after it.
     pub(crate) fn text_only(&mut self, b: &Block) {
         // `mazak.rs` has reported it.
         if b.is_percent || b.format_issues.is_empty() || self.d.control == Control::Mazak {
@@ -270,11 +301,6 @@ impl Interp<'_> {
         let hidden = |c: char| c.is_control() || c.is_whitespace() || c == '\u{feff}';
         let shown: String = b.format_issues.iter().map(|f| f.1.as_str()).collect();
         let shown = shown.trim_matches(hidden);
-        if shown.starts_with(':') && self.d.control == Control::Centroid {
-            let text = "a line that starts with `:` is taken as a comment: the control does so only when it is in the first column";
-            self.once(b.line, Severity::Warning, "word-format", text.into());
-            return;
-        }
         let rest = shown.strip_prefix('%').unwrap_or(shown);
         let mark = rest.len() < shown.len();
         let alone = matches!(self.d.control, Control::LinuxCnc | Control::Haas);
