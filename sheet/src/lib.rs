@@ -1,6 +1,6 @@
 //! The core for 2D cutting programs (plasma, laser, waterjet): reads where the head cuts, takes
 //! the kerf out of the sheet and gives the parts, the skeleton and what is wrong with the cuts
-//! (#24). One control is one table in `codes.rs`; the first is the Tormach plasma table.
+//! (#24). One control is one table in `codes.rs`: Tormach plasma, Grbl laser (#25), waterjet (#26).
 //! Provenance: our own code; control facts from ncfacts (manual and page in codes.rs).
 
 pub mod checks;
@@ -12,22 +12,24 @@ pub mod geom;
 pub mod join;
 pub mod outline;
 pub mod pieces;
+pub mod process;
 pub mod read;
 pub mod ring;
 pub mod script;
 pub mod svg;
+pub mod tabs;
 
 use std::collections::BTreeMap;
 
 use gcode_sim::issue::{Issue, Severity, Units};
 use serde::Serialize;
 
-use crate::codes::Table;
 use crate::cuts::Cut;
 use crate::field::{Field, Sheet};
 use crate::geom::P;
 use crate::join::Join;
 use crate::pieces::{Kind, Piece};
+use crate::process::ProcessOptions;
 
 /// What the run needs besides the program.
 #[derive(Debug, Clone)]
@@ -44,12 +46,16 @@ pub struct Config {
     pub resolution: Option<f64>,
     /// The program's path is the middle of the kerf already.
     pub offset_path: bool,
+    /// What only a laser, a waterjet or a cut with tabs needs.
+    pub process: ProcessOptions,
 }
 
 /// One cut, for the report.
 #[derive(Debug, Clone, Serialize)]
 pub struct CutReport {
     pub number: usize,
+    /// It only marks the sheet: its power is under `--cut-power` (a laser).
+    pub mark: bool,
     /// The lines where the cutting goes on and off.
     pub lines: [usize; 2],
     pub pierce_mm: Option<P>,
@@ -105,6 +111,7 @@ pub const LIMITS: &[&str] = &[
     "straight edges and arcs are placed to within a twentieth of the resolution, sharp corners to within one step of it",
     "which piece is a part and which is scrap comes from how the pieces lie in each other, not from the program",
     "feeds, power, gas, heights and pierce values are listed, not checked",
+    "what a laser's power or a jet does to the material is not computed: each cut goes through the sheet, but for a laser under --cut-power",
     "all work offsets are taken as one zero (the program's work coordinates)",
 ];
 
@@ -144,7 +151,8 @@ fn grid(sheet: Sheet, cuts: &[Cut], thin: f64, res: Option<f64>) -> Result<Field
     let mut why = String::new();
     for cell in tries {
         let made = Field::new(sheet, cell).and_then(|mut f| {
-            for (k, c) in cuts.iter().enumerate() {
+            let through = cuts.iter().enumerate().filter(|(_, c)| !c.values.mark);
+            for (k, c) in through {
                 f.cut(k as u32, c)?;
             }
             Ok(f)
@@ -196,8 +204,8 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
     if let Some(r) = cfg.resolution {
         above_zero("the resolution", r)?;
     }
-    let table = Table::by_name(&cfg.control)?;
-    let read = read::read(program, &table, cfg.kerf);
+    let table = cfg.process.table(&cfg.control)?;
+    let read = read::read(program, &table, cfg.kerf, cfg.process.cut_power);
     let mut issues = read.issues;
     let (paths, bad) = comp::apply(&read.items);
     issues.extend(bad.into_iter().map(|(line, text)| Issue {
@@ -288,6 +296,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         &effects,
         &sheet,
         cfg.offset_path,
+        cfg.process.tabs,
     ));
     issues.sort_by_key(|i| (i.severity, i.line));
     let count = |s| issues.iter().filter(|i| i.severity == s).count();
@@ -300,6 +309,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         .enumerate()
         .map(|(k, (c, e))| CutReport {
             number: k + 1,
+            mark: c.values.mark,
             lines: c.lines,
             pierce_mm: c.pts.first().copied(),
             length_mm: c.length(),
@@ -322,7 +332,11 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         thickness_mm: cfg.thickness,
         resolution_mm: field.cell(),
         cuts: list,
-        cut_length_mm: cuts.iter().map(Cut::length).sum(),
+        cut_length_mm: cuts
+            .iter()
+            .filter(|c| !c.values.mark)
+            .map(Cut::length)
+            .sum(),
         kerf_area_mm2: whole - left,
         pieces,
         errors,

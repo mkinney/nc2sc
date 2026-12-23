@@ -14,6 +14,7 @@ use crate::geom::{P, add, dist, left, mul, unit};
 use crate::join::{Effect, Join};
 use crate::pieces::{Kind, Piece};
 use crate::ring::leaves_sheet;
+use crate::tabs;
 
 /// What lies beside one cut, read from the last state of the sheet.
 #[derive(Debug, Clone, Default)]
@@ -115,16 +116,21 @@ pub fn look(f: &Field, join: &mut Join, pieces: &[Piece], cuts: &[Cut]) -> Vec<B
 }
 
 /// The rules. `offset_path`: the caller says that the program's path is the middle of the kerf.
+/// `tab`: the widest tab (mm) that the cuts leave on purpose.
 pub fn check(
     cuts: &[Cut],
     beside: &[Beside],
     effects: &[Effect],
     sheet: &Sheet,
     offset_path: bool,
+    tab: Option<f64>,
 ) -> Vec<Issue> {
-    let mut out = Vec::new();
+    let mut out = tabs::marks(cuts, effects);
     let mut plain = Vec::new();
     for (k, ((c, b), e)) in cuts.iter().zip(beside).zip(effects).enumerate() {
+        if c.values.mark {
+            continue;
+        }
         let n = k + 1;
         let mut say = |severity, line, rule, text| {
             out.push(Issue {
@@ -177,6 +183,9 @@ pub fn check(
             // Nearly back at its own path: a piece was meant to come out, and it does not.
             let near = back.filter(|(d, along)| *d <= 5.0 * c.kerf && *d < 0.25 * along);
             match near {
+                Some((d, _)) if d > c.kerf && tab.is_some_and(|t| d - c.kerf <= t) => {
+                    say(Severity::Note, off, "tab", tabs::text(n, d - c.kerf));
+                }
                 Some((d, _)) => {
                     let text = format!(
                         "cut {n} does not close: its end is {d:.3} mm from its path and the kerf is {:.3} mm wide, so the piece stays on the sheet",

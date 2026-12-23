@@ -99,9 +99,14 @@ impl Reader<'_> {
             self.z_only(b.line, z_moves);
             return;
         }
+        let rapid = m == 0 || self.beam_dark(b.line);
+        if !rapid {
+            self.jet_move(b.line);
+        }
+        self.open.moved = true;
         self.out.items.push(Item::Move {
             line: b.line,
-            rapid: m == 0,
+            rapid,
             elem,
             comp: self.comp,
         });
@@ -119,6 +124,9 @@ impl Reader<'_> {
     fn arc(&mut self, b: &Block, s: P, e: P, ccw: bool, scale: f64) -> Result<Elem, String> {
         if b.has('P') || b.has('L') || b.has('K') {
             return Err("an arc with a P, L or K word is not interpreted".into());
+        }
+        if self.t.arc_needs_end && !(b.has('X') || b.has('Y')) {
+            return Err("an arc with neither X nor Y: the control refuses it".into());
         }
         let ij = [self.word(b, 'I'), self.word(b, 'J')];
         let centre = match (self.word(b, 'R'), ij) {

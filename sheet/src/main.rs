@@ -6,18 +6,25 @@ use std::process::ExitCode;
 
 use gcode_sim::limits;
 use nc2sc_sheet::field::Sheet;
+use nc2sc_sheet::process::{ProcessOptions, code_pair};
 use nc2sc_sheet::{Config, Report, script, svg};
 
 const USAGE: &str = "usage:
-  sheet-sim <program.nc> --control tormach-plasma --thickness <mm> [--kerf <mm>]
+  sheet-sim <program.nc> --control <name> --thickness <mm> [--kerf <mm>]
             [--sheet xmin,ymin,xmax,ymax] [--offset-path] [--res <mm>] [--out <dir>]
+            [--tabs <mm>] [--cut-power <S>] [--water <on>,<off>] [--abrasive <on>,<off>]
             [--format json|brief]
 
+--control: tormach-plasma, grbl-laser or waterjet-iso.
 --thickness: the thickness of the sheet (mm); its top is at Z0.
 --kerf: the kerf width (mm). Without it, from the tool comment (T1 ... - KERF 1.5).
 --sheet: the sheet's corners (mm, the program's coordinates). Without it, a margin round the cuts.
 --offset-path: the CAM moved the path by half a kerf already, so a program with no G41 or G42 is
 right as it is.
+--tabs: the widest tab (mm) that the cuts leave on purpose; a wider gap is an error.
+--cut-power: grbl-laser: a lower S marks the sheet, it does not cut through.
+--water, --abrasive: waterjet-iso: the M codes, such as M10,M11. --water is needed; leave
+--abrasive out for a job with water only.
 --res: the step of the grid (mm), at most a third of the kerf. Without it, a tenth of the kerf.
 Writes <out>/<name>.solidcraft.json, .svg and .sheet.json.
 Exit 0: no error; 1: an error in the program; 2: usage.";
@@ -48,6 +55,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             kerf: None,
             resolution: None,
             offset_path: false,
+            process: ProcessOptions::default(),
         },
         out: PathBuf::from("."),
         brief: false,
@@ -74,6 +82,10 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 });
             }
             "--offset-path" => a.cfg.offset_path = true,
+            "--tabs" => a.cfg.process.tabs = Some(num(arg, val()?)?),
+            "--cut-power" => a.cfg.process.cut_power = Some(num(arg, val()?)?),
+            "--water" => a.cfg.process.jet.water = Some(code_pair(arg, val()?)?),
+            "--abrasive" => a.cfg.process.jet.abrasive = Some(code_pair(arg, val()?)?),
             "--out" => a.out = PathBuf::from(val()?),
             "--format" => {
                 a.brief = match val()?.as_str() {

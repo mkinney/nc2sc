@@ -4,7 +4,7 @@
 use gcode_sim::issue::Severity;
 use nc_lint::token::Block;
 
-use super::{Comp, Item, Reader, Values};
+use super::{Comp, Item, Open, Reader, Values};
 use crate::codes::{Act, Unit};
 
 impl Reader<'_> {
@@ -31,6 +31,8 @@ impl Reader<'_> {
                 }
                 None => self.error(b.line, "missing-word", "the code needs a P word"),
             },
+            Act::BeamSteady | Act::BeamMoving | Act::BeamOff => self.beam_mode(a),
+            Act::AbrasiveOn | Act::AbrasiveOff => self.abrasive(b.line, a),
             Act::On | Act::Off | Act::Nothing => {}
         }
     }
@@ -57,6 +59,10 @@ impl Reader<'_> {
             }
         };
         let kerf = self.kerf(line);
+        self.open = Open {
+            at: self.out.items.len(),
+            ..Open::default()
+        };
         self.out.items.push(Item::On {
             line,
             at,

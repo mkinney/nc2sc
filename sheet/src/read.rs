@@ -10,8 +10,10 @@ use nc_lint::token::{Block, Code, tokenize};
 use crate::codes::{Act, Table};
 use crate::geom::{Elem, P};
 
+mod beam;
 mod groups;
 mod head;
+mod jet;
 mod moves;
 mod words;
 
@@ -33,6 +35,19 @@ pub struct Values {
     pub set: BTreeMap<&'static str, f64>,
     /// The control takes the others from its own table (M200 on PathPilot).
     pub from_table: bool,
+    /// It marks the sheet and does not cut through (a laser under the user's `--cut-power`).
+    pub mark: bool,
+}
+
+/// The cut that is open.
+#[derive(Debug, Default)]
+struct Open {
+    /// Its [`Item::On`] in the items.
+    at: usize,
+    /// The head has moved in it.
+    moved: bool,
+    /// Its error for the abrasive is given.
+    told: bool,
 }
 
 /// What the program does, in order.
@@ -85,6 +100,9 @@ struct Reader<'a> {
     /// The width of the newest tool comment, in the program's unit.
     kerf_comment: Option<f64>,
     values: Values,
+    open: Open,
+    beam: beam::Beam,
+    abrasive_on: bool,
 }
 
 /// The number after `KERF` in a tool comment `(T<n> ... - KERF 1.5)`, in the program's unit.
@@ -98,8 +116,9 @@ fn kerf_comment(text: &str) -> Option<f64> {
         .filter(|k: &f64| k.is_finite() && *k > 0.0)
 }
 
-/// `kerf` (mm) wins over the program's tool comments.
-pub fn read(text: &str, t: &Table, kerf: Option<f64>) -> Read {
+/// `kerf` (mm) wins over the program's tool comments. `through`: the lowest S of a laser that cuts
+/// through the sheet; without it, each does.
+pub fn read(text: &str, t: &Table, kerf: Option<f64>, through: Option<f64>) -> Read {
     let mut r = Reader {
         t,
         out: Read::default(),
@@ -115,7 +134,15 @@ pub fn read(text: &str, t: &Table, kerf: Option<f64>) -> Read {
         kerf_mm: kerf,
         kerf_comment: None,
         values: Values::default(),
+        open: Open::default(),
+        beam: beam::Beam::default(),
+        abrasive_on: false,
     };
+    if r.is_laser() {
+        r.beam.through = through;
+        r.motion = Some(0); // Grbl starts in G0 (wiki p.2)
+        r.beam_refusals(text);
+    }
     let mut last = 0;
     for (i, line) in text.lines().enumerate() {
         for b in tokenize(line) {
@@ -146,6 +173,7 @@ impl Reader<'_> {
     }
 
     fn end(&mut self, line: usize) {
+        self.beam_end(line);
         if self.lit {
             self.error(
                 line,
@@ -187,6 +215,9 @@ impl Reader<'_> {
         }
         if let Some(k) = kerf_comment(&b.text) {
             self.kerf_comment = Some(k);
+        }
+        if self.beam.refused.contains(&b.line) {
+            return false;
         }
         for (_, raw) in &b.format_issues {
             let raw: String = raw.chars().take(40).collect();
@@ -256,6 +287,10 @@ impl Reader<'_> {
                 "the cutting goes on or off in a block with a move: which comes first is not known";
             self.error(b.line, "order-not-known", text);
         }
+        if self.is_laser() {
+            self.beam_before(b, plain && moves, home);
+        }
+        self.jet_dwell(b);
         if home {
             self.home(b);
         } else if plain && moves {
@@ -263,8 +298,14 @@ impl Reader<'_> {
         }
         match switch {
             Some(Act::On) => self.on(b.line),
-            Some(_) => self.off(b.line),
+            Some(_) => {
+                self.water_off(b.line);
+                self.off(b.line);
+            }
             None => {}
+        }
+        if self.is_laser() {
+            self.beam_after(b, done);
         }
         done
     }
