@@ -7,7 +7,7 @@ use std::f64::consts::TAU;
 
 use crate::dexel::{Cut, Dexel};
 use crate::sim::TOUCH_MM;
-use crate::threads::Tapped;
+use crate::threads::{SAME_AXIS_MM, Tapped};
 use crate::tools::{Shape, Tool};
 
 /// How far the thread of a 60 degree profile reaches in from the major diameter, in pitches.
@@ -126,4 +126,27 @@ pub(crate) fn hole_fits(
         ),
     };
     Err(("thread-hole", why))
+}
+
+/// The way of a thread mill out of its hole: the axis of the thread, and how near the tool came to it.
+#[derive(Debug)]
+pub(crate) struct WayOut {
+    centre: [f64; 2],
+    near: f64,
+}
+
+impl WayOut {
+    pub(crate) fn new(centre: [f64; 2], radius: f64) -> WayOut {
+        WayOut {
+            centre,
+            near: radius,
+        }
+    }
+
+    /// The tool goes to `to`. True when that is away from the axis again, so towards another wall.
+    pub(crate) fn turns_back(&mut self, to: [f64; 3]) -> bool {
+        let d = (to[0] - self.centre[0]).hypot(to[1] - self.centre[1]);
+        self.near = self.near.min(d);
+        d > self.near + SAME_AXIS_MM
+    }
 }

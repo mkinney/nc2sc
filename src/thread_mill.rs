@@ -10,7 +10,9 @@ use crate::dexel::{Cut, Dexel};
 use crate::interp::{Move, MoveKind};
 use crate::sim::{RunSummary, TOUCH_MM};
 use crate::thread_check::{Checks, Thread, list};
-use crate::thread_hole::{DEPTH_PER_PITCH, Turn, coarse_text, meets, metal_text, too_coarse};
+use crate::thread_hole::{
+    DEPTH_PER_PITCH, Turn, WayOut, coarse_text, meets, metal_text, too_coarse,
+};
 use crate::threads::{Helix, SAME_AXIS_MM, rises_at};
 use crate::tools::Tool;
 
@@ -34,6 +36,8 @@ struct Pass {
     tool: u32,
     /// A helix in it makes a full turn from its first metal to its last ([`Turn`]).
     full_turn: bool,
+    /// Out of the hole of that helix; `None` before it, and for a boss.
+    out: Option<WayOut>,
     /// The helices that cut in it, in `Program::helices`.
     helices: Vec<usize>,
 }
@@ -138,8 +142,10 @@ impl Checks<'_> {
         let at = |k: usize| [0, 1, 2].map(|a| p[a] + (q[a] - p[a]) * k as f64 / n as f64);
         let mut free = |a, b| meets(dex, tool, tool.radius(), [a, b]).depth <= TOUCH_MM;
         for k in 0..n {
+            let out = self.mill.pass.as_mut().and_then(|p| p.out.as_mut());
+            let back = !threads && out.is_some_and(|o| o.turns_back(at(k + 1)));
             // Standing at the start of the piece, the tool can be free though the piece is not.
-            if !threads && free(at(k), at(k)) {
+            if back || !threads && free(at(k), at(k)) {
                 self.end_pass();
             }
             if threads || !free(at(k), at(k + 1)) {
@@ -147,6 +153,7 @@ impl Checks<'_> {
                     line,
                     tool: tool.number,
                     full_turn: false,
+                    out: None,
                     helices: Vec::new(),
                 });
             }
@@ -224,6 +231,8 @@ impl Checks<'_> {
                 }
                 if mill.turn.is_full(want) {
                     p.full_turn = true;
+                    let boss = mill.top.is_some_and(|t| t.1);
+                    p.out = (!boss).then(|| WayOut::new(h.centre, h.radius));
                     let (x, y) = cell(h.centre);
                     mill.whole.insert((tool.number, x, y));
                 }
