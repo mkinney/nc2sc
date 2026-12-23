@@ -24,7 +24,9 @@ pub(crate) struct CycleState {
     pub r: Option<f64>,
     /// Z and R were given in G90. Not kept for Mazak, which has its own check (`mazak.rs`).
     pub absolute: [bool; 2],
-    /// The cycle code that the words are of, its peck Q and its dwell P. Kept for grblHAL only.
+    /// The cycle code that the words are of, its peck Q and its dwell P. Kept for grblHAL; on Haas
+    /// the code only, of the last cycle that ran, until a motion or cycle code is given again
+    /// ([`Interp::haas_code_given`]).
     pub code: Option<i64>,
     pub q: Option<f64>,
     pub p: Option<f64>,
@@ -83,13 +85,18 @@ impl Interp<'_> {
         let modes = self.st.cycle.absolute;
         // A G91 block with neither Z nor R drills at the levels of the G90 cycle in force: the
         // example of the Haas Mill Programming Workbook p.78 (a row of holes with G91 X and L).
-        let kept = self.d.control == Control::Haas && modes == [true; 2] && !b.has_code(('G', m));
+        // It has no cycle code after the first hole, in the block or in one before it with no hole.
+        let haas = self.d.control == Control::Haas;
+        let kept = haas && modes == [true; 2] && self.st.cycle.code == Some(m);
         let levels = self.st.absolute || kept;
         if self.d.control != Control::Mazak && modes != [levels; 2] {
             let text = t("cycles.kept_from_block_other");
             self.issue(b.line, Severity::Error, "cycle", text.into());
             self.unknown_axes(b);
             return;
+        }
+        if haas {
+            self.st.cycle.code = Some(m);
         }
         self.start_cycle();
         let initial = self.st.cycle.initial.flatten();
@@ -250,6 +257,13 @@ impl Interp<'_> {
                 let at = self.st.transform.apply([Some(x), Some(y), back]);
                 self.reach.see(b.line, at);
             }
+        }
+    }
+
+    /// A motion or cycle code is given: on Haas a hole in G91 then needs its own Z and R.
+    pub(crate) fn haas_code_given(&mut self) {
+        if self.d.control == Control::Haas {
+            self.st.cycle.code = None;
         }
     }
 

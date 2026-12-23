@@ -315,7 +315,10 @@ impl Interp<'_> {
                 730 | 740 | 760 | 810..=890 if !self.d.runs_cycle(g) => {
                     self.tapping_not_run(b.line, g)
                 }
-                0 | 10 | 20 | 30 | 730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
+                0 | 10 | 20 | 30 | 730 | 740 | 760 | 810..=890 => {
+                    self.st.motion = Some(g);
+                    self.haas_code_given();
+                }
                 800 => {
                     // Back to G1 on grblHAL (p.13).
                     self.st.motion = (self.d.control == Control::GrblHal).then_some(10);

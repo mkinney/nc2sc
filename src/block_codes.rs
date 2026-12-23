@@ -72,8 +72,24 @@ const FAMILY: &[Group] = &[
 const OTHERS: &[Group] = &[
     (Loses::Motion, &[0, 10, 20, 30, 330]),
     (Loses::Motion, CYCLES),
-    (Loses::Axes, &[40, 90, 100, 280, 290, 300, 520, 530, 920]),
 ];
+const CENTROID_ONE_SHOT: Group = (Loses::Axes, &[40, 90, 100, 280, 290, 300, 520, 530, 920]);
+const MACH4_ONE_SHOT: Group = (
+    Loses::Axes,
+    &[
+        40, 90, 100, 110, 280, 281, 300, 520, 530, 600, 650, 920, 921,
+    ],
+);
+/// Group 00 of FANUC (B-64694EN-2/01 p.27-29; G60, G65, G72.1 and G72.2: FANUC America training
+/// p.126-127).
+const FANUC_ONE_SHOT: Group = (
+    Loses::Axes,
+    &[
+        40, 41, 50, 51, 54, 71, 80, 90, 100, 106, 110, 270, 280, 282, 290, 300, 302, 310, 318, 370,
+        380, 390, 450, 460, 470, 480, 504, 505, 506, 514, 515, 516, 520, 530, 531, 532, 536, 600,
+        650, 721, 722, 920, 921, 961, 962, 963, 964, 1070,
+    ],
+);
 /// Group 00 of Haas has more codes (96-8210 p.351-354).
 const HAAS_ONE_SHOT: Group = (
     Loses::Axes,
@@ -99,6 +115,11 @@ const SPINDLE: &[i64] = &[30, 40, 50];
 /// p.118): stop, coolant, override.
 const FAMILY_M: &[&[i64]] = &[&[0, 10, 20, 300, 600], &[70, 80, 90], &[480, 490]];
 
+/// The output and input pins: M group 5 of LinuxCNC (p.924). PathPilot takes one relay in a block
+/// (UM10564 p.190); no fact gives it the others as a group.
+const LINUXCNC_PINS: &[i64] = &[620, 630, 640, 650, 660, 670, 680];
+const PATHPILOT_PINS: &[i64] = &[640, 650];
+
 /// The groups are those of LinuxCNC, and no two words of one may be in a block (Mach3: Using
 /// Mach3Mill p.116 and p.118).
 fn linuxcnc_groups(c: Control) -> bool {
@@ -117,12 +138,23 @@ fn groups(c: Control, gs: &[i64]) -> Vec<Group> {
     match c {
         _ if linuxcnc_groups(c) => all.extend(FAMILY),
         Control::Haas => {
-            all.extend(&OTHERS[..2]);
+            all.extend(OTHERS);
             all.push(HAAS_ONE_SHOT);
+        }
+        Control::Fanuc => {
+            all.extend(OTHERS);
+            all.push(FANUC_ONE_SHOT);
+        }
+        Control::Mach4 => {
+            all.extend(OTHERS);
+            all.push(MACH4_ONE_SHOT);
         }
         Control::Mazak if gs.contains(&800) => all.push((Loses::Motion, CYCLES)),
         Control::Mazak => {}
-        _ => all.extend(OTHERS),
+        _ => {
+            all.extend(OTHERS);
+            all.push(CENTROID_ONE_SHOT);
+        }
     }
     if c != Control::Mazak {
         all.push(DISTANCE);
@@ -229,8 +261,13 @@ impl Interp<'_> {
         } else {
             &[]
         };
+        let pins: &[&[i64]] = match control {
+            Control::LinuxCnc => &[LINUXCNC_PINS],
+            Control::Tormach => &[PATHPILOT_PINS],
+            _ => &[],
+        };
         // The run still ends at the M2 or M30 of a stop group.
-        for group in m_groups {
+        for group in m_groups.iter().chain(pins) {
             let named = clash(&ms, group, strict);
             if !named.is_empty() {
                 self.report_clash(b.line, &names('M', &named));
