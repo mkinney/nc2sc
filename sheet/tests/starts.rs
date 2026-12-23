@@ -133,12 +133,108 @@ fn tabs_hold_past_five_kerfs() {
         cfg.process.tabs = w;
         read_with(&body, &cfg)
     };
-    assert_eq!(rules(&tabs(Some(0.5))), ["not-closed"]);
     let r = tabs(Some(2.0));
     assert_eq!(rules(&r), NONE, "{:?}", r.issues);
     assert!(r.issues.iter().any(|i| i.rule == "tab"));
-    // Without the option, and far over it, it is an open cut.
-    for w in [None, Some(0.1)] {
+    // Without the option, and over it, it is an open cut: another cut may do the rest.
+    for w in [None, Some(0.1), Some(0.5)] {
         assert_eq!(rules(&tabs(w)), ["open-cut"], "{w:?}");
     }
+}
+
+/// A strip of 100 mm by `high` in two halves, with a gap of `gap` in the path of each long side.
+fn strip(high: f64, gap: f64) -> String {
+    let (a, b) = (50.0 - gap / 2.0, 50.0 + gap / 2.0);
+    format!("G0 X{a} Y{high}\nM4 S800\nG1 X0. F1000\nY0.\nX{a}\nG0 X{b}\nG1 X100.\nY{high}\nX{b}\n")
+}
+
+#[test]
+fn a_narrow_part_in_two_cuts_with_tabs_is_no_error() {
+    let sheet = Some(Sheet {
+        min: [-5.0, -5.0],
+        max: [105.0, 20.0],
+    });
+    // The last one is under five kerfs high, the one before it is no higher than the tab.
+    for (kerf, high, tab) in [
+        (0.2, 10.0, 2.0),
+        (0.2, 5.0, 1.0),
+        (0.2, 1.5, 2.0),
+        (1.0, 4.0, 2.0),
+    ] {
+        let mut cfg = Config {
+            sheet,
+            kerf: Some(kerf),
+            ..laser()
+        };
+        cfg.process.tabs = Some(tab);
+        let r = read_with(&strip(high, tab + kerf), &cfg);
+        assert_eq!(rules(&r), ["open-cut"; 2], "{high}: {:?}", r.issues);
+        // One half alone is never a tab.
+        let one = strip(high, tab + kerf);
+        let one = one.split_inclusive('\n').take(5).collect::<String>();
+        let r = read_with(&one, &cfg);
+        assert!(!r.issues.iter().any(|i| i.rule == "tab"), "{high}");
+        assert_eq!(r.errors + r.warnings, 1, "{high}: {:?}", r.issues);
+    }
+}
+
+#[test]
+fn leads_that_share_a_point_in_the_part_are_an_error() {
+    let both = ["lead-in-part", "lead-out-in-part"];
+    // They cut a triangle out of the part; the last one is smaller than a kerf squared.
+    for (start, leave) in [("Y12.", "X13."), ("Y12.", "X7."), ("Y14.6", "X10.3")] {
+        let body = |m: &str| {
+            let round = ROUND.replace("X10.", leave);
+            format!("G0 X10. {start}\n{m} S800\nG1 X10. Y15. F900\n{round}X10. {start}\n")
+        };
+        for m in ["M3", "M4"] {
+            let r = read(&body(m));
+            if leave == "X7." {
+                // The path does not meet itself: a notch in the outline, whose bottom is the start.
+                assert_eq!(r.errors, 0, "{m}: {:?}", r.issues);
+                continue;
+            }
+            let got = rules(&r);
+            assert!(both.iter().all(|b| got.contains(b)), "{leave} {m}: {got:?}");
+            assert!(!r.pass);
+        }
+    }
+}
+
+#[test]
+fn a_feed_in_z_burns_in_one_place() {
+    let body = |at: &str, m: &str, z: &str| format!("G0 {at}\n{m} S800\n{z}\n{ROUND}");
+    for m in ["M3", "M4"] {
+        for z in ["G1 Z0. F60", "G91 G1 Z-2. F60\nG90"] {
+            let r = read(&body("X10. Y15. Z2.", m, z));
+            assert_eq!(rules(&r), ["pierce-on-edge"], "{m} {z}: {:?}", r.issues);
+        }
+        // In the scrap it is a pierce like any other.
+        let lead = format!("G0 X10. Y18. Z2.\n{m} S800\nG1 Z0. F60\nY15.\n{ROUND}");
+        assert_eq!(rules(&read(&lead)), NONE, "{m}");
+    }
+    // Z is there already, or it moves with the beam off.
+    for (at, z) in [("X10. Y15. Z0.", "G1 Z0. F60"), ("X10. Y15. Z2.", "G0 Z0.")] {
+        let r = read(&body(at, "M4", z));
+        assert_eq!(rules(&r), NONE, "{z}: {:?}", r.issues);
+    }
+    // The height before it is not known, and between two passes.
+    let r = read(&body("X10. Y15.", "M4", "G1 Z0. F60"));
+    assert_eq!(rules(&r), ["z-feed-with-beam-on"], "{:?}", r.issues);
+    let r = read(&format!(
+        "G0 X10. Y15. Z0.\nM4 S800\n{ROUND}G1 Z-1. F60\n{ROUND}"
+    ));
+    assert_eq!(rules(&r), ["z-feed-with-beam-on"], "{:?}", r.issues);
+}
+
+#[test]
+fn a_cut_through_a_part_is_seen_after_a_pierce_too() {
+    // Two holes, with G1 between them.
+    let holes = "G0 X6. Y7.\nG1 F900\nM3 S800\nG4 P0.4\nG1 X7.5\nG3 X7.5 Y7. I-1.5 J0.\nG1 X16.\nG3 X16. Y7. I-1.5 J0.\n";
+    let outline = format!("G0 X10. Y18.\nG1\nG4 P0.4\nG1 Y15.\n{ROUND}");
+    let r = read(&format!("{holes}{outline}"));
+    assert_eq!(rules(&r), ["cut-through-part"], "{:?}", r.issues);
+    let apart = holes.replace("G1 X16.", "G0 X14.5\nG1\nG4 P0.4\nG1 X16.");
+    let r = read(&format!("{apart}{outline}"));
+    assert_eq!(rules(&r), NONE, "{:?}", r.issues);
 }

@@ -35,7 +35,7 @@ impl Reader<'_> {
             self.pos = [None; 2];
             return;
         };
-        let mut z_moves = false;
+        let (mut z_moves, mut z_known) = (false, true);
         if let Some(z) = self.word(b, 'Z') {
             let old = self.z;
             self.z = if self.absolute {
@@ -44,6 +44,11 @@ impl Reader<'_> {
                 old.map(|old| old + z * scale)
             };
             z_moves = old.is_none() || self.z != old;
+            // A step in G91 is known also from a height that is not.
+            z_known = old.is_some() || !self.absolute;
+            if old.is_none() && !self.absolute {
+                z_moves = z != 0.0;
+            }
             if self.lit && self.z_on_sheet && self.z.is_some_and(|z| z < 0.0) {
                 let text =
                     "Z is below the top of the sheet with the cutting on: the head hits the sheet";
@@ -52,7 +57,7 @@ impl Reader<'_> {
         }
         let arc_move = m >= 20;
         if !(b.has('X') || b.has('Y') || arc_move) {
-            self.z_only(b.line, z_moves);
+            self.z_only(b.line, z_moves, z_known);
             return;
         }
         let from = self.pos;
@@ -96,7 +101,7 @@ impl Reader<'_> {
             Elem::Line { a: s, b: e }
         };
         if !arc_move && dist(s, e) < 1e-9 {
-            self.z_only(b.line, z_moves);
+            self.z_only(b.line, z_moves, z_known);
             return;
         }
         let rapid = m == 0 || self.beam_dark(b.line);
@@ -114,7 +119,10 @@ impl Reader<'_> {
 
     /// A move in Z only is not in the path of the cuts, so its rapid is checked here (`cuts` checks
     /// the others).
-    fn z_only(&mut self, line: usize, z_moves: bool) {
+    fn z_only(&mut self, line: usize, z_moves: bool, z_known: bool) {
+        if z_moves && self.lit && self.is_laser() {
+            self.beam_in_z(line, z_known);
+        }
         if z_moves && self.lit && self.motion == Some(0) {
             let text = "a rapid in Z with the cutting on: the head leaves its cut height";
             self.error(line, "rapid-with-head-on", text);

@@ -28,8 +28,7 @@ pub struct Beside {
     /// the reverse.
     pub wrong_side: usize,
     pub right_side: usize,
-    /// The way (mm) that the cut goes with one part on both of its sides; only for a cut that
-    /// starts in a move, whose start on an edge is no error.
+    /// The way (mm) that the cut goes with one part on both of its sides.
     pub through: f64,
 }
 
@@ -120,7 +119,7 @@ pub fn look(f: &Field, join: &mut Join, pieces: &[Piece], cuts: &[Cut]) -> Vec<B
             b.pierce = l.around(*first, half + gap);
             b.near_pierce = l.around(*first, c.kerf.max(half + gap));
             b.end = l.around(*last, half + gap);
-            if c.values.start != Start::InPlace && c.kerf > 0.0 {
+            if c.kerf > 0.0 {
                 b.through = l.through(c, half + gap);
             }
             for (w, by) in c.pts.windows(2).zip(&c.by).filter(|(_, by)| **by != 0.0) {
@@ -209,20 +208,24 @@ pub fn check(
         // A closed path parts the sheet, also when the piece in it is dust or all of it is kerf.
         let closed = gone || back.is_some_and(|(d, _)| d <= c.kerf) && c.encloses();
         if !e.parts && !closed {
+            if let Some(d) = tab.and_then(|t| tabs::stops_short(c, t + c.kerf)) {
+                say(Severity::Note, off, "tab", tabs::text(n, d - c.kerf));
+                continue;
+            }
             // Nearly back at its own path: a piece was meant to come out, and it does not.
-            let near = back.filter(|(d, along)| *d <= tabs::near(c.kerf, tab) && *d < 0.25 * along);
+            let near = back.filter(|(d, along)| *d <= 5.0 * c.kerf && *d < 0.25 * along);
             match near {
-                Some((d, _)) if d > c.kerf && tab.is_some_and(|t| d - c.kerf <= t) => {
-                    say(Severity::Note, off, "tab", tabs::text(n, d - c.kerf));
-                }
-                Some((d, _)) => {
+                Some((d, _))
+                    if d <= c.kerf
+                        || !tab.is_some_and(|t| tabs::between_tabs(cuts, k, t + c.kerf)) =>
+                {
                     let text = format!(
                         "cut {n} does not close: its end is {d:.3} mm from its path and the kerf is {:.3} mm wide, so the piece stays on the sheet",
                         c.kerf
                     );
                     say(Severity::Error, off, "not-closed", text);
                 }
-                None => {
+                _ => {
                     let text = format!("cut {n} is an open cut: it parts no piece from the sheet");
                     say(Severity::Warning, off, "open-cut", text);
                 }
@@ -262,7 +265,7 @@ pub fn check(
             say(Severity::Error, off, "lead-out-in-part", text);
         }
         let leads_in_part = b.pierce.in_part() && !corner || end_in;
-        if b.through > 2.0 * c.kerf && !leads_in_part {
+        if b.through > 2.0 * c.kerf && !leads_in_part && !e.in_loose && !e.in_own {
             let text = format!(
                 "cut {n} goes {:.1} mm through a part, with the part on both sides: a slot on purpose, or a move to the next contour with the beam on (no G0)",
                 b.through

@@ -21,7 +21,7 @@ solidcraft-cli run sheet/part.solidcraft.json --save part.sc --out part.step
 | `--kerf <mm>` | The kerf width. Without it, the width comes from the tool comment that CamCraft's posts write, `(T1 ... - KERF 1.5)`, in the program's unit |
 | `--sheet xmin,ymin,xmax,ymax` | The sheet (mm, in the program's coordinates). Without it, a margin round the cuts (a note says so) |
 | `--offset-path` | The CAM already moved the path by half a kerf: a program with no G41 or G42 is right as it is |
-| `--tabs <mm>` | The widest tab (micro-joint) that the cuts leave on purpose. A cut that stops within it is no error; the piece stays in the sheet. A gap up to five times as wide (or five kerfs) is the error `not-closed`, a wider one is an `open-cut` |
+| `--tabs <mm>` | The widest tab (micro-joint) that the cuts leave on purpose. A cut that stops within it is no error; the piece stays in the sheet. A wider gap is the error `not-closed` up to five kerfs, as without the option, and the warning `open-cut` past them. A narrow part in several cuts, with such tabs between their ends, is an `open-cut` and no error |
 | `--cut-power <S>` | `grbl-laser`: a run of the beam with a lower S marks the sheet and does not cut through. Without it, each run cuts through |
 | `--water <on>,<off>` | `waterjet-iso`, required: the M codes of the water valve, such as `M10,M11`. No standard gives them, so there is no default |
 | `--abrasive <on>,<off>` | `waterjet-iso`: the M codes of the abrasive. Leave it out for a job with water only |
@@ -38,7 +38,7 @@ The exit status is 0 for no error, 1 for an error in the program, and 2 for a wr
 
 ## Laser: `grbl-laser`
 
-Grbl v1.1 in laser mode (`$32=1`; the program does not show this setting, so it is taken as on). The beam burns when M3 or M4 is in force, S is above zero and the motion mode is G1, G2 or G3. G0 puts it out. M3 burns also where the head stands, so it can pierce in a dwell; M4 burns only while the head moves. So a contour with M4 needs no lead-in, and with M3 and no dwell the start on an edge is a warning. A block that Grbl refuses is an error, and nothing of it runs.
+Grbl v1.1 in laser mode (`$32=1`; the program does not show this setting, so it is taken as on). The beam burns when M3 or M4 is in force, S is above zero and the motion mode is G1, G2 or G3. G0 puts it out. M3 burns also where the head stands, so it can pierce in a dwell; M4 burns only while the head moves. A feed in Z only burns in one place with both, so it counts as a pierce. So a contour with M4 needs no lead-in, and with M3 and no dwell the start on an edge is a warning. A block that Grbl refuses is an error, and nothing of it runs.
 
 - Power: the largest and the smallest S of each cut are in the report (corner and small-feature ramps), as is the pierce time.
 - Engraving: give `--cut-power`. The lines under it are marks: they take nothing from the sheet, are thin blue lines in the picture, and have `"mark": true` in the report. Engrave a part before its outline.
@@ -61,14 +61,16 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 | `cuts-nothing` | warning | A cut or a pierce that meets no material |
 | `pierce-on-edge` | error | The pierce is on the edge of a part. Not for a laser that starts in a move: it makes no pierce hole |
 | `start-on-edge` | warning | Laser: M3 with no dwell starts on the edge of a part, at full power while the head speeds up |
-| `cut-through-part` | warning | Laser: a cut with no pierce goes through a part, with the part on both sides (a slot, or a G0 that was forgotten) |
+| `cut-through-part` | warning | A cut goes through a part for more than two kerfs, with the part on both sides (a slot, or a G0 that was forgotten) |
 | `pierce-near-edge` | warning | The pierce is less than half a kerf from the edge of a part |
 | `lead-in-part`, `lead-out-in-part` | error | The cut starts or ends in a part |
 | `kerf-wrong-side` | error | G41 or G42 puts the kerf on the part |
 | `no-kerf-offset` | warning | No G41 or G42, and no `--offset-path` |
-| `tab` | note | A cut that stops within `--tabs` of its own path |
+| `tab` | note | A cut that stops within `--tabs` of its own path, with that path ahead of its end |
 | `dwell-with-beam-off` | warning | Laser: a dwell that pierces nothing, with M4 or in the mode G0 |
 | `dwell-with-beam-on` | warning | Laser: a dwell with M3 after the first move of a cut |
+| `z-feed-with-beam-on` | warning | Laser: a feed in Z only after the first move of a cut, or from a height that the program does not give |
+| `dwell-with-water-on` | warning | Waterjet: a dwell after the first move of a cut, with the jet cutting (not after the abrasive is off) |
 | `stop-with-water-on` | warning | Waterjet: M0 or M1 with the water on |
 | `stop-with-beam-on`, `beam-armed-at-end` | warning | Laser: M0 or M1 while M3 burns; the text ends with M3 or M4 in force |
 | `feed-with-s0` | note | Laser: feed moves with S0; the beam is off in them |

@@ -70,7 +70,10 @@ impl Reader<'_> {
             values: self.values.clone(),
         });
         // The head goes to its cut height, which only the control knows when it is not set here.
-        self.z = self.values.set.get("cut_height_mm").copied();
+        // A laser has no height control: its Z stays as it is.
+        if !self.is_laser() {
+            self.z = self.values.set.get("cut_height_mm").copied();
+        }
     }
 
     pub(super) fn off(&mut self, line: usize) {
@@ -78,7 +81,9 @@ impl Reader<'_> {
             self.out.items.push(Item::Off { line });
         }
         self.lit = false;
-        self.z = None;
+        if !self.is_laser() {
+            self.z = None;
+        }
     }
 
     pub(super) fn start_comp(&mut self, b: &Block, side: f64, direct: bool) {

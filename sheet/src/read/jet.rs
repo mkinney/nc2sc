@@ -65,6 +65,16 @@ impl Reader<'_> {
         }
         let Some(p) = self.word(b, 'P') else { return };
         let cuts = self.abrasive_on || !self.t.has_abrasive();
+        // With the abrasive off, a dwell at the end clears the nozzle.
+        if self.open.moved && cuts && p > 0.0 {
+            let text = "a dwell in a cut with the jet on: it cuts on in one place";
+            self.issue(
+                b.line,
+                Severity::Warning,
+                "dwell-with-water-on",
+                text.into(),
+            );
+        }
         let name = if cuts {
             "pierce_dwell_p"
         } else {

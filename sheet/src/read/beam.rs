@@ -177,6 +177,19 @@ impl Reader<'_> {
         }
     }
 
+    /// A feed in Z only with the beam on: the laser is on in G1, with M4 when the machine moves, so
+    /// it burns in one place of the sheet. `known`: the height before it is, so Z does move.
+    pub(super) fn beam_in_z(&mut self, line: usize, known: bool) {
+        let text = match (self.open.moved, known) {
+            (false, true) => return self.burns_in_place(),
+            (true, true) => "a feed in Z only in a cut: the beam burns on in one place",
+            (_, false) => {
+                "a feed in Z only with the beam on, from a height that the program does not give: if Z moves, the beam burns in one place"
+            }
+        };
+        self.issue(line, Severity::Warning, "z-feed-with-beam-on", text.into());
+    }
+
     /// The beam stands before the first move of the open cut: a pierce.
     fn burns_in_place(&mut self) {
         if !self.open.moved

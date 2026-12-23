@@ -167,6 +167,22 @@ fn a_stop_with_the_water_on_is_a_warning() {
 }
 
 #[test]
+fn a_dwell_in_a_cut_is_a_warning() {
+    let r = read(&with("X20.\n", "X20.\nG4 P5\n"), &abrasive());
+    assert_eq!(rules(&r), ["dwell-with-water-on"], "{:?}", r.issues);
+    // After the abrasive is off, the water clears the nozzle.
+    let r = read(&with("M13\n", "M13\nG4 P0.5\n"), &abrasive());
+    assert_eq!(rules(&r), NONE, "{:?}", r.issues);
+}
+
+#[test]
+fn a_cut_from_hole_to_hole_is_a_warning() {
+    let holes = "G0 X5. Y7.\nM10\nM12\nG1 X7. F300.\nG3 X7. Y7. I-2. J0.\nG1 X16.\nG3 X16. Y7. I-2. J0.\nM13\nM11\n";
+    let r = read(&program(&format!("{holes}{OUTLINE}")), &abrasive());
+    assert_eq!(rules(&r), ["cut-through-part"], "{:?}", r.issues);
+}
+
+#[test]
 fn the_checks_of_plasma_hold_for_the_waterjet() {
     let cfg = abrasive();
     assert_eq!(rules(&read(&program(OUTLINE), &cfg)), NONE);
