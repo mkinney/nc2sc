@@ -57,7 +57,7 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 ## Limits
 
 - The kerf is a slot of one width with upright walls: no taper, no wider pierce hole, and no rounding of corners by the control.
-- A cut that goes on in a part that it let go itself counts from one kerf squared of material; less is taken as the roughness of the grid.
+- A cut that goes on in a part that it let go itself counts from one kerf squared of material; less is taken as the roughness of the grid. The path is followed in steps of half a kerf, and the place where it closes can split a step, so up to about one and a half kerfs squared is not reported.
 - Edges are placed to within a twentieth of the grid step, sharp corners to within one step.
 - Feeds, power, gas, heights and pierce values are listed, not checked.
 - Work offsets are one zero; a second one in a program is an error. Subprograms, macros, G10, G52, G68 and G92 are errors.

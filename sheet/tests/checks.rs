@@ -62,6 +62,11 @@ fn a_cut_in_a_part_that_the_same_cut_let_go_is_an_error() {
             "X20. Y40.",
             "G1 Y30. F1000.\nX40.\nY0.\nX0.\nY30.\nX20.\nY15.\nY40.",
         ),
+        // A narrow tab cut off the loose pair in the same straight move that closes it.
+        (
+            "X13. Y25.",
+            "G1 X10. Y20. F1000.\nY30.\nX7.\nY0.\nX40.\nY20.\nX5.",
+        ),
     ] {
         let r = run(&[cut(at, blocks)]);
         assert_eq!(rules(&r), ["cut-after-drop"], "{blocks}\n{:?}", r.issues);

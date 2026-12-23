@@ -120,7 +120,8 @@ impl Field {
         let half = cut.kerf / 2.0;
         // The points beside the kerf need their distance too: the edge is found between points.
         let reach = half + 2.5 * self.cell();
-        let longest = 32.0 * self.cell();
+        // Half a kerf: what a cut takes from a part after it let it go is counted by whole steps.
+        let longest = half.max(self.cell());
         for w in cut.pts.windows(2) {
             let n = (crate::geom::dist(w[0], w[1]) / longest).ceil().max(1.0) as usize;
             let at = |i: usize| {
