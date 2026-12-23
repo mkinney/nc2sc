@@ -56,6 +56,6 @@ Sizes measured on the part are good to about one grid cell, 0.1 mm (`--res` chan
 
 - Tolerances, threads, finish and material. A 6 mm hole may be a tap drill: look for a tap in the tool list.
 - What other setups cut: the back, the sides, and everything before this program.
-- The size that was measured on the machine, if wear offsets or cutter compensation changed it. A program with G41 or G42 gives an error.
+- The size that was measured on the machine, if wear offsets or cutter compensation changed it. A program with G41 or G42 is cut with the radius from the tool table, not with the value in the control.
 
 The program is ours, written by hand for this demo ([where the files come from](../README.md#where-the-files-come-from)). Do not cut metal with it.

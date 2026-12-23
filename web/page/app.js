@@ -15,6 +15,8 @@ const NAMES = {
   linuxcnc: "LinuxCNC",
   tormach: "Tormach PathPilot",
   centroid: "Centroid CNC12",
+  grbl: "Grbl 1.1",
+  grblhal: "grblHAL",
   mazak: "Mazak EIA/ISO",
 };
 // Test part 4 as its README runs it (examples/part4/README.md): 4 x 2.5 x 0.75 in of stock, with

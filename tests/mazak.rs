@@ -212,7 +212,18 @@ fn a_code_outside_the_list_is_an_error_and_its_block_does_not_move() {
     for code in ["M98 P2000", "M99"] {
         refused(code, "subprogram", NEXT);
     }
-    refused("G41 D1 G1 X0. F100.", "cutter-comp", NEXT);
+}
+
+#[test]
+fn cutter_compensation_is_an_error_and_the_path_is_as_programmed() {
+    // D1 is in the tool table (6 mm), so other controls would offset this path by 3 mm.
+    for code in ["G41", "G42"] {
+        let p = format!("G1 Z-1. F100.\n{code} D1 G1 X0.\nY10.\nG40 G1 X10.\nG0 Z5.");
+        let o = refused(&p, "cutter-comp", NEXT + 1);
+        for (x, top) in [(-4.05, 0.0), (-2.05, -1.0), (2.05, -1.0), (4.05, 0.0)] {
+            assert_eq!(h(&o.dexel, x, 5.05), top, "{code} {x}");
+        }
+    }
 }
 
 #[test]

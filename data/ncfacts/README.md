@@ -1,6 +1,6 @@
 # data/ncfacts: the control facts that gcode-sim reads
 
-The first five files are copied unchanged from [CamCraftLabs](https://github.com/mkinney/CamCraftLabs) `data/ncfacts/` at commit `290a96c359582db597227cd9b3f6ef08a7147450` (Apache-2.0). Each line is one claim about a control, in our own words, with the manual and page it comes from; the format is ncfacts v0 (CamCraftLabs `docs/ncfacts.md`).
+The first seven files are copied unchanged from [CamCraftLabs](https://github.com/mkinney/CamCraftLabs) `data/ncfacts/` at commit `290a96c359582db597227cd9b3f6ef08a7147450` (Apache-2.0). Each line is one claim about a control, in our own words, with the manual and page it comes from; the format is ncfacts v0 (CamCraftLabs `docs/ncfacts.md`).
 
 | File | `--control` |
 |---|---|
@@ -9,6 +9,8 @@ The first five files are copied unchanged from [CamCraftLabs](https://github.com
 | `fanuc-0if-mc.jsonl` | `fanuc` |
 | `centroid-cnc12.jsonl` | `centroid` |
 | `haas-ngc-mill.jsonl` | `haas` |
+| `grbl.jsonl` | `grbl` |
+| `grblhal.jsonl` | `grblhal` |
 | `mazak-eia-iso.jsonl`, `mazak-eia-iso-640m.jsonl` | `mazak` |
 
 The two Mazak files are **selections**: 88 lines of the 1,931 and 11 lines of the 2,025 of those files at the same commit, each line unchanged. They are the facts of the codes and rules that gcode-sim uses for this control (#7); the second file is there for M2 to M9, M19, M30 and the T word. To read more codes, copy their lines (or the whole file) from CamCraftLabs.

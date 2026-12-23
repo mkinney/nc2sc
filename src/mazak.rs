@@ -3,6 +3,8 @@
 //! MAZATROL conversational programs are not read. Provenance: ncfacts claims (page-checked) from
 //! the Mazak programming manuals H740PB0041E and H735PB0013E, in our own words.
 
+use std::borrow::Cow;
+
 use nc_lint::token::Block;
 
 use crate::comments::quote;
@@ -93,9 +95,18 @@ fn value(b: &Block, letter: char) -> Option<f64> {
 }
 
 impl Interp<'_> {
+    /// The block as it is for every other control, and as [`Self::mazak_block`] leaves it here.
+    pub(crate) fn mazak_checked<'b>(&mut self, b: &'b Block) -> Cow<'b, Block> {
+        if self.d.control == Control::Mazak {
+            Cow::Owned(self.mazak_block(b))
+        } else {
+            Cow::Borrowed(b)
+        }
+    }
+
     /// The block as the shared reader may run it: what this control does not allow, or what no fact
     /// covers, is reported and taken out.
-    pub(crate) fn mazak_block(&mut self, b: &Block) -> Block {
+    fn mazak_block(&mut self, b: &Block) -> Block {
         let mut out = b.clone();
         self.seen.held_cycle = false;
         if b.is_percent {
@@ -118,6 +129,9 @@ impl Interp<'_> {
             for (what, raw) in &b.format_issues {
                 let text = format!("{what:?} in `{}`: not simulated", quote(raw));
                 self.mazak_error(b.line, "word-format", &text);
+            }
+            if self.seen.held_cycle {
+                self.note_cycle(&out, &[]);
             }
         }
         out
