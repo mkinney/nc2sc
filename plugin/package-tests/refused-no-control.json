@@ -1,0 +1,11 @@
+{
+  "entry": "open",
+  "file": "face.ngc",
+  "params": {
+    "stock": "40,40,10"
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "control"
+  }
+}

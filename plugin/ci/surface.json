@@ -1,0 +1,21 @@
+{
+  "entry": "open",
+  "file": "surface.nc",
+  "params": {
+    "control": "linuxcnc",
+    "stock": "100,100,20",
+    "tools": "T1 ball 6"
+  },
+  "expect": {
+    "reply": {
+      "bodies": 1,
+      "errors": 0,
+      "loss_report": {
+        "details": {
+          "errors": 0,
+          "moves_stopped_at_line": null
+        }
+      }
+    }
+  }
+}

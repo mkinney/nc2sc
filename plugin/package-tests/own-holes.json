@@ -1,0 +1,27 @@
+{
+  "entry": "open",
+  "file": "holes.nc",
+  "params": {
+    "control": "fanuc",
+    "stock": "40,40,10",
+    "drill_angle": 118
+  },
+  "expect": {
+    "reply": {
+      "bodies": 1,
+      "errors": 0,
+      "loss_report": {
+        "details": {
+          "errors": 0
+        }
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 15570.42
+      }
+    },
+    "tolerance": 0.001
+  }
+}
