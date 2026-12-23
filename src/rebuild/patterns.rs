@@ -11,6 +11,7 @@ use super::holes::Hole;
 use super::path::{P, dist};
 use super::script::r6;
 use crate::Config;
+use crate::catalog::tr;
 
 /// A copy is at most this far from the drilled hole (mm), and closer with a small tolerance or
 /// cell. The rounding of an inch program to 4 places moves two holes at most 0.0036 mm apart.
@@ -62,15 +63,27 @@ impl Pattern {
     /// the names of the holes.
     pub fn name(&self) -> String {
         let what = match self.layout {
-            Layout::Row { count, .. } => format!("Row {count}x"),
-            Layout::Grid { count, count2, .. } => format!("Grid {count}x{count2}"),
+            Layout::Row { count, .. } => tr!("rebuild.patterns.row", count = count),
+            Layout::Grid { count, count2, .. } => {
+                tr!("rebuild.patterns.grid", count = count, count2 = count2)
+            }
             Layout::Circle {
                 diameter, count, ..
-            } => format!("Circle {count}x on D{diameter}"),
+            } => tr!(
+                "rebuild.patterns.circle",
+                count = count,
+                diameter = diameter
+            ),
         };
         let hole = self.holes.first().map_or(0, |k| k + 1);
         let [a, b] = self.lines;
-        format!("{what} of hole {hole} (lines {a}-{b})")
+        tr!(
+            "rebuild.patterns.name",
+            what = what,
+            hole = hole,
+            from = a,
+            to = b
+        )
     }
 }
 

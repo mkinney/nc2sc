@@ -7,6 +7,7 @@
 
 use std::ops::Range;
 
+use gcode_sim::catalog::t;
 use gcode_sim::interp::{Move, MoveKind, Program};
 
 use crate::Refusal;
@@ -55,7 +56,7 @@ fn marks(text: &str) -> Vec<(usize, String)> {
 fn default_name(tool: Option<u32>) -> String {
     match tool {
         Some(t) => format!("T{t}"),
-        None => "Before the first tool".into(),
+        None => t("convert.toolpath.before_first_tool").into(),
     }
 }
 
@@ -210,8 +211,8 @@ pub fn start(m: &Move, top: f64) -> [f64; 3] {
 /// The kinds of move, their word in sketch names, and the colour of their wires.
 fn kinds(tool_colour: [u8; 3]) -> [(MoveKind, &'static str, [u8; 3]); 2] {
     [
-        (MoveKind::Feed, "feed", tool_colour),
-        (MoveKind::Rapid, "rapid", RAPID_RGB),
+        (MoveKind::Feed, t("convert.toolpath.feed"), tool_colour),
+        (MoveKind::Rapid, t("convert.toolpath.rapid"), RAPID_RGB),
     ]
 }
 

@@ -12,6 +12,7 @@ pub mod patterns;
 pub mod script;
 pub mod trace;
 
+use crate::catalog::{f1, t, tr};
 use serde::Serialize;
 
 use crate::dexel::{Dexel, Stock};
@@ -49,10 +50,10 @@ pub enum Kind {
 impl Kind {
     pub fn name(self) -> &'static str {
         match self {
-            Kind::Face => "Face",
-            Kind::Step => "Step",
-            Kind::Pocket => "Pocket",
-            Kind::Bore => "Bore",
+            Kind::Face => t("rebuild.face"),
+            Kind::Step => t("rebuild.step"),
+            Kind::Pocket => t("rebuild.pocket"),
+            Kind::Bore => t("rebuild.bore"),
         }
     }
 }
@@ -91,19 +92,23 @@ impl Rebuilt {
     /// The line of the brief output.
     pub fn brief(&self) -> String {
         let c = &self.check;
-        let mut s = format!(
-            "rebuilt model: {} floors, {} holes, {:.1} mm3 removed ({:.1} simulated): {}",
-            self.floors.len(),
-            self.holes.len(),
-            c.rebuilt_mm3,
-            c.simulated_mm3,
-            if self.matches { "MATCHES" } else { "DIFFERS" }
+        let mut s = tr!(
+            "rebuild.rebuilt_model_floors_holes",
+            floors = self.floors.len(),
+            holes = self.holes.len(),
+            rebuilt_mm3 = f1(c.rebuilt_mm3),
+            simulated_mm3 = f1(c.simulated_mm3),
+            verdict = if self.matches {
+                t("rebuild.matches")
+            } else {
+                t("rebuild.differs")
+            }
         );
         for p in &self.patterns {
-            s.push_str(&format!("\n  pattern: {}", p.name()));
+            s.push_str(&tr!("rebuild.pattern", name = p.name()));
         }
         for n in &c.not_rebuilt {
-            s.push_str(&format!("\n  not rebuilt: {n}"));
+            s.push_str(&tr!("rebuild.not_rebuilt", what = n));
         }
         s
     }

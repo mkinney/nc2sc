@@ -4,14 +4,18 @@
 //! between the lowest and the highest position is.
 //! Provenance: our own checks.
 
+mod arc;
 mod cycle;
+mod past;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::catalog::{f3, t, tr};
 use serde::Serialize;
 
 use crate::issue::{Issue, Severity};
 use crate::travel::{Machine, Travel};
+use past::{Past, excess, past};
 
 /// Float noise of the positions (mm).
 const NOISE_MM: f64 = 1e-6;
@@ -48,14 +52,6 @@ pub struct TravelReport {
     pub extents_mm: Vec<Extent>,
     /// Program lines that go past a limit.
     pub lines_outside: usize,
-}
-
-/// A position past a limit of the machine: the worst of its line and axis.
-#[derive(Debug, Clone, Copy)]
-struct Past {
-    by: f64,
-    at: f64,
-    limit: f64,
 }
 
 /// What the current position of each axis was written with.
@@ -278,15 +274,18 @@ impl Reach {
             let said: Vec<String> = (AXES.iter().zip(axes))
                 .filter_map(|(a, p)| p.map(|p| (a, p)))
                 .map(|(a, p)| {
-                    format!(
-                        "{a} goes to {:.3}, {:.3} mm past the limit {:.3}",
-                        p.at, p.by, p.limit
+                    tr!(
+                        "reach.goes_past_limit",
+                        axis = a,
+                        at = f3(p.at),
+                        by = f3(p.by),
+                        limit = f3(p.limit)
                     )
                 })
                 .collect();
-            let text = format!(
-                "outside the travel of the machine: {} (machine positions, mm)",
-                said.join("; ")
+            let text = tr!(
+                "reach.outside_travel_machine_machine",
+                places = said.join("; ")
             );
             add(line, Severity::Error, "travel", text);
         }
@@ -309,31 +308,46 @@ impl Reach {
             }
             if travel.places() && !travel.has_offset(name) {
                 if unplaced.insert(offset) {
-                    let text = format!(
-                        "{name} is used and its machine position is not given, so its moves are not checked against the limits: {}",
-                        crate::travel::to_give(name)
+                    let text = tr!(
+                        "reach.used_machine_position_not",
+                        name = name,
+                        to_give = crate::travel::to_give(name)
                     );
                     add(span.min_line, Severity::Error, "travel-work-offset", text);
                 }
             } else if axis == 2 && travel.zero(name, axis).is_some() {
                 let what = match tool {
-                    0 => "what is in the spindle before the first tool change (T0)".to_string(),
+                    0 => t("reach.spindle_before_first_tool").to_string(),
                     t => format!("T{t}"),
                 };
-                let text = format!(
-                    "the length of {what} is not given, so its Z is not checked against the limits: give --tool-length T{tool}=<mm>, or {name} without a Z"
+                let text = tr!(
+                    "reach.length_not_given_not",
+                    what = what,
+                    tool = tool,
+                    name = name
                 );
                 add(span.min_line, Severity::Error, "travel-tool-length", text);
             }
             let what = match of_tool {
-                Some(t) => format!("{letter} of T{t} in {name}"),
-                None => format!("{letter} in {name}"),
+                Some(t) => tr!(
+                    "reach.axis_of_tool_in",
+                    letter = letter,
+                    tool = t,
+                    name = name
+                ),
+                None => tr!("reach.axis_in", letter = letter, name = name),
             };
             let (extent, length) = (span.max - span.min, travel.machine().length(axis));
             if extent > length + NOISE_MM {
-                let text = format!(
-                    "{what} goes from {:.3} (line {}) to {:.3} (line {}), {extent:.3} mm: more than the travel of {length:.3} mm",
-                    span.min, span.min_line, span.max, span.max_line
+                let text = tr!(
+                    "reach.goes_from_line_line",
+                    what = what,
+                    low = f3(span.min),
+                    low_line = span.min_line,
+                    high = f3(span.max),
+                    high_line = span.max_line,
+                    extent = f3(extent),
+                    length = f3(length)
                 );
                 add(
                     span.max_line.max(span.min_line),
@@ -342,25 +356,25 @@ impl Reach {
                     text,
                 );
             }
-            let what = format!("{letter} in {name}");
+            let what = tr!("reach.axis_in", letter = letter, name = name);
             // The tools of one axis and offset come one after the other.
             if by_size.last() != Some(&what) {
                 by_size.push(what);
             }
         }
         if !by_size.is_empty() {
-            let text = format!(
-                "compared with the travel by size only, because the machine position is not given (--work-offset): {}",
-                by_size.join(", ")
+            let text = tr!(
+                "reach.compared_travel_size_only",
+                by_size = by_size.join(", ")
             );
             add(0, Severity::Note, "travel-size-only", text);
         }
         if let Some(line) = self.g53 {
-            let text = "G53 positions are not checked: --travel gives lengths, not machine positions (give 6 numbers)";
+            let text = t("reach.g53_positions_not_checked");
             add(line, Severity::Warning, "travel-g53", text.into());
         }
         if let Some(line) = self.unsure {
-            let text = "Z moves on from the return level of a cycle (G98), the higher of two levels of different work offsets or tools, and which one that is is not known without the machine position of both: write an absolute Z after the cycle, or give each --work-offset with its Z";
+            let text = t("reach.moves_from_return_level");
             add(line, Severity::Error, "travel-work-offset", text.into());
         }
         let report = TravelReport {
@@ -370,30 +384,4 @@ impl Reach {
         };
         (Some(report), issues)
     }
-}
-
-/// Keeps the position when it is past a limit, the worst of its line and axis.
-fn past(
-    outside: &mut BTreeMap<usize, [Option<Past>; 3]>,
-    travel: &Travel,
-    line: usize,
-    axis: usize,
-    at: f64,
-) {
-    if let Some(p) = excess(travel, axis, at) {
-        let worst = &mut outside.entry(line).or_default()[axis];
-        if worst.is_none_or(|w| p.by > w.by) {
-            *worst = Some(p);
-        }
-    }
-}
-
-/// How far a machine position is past a limit, if it is by more than the noise.
-fn excess(travel: &Travel, axis: usize, at: f64) -> Option<Past> {
-    let Machine::Limits { min, max } = travel.machine() else {
-        return None;
-    };
-    let limit = if at < min[axis] { min[axis] } else { max[axis] };
-    let by = (min[axis] - at).max(at - max[axis]);
-    (by > NOISE_MM).then_some(Past { by, at, limit })
 }

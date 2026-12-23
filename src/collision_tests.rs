@@ -66,6 +66,7 @@ fn agrees(mut seed: u64) {
             origin: String::new(),
             assumed: None,
             comp: None,
+            tap_feed: None,
             body: Body {
                 flute: Some(flute),
                 shank: Some(diameter + random(r, 0.1, 2.0)),

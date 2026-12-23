@@ -1,0 +1,42 @@
+//! The English texts of `convert/src/cut.rs`; the rules are in catalog/en.rs. Provenance: our own wording.
+
+use findings::catalog::Entries;
+
+#[rustfmt::skip]
+pub const ENTRIES: Entries = &[
+    ("convert.cut.bull", "bull r{radius}"),
+    ("convert.cut.drill_assumed", "drill {angle}° assumed"),
+    ("convert.cut.drill", "drill {angle}°"),
+    ("convert.cut.chamfer", "chamfer {angle}°"),
+    ("convert.cut.tap_pitch", "tap pitch {pitch}"),
+    ("convert.cut.thread_mill_pitch", "thread mill pitch {pitch}"),
+    ("convert.cut.tool_name", "T{tool} {shape} {diameter} mm"),
+    ("convert.cut.size", "{x} x {y} x {z} mm"),
+    ("convert.cut.cutting_stock", "Cutting the stock"),
+    ("convert.cut.cutting_stock_again_coarser", "Cutting the stock again on a coarser grid"),
+    ("convert.cut.program_more_tool_moves", "The program has more than {max_moves} tool moves (an arc counts as its short chords): the cut result and the toolpath end at line {line}. The gcode-sim command line takes more."),
+    ("convert.cut.line", "line {line}"),
+    ("convert.cut.cut_short", "Cut short"),
+    ("convert.cut.program_more_operations_moves", "The program has more than {max_operations} operations: the moves after operation {max_operations} are in its group."),
+    ("convert.cut.operations_merged", "Operations merged"),
+    ("convert.cut.finer_cell_mesh_had", "at a finer cell the mesh had {count} triangles, more than the {max_triangles} allowed"),
+    ("convert.cut.finer_grid_stock_would", "a finer grid of this {stock} stock would have more than {max_cells} cells"),
+    ("convert.cut.grid_cell_not_asked", "The grid cell is {cell} mm, not the {cell_mm} mm asked for: {why}. Walls are placed to within half a cell."),
+    ("convert.cut.coarser_grid", "Coarser grid"),
+    ("convert.cut.no_stock_given_guess", "No stock was given: it is a guess from the tool paths, {stock} (corners {min} and {max} mm). Give the real stock for a true result."),
+    ("convert.cut.stock_guessed", "Stock guessed"),
+    ("convert.cut.program_larger_mib", "the program is larger than {max_program_bytes} MiB"),
+    ("convert.cut.reading_program", "Reading the program"),
+    ("convert.cut.no_tool_moves_converter", "{file_name} has no tool moves that the converter can show"),
+    ("convert.cut.no_cut_known_tool", "there is no cut with a known tool shape to guess the stock from: give the stock, and a tool table if the program does not describe its tools"),
+    ("convert.cut.guess_note", " (guessed)"),
+    ("convert.cut.opened_nc2sc_from_read", "Opened by nc2sc {version} from {file_name}, read for a {dialect} control: the cut result simulated on a {stock} stock{guess_note} with a {cell} mm grid, and the toolpath. {errors} errors. A simulation, not a model: check it before you cut."),
+    ("convert.cut.cut_short_summary", "Cut short. "),
+    ("convert.cut.more_than", "more than "),
+    ("convert.cut.operations_moves_errors_warnings", "{short}{file_name} on {dialect}: {more}{operations} operations, {moves} moves, {errors} errors, {warnings} warnings. Simulated on a {stock} stock{guess_note}."),
+    ("convert.cut.flat", "flat"),
+    ("convert.cut.ball", "ball"),
+    ("convert.cut.timeline", "timeline"),
+    ("convert.cut.grid", "grid"),
+    ("convert.cut.stock", "stock"),
+];

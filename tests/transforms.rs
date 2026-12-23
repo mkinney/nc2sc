@@ -5,6 +5,8 @@
 mod common;
 #[path = "transforms/first_move.rs"]
 mod first_move;
+#[path = "transforms/one_block.rs"]
+mod one_block;
 #[path = "transforms/refused.rs"]
 mod refused_uses;
 #[path = "transforms/with_main.rs"]
@@ -15,7 +17,7 @@ use gcode_sim::dialect::Dialect;
 use gcode_sim::interp::{MoveKind, Options, Program, interpret};
 use gcode_sim::issue::Severity;
 
-const HEAD: &str = "G21 G90 G17\nT1 M6\nM3\n";
+const HEAD: &str = "G21 G90 G17\nT1 M6\nM3 S5000\n";
 
 fn read(control: &str, body: &str) -> Program {
     let o = Options {
@@ -71,7 +73,7 @@ fn refused(control: &str, body: &str, part: &str) {
 
 #[test]
 fn a_rotated_rectangle() {
-    for control in ["fanuc", "haas"] {
+    for control in ["fanuc", "haas", "centroid"] {
         // A quarter turn counterclockwise about X10 Y5: (x, y) goes to (15 - y, x - 5).
         same(
             control,
@@ -87,6 +89,20 @@ fn a_rotated_rectangle() {
             1e-4,
         );
     }
+    // The example of the Centroid mill manual (CNC12 V4.20, printed p.225), its first corners: its
+    // figure has the lowest corner under the centre and the next one to the right of it.
+    let side = 2.0 * 45f64.to_radians().sin();
+    same(
+        "centroid",
+        "G68 R45 X4 Y2\nG0 X3 Y1 Z5\nG1 X5 Y1 F20\nX5 Y3\nG69",
+        &format!(
+            "G0 X4 Y{:.9} Z5\nG1 X{:.9} Y2 F20\nX4 Y{:.9}",
+            2.0 - side,
+            4.0 + side,
+            2.0 + side
+        ),
+        1e-8,
+    );
     // Incremental words are in the turned directions, once a move has set both axes.
     same(
         "fanuc",
