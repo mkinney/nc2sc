@@ -1,0 +1,293 @@
+//! The checks of the codes of a whole block before any of it runs: two codes of one modal group
+//! (#100), a code with more than one decimal (#103), and a block with text but no word (#102).
+//! Provenance: ncfacts claims (data/ncfacts/*.jsonl, page-checked; the pages are named below) and
+//! the modal groups of the public LinuxCNC G-code overview (linuxcnc.org, Table 5), in our own words.
+
+use std::borrow::Cow;
+
+use nc_lint::token::Block;
+
+use crate::comments::quote;
+use crate::dialect::Control;
+use crate::interp::{Interp, fmt_code};
+use crate::issue::Severity;
+use crate::mazak_words::NOT_RUN;
+use crate::words::inexact_code;
+
+/// What is not known when the control's choice between two codes of a group is not known.
+#[derive(Clone, Copy, PartialEq)]
+enum Loses {
+    /// The motion in force, and where the axes go.
+    Motion,
+    /// Where the axes go.
+    Axes,
+    /// Nothing that the block moves.
+    Mode,
+}
+
+type Group = (Loses, &'static [i64]);
+
+/// The groups that the controls have in common, times ten: plane, feed mode, tool length, return
+/// level, work offset, path mode and spindle mode (`in_modal_group` in the facts: Tormach KB 1100MX
+/// p.4, FANUC B-64694EN-2/01 p.27-29, Haas p.351-354, Centroid p.239-240, Mach4 p.11-13), and units.
+/// G40, G41 and G42 are checked in `comp_words.rs`.
+const COMMON: &[Group] = &[
+    (Loses::Mode, &[170, 180, 190]),
+    (Loses::Mode, &[930, 940, 950]),
+    (Loses::Mode, &[430, 431, 440, 490]),
+    (Loses::Mode, &[980, 990]),
+    (
+        Loses::Mode,
+        &[540, 541, 550, 560, 570, 580, 590, 591, 592, 593],
+    ),
+    (Loses::Mode, &[610, 611, 640]),
+    (Loses::Mode, &[960, 970]),
+];
+const UNITS: Group = (Loses::Axes, &[200, 210]);
+/// Mach3 has G70 and G71 too (p.128).
+const UNITS_MACH3: Group = (Loses::Axes, &[200, 210, 700, 710]);
+const DISTANCE: Group = (Loses::Axes, &[900, 910]);
+const ARC_CENTRE: Group = (Loses::Mode, &[901, 911]);
+
+/// LinuxCNC and PathPilot (KB 1100MX p.4): G80 and the cycles are in the group of G0 to G3. G33.1
+/// has its own check (`rigid_tap_clash`).
+const FAMILY: &[Group] = &[
+    (
+        Loses::Motion,
+        &[
+            0, 10, 20, 30, 330, 382, 383, 384, 385, 730, 740, 760, 800, 810, 820, 830, 840, 850,
+            860, 870, 880, 890,
+        ],
+    ),
+    (
+        Loses::Axes,
+        &[40, 100, 280, 281, 300, 301, 520, 530, 920, 921, 922, 923],
+    ),
+];
+/// The other controls: G0 to G3 and the cycles are two groups (FANUC 01 and 09, Haas 01 and 09,
+/// Centroid A and G, Mach4 01 and 09). G28, G30 and G53 are not modal, and each takes the axis words.
+const OTHERS: &[Group] = &[
+    (Loses::Motion, &[0, 10, 20, 30, 330]),
+    (Loses::Motion, CYCLES),
+    (Loses::Axes, &[280, 300, 530]),
+];
+const CYCLES: &[i64] = &[
+    730, 740, 760, 800, 810, 820, 830, 840, 842, 843, 850, 860, 870, 880, 890,
+];
+/// Scaling, mirror, rotation and polar coordinates of the controls that `transform_codes.rs` runs:
+/// FANUC groups 11, 22, 16 and 17 (p.27-28, p.126), Haas 11 and 16, Centroid M and N.
+const TRANSFORMS: &[Group] = &[
+    (Loses::Axes, &[500, 510]),
+    (Loses::Axes, &[501, 511]),
+    (Loses::Axes, &[680, 690]),
+    (Loses::Axes, &[150, 160]),
+];
+
+const SPINDLE: &[i64] = &[30, 40, 50];
+/// The other M groups of LinuxCNC (p.924) and PathPilot (KB 1100MX p.4): stop, coolant, override.
+const FAMILY_M: &[&[i64]] = &[&[0, 10, 20, 300, 600], &[70, 80, 90], &[480, 490]];
+
+/// The G groups to check on a control. On Mazak, G90 and G91 may both be in a block (p.38), and
+/// `mazak.rs` has its own check of two motion codes; only G80 beside a cycle is left to this one.
+fn groups(c: Control, gs: &[i64]) -> Vec<Group> {
+    let mut all = COMMON.to_vec();
+    all.push(if c == Control::Mach3 {
+        UNITS_MACH3
+    } else {
+        UNITS
+    });
+    match c {
+        Control::LinuxCnc | Control::Tormach => all.extend(FAMILY),
+        Control::Mazak if gs.contains(&800) => all.push((Loses::Motion, CYCLES)),
+        Control::Mazak => {}
+        _ => all.extend(OTHERS),
+    }
+    if c != Control::Mazak {
+        all.push(DISTANCE);
+    }
+    if matches!(
+        c,
+        Control::LinuxCnc | Control::Tormach | Control::Mach3 | Control::Mach4
+    ) {
+        all.push(ARC_CENTRE);
+    }
+    if matches!(c, Control::Fanuc | Control::Haas | Control::Centroid) {
+        all.extend(TRANSFORMS);
+    }
+    all
+}
+
+/// The codes of `all` in the group, when they clash: two words, or, on a control that runs the last
+/// of them, two that differ (the same code twice is then that code).
+fn clash(all: &[i64], group: &[i64], strict: bool) -> Vec<i64> {
+    let named: Vec<i64> = all.iter().copied().filter(|n| group.contains(n)).collect();
+    let differ = named.iter().any(|n| Some(n) != named.first());
+    if differ || (strict && named.len() > 1) {
+        named
+    } else {
+        Vec::new()
+    }
+}
+
+fn names(letter: char, codes: &[i64]) -> String {
+    let each: Vec<String> = codes
+        .iter()
+        .map(|n| format!("{letter}{}", fmt_code(*n)))
+        .collect();
+    each.join(" and ")
+}
+
+impl Interp<'_> {
+    /// The block without the codes that cannot be run as written, each reported. Grbl and grblHAL
+    /// refuse such a block whole (`grbl_block.rs`, `grblhal_block.rs`).
+    pub(crate) fn codes_checked<'b>(&mut self, b: &'b Block) -> Cow<'b, Block> {
+        if b.is_macro || b.is_percent || self.d.is_grbl_family() {
+            return Cow::Borrowed(b);
+        }
+        let mut out = Cow::Borrowed(b);
+        // `mazak_words.rs` has the same check for its closed list of codes.
+        if self.d.control != Control::Mazak {
+            self.drop_inexact(&mut out);
+        }
+        self.drop_clashes(&mut out);
+        out
+    }
+
+    /// `Word::code` rounds to one decimal, so G1.04 would run as G1 and M30.01 as M30 (#103).
+    fn drop_inexact(&mut self, b: &mut Cow<Block>) {
+        while let Some(w) = inexact_code(b) {
+            let (letter, raw) = (w.letter, w.raw.clone());
+            let text = format!(
+                "`{}` is not a code with one decimal at most: it is not run, and later moves may be wrong",
+                quote(&raw)
+            );
+            self.once(b.line, Severity::Error, "code-not-interpreted", text);
+            let b = b.to_mut();
+            b.words.retain(|w| w.letter != letter || w.raw != raw);
+            if letter == 'G' {
+                self.lose(b, Loses::Motion);
+            }
+        }
+    }
+
+    /// Two codes of one modal group in the block: an error, and none of them is run (#100). LinuxCNC
+    /// (p.920), PathPilot (KB 1100MX p.1) and Haas (p.236) refuse the block. FANUC (FANUC America
+    /// training p.115), Centroid (p.240) and Mach4 (p.10) run the last one, except that on FANUC G90
+    /// and G91 each hold for the words after them (p.115).
+    fn drop_clashes(&mut self, b: &mut Cow<Block>) {
+        let control = self.d.control;
+        let strict = matches!(
+            control,
+            Control::LinuxCnc | Control::Tormach | Control::Haas
+        );
+        let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
+        let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
+        for (loses, group) in groups(control, &gs) {
+            let named = clash(&gs, group, strict);
+            if named.is_empty() {
+                continue;
+            }
+            self.report_clash(b.line, &names('G', &named));
+            let b = b.to_mut();
+            let gone = |c| matches!(c, Some(('G', g)) if named.contains(&g));
+            b.words.retain(|w| !gone(w.code()));
+            self.lose(b, loses);
+        }
+        self.drop_cancelled_cycle(b);
+        let m_groups: &[&[i64]] = if self.d.linuxcnc_family() {
+            FAMILY_M
+        } else {
+            &[]
+        };
+        // The run still ends at the M2 or M30 of a stop group.
+        for group in m_groups {
+            let named = clash(&ms, group, strict);
+            if !named.is_empty() {
+                self.report_clash(b.line, &names('M', &named));
+            }
+        }
+        let named = clash(&ms, SPINDLE, strict);
+        if !named.is_empty() {
+            self.report_clash(b.line, &names('M', &named));
+            let spindle = |c| matches!(c, Some(('M', m)) if SPINDLE.contains(&m));
+            b.to_mut().words.retain(|w| !spindle(w.code()));
+        }
+    }
+
+    /// G0 to G3 beside a cycle, on a control where they are two groups. On FANUC the cycle is then
+    /// cancelled, in any order (B-64694EN-2/01 p.45, p.47, p.58, p.60); no fact says what the
+    /// others do. `mazak.rs` has its own check.
+    fn drop_cancelled_cycle(&mut self, b: &mut Cow<Block>) {
+        if self.d.control == Control::Mazak {
+            return;
+        }
+        let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
+        let cycle = gs.iter().find(|&&g| g != 800 && CYCLES.contains(&g));
+        let motion = gs.iter().find(|g| matches!(g, 0 | 10 | 20 | 30));
+        let (Some(&cycle), Some(&motion)) = (cycle, motion) else {
+            return;
+        };
+        let text = format!(
+            "{} in one block: the motion code can cancel the cycle, so neither is run",
+            names('G', &[motion, cycle])
+        );
+        self.issue(b.line, Severity::Error, "modal-group", text);
+        let b = b.to_mut();
+        let gone = |c| matches!(c, Some(('G', g)) if g == cycle || g == motion);
+        b.words.retain(|w| !gone(w.code()));
+        self.lose(b, Loses::Motion);
+    }
+
+    fn report_clash(&mut self, line: usize, names: &str) {
+        let text = format!(
+            "{names} in one block are of one modal group: the control refuses the block or keeps only the last of them, so none of them is run as written"
+        );
+        self.issue(line, Severity::Error, "modal-group", text);
+    }
+
+    /// Takes out of the block what cannot be known without the code that was dropped.
+    fn lose(&mut self, b: &mut Block, loses: Loses) {
+        if loses == Loses::Mode {
+            return;
+        }
+        if loses == Loses::Motion {
+            self.st.motion = Some(NOT_RUN);
+        }
+        self.drop_move(b);
+        b.words
+            .retain(|w| !matches!(w.code(), Some(('G', 280 | 300 | 530))));
+    }
+
+    /// A block with no word that is run. Text with no address letter is an error (#102): the line
+    /// may be a move that lost its letter. A tape mark has a line of its own on LinuxCNC (p.908) and
+    /// Haas (Workbook p.28); no fact of the other controls allows or forbids text after it. On
+    /// Centroid a colon starts a comment, in the first column only (p.194).
+    pub(crate) fn text_only(&mut self, b: &Block) {
+        // `mazak.rs` has reported it.
+        if b.is_percent || b.format_issues.is_empty() || self.d.control == Control::Mazak {
+            return;
+        }
+        let hidden = |c: char| c.is_control() || c.is_whitespace() || c == '\u{feff}';
+        let shown: String = b.format_issues.iter().map(|f| f.1.as_str()).collect();
+        let shown = shown.trim_matches(hidden);
+        if shown.starts_with(':') && self.d.control == Control::Centroid {
+            let text = "a line that starts with `:` is taken as a comment: the control does so only when it is in the first column";
+            self.once(b.line, Severity::Warning, "word-format", text.into());
+            return;
+        }
+        let rest = shown.strip_prefix('%').unwrap_or(shown);
+        let mark = rest.len() < shown.len();
+        let alone = matches!(self.d.control, Control::LinuxCnc | Control::Haas);
+        if !shown.is_empty() && !(mark && (rest.is_empty() || !alone)) {
+            self.report_words(b);
+            return;
+        }
+        let what = if mark {
+            "a `%` with more on its line is not taken as the tape mark"
+        } else {
+            "characters that do not print, alone on a line"
+        };
+        let text = format!("{what}: `{}` is skipped", quote(&b.text));
+        self.once(b.line, Severity::Warning, "word-format", text);
+    }
+}

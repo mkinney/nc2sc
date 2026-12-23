@@ -21,6 +21,8 @@ pub(crate) struct CycleState {
     pub initial: Option<Option<f64>>,
     pub z: Option<f64>,
     pub r: Option<f64>,
+    /// Z and R were given in G90. Not kept for Mazak, which has its own check (`mazak.rs`).
+    pub absolute: [bool; 2],
     /// The cycle code that the words are of, its peck Q and its dwell P. Kept for grblHAL only.
     pub code: Option<i64>,
     pub q: Option<f64>,
@@ -62,9 +64,11 @@ impl Interp<'_> {
         }
         if let Some(z) = word('Z') {
             self.st.cycle.z = Some(z * scale);
+            self.st.cycle.absolute[0] = self.st.absolute;
         }
         if let Some(r) = word('R') {
             self.st.cycle.r = Some(r * scale);
+            self.st.cycle.absolute[1] = self.st.absolute;
         }
         let (Some(zw), Some(rw)) = (self.st.cycle.z, self.st.cycle.r) else {
             self.issue(
@@ -75,6 +79,13 @@ impl Interp<'_> {
             );
             return;
         };
+        let modes = self.st.cycle.absolute;
+        if self.d.control != Control::Mazak && modes != [self.st.absolute; 2] {
+            let text = "Z or R kept from a block in the other of G90 and G91: no fact says how it is read; give both again";
+            self.issue(b.line, Severity::Error, "cycle", text.into());
+            self.unknown_axes(b);
+            return;
+        }
         self.start_cycle();
         let initial = self.st.cycle.initial.flatten();
         // The repeat count is K on FANUC (0i-F Plus MC manual p.48), L on the others

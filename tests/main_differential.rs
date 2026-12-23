@@ -264,7 +264,9 @@ fn an_error_on_main_is_an_error_here_unless_only_the_angle_was_missing() {
                         wrong.push(format!("{at}: no comment, no move, not tool-unknown (#63)"));
                     }
                     // Comments on the allow list change nothing from main.
-                    if allowed && m != h && !(no_move && m == 'P' && h == 'U') {
+                    // PathPilot has no G74 on a mill, so it is an error there now (#103).
+                    let no_g74 = control == "tormach" && cycle.starts_with("G74") && h == 'E';
+                    if allowed && m != h && !(no_move && m == 'P' && h == 'U') && !no_g74 {
                         wrong.push(format!("{at}: allowed"));
                     }
                 }

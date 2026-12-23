@@ -54,5 +54,6 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | #1 | Cutter compensation (G41/G42) in G17: the radius of tool D of the tool table, an arc around an outside corner, the crossing of the offsets at an inside corner, a straight lead-in and lead-out, and an error for each case that is not followed | [1-cutter-comp.md](1-cutter-comp.md) |
 | #17 | The shank, the holder and fixture boxes: checked only when the user describes them, each hit an error, a note names what was not checked | [17-holder-fixture.md](17-holder-fixture.md) |
 | #75 | `--rebuild` and the later converter fixes ported from CamCraftLabs commit by commit; the pin moves to `083ca6a5` (since #47 it is `c581e596`); a rebuilt model that differs fails the verdict | [75-rebuild-port.md](75-rebuild-port.md) |
+| #100, #102, #103 | Two codes of one modal group, a line with only text, a code with two decimals, a cycle code that the facts do not give and a Z or R kept across G90 and G91 are errors, and none is run as a guess | [100-block-codes.md](100-block-codes.md) |
 | none | The demos in `examples/`: what is published and where it comes from, no private test part | [demos-gallery.md](demos-gallery.md) |
 | none | Test part 4's program and model as a public demo, unchanged, with the owner's permission | [part4-demo.md](part4-demo.md) |

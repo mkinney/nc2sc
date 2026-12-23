@@ -129,16 +129,32 @@ impl Dialect {
     /// but not G87, back boring, which cuts upwards (p.133, p.72). Mach4 has more: G74, and the
     /// rigid tapping of G84.2 and G84.3. Its G76 moves the tool aside before it goes up (p.68),
     /// which is not simulated.
+    /// On the others only the codes that their facts give as a cycle of a mill (#103). LinuxCNC: G76
+    /// is a lathe thread (p.960), G87 and G88 are not implemented (p.930). PathPilot: no G74 or G87
+    /// on a mill (KB, PathPilot Post Processor Guidelines p.1), G76 on a lathe only (p.5). Centroid:
+    /// p.239-240. FANUC: also G84.2 and G84.3 (p.29, p.40). Haas: p.21-23 and p.353-354.
     pub fn runs_cycle(&self, g: i64) -> bool {
         match self.control {
-            Control::Grbl | Control::Okuma => false,
+            Control::Grbl | Control::Okuma | Control::Sinumerik => false,
+            Control::LinuxCnc => {
+                matches!(g, 730 | 740 | 810 | 820 | 830 | 840 | 850 | 860 | 890)
+            }
+            Control::Tormach => {
+                matches!(g, 730 | 810 | 820 | 830 | 840 | 850 | 860 | 880 | 890)
+            }
+            Control::Centroid => {
+                matches!(g, 730 | 740 | 760 | 810 | 820 | 830 | 840 | 850 | 890)
+            }
+            Control::Fanuc if matches!(g, 842 | 843) => true,
+            Control::Fanuc | Control::Haas => {
+                g % 10 == 0 && matches!(g, 730 | 740 | 760 | 810..=890)
+            }
             Control::GrblHal => matches!(g, 730 | 810 | 820 | 830 | 850 | 860 | 890),
             Control::Mach4 if matches!(g, 740 | 842 | 843) => true,
             Control::Mach3 | Control::Mach4 => {
                 matches!(g, 730 | 810 | 820 | 830 | 840 | 850 | 860 | 880 | 890)
             }
             Control::Mazak => !matches!(g, 842 | 843),
-            _ => true,
         }
     }
 
@@ -212,6 +228,9 @@ impl Dialect {
                         "{FANUC_0IF} p.42: in a canned cycle, R is measured from the initial level in G91"
                     ),
                     format!("{FANUC_0IF} p.40: G98 returns to the initial level after the hole"),
+                    format!(
+                        "{FANUC_0IF} p.77: G84.2 is a rigid tapping cycle in the Series 15 format, and G84.3 the left-hand one (p.40); each is run as one hole to Z"
+                    ),
                     format!(
                         "{FANUC_0IF} p.128-129: G41/G42 start and G40 ends on a straight move; only a D that is not zero starts the offset"
                     ),

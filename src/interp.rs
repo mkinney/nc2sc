@@ -231,6 +231,8 @@ impl Interp<'_> {
     }
 
     fn run_block(&mut self, b: &Block) -> bool {
+        let good = self.codes_checked(b);
+        let b = good.as_ref();
         // Grbl runs all of a block or nothing of it, so its check comes before the unit.
         let before = (self.st.clone(), self.reach.mark());
         let offsets = (self.d.control == Control::Grbl).then(|| self.out.work_offsets.clone());
@@ -253,9 +255,10 @@ impl Interp<'_> {
         }
         let checked = self.mazak_checked(b);
         let b = checked.as_ref();
-        // A block with no word but with other text (`123`) is reported on Grbl and grblHAL only.
+        // Grbl and grblHAL report a block with no word but with other text (`123`) below.
         let stray = self.d.is_grbl_family() && !b.format_issues.is_empty();
         if b.is_percent || (b.words.is_empty() && !stray) {
+            self.text_only(b);
             return true;
         }
         self.report_words(b);

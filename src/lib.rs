@@ -6,6 +6,7 @@
 
 mod angles;
 mod arc;
+mod block_codes;
 pub mod body;
 mod calls;
 pub mod collision;
