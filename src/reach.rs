@@ -4,6 +4,8 @@
 //! between the lowest and the highest position is.
 //! Provenance: our own checks.
 
+mod cycle;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
@@ -67,6 +69,9 @@ pub(crate) struct Frame {
     /// What to add to the current position of each axis for its number in that work offset. Not
     /// zero only after a cycle whose return level is one of another offset or tool.
     delta: [f64; 3],
+    /// Z is at this level or at a higher one of another work offset or tool: a cycle returned to the
+    /// higher of the two, and their machine positions are not known.
+    doubt: Option<f64>,
 }
 
 /// Where the check stands before a block, for a block that the control then refuses.
@@ -90,8 +95,7 @@ pub(crate) struct Reach {
     now: usize,
     /// Compensation cuts a move after later blocks are read, and puts its own frame back for it.
     pub(crate) at: Frame,
-    /// The Z before the first hole of a cycle, with the work offset and the tool it was written in.
-    initial: Option<(f64, usize, u32)>,
+    initial: Option<cycle::Initial>,
     /// The last position of each axis, with its work offset and tool: an axis that stays there on
     /// the next lines is not reported again.
     last: [Option<(f64, usize, u32)>; 3],
@@ -100,6 +104,8 @@ pub(crate) struct Reach {
     outside: BTreeMap<usize, [Option<Past>; 3]>,
     /// The first G53 whose position cannot be checked.
     g53: Option<usize>,
+    /// The first move of Z from a level in doubt.
+    unsure: Option<usize>,
 }
 
 impl Reach {
@@ -114,12 +120,14 @@ impl Reach {
                 offset: [0; 3],
                 tool: loaded,
                 delta: [0.0; 3],
+                doubt: None,
             },
             initial: None,
             last: [None; 3],
             spans: BTreeMap::new(),
             outside: BTreeMap::new(),
             g53: None,
+            unsure: None,
         }
     }
 
@@ -154,6 +162,7 @@ impl Reach {
         self.at.delta[axis] = 0.0;
         if axis == 2 {
             self.at.tool = tool.unwrap_or(self.loaded);
+            self.at.doubt = None;
         }
     }
 
@@ -161,8 +170,8 @@ impl Reach {
     /// so it cannot be taken together with a new one (the start and the end of an arc).
     pub(crate) fn of_another(&self, axis: usize, tool: Option<u32>) -> bool {
         let at = &self.at;
-        let tool = axis == 2 && at.tool != tool.unwrap_or(self.loaded);
-        self.travel.is_some() && (at.offset[axis] != self.now || at.delta[axis] != 0.0 || tool)
+        let z = axis == 2 && (at.tool != tool.unwrap_or(self.loaded) || at.doubt.is_some());
+        self.travel.is_some() && (at.offset[axis] != self.now || at.delta[axis] != 0.0 || z)
     }
 
     /// A position written with `from` and the current one do not have the same zero. `z` is false
@@ -179,43 +188,6 @@ impl Reach {
         self.last[axis] = None;
     }
 
-    /// A cycle starts from this Z.
-    pub(crate) fn cycle_starts(&mut self, z: Option<f64>) {
-        self.initial = z.map(|z| (z + self.at.delta[2], self.at.offset[2], self.at.tool));
-    }
-
-    /// An incremental cycle counts its levels from `z`, the Z it started from.
-    pub(crate) fn count_from_initial(&mut self, z: f64) {
-        if let Some((at, offset, tool)) = self.initial {
-            self.level(at - z, offset, tool);
-        }
-    }
-
-    fn level(&mut self, delta: f64, offset: usize, tool: u32) {
-        (self.at.delta[2], self.at.offset[2], self.at.tool) = (delta, offset, tool);
-    }
-
-    /// G98: an absolute cycle goes from R back to `back`: the Z it started from, or with `higher`
-    /// the higher of that and R. The two can be of different work offsets and tools.
-    pub(crate) fn returns(&mut self, r: f64, back: f64, higher: bool) {
-        let Some((at, offset, tool)) = self.initial else {
-            return;
-        };
-        // R was written just now.
-        let (now, new) = (self.at.offset[2], self.at.tool);
-        let zero = |o: usize, t: u32| self.travel.as_ref()?.level(&self.names[o], t);
-        let to_r = higher
-            && match (zero(offset, tool), zero(now, new)) {
-                (Some(a), Some(b)) => at + a < r + b,
-                _ => at < r,
-            };
-        if to_r {
-            self.level(r - back, now, new);
-        } else {
-            self.level(at - back, offset, tool);
-        }
-    }
-
     /// The tool goes to `to` (program positions, mm; `None` is not known).
     pub(crate) fn see(&mut self, line: usize, to: [Option<f64>; 3]) {
         if self.travel.is_none() {
@@ -227,6 +199,9 @@ impl Reach {
                 continue;
             };
             let v = v + self.at.delta[axis];
+            if axis == 2 {
+                self.check_doubt(line, v);
+            }
             let offset = self.at.offset[axis];
             let tool = if axis == 2 { self.at.tool } else { 0 };
             if self.last[axis].replace((v, offset, tool)) == Some((v, offset, tool)) {
@@ -250,6 +225,12 @@ impl Reach {
                 past(&mut self.outside, travel, line, axis, v + shift);
             }
         }
+    }
+
+    /// Whether a machine position can be checked: the travel has limits.
+    pub(crate) fn has_limits(&self) -> bool {
+        let machine = self.travel.as_ref().map(Travel::machine);
+        matches!(machine, Some(Machine::Limits { .. }))
     }
 
     /// The program sends an axis to a machine position (G53).
@@ -362,6 +343,10 @@ impl Reach {
         if let Some(line) = self.g53 {
             let text = "G53 positions are not checked: --travel gives lengths, not machine positions (give 6 numbers)";
             add(line, Severity::Warning, "travel-g53", text.into());
+        }
+        if let Some(line) = self.unsure {
+            let text = "Z moves on from the return level of a cycle (G98), the higher of two levels of different work offsets or tools, and which one that is is not known without the machine position of both: write an absolute Z after the cycle, or give each --work-offset with its Z";
+            add(line, Severity::Error, "travel-work-offset", text.into());
         }
         let report = TravelReport {
             machine_mm: *travel.machine(),

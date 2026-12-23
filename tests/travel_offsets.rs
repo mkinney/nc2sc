@@ -75,6 +75,38 @@ fn a_p_that_can_be_of_g54_or_of_another_code_is_refused() {
     }
 }
 
+#[test]
+fn a_p_that_can_be_of_a_cycle_kept_from_an_earlier_block_is_refused() {
+    let offsets = ["G54=90,0", "G54 P3=0,0"];
+    let body =
+        |code: &str| format!("G0 X0. Y0.\nG0 Z5.\nG82 X0. Y0. Z1. R2. P0.5 F100\n{code}\nG80\n");
+    for control in ["centroid", "fanuc"] {
+        // As the dwell of the cycle, X20 is in G54: at 110 on the machine.
+        for code in ["G54 X20. P3", "X20. P3 G54", "G54 P3 R3."] {
+            let o = run(control, &body(code), LIMITS, &offsets);
+            assert_eq!(lines(&o, "travel-work-offset"), [7], "{control} {code}");
+            assert!(!o.report.pass, "{control} {code}");
+            // Without a travel, nothing is said.
+            let program = format!("{HEAD}{}M30\n", body(code));
+            let o = gcode_sim::run(&program, "t.nc", None, &config(control)).unwrap();
+            assert!(lines(&o, "travel-work-offset").is_empty());
+            assert_eq!(o.report.work_offsets, ["G54"], "{control} {code}");
+        }
+        // Clear: the block runs no hole, or it ends the cycle.
+        for code in [
+            "G54 P3\nX20.",
+            "G80 G54 X20. P3",
+            "G54 X20. P3 G80",
+            "G54 G0 X20. P3",
+            "G54 X20. P3 G0",
+        ] {
+            let o = run(control, &body(code), LIMITS, &offsets);
+            assert!(lines(&o, "travel-work-offset").is_empty(), "{code}");
+            assert_eq!(o.report.work_offsets, ["G54", "G54 P3"], "{code}");
+        }
+    }
+}
+
 /// Far above the time of one lookup for each block, and far below that of a scan of all the names
 /// for each block.
 const LIMIT: Duration = Duration::from_secs(30);

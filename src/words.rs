@@ -89,18 +89,23 @@ impl Interp<'_> {
     /// G54 to G59.3. G54 with a P is a different offset on Centroid (ncfacts `centroid-cnc12`,
     /// G54). On FANUC the facts do not say what it does, so it is kept apart there too: at worst
     /// an error asks for its position. A P that may belong to a dwell, a cycle or a call in the
-    /// same block is not taken, and is an error with a travel to check when it can be the number of
-    /// an offset. G80 runs no cycle, so a P beside it is of G54.
+    /// same block, or to a cycle kept from an earlier block that this one runs, is not taken, and is
+    /// an error with a travel to check when it can be the number of an offset. G80 runs no cycle,
+    /// so a P beside it is of G54.
     pub(crate) fn work_offset(&mut self, b: &Block, g: i64) {
         let with_p = g == 540 && matches!(self.d.control, Control::Centroid | Control::Fanuc);
         let cycle = |n: i64| matches!(n, 730..=790 | 810..=890);
-        let other = b.codes('G').any(|c| c.1 == 40 || cycle(c.1))
+        // G0 to G3 and G80 end the kept cycle, also when they come after G54 in the block.
+        let ends = b.codes('G').any(|c| matches!(c.1, 0 | 10 | 20 | 30 | 800));
+        let kept = !ends && self.st.motion.is_some_and(cycle) && self.runs_kept_cycle(b);
+        let other = kept
+            || b.codes('G').any(|c| c.1 == 40 || cycle(c.1))
             || b.codes('M').any(|c| matches!(c.1, 970 | 980 | 1980));
         let extended = g == 541 || (with_p && !other);
         let whole = |p: f64| p >= 1.0 && p.fract() == 0.0;
         let mut ps = b.words.iter().filter(|w| w.letter == 'P');
         if with_p && other && self.reach.is_on() && ps.any(|w| w.value.is_some_and(whole)) {
-            let text = "the P may be of G54 (another work offset) or of the dwell, cycle or call in the same block, so the travel is not checked for sure: write the work offset in a block of its own";
+            let text = "the P may be of G54 (another work offset) or of the dwell, cycle or call that the same block runs, so the travel is not checked for sure: write the work offset in a block of its own";
             self.issue(b.line, Severity::Error, "travel-work-offset", text.into());
         }
         let p = match b.word('P').and_then(|w| w.value) {
@@ -183,6 +188,19 @@ impl Interp<'_> {
                 self.d.facts_id
             );
             self.once(b.line, Severity::Warning, "code-not-in-facts", text);
+        }
+    }
+
+    /// The machine positions of a G53 block, for the travel check. The unit is asked for only when a
+    /// number is checked and is not zero: a program can go to `G53 Z0` before its G20 or G21.
+    pub(crate) fn see_g53(&mut self, b: &Block) {
+        for (axis, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
+            let Some(v) = b.word(l).and_then(|w| w.value) else {
+                continue;
+            };
+            let needs_unit = v != 0.0 && self.reach.has_limits();
+            let scale = if needs_unit { self.scale(b.line) } else { 1.0 };
+            self.reach.see_machine(b.line, axis, v * scale);
         }
     }
 

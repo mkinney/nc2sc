@@ -250,6 +250,78 @@ fn a_cycle_returns_to_the_level_of_the_work_offset_it_started_in() {
     assert_eq!(found_travel(&run(body, on("60", "0"))), NONE);
 }
 
+#[test]
+fn a_return_level_that_is_not_known_is_not_a_start_for_more_z() {
+    let placed = |g54: &str, g55: &str| {
+        let (a, b) = (format!("G54={g54}"), format!("G55={g55}"));
+        // A tool length needs an offset with a Z.
+        let with_z = (a.clone() + &b).matches(',').count() > 2;
+        let lengths: &[&str] = if with_z { &["T1=0"] } else { &[] };
+        travel("0,0,0,100,100,100", &[&a, &b], lengths)
+    };
+    // G98 returns to the higher of Z10 in G54 and R2 in G55.
+    let body = |after: &str| {
+        format!("G0 X0. Y0. Z10.\nG55 G98 G81 X1. Z1. R2. F100\n{after}\nG80\nG90 G0 Z5.\n")
+    };
+    // R is at 95 on the machine, so 10 more is past the limit wherever Z10 in G54 is.
+    let up = body("G80\nG91 G0 Z10.");
+    let on = || placed("0,0", "0,0,93");
+    let size = || travel("100,100,100", &[], &[]);
+    for t in [on(), placed("0,0,80", "0,0"), placed("0,0", "0,0"), size()] {
+        // FANUC returns to the start level, also when R is higher.
+        if t == size() {
+            assert_eq!(found(&run_on("fanuc", &up, t.clone())), []);
+        }
+        assert_eq!(found(&run(&up, t)), [("travel-work-offset", 7)]);
+    }
+    // Each other way to move Z on from there: a G91 cycle, a second G98, an arc in the ZX plane.
+    for (after, line) in [
+        ("G91 X1. Z-1. R1.", 6),
+        ("G80\nG91 G81 X1. Z-1. R1. F100", 7),
+        ("G81 X2. Z1. R3.\nG80\nG91 G0 Z10.", 8),
+        ("G80\nG98 G81 X2. Z1. R3. F100\nG80\nG91 G0 Z10.", 9),
+        ("G80\nG18 G91 G2 X2. I1. K0. F100\nG17", 7),
+    ] {
+        let o = run(&body(after), on());
+        assert_eq!(found(&o), [("travel-work-offset", line)], "{after}");
+    }
+    // An arc cannot take its end from the offset in force either.
+    let o = run(&body("G80\nG3 X2. Z1. R5. F100"), on());
+    assert!(said(&o, "arc").contains("Z of another work offset"));
+    // No Z from there, an absolute Z, or a G99: nothing is in doubt.
+    for after in [
+        "X2.\nX3.",
+        "G80\nG0 X2.",
+        "G80\nG0 Z6.\nG91 G0 Z1.",
+        "G99 X2.\nG80\nG91 G0 Z1.",
+    ] {
+        assert_eq!(found(&run(&body(after), on())), [], "{after}");
+    }
+    // One offset for both levels: they are compared by their numbers.
+    let same = "G0 X0 Y0 Z10\nG98 G81 X1 Z1 R2 F100\nG80\nG91 G0 Z10\n";
+    assert_eq!(found(&run(same, placed("0,0", "0,0,93"))), []);
+}
+
+#[test]
+fn g53_needs_the_unit_only_for_a_position_that_is_checked() {
+    let units = |g53: &str, on| {
+        let mut cfg = config("linuxcnc");
+        cfg.travel = on;
+        let text = format!("{g53}\n{HEAD}G0 X1 Y1 Z5\nM30\n");
+        let o = gcode_sim::run(&text, "t.nc", None, &cfg).unwrap();
+        let of_unit = o.report.issues.iter().filter(|i| i.rule == "units-unset");
+        of_unit.map(|i| i.line).collect::<Vec<_>>()
+    };
+    let limits = || travel(LIMITS, &[], &[]);
+    // Without a travel nothing reads the number, and zero is the same in mm and inch.
+    assert_eq!(units("G53 G0 Z0", None), NONE);
+    assert_eq!(units("G53 G0 Z-1", None), NONE);
+    assert_eq!(units("G53 G0 Z0", limits()), NONE);
+    assert_eq!(units("G53 G0 Z-1", travel("700,400,500", &[], &[])), NONE);
+    // With limits, -1 is a position in a unit that is not known.
+    assert_eq!(units("G53 G0 Z-1", limits()), [1]);
+}
+
 const NONE: [usize; 0] = [];
 
 /// The lines past a limit; no other travel finding is expected.

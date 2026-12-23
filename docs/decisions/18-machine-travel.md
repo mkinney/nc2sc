@@ -8,18 +8,18 @@
 - Z needs the length of each tool, because the machine moves the spindle and the program gives the tip. An offset without a Z leaves Z to the check by size.
 - A number that is needed and missing is an error: a work offset of the program that has no position when another one has it, or a tool with no length when the offset has a Z.
 - Each work offset is measured apart, and Z also for each tool. A position belongs to the offset in force when the program wrote it.
-- The levels of a cycle keep their work offsets too: G98 returns to the Z of the offset that it was written in. Where the higher of that Z and R counts, the two are compared as machine positions.
+- The levels of a cycle keep their work offsets too: G98 returns to the Z of the offset that it was written in. Where the higher of that Z and R counts, the two are compared as machine positions. When the machine position of one of them is not given, the return level is not known: a move of Z from there without an absolute Z is an error.
 - An arc that starts at a position of one work offset and names its end or centre in another is refused when a travel is given. Its shape follows from the distance between the two zeros, and the simulation takes them as one.
 - An arc that needs more than 100,000 chords is an error, with and without a travel, and so is an offset arc of cutter compensation. Before, its chords became longer than the tolerance.
 - With cutter compensation (#1) the tool centre is checked, because that is where the machine goes. A compensated move is cut after later blocks are read, so it keeps the work offsets and the tool of its own block. A move after the lead-in that starts at a position of another work offset or tool is refused when a travel is given: its direction, and so the side of the offset, does not follow from the two numbers.
 - M61 names a tool and moves nothing. Z then stays a position of the tool that it was written with, until the program writes a Z.
 - Grbl has one tool for the whole program (#3), so its length holds before the first `T` too. A block that Grbl refuses does not select its work offset.
-- G53 positions are checked against the limits as they are.
+- G53 positions are checked against the limits as they are. The unit must be set before one that is not zero; without limits no G53 number is read.
 - The JSON report gets `travel`, only when `--travel` is given. No other field changes.
 
 **Why.** An over-travel alarm in the middle of a job costs a setup, and a program with `G0 X500. Y500.` passed. A machine's travel must come from a source that the user can check, and a wrong table would pass a bad program. A check that leaves out one fixture or one tool without an error would look like a pass for the whole program.
 
-G54 with a P is a separate offset on Centroid (`G54 P1` to `P12`, ncfacts `centroid-cnc12`, CNC12 mill manual p.253). gcode-sim takes it as separate on FANUC too: ncfacts has G54.1 with a P there and does not say what a P on G54 does, so this is the careful reading, not a fact. If the control ignores the P, the result is an error that asks for the position, not a wrong pass. A whole P in one block with G54 and a dwell, a cycle or a call can be of either, so with a travel that block is an error: write G54 in a block of its own. G80 runs no cycle, so a P beside it is of G54.
+G54 with a P is a separate offset on Centroid (`G54 P1` to `P12`, ncfacts `centroid-cnc12`, CNC12 mill manual p.253). gcode-sim takes it as separate on FANUC too: ncfacts has G54.1 with a P there and does not say what a P on G54 does, so this is the careful reading, not a fact. If the control ignores the P, the result is an error that asks for the position, not a wrong pass. A whole P in one block with G54 and a dwell, a cycle or a call can be of either, so with a travel that block is an error, also when the cycle is kept from an earlier block and this one runs it: write G54 in a block of its own. G80 runs no cycle, so a P beside it is of G54.
 
 **Dropped.**
 
@@ -28,6 +28,6 @@ G54 with a P is a separate offset on Centroid (`G54 P1` to `P12`, ncfacts `centr
 - The travel as an option of the web page: the page has no place for work offsets yet. It says in `limits` that the travel is not checked.
 - The extent of all work offsets together: the distance between two fixtures is not in the program.
 
-**Limits.** An arc is checked at the points of its chords, so it can go past a limit by at most `--chord` (0.002 mm) without an error. The tool length is taken as in force in the whole program. When the Z of the work offsets is not given, a cycle that starts at a Z of another offset compares that Z with R by their numbers; Z is then checked by size only, and a note says so.
+**Limits.** An arc is checked at the points of its chords, so it can go past a limit by at most `--chord` (0.002 mm) without an error. The tool length is taken as in force in the whole program.
 
 **Cost to change.** `src/travel.rs` reads the options and `src/reach.rs` has the check. The report field `travel` is a format that others can depend on.

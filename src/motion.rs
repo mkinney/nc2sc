@@ -166,12 +166,7 @@ impl Interp<'_> {
         self.st.cycle = CycleState::default();
         let all = g != 530 && !has_axis(b);
         if g == 530 {
-            let scale = self.scale(b.line);
-            for (axis, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
-                if let Some(v) = b.word(l).and_then(|w| w.value) {
-                    self.reach.see_machine(b.line, axis, v * scale);
-                }
-            }
+            self.see_g53(b);
         }
         if g != 530 && !all {
             // G28/G30 first go to the intermediate point, at rapid.
