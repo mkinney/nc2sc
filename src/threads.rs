@@ -82,6 +82,11 @@ impl Helix {
         rising.map(|a| a.turn).sum()
     }
 
+    /// It makes a full turn while it moves in Z.
+    pub(crate) fn full(&self) -> bool {
+        self.rising_turn() >= TAU - 1e-6
+    }
+
     /// `next` goes on where this helix ends, about the same axis and not back in Z. The pitch may
     /// change: each arc is checked by itself.
     fn goes_on(&self, next: &Helix) -> bool {

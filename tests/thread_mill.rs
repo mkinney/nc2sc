@@ -172,6 +172,57 @@ fn a_straight_move_through_cleared_space_ends_the_cut() {
 }
 
 #[test]
+fn a_close_fitting_mill_leaves_the_metal_too() {
+    // Hole, mill, pitch and grid (mm): the mill stands free at the axis, with 0.05 to 0.1 mm around it.
+    for (hole, mill, pitch, cell) in [
+        (2.5, 2.4, 0.5, 0.1),
+        (2.5, 2.4, 0.5, 0.05),
+        (5.0, 4.8, 1.0, 0.1),
+        (5.0, 4.8, 1.0, 0.05),
+        (4.2, 4.0, 0.8, 0.05),
+    ] {
+        let c = Config {
+            tools: tools::parse_table(&format!("1 flat 2\n6 threadmill {mill} pitch={pitch}\n"))
+                .unwrap(),
+            resolution: cell,
+            ..config("linuxcnc")
+        };
+        // The mill cuts out to the major diameter: M3x0.5, M6x1 and M5x0.8.
+        let r = (hole + pitch - mill) / 2.0;
+        let turn = format!("G1 Z-6 F300\nG1 X{r:.3}\nG3 Z{:.3} I-{r:.3}\n", pitch - 6.0);
+        let errors_of = |exit: &str| {
+            let p = bored((hole - 2.0) / 2.0, -8.0, &format!("{turn}{exit}"));
+            let o = gcode_sim::run(&p, "mill.nc", None, &c).unwrap();
+            assert_eq!(o.report.pass, errors(&o).is_empty());
+            errors(&o)
+        };
+        let what = format!("{hole} {mill} {cell}");
+        assert!(errors_of("G1 X0").is_empty(), "{what}");
+        for wrong in [
+            format!("G1 X0\nG1 X-{r:.3}\nG1 X0"),
+            format!("G1 X-{r:.3}\nG1 X0"),
+        ] {
+            assert_eq!(errors_of(&wrong), ["thread-pitch"], "{what}: {wrong}");
+        }
+    }
+}
+
+#[test]
+fn a_lead_out_arc_through_cleared_space_ends_the_cut() {
+    // The arc joins the thread, crosses the hole and goes into the opposite wall with no turn.
+    let turn = "G1 Z-6 F300\nG1 X2\nG3 Z-4.5 I-2\n";
+    let o = run(&bored(
+        1.25,
+        -8.0,
+        &format!("{turn}G2 X-2 Y0 I-2 J3\nG1 X0"),
+    ));
+    assert_eq!(errors(&o), ["thread-pitch"], "{:?}", o.report.issues);
+    // One that ends in the hole is a lead-out.
+    let o = run(&bored(1.25, -8.0, &format!("{turn}G3 X0 Y0 I-1\nG0 Z5")));
+    assert!(o.report.pass, "{:?}", o.report.issues);
+}
+
+#[test]
 fn only_the_turn_in_metal_counts_as_the_full_turn() {
     // One turn of the right pitch each. Down from above the stock, only its last quarter is in
     // metal; up from Z-0.375, only its first quarter.

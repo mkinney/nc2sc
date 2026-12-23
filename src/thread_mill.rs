@@ -26,7 +26,8 @@ struct Wrong {
 }
 
 /// The cut in progress: from its first metal to the next rapid, tool change, move out of the
-/// stock's top, whole helix that meets no metal, or place where a straight move is out of metal.
+/// stock's top, whole helix that meets no metal, or place where a straight move or a lead arc is out
+/// of metal.
 #[derive(Debug)]
 struct Pass {
     line: usize,
@@ -116,31 +117,43 @@ impl Checks<'_> {
         }
     }
 
-    /// Opens the cut in progress at its first metal. A straight move is looked at in short pieces:
-    /// one that leaves the metal and goes into it again ends one cut and opens the next.
+    /// Opens the cut in progress at its first metal. A straight move, or an arc of a helix of less
+    /// than a full turn, is looked at in short pieces, and with the tool standing at their ends: one
+    /// that leaves the metal and goes into it again ends one cut and opens the next.
     fn mill_entries(&mut self, i: usize, [p, q]: [[f64; 3]; 2], tool: &Tool, dex: &mut Dexel) {
         let (prog, line) = (self.prog, self.prog.moves[i].line);
         let mut later = prog.helices.iter().skip(self.mill.next_helix);
-        let on_arc = (later.find(|h| h.moves.end > i)).is_some_and(|h| h.moves.contains(&i));
-        let step = dex.cell.max(tool.radius() / 16.0);
+        let helix = (later.find(|h| h.moves.end > i)).filter(|h| h.moves.contains(&i));
+        // `full` is of this helix after its first move.
+        let threads = helix.is_some_and(|h| match i == h.moves.start {
+            true => h.full(),
+            false => self.mill.full,
+        });
         let long = (q[0] - p[0]).hypot(q[1] - p[1]);
-        let n = if on_arc {
+        let n = if threads {
             1
         } else {
-            ((long / step).ceil() as usize).max(1)
+            ((long / (tool.radius() / 16.0)).ceil() as usize).max(1)
         };
         let at = |k: usize| [0, 1, 2].map(|a| p[a] + (q[a] - p[a]) * k as f64 / n as f64);
+        let mut free = |a, b| meets(dex, tool, tool.radius(), [a, b]).depth <= TOUCH_MM;
         for k in 0..n {
-            if n > 1 && meets(dex, tool, tool.radius(), [at(k), at(k + 1)]).depth <= TOUCH_MM {
+            // Standing at the start of the piece, the tool can be free though the piece is not.
+            if !threads && free(at(k), at(k)) {
                 self.end_pass();
-                continue;
             }
-            self.mill.pass.get_or_insert(Pass {
-                line,
-                tool: tool.number,
-                full_turn: false,
-                helices: Vec::new(),
-            });
+            if threads || !free(at(k), at(k + 1)) {
+                self.mill.pass.get_or_insert(Pass {
+                    line,
+                    tool: tool.number,
+                    full_turn: false,
+                    helices: Vec::new(),
+                });
+            }
+        }
+        // The next move of an arc looks at its own start.
+        if helix.is_none() && free(q, q) {
+            self.end_pass();
         }
     }
 
@@ -188,7 +201,7 @@ impl Checks<'_> {
             (mill.cut_turn, mill.cut_rise) = (0.0, 0.0);
             (mill.wrong, mill.top) = (None, None);
             mill.turn = Turn::default();
-            mill.full = h.rising_turn() >= TAU - 1e-6;
+            mill.full = h.full();
         }
         let want = tool.pitch().unwrap_or(0.0);
         if let Some(arc) = h.arcs.get(mill.arc).filter(|a| a.rise > 0.0) {
