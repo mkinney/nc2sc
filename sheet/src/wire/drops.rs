@@ -18,7 +18,11 @@ fn skims(c: &Case, k: usize, piece: usize) -> bool {
 
 /// Something that the pass `k` let go is still loose, with no stop, when the next pass begins.
 fn stays(c: &Case, k: usize) -> bool {
-    let Some(next) = c.wired.passes.get(k + 1) else {
+    // The lead-out can be a pass of its own, with another condition.
+    let passes = &c.wired.passes;
+    let same = |n: usize| passes.get(n).is_some_and(|p| p.chain == passes[k].chain);
+    let lead = same(k + 1) && !same(k + 2) && laps::only_leads(&c.cuts[k + 1]);
+    let Some(next) = passes.get(k + 1 + usize::from(lead)) else {
         return false;
     };
     let mut fell = c.pieces.iter().zip(c.loose_at);

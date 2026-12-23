@@ -24,7 +24,7 @@ cargo run --release -p nc2sc-sheet -- die.nc --control sodick-ln2w --thickness 2
 
 ## Slug or part
 
-The start hole is never in the part. So a loose piece with the start hole in it is a slug (`Scrap` in the report), and the workpiece round it is what you keep. Any other loose piece is a part (a punch). A small piece between a lead-in and a lead-out is waste.
+The start hole is never in the part. So a loose piece with the start hole in it is a slug (`Scrap` in the report), and the workpiece round it is what you keep. Any other loose piece is a part (a punch). A small piece between a lead-in and a lead-out is waste, also when a new wire skims the opening after it.
 
 At a stop (M00, or M01 when it is on) a loose slug or a piece of waste is taken to be out: later passes and rapids go through air there. A loose part is taken to be still there, since the operator can fix it. A stop counts from its place in the program, also inside a pass: what drops after it is not out.
 
@@ -35,17 +35,18 @@ At a stop (M00, or M01 when it is on) a loose slug or a piece of waste is taken 
 | `taper` | error | The wire leans. Said once; the pieces shown are wrong |
 | `cut-after-drop` | error | A pass along a part that already dropped, such as a skim after the full contour of a punch. A warning when M00 or M01 is between the drop and the pass. Also a pass that cuts into a loose slug, or starts in one, with no stop before it. In one pass: more than a quarter of the part's outline after it came free (a second lap) |
 | `slug-drop` | warning | A piece drops, and the wire cuts on with no M00 or M01 to take it out, in the next pass or in the same one. A lead-out is no such cut |
-| `overlap` | note | A pass goes on along a part for a short way after it came free |
+| `overlap` | note or warning | A pass goes on along a part for a short way after it came free. A warning from 10 mm on |
 | `optional-stop` | warning | Only an M01 stops for a loose piece, and no `FLAG2D1` says that M01 is on |
 | `kerf-wrong-side` | error | The start hole is on one side of the path, and G41 or G42 puts the wire on the other |
-| `not-closed` | error | The path comes back near itself, but nothing comes free, and no later pass cuts the rest |
-| `open-cut` | warning | A pass that lets nothing go |
+| `not-closed` | error | A contour comes back near itself, but nothing comes free, and no later pass cuts the rest. Each contour of a threading is looked at |
+| `open-cut` | warning | A pass or a contour that lets nothing go |
 | `tab` | note | A pass leaves a piece on a tab that a later pass cuts |
 | `cut-in-two` | warning | Both pieces reach the edge of the workpiece: which one is clamped is not known |
-| `rapid-with-wire` | error | G00 through solid material with the wire threaded. A warning without `--sheet`. With no T91, the wire is in the work before the first rapid, unless an M00 comes after the rapid (after an M01: a warning) |
+| `rapid-with-wire` | error | G00 through solid material with the wire threaded. A warning without `--sheet`. With no T91, the wire is in the work before the first rapid, unless an M00 comes after the rapid (after an M01: a warning). A wire that was threaded by hand can be cut and threaded again by hand: an M00 before the rapid and one after it |
 | `no-wire` | error | A cut after T90 with no T91 |
 | `start-hole` | note | The places where the workpiece needs a start hole |
-| `start-on-edge`, `lead-out-in-part` | error | The start hole is on the contour, or the last move goes into the part |
+| `start-on-edge` | error | The start hole is on the contour |
+| `lead-out-in-part` | error | A lead goes into what you keep, also when it comes back. A warning for a slit from one opening to the next, and for a slit in a path with no offset |
 | `skim-order` | warning | A skim with a larger offset than the pass before it |
 | `kerf-width` | warning or note | The kerf is wider than the offset allows (with `--offset-path`, an offset under a quarter of the kerf is taken as wear), two conditions have one width, or the width comes from the offset |
 | `no-kerf-offset` | warning | No G41 or G42, and no `--offset-path` |
@@ -63,7 +64,7 @@ At a stop (M00, or M01 when it is on) a loose slug or a piece of waste is taken 
 - Not read yet, each an error: automatic corner rounding (`R` in a G01 block), mirror and rotation (G05 to G09, G26, G126), scaling (`FLAG3D`), the offset change `FLAG7D`, subprograms (M98), Q routines and variables.
 - How the wire comes to the first point with the offset on is a setting of the control (`Approach Pattern`). Within one offset of that point the edge can differ.
 - A piece that reaches the edge of the workpiece is never loose here, so a part that is cut off at the edge is not checked for a drop.
-- With no offset (`--offset-path`), a start hole in the wrong piece cannot be seen: a punch with its hole inside looks like an opening. Read the list of the pieces.
+- With no offset (`--offset-path`), a start hole in the wrong piece cannot be seen: a punch with its hole inside looks like an opening. Read the list of the pieces. A contour with less than three sides beside others in one threading, and a notch that a lead cuts after a stop, look like leads and contours too.
 - Cutting conditions, flushing, the tank and the height of the upper head (Z) are not checked.
 
 **A pass is not a safety certificate.** Make a dry run before you cut.

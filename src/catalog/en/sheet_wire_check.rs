@@ -6,7 +6,7 @@ use findings::catalog::Entries;
 pub const ENTRIES: Entries = &[
     ("sheet.wire.check.rapid_in_work", "a rapid with the wire threaded goes {way} mm through solid material: the wire breaks; cut it with T90 first"),
     ("sheet.wire.check.rapid_perhaps_in_work", "a rapid with the wire threaded goes {way} mm over a place that no pass has cut: if the workpiece is there, the wire breaks (give --sheet)"),
-    ("sheet.wire.check.rapid_by_hand", "no T91, and a rapid goes {way} mm over a place that no pass has cut, with only an M01 after it to thread the wire by hand: with M01 switched off the wire is in the work already and breaks; use M00 or T91"),
+    ("sheet.wire.check.rapid_by_hand", "no T91, and a rapid goes {way} mm over a place that no pass has cut, with only an M01 to cut or to thread the wire by hand: with M01 switched off the wire is in the work and breaks; use M00, or T90 and T91"),
     ("sheet.wire.check.start_on_edge", "the wire is threaded at X{x} Y{y}, on the edge of what is cut: its start hole cuts into the part"),
     ("sheet.wire.check.start_holes", "the workpiece needs a start hole at each of these places: {places}"),
     ("sheet.wire.check.leaves_work", "pass {n} goes round a piece and leaves the workpiece on the way: the piece is cut off by the edge"),
@@ -28,6 +28,7 @@ pub const ENTRIES: Entries = &[
     ("sheet.wire.check.no_stop", "a piece drops in pass {passes}, and the wire cuts on with no stop (M00 or M01) to take it out: a loose piece can short or break the wire"),
     ("sheet.wire.check.wrong_side", "pass {n}: the start hole is on one side of the path and G41 or G42 puts the wire on the other: the offset is on the wrong side, or the hole is in the part"),
     ("sheet.wire.check.ends_in_part", "pass {n} ends in the part: its last move cuts into it"),
+    ("sheet.wire.check.slit_in_part", "pass {n} cuts a slit of {way} mm into {piece}, which is what you keep: a lead goes the wrong way or too far, or the wire goes on to the next place with no T90"),
     ("sheet.wire.check.no_offset", "no G41 or G42 in pass {passes}: the path is taken as the middle of the wire; right when the CAM moved the path (say so with --offset-path), else each edge is half a kerf off"),
     ("sheet.wire.check.skim_order", "pass {n} has an offset of {offset} mm, more than the {before} mm of the pass before it: it takes nothing off, so the passes are in the wrong order or the registers are mixed up"),
     ("sheet.wire.check.width_from_offset", "no kerf width given: taken as twice the offset (the wire's radius and its gap); with an offset that holds only the wear, or stock for a later pass, give --kerf"),

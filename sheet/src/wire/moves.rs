@@ -135,6 +135,7 @@ impl Reader<'_> {
             after: self.wired.passes.len(),
             stops: self.wired.stops.len(),
             perhaps: false,
+            kept: self.hand == Some(false),
             from,
             to,
         };
@@ -145,7 +146,10 @@ impl Reader<'_> {
             }
             // Threaded by hand: before this rapid, or at a stop after it.
             None => {
-                self.start = None;
+                // After a cut the same wire can go on; `cutting` knows more.
+                if self.hand.is_none() {
+                    self.start = None;
+                }
                 self.by_hand.push(rapid);
             }
             Some(false) => self.start = None,

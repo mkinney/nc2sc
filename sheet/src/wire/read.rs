@@ -44,6 +44,13 @@ pub(super) struct Reader<'a> {
     open: Option<usize>,
     /// The rapids since the start, while nothing says when the wire was threaded.
     pub(super) by_hand: Vec<Rapid>,
+    /// A stop came after a cut with a wire that was threaded by hand, so the operator can cut it
+    /// there. True when no setting switches the stop off.
+    pub(super) hand: Option<bool>,
+    /// The wire that cut last was threaded by hand.
+    by_operator: bool,
+    /// A stop came after a rapid with no T91: the wire can be threaded there.
+    again: bool,
     /// FLAG2D1 and FLAG2D0 switch M01 on and off; else a setting of the control does.
     m01_stops: Option<bool>,
     said: BTreeSet<String>,
@@ -77,6 +84,9 @@ pub fn read(
         chains: 0,
         open: None,
         by_hand: Vec::new(),
+        hand: None,
+        by_operator: false,
+        again: false,
         m01_stops: None,
         said: BTreeSet::new(),
     };
@@ -155,12 +165,26 @@ impl Reader<'_> {
             self.out.items.push(Item::Stop);
         }
         self.wired.stops.push(Stop { line, sure, inside });
-        // The operator can thread the wire at the stop.
+        // The operator can thread the wire at the stop, and cut one that was threaded by hand.
+        self.again |= !self.by_hand.is_empty();
         if sure {
-            self.by_hand.clear();
-        } else {
-            self.by_hand.iter_mut().for_each(|r| r.perhaps = true);
+            self.by_hand.retain(|r| r.kept);
         }
+        self.by_hand.iter_mut().for_each(|r| r.perhaps = true);
+        if self.by_operator {
+            self.wire = None;
+            self.hand = Some(sure || self.hand == Some(true));
+        }
+    }
+
+    /// T91 or T90: the wire is not threaded by hand any more.
+    pub(super) fn by_machine(&mut self) {
+        let kept = self.by_hand.drain(..).filter(|r| r.kept);
+        let kept = kept.map(|r| Rapid { perhaps: true, ..r });
+        self.wired.rapids.extend(kept);
+        self.hand = None;
+        self.by_operator = false;
+        self.again = false;
     }
 
     /// The next pass does not follow the one before it.
@@ -193,9 +217,16 @@ impl Reader<'_> {
             }
             None => {
                 let text = t("sheet.wire.read.threaded_by_hand").into();
-                self.issue(line, Severity::Note, "threaded-by-hand", text);
+                self.once(line, Severity::Note, "threaded-by-hand", text);
                 // No stop to thread it at: it was in the work before the first rapid.
                 self.wired.rapids.append(&mut self.by_hand);
+                if self.hand.take().is_some() && self.again {
+                    self.threads += 1;
+                    self.fresh = true;
+                    self.start = None;
+                }
+                self.again = false;
+                self.by_operator = true;
             }
         }
         self.wire = Some(true);

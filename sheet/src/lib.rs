@@ -305,6 +305,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
     let seen = wired.as_ref().map(|w| {
         wire::sort::sort(&field, &mut join, &mut pieces, &cuts, w);
         let loose = wire::look::loose_at(&field, &mut join, &pieces);
+        let loose: Vec<_> = loose.iter().map(|m| m.map(|m| m.stop)).collect();
         let seen = wire::look::look(&field, &mut join, &pieces, &cuts, w);
         (seen, loose)
     });

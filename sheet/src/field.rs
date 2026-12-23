@@ -45,6 +45,9 @@ pub struct Field {
     pub first: Vec<u32>,
     /// The cut of each step.
     pub steps: Vec<u32>,
+    /// A kerf is this much wider on each side (mm), so that a point on its edge is cut by the first
+    /// of two cuts there, whatever the rounding is. Only a wire EDM program sets it.
+    pub room: f64,
     /// What was loose at a stop; only a wire EDM program sets it.
     pub marks: Marks,
 }
@@ -79,6 +82,7 @@ impl Field {
             edge: Vec::new(),
             first: Vec::new(),
             steps: Vec::new(),
+            room: 0.0,
             marks: Marks::default(),
         })
     }
@@ -185,7 +189,7 @@ impl Field {
                 if self.marks.out(at) {
                     continue;
                 }
-                let e = (d - half) as f32;
+                let e = (d - half - self.room) as f32;
                 self.edge[at] = self.edge[at].min(e);
                 if e <= 0.0 && self.first[at] == NEVER {
                     self.first[at] = step;

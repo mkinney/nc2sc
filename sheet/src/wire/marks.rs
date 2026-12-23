@@ -116,6 +116,7 @@ impl Field {
             edge: Vec::new(),
             first: Vec::new(),
             steps: Vec::new(),
+            room: self.room,
             marks: Marks::default(),
         };
         for y in 0..tiles[1] {

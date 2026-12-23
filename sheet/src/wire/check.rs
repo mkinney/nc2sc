@@ -10,7 +10,9 @@ use gcode_sim::catalog::{f2, f3, t, tr};
 use gcode_sim::issue::{Issue, Severity};
 
 use super::drops;
+use super::laps;
 use super::look::{Seen, blocked};
+use super::slits;
 use super::{Pass, Wired};
 use crate::cuts::Cut;
 use crate::field::{Field, Sheet};
@@ -176,6 +178,9 @@ fn closed(c: &Case, of: std::ops::Range<usize>, out: &mut Say) {
         out.say(Severity::Warning, line, "cuts-nothing", text);
         return;
     }
+    if slits::open(c, of.clone(), out) {
+        return;
+    }
     // The passes up to the last one that lets a piece go belong to it: a lead-in with a condition
     // of its own, or a skim before the last cut.
     let after = of
@@ -183,16 +188,18 @@ fn closed(c: &Case, of: std::ops::Range<usize>, out: &mut Say) {
         .rev()
         .find(|k| c.effects[*k].parts)
         .map_or(of.start, |k| k + 1);
-    let left: Vec<usize> = (after..of.end).filter(|k| new(*k)).collect();
+    let lead = |k: usize| after > of.start && k >= after && laps::only_leads(&c.cuts[k]);
+    let left = (after..of.end).filter(|k| new(*k) && !lead(*k));
     let longest = |a: &usize, b: &usize| c.cuts[*a].length().total_cmp(&c.cuts[*b].length());
-    let Some(k) = left.into_iter().max_by(longest) else {
+    let Some(k) = left.max_by(longest) else {
         return;
     };
     let cut = &c.cuts[k];
     // A later pass goes on along the same piece and lets it go.
-    let later = c.seen[k].beside.iter().find_map(|(p, way)| {
+    let later = c.seen[k].runs.iter().find_map(|(p, runs)| {
         let by = c.pieces[*p].freed_by_cut?;
-        (by > k + 1 && *way > 4.0 * cut.kerf).then_some((by, *p))
+        let way: f64 = runs.iter().map(|r| r[1] - r[0]).sum();
+        (by > k + 1 && way > 4.0 * cut.kerf).then_some((by, *p))
     });
     if let Some((by, p)) = later {
         let text = tr!(
@@ -232,13 +239,13 @@ fn sides(c: &Case, out: &mut Say) {
             let text = tr!("sheet.wire.check.wrong_side", n = k + 1);
             out.say(Severity::Error, cut.lines[0], "kerf-wrong-side", text);
         }
-        // The wire goes back to where it came from, or to the edge.
-        let first = c.wired.passes.iter().zip(c.seen);
-        let mut first = first.filter(|(p, _)| p.thread == c.wired.passes[k].thread);
-        let start = first.next().and_then(|(_, s)| s.start.as_ref());
-        let slug = start.is_some_and(|r| r.within(c.pieces, Kind::Scrap));
+        // The wire goes back to where it came from, or to the edge. A pass that ends where the
+        // next one goes on, with another condition, is not at its end.
+        let passes = &c.wired.passes;
+        let last = passes.get(k + 1).is_none_or(|p| p.chain != passes[k].chain);
+        let slug = slits::from_slug(c, k);
         let part = s.end.within(c.pieces, Kind::Part);
-        if part || slug && s.end.within(c.pieces, Kind::Sheet) {
+        if last && (part || slug && s.end.within(c.pieces, Kind::Sheet)) {
             let text = tr!("sheet.wire.check.ends_in_part", n = k + 1);
             out.say(Severity::Error, cut.lines[1], "lead-out-in-part", text);
         }

@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 
+use super::marks::Mark;
 use super::{Pass, Rapid, Wired};
 use crate::cuts::Cut;
 use crate::field::{Field, NEVER};
@@ -50,6 +51,8 @@ pub struct Seen {
     /// The stretches of the path (from and to, mm) with the piece on one side only: a lead-out in
     /// its own slit has it on both.
     pub runs: BTreeMap<usize, Vec<[f64; 2]>>,
+    /// The stretches with one piece on both sides, whatever was cut there before.
+    pub slits: Vec<(usize, [f64; 2])>,
     /// Places where the offset puts the wire on the side that falls away, and on the side that
     /// stays.
     pub right: usize,
@@ -152,6 +155,12 @@ pub fn look(f: &Field, join: &mut Join, pieces: &[Piece], cuts: &[Cut], w: &Wire
             for q in points {
                 at += step;
                 let sides = [l.at(add(q, n)), l.at(add(q, mul(n, -1.0)))];
+                if let (Some(p), true) = (sides[0], sides[0] == sides[1]) {
+                    match s.slits.last_mut() {
+                        Some((of, r)) if *of == p && at - step <= r[1] + 1e-6 => r[1] = at,
+                        _ => s.slits.push((p, [at - step, at])),
+                    }
+                }
                 for piece in sides.iter().flatten() {
                     *s.beside.entry(*piece).or_default() += step;
                     if sides[0] == sides[1] {
@@ -183,8 +192,8 @@ pub fn look(f: &Field, join: &mut Join, pieces: &[Piece], cuts: &[Cut], w: &Wire
     out
 }
 
-/// For each piece, the first stop at which it was loose.
-pub fn loose_at(f: &Field, join: &mut Join, pieces: &[Piece]) -> Vec<Option<usize>> {
+/// For each piece, the first stop at which it was loose, and what it was taken for there.
+pub fn loose_at(f: &Field, join: &mut Join, pieces: &[Piece]) -> Vec<Option<Mark>> {
     let near = [(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1)];
     let mut out = Vec::with_capacity(pieces.len());
     for p in pieces {
@@ -195,7 +204,7 @@ pub fn loose_at(f: &Field, join: &mut Join, pieces: &[Piece]) -> Vec<Option<usiz
                 (join.piece(f, m) == Some(p.root)).then(|| f.mark(m))?
             })
         });
-        out.push(at.map(|m| m.stop));
+        out.push(at);
     }
     out
 }

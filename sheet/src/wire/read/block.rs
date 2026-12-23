@@ -192,7 +192,7 @@ impl Reader<'_> {
                 Act::Thread | Act::CutWire => {
                     self.new_chain(b.line);
                     self.wire = Some(*a == Act::Thread);
-                    self.by_hand.clear();
+                    self.by_machine();
                     self.threads += 1;
                     self.fresh = true;
                     self.start = self.here();

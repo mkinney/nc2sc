@@ -2,7 +2,7 @@
 //!
 //! A start hole is never made in the part, so the piece that it is in is a slug. A path that goes
 //! through its opening more than once leaves more slugs: they lie in the same opening, and only
-//! passes of the same wire go by them. The largest of the other pieces that a wire goes by is a
+//! wires that were threaded in that opening go by them. What went out as waste at a stop is waste. The largest of the other pieces that a wire goes by is a
 //! part (a punch), whatever its offset says, so that an offset on the wrong side is seen. A smaller
 //! one can be waste, such as the wedge between a lead-in and a lead-out that a last cut lets go:
 //! the offset puts the wire on its side, or, with no offset, most of its outline is leads.
@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::Wired;
-use super::look::{Look, along};
+use super::look::{Look, along, loose_at};
 use crate::cuts::Cut;
 use crate::field::Field;
 use crate::geom::{add, area, inside, left, mul, unit};
@@ -71,21 +71,35 @@ fn opening(pieces: &[Piece], of: usize) -> Option<(usize, usize)> {
 
 /// Gives each loose piece its kind and its name.
 pub fn sort(f: &Field, join: &mut Join, pieces: &mut [Piece], cuts: &[Cut], w: &Wired) {
+    let out = loose_at(f, join, pieces);
     let mut l = Look::new(f, join, pieces);
     let ways = ways(&mut l, pieces.len(), cuts, w);
-    let mut slugs = BTreeSet::new();
+    let mut slugs: BTreeSet<usize> = out
+        .iter()
+        .enumerate()
+        .filter_map(|(k, m)| m.is_some_and(|m| m.out).then_some(k))
+        .collect();
+    // For each threading, the openings that its start hole lies in.
+    let mut holed: BTreeMap<usize, BTreeSet<(usize, usize)>> = BTreeMap::new();
     for (p, c) in w.passes.iter().zip(cuts).filter(|(p, _)| p.fresh) {
         let ring = l.ring(p.start, c.kerf / 2.0 + 2.0 * f.cell());
         // Before the sorting each loose piece is a part or scrap by how it lies in the others.
         if ring.none() || ring.share(pieces, Kind::Sheet) > 0.2 {
             continue;
         }
-        let holed: BTreeSet<_> = ring.pieces().filter_map(|k| opening(pieces, k)).collect();
-        let alone = |k: &usize| ways[*k].wires.iter().all(|t| *t == p.thread);
-        let same = |k: &usize| opening(pieces, *k).is_some_and(|o| holed.contains(&o));
         slugs.extend(ring.pieces());
-        slugs.extend((0..pieces.len()).filter(|k| alone(k) && same(k)));
+        let of = ring.pieces().filter_map(|k| opening(pieces, k));
+        holed.entry(p.thread).or_default().extend(of);
     }
+    slugs.extend((0..pieces.len()).filter(|k| {
+        let wires = &ways[*k].wires;
+        let there = |o| {
+            wires
+                .iter()
+                .all(|t| holed.get(t).is_some_and(|h| h.contains(&o)))
+        };
+        !wires.is_empty() && opening(pieces, *k).is_some_and(there)
+    }));
     let rest: Vec<usize> = (0..pieces.len())
         .filter(|k| pieces[*k].kind != Kind::Sheet && !slugs.contains(k))
         .collect();

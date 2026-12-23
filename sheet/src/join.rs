@@ -253,6 +253,10 @@ impl Join {
             let mut loose: Vec<u32> = beside.iter().copied().collect();
             loose.retain(|r| !self.held[*r as usize]);
             let drops = !loose.is_empty();
+            let large: BTreeMap<u32, u32> = loose
+                .iter()
+                .map(|r| (*r, self.points[*r as usize]))
+                .collect();
             let mut ends = f.lengths(&list[k]);
             let lengths = ends.clone();
             let mut way = 0.0;
@@ -304,13 +308,16 @@ impl Join {
                 }
                 // A piece that this step joins to the rest came free with it.
                 if !loose.is_empty() {
-                    let mut roots: BTreeMap<u32, usize> = BTreeMap::new();
-                    for r in &beside {
-                        *roots.entry(self.root(*r)).or_default() += 1;
+                    let mut roots: BTreeMap<u32, (u32, u32)> = BTreeMap::new();
+                    for r in &loose {
+                        let most = roots.entry(self.root(*r)).or_default();
+                        *most = (*most).max((large[r], *r));
                     }
+                    // Two loose pieces that join were one: the larger one stays for the place where
+                    // the two of them came free.
                     loose.retain(|r| {
                         let now = self.root(*r);
-                        let joined = self.held[now as usize] || roots[&now] > 1;
+                        let joined = self.held[now as usize] || roots[&now].1 != *r;
                         if joined {
                             free.push((*end, *r));
                         }

@@ -66,8 +66,9 @@ fn camcraft_gives_the_same_opening_with_and_without_the_controls_offset() {
     let offset = fixture("edm_test_2axis_offset.nc", ln, None);
     for r in [&moved, &offset] {
         assert_eq!(errors(r), Vec::<&str>::new(), "{:?}", r.issues);
-        // T94 is in the facts of the other Sodick control only.
-        assert_eq!(warnings(r), ["other-control"]);
+        // T94 is in the facts of the other Sodick control only. The path goes through three round
+        // openings: the slug of the first one is loose while the wire cuts the others.
+        assert_eq!(warnings(r), ["other-control", "slug-drop"]);
         assert_eq!(pieces(r, Kind::Scrap).len(), 3);
         assert!(pieces(r, Kind::Part).is_empty());
     }

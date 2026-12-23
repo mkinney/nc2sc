@@ -13,6 +13,7 @@ pub mod marks;
 mod moves;
 mod plain;
 pub mod read;
+mod slits;
 pub mod sort;
 pub mod stops;
 
@@ -109,6 +110,8 @@ pub struct Rapid {
     pub stops: usize,
     /// The operator can have threaded the wire after it, at an M01 that a setting switches.
     pub perhaps: bool,
+    /// Only an M01 before it lets the operator cut a wire that was threaded by hand.
+    pub kept: bool,
     pub from: P,
     pub to: P,
 }

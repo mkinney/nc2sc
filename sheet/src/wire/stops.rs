@@ -138,6 +138,7 @@ impl Done<'_> {
 
 /// Takes the kerf of each pass away. A slug that is loose at a stop is out from there on.
 pub fn cut(f: &mut Field, cuts: &[Cut], w: &Wired, dust: f64) -> Result<(), String> {
+    f.room = 1e-6;
     let mut stops = w.stops.iter().enumerate().peekable();
     let mut done = Done {
         cuts,
