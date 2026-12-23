@@ -7,6 +7,8 @@ use std::path::Path;
 
 use nc_lint::token::{Code, parse_code};
 
+use crate::grbl;
+
 /// A control that gcode-sim reads programs for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Control {
@@ -15,6 +17,8 @@ pub enum Control {
     Fanuc,
     Centroid,
     Haas,
+    Grbl,
+    GrblHal,
 }
 
 /// What one control does with the words that change the cut.
@@ -86,8 +90,16 @@ const FANUC_DOC: &str = "FANUC America Setup, Programming and Machining D74F-021
 const FANUC_0IF: &str =
     "FANUC Series 0i-MODEL F Plus For Machining Center System Operator's Manual, B-64694EN-2/01";
 
+/// LinuxCNC's limits of the arc radius check.
+pub(crate) const LCNC_RADIUS: RadiusRule = RadiusRule {
+    max_mm: 0.5,
+    abs_mm: 0.005,
+    rel: 0.001,
+    inch_mm: None,
+};
+
 /// The names that `--control` accepts.
-pub const NAMES: &str = "linuxcnc, tormach, fanuc, centroid, haas";
+pub const NAMES: &str = "linuxcnc, tormach, fanuc, centroid, haas, grbl, grblhal";
 
 impl Dialect {
     /// LinuxCNC, and PathPilot, which is built on it.
@@ -95,14 +107,25 @@ impl Dialect {
         matches!(self.control, Control::LinuxCnc | Control::Tormach)
     }
 
+    /// G5.1 is a spline and M72 restores the modes, as on LinuxCNC (grblHAL documentation p.5 and
+    /// p.21).
+    pub fn linuxcnc_codes(&self) -> bool {
+        self.linuxcnc_family() || self.control == Control::GrblHal
+    }
+
+    /// The canned cycle (times ten) is one that gcode-sim runs for this control. On grblHAL those
+    /// whose words the facts give (p.12): G76 is a lathe thread there, and G74, G84, G87 and G88
+    /// have no fact that says what they do. Grbl has no cycle.
+    pub fn runs_cycle(&self, g: i64) -> bool {
+        match self.control {
+            Control::Grbl => false,
+            Control::GrblHal => matches!(g, 730 | 810 | 820 | 830 | 850 | 860 | 890),
+            _ => true,
+        }
+    }
+
     /// The dialect of a control by its command-line name.
     pub fn by_name(name: &str) -> Result<Dialect, String> {
-        let lcnc_radius = RadiusRule {
-            max_mm: 0.5,
-            abs_mm: 0.005,
-            rel: 0.001,
-            inch_mm: None,
-        };
         let d = match name.to_ascii_lowercase().as_str() {
             "linuxcnc" => Dialect {
                 control: Control::LinuxCnc,
@@ -110,7 +133,7 @@ impl Dialect {
                 facts_id: "linuxcnc",
                 arc_centre_modes: true,
                 g98_higher_of_initial_and_r: true,
-                arc_radius_rule: Some(lcnc_radius),
+                arc_radius_rule: Some(LCNC_RADIUS),
                 whole_number_is_smallest_unit: false,
                 sources: vec![
                     format!(
@@ -220,6 +243,8 @@ impl Dialect {
                     ),
                 ],
             },
+            "grbl" => grbl::grbl(),
+            "grblhal" => grbl::grblhal(),
             other => return Err(format!("unknown control `{other}`; use one of: {NAMES}")),
         };
         Ok(d)
@@ -227,8 +252,8 @@ impl Dialect {
 }
 
 /// The tapping cycles of a control, in tenths (G84.2 is 842), from `data/ncfacts` (#54): a tool
-/// used in one of them takes no assumed angle. G74 and G84 are in every list: the interpreter
-/// runs them as cycles on every control. The facts:
+/// used in one of them takes no assumed angle. G74 and G84 are in every list but Grbl's, which has
+/// no cycle: the interpreter runs them as cycles on the other controls but grblHAL. The facts:
 /// - LinuxCNC (LinuxCNC Documentation 2.9.7): G84 floating-chuck tapping p.972, G33.1 rigid
 ///   tapping p.948, G74 p.958-959 (a floating-chuck cycle that feeds to Z, stops the spindle,
 ///   starts it clockwise and feeds out; its P is the dwell of the tapping cycle).
@@ -239,9 +264,12 @@ impl Dialect {
 /// - Centroid CNC12 mill (V5.42+): G74 p.262, G84 p.268 (rigid with Q, p.259).
 /// - Haas NGC mill (96-8210 Rev V): G84 p.258, G74 p.259, G174 and G184 rigid tapping p.447;
 ///   G155 and G164 (Haas Mill Programming Workbook 2015 p.23).
+/// - grblHAL: G33.1 and G84 are motion modes (documentation p.2); no fact says what they do, and
+///   none names G74. All three are listed anyway, they can only refuse more.
 pub fn tapping_codes(c: Control) -> &'static [i64] {
     match c {
-        Control::LinuxCnc | Control::Tormach => &[740, 840, 331],
+        Control::LinuxCnc | Control::Tormach | Control::GrblHal => &[740, 840, 331],
+        Control::Grbl => &[],
         Control::Fanuc => &[740, 840, 842, 843],
         Control::Centroid => &[740, 840],
         Control::Haas => &[740, 840, 1740, 1840, 1550, 1640],
@@ -284,9 +312,10 @@ mod tests {
 
     #[test]
     fn names_resolve() {
-        for n in ["linuxcnc", "tormach", "fanuc", "centroid", "haas", "Haas"] {
-            assert!(Dialect::by_name(n).is_ok(), "{n}");
+        for n in NAMES.split(", ") {
+            assert_eq!(Dialect::by_name(n).unwrap().name, n);
         }
+        assert!(Dialect::by_name("Haas").is_ok());
         assert!(Dialect::by_name("sinumerik").is_err());
     }
 

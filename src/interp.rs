@@ -9,10 +9,11 @@ use nc_lint::token::{Block, Code};
 
 use crate::comments::{Reading, Refused, quote};
 use crate::cycles::CycleState;
-use crate::dialect::{self, Dialect};
+use crate::dialect::{self, Control, Dialect};
+use crate::grbl_block::Feed;
 use crate::issue::{Issue, Severity, Units};
 use crate::tools::{AssumedAngles, Tool};
-use crate::words::{blocks, has_axis, has_centre};
+use crate::words::{NO_GEOMETRY, blocks, has_axis, has_centre, is_other_axis};
 
 pub use crate::motion::{Arc, MoveKind};
 
@@ -80,6 +81,8 @@ pub(crate) struct State {
     pub tool: Option<u32>,
     pub retract_r: bool,
     pub cycle: CycleState,
+    /// Kept for Grbl and grblHAL only.
+    pub feed: Feed,
 }
 
 pub(crate) struct Interp<'a> {
@@ -103,15 +106,6 @@ pub(crate) struct Interp<'a> {
 
 pub use crate::limits::MAX_MOVES;
 
-/// Codes that change nothing that gcode-sim models (dwell, exact stop, path mode, tool length,
-/// feed mode, spindle speed mode, smoothing). Any other code that is not interpreted is an error:
-/// it may move the tool (a pocket cycle, a macro call), so the run would prove nothing.
-/// The numbers are the code times ten (`G61.1` is 611).
-const NO_GEOMETRY: &[i64] = &[
-    40, 80, 90, 150, 400, 430, 431, 490, 500, 501, 610, 611, 640, 690, 930, 940, 950, 960, 970,
-    1030, 1870,
-];
-
 /// Reads a program for the dialect. More than [`MAX_MOVES`] moves is an error, and ends the run.
 pub fn interpret(text: &str, d: &Dialect, o: &Options) -> Program {
     interpret_up_to(text, d, o, MAX_MOVES)
@@ -131,13 +125,15 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
             absolute: true,
             arc_absolute: false,
             plane: 17,
-            motion: None,
+            // Grbl starts in G0 (wiki p.2).
+            motion: (d.control == Control::Grbl).then_some(0),
             pos: [None; 3],
             spindle_on: false,
             tool_sel: None,
             tool: None,
             retract_r: false,
             cycle: CycleState::default(),
+            feed: Feed::default(),
         },
         out: Program::default(),
         said: BTreeSet::new(),
@@ -159,6 +155,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
             break;
         }
     }
+    it.settle_grbl_tool();
     it.comp_off(0);
     it.settle_comment_tools();
     it.out.units = it.st.units;
@@ -192,37 +189,26 @@ impl Interp<'_> {
         }
     }
 
-    /// Millimetres per program unit; a program that moves before G20/G21 takes the default.
-    pub(crate) fn scale(&mut self, line: usize) -> f64 {
-        if let Some(u) = self.st.units {
-            return u.scale();
-        }
-        let (u, sev, text) = match self.o.default_units {
-            Some(u) => (
-                u,
-                Severity::Note,
-                format!("no G20/G21 before the first move: {u:?} assumed (--units)"),
-            ),
-            None => (
-                Units::Mm,
-                Severity::Error,
-                "no G20/G21 before the first move and no --units: mm assumed".to_string(),
-            ),
-        };
-        self.set_units(u);
-        self.once(line, sev, "units-unset", text);
-        u.scale()
-    }
-
     /// One block; false ends the run (M2, M30).
     fn block(&mut self, b: &Block) -> bool {
+        let go_on = self.run_block(b);
+        // After the run: an arc that Grbl refuses gives the unit of its block back.
+        self.read_comments(b);
+        go_on
+    }
+
+    fn run_block(&mut self, b: &Block) -> bool {
+        // Grbl runs all of a block or nothing of it, so its check comes before the unit.
+        let before = self.st.clone();
+        let offsets = (self.d.control == Control::Grbl).then(|| self.out.work_offsets.clone());
+        let refused = self.grbl_refuses(b) || self.hal_refuses(b);
         // The unit of a block holds for the whole block, its comments included.
         match b.codes('G').filter(|c| matches!(c.1, 200 | 210)).last() {
+            _ if refused => {}
             Some((_, 200)) => self.set_units(Units::Inch),
             Some(_) => self.set_units(Units::Mm),
             None => {}
         }
-        self.read_comments(b);
         if b.is_macro {
             self.issue(
                 b.line,
@@ -235,7 +221,9 @@ impl Interp<'_> {
             );
             return true;
         }
-        if b.is_percent || b.words.is_empty() {
+        // A block with no word but with other text (`123`) is reported on Grbl and grblHAL only.
+        let stray = self.d.is_grbl_family() && !b.format_issues.is_empty();
+        if b.is_percent || (b.words.is_empty() && !stray) {
             return true;
         }
         for (what, raw) in &b.format_issues {
@@ -247,7 +235,7 @@ impl Interp<'_> {
             );
         }
         for w in &b.words {
-            if matches!(w.letter, 'A' | 'B' | 'C' | 'U' | 'V' | 'W') {
+            if is_other_axis(w.letter) {
                 self.issue(
                     b.line,
                     Severity::Error,
@@ -261,20 +249,13 @@ impl Interp<'_> {
             }
         }
         self.check_known(b);
-        if let Some(t) = b.word('T').and_then(|w| w.value) {
-            self.st.tool_sel = Some(t as u32);
+        if refused {
+            return true;
         }
+        self.check_hal_codes(b);
         let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
-        if ms.contains(&60) {
-            self.st.tool = self.st.tool_sel;
-            self.st.pos[2] = None;
-        }
-        // M61 names the tool in the spindle; nothing moves (LinuxCNC p.982, PathPilot KB 1100MX p.21).
-        if self.d.linuxcnc_family() && ms.contains(&610) {
-            let q = b.word('Q').and_then(|w| w.value);
-            let q = q.filter(|q| *q >= 0.0 && q.fract() == 0.0);
-            self.st.tool = q.map(|q| q as u32);
-        }
+        self.select_tool(b, ms.contains(&60));
+        self.name_loaded_tool(b, &ms);
         if ms.iter().any(|m| matches!(m, 30 | 40)) {
             self.st.spindle_on = true;
         }
@@ -291,7 +272,7 @@ impl Interp<'_> {
             );
         }
         // M72 restores the units and modes that M70 saved (LinuxCNC p.985).
-        if self.d.linuxcnc_family() && ms.contains(&720) {
+        if self.d.linuxcnc_codes() && ms.contains(&720) {
             self.issue(
                 b.line,
                 Severity::Error,
@@ -314,9 +295,13 @@ impl Interp<'_> {
                 900 => self.st.absolute = true,
                 910 => self.st.absolute = false,
                 901 | 911 if self.d.arc_centre_modes => self.st.arc_absolute = g == 901,
+                911 if self.d.control == Control::Grbl => {} // its only mode
                 980 => self.st.retract_r = false,
                 990 => self.st.retract_r = true,
                 400 => self.comp_cancel(b),
+                410 | 420 if self.d.control == Control::GrblHal => {
+                    self.comp_fail(b.line, "it needs a plugin on grblHAL".into()) // p.9
+                }
                 410 | 420 => self.comp_on(b, g == 410),
                 540..=599 => {
                     let p = b.word('P').and_then(|w| w.value).filter(|_| g == 541);
@@ -327,9 +312,13 @@ impl Interp<'_> {
                     self.issue(b.line, Severity::Error, "not-simulated", format!("G{} (offsets, rotation, scaling, mirror or polar) not simulated: later moves may be shifted", fmt_code(g)));
                 }
                 530 | 280 | 300 => non_modal = Some(g),
+                730 | 740 | 760 | 810..=890 if !self.d.runs_cycle(g) => {
+                    self.tapping_not_run(b.line, g)
+                }
                 0 | 10 | 20 | 30 | 730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
                 800 => {
-                    self.st.motion = None;
+                    // Back to G1 on grblHAL (p.13).
+                    self.st.motion = (self.d.control == Control::GrblHal).then_some(10);
                     self.st.cycle = CycleState::default();
                 }
                 382..=385 => {
@@ -344,8 +333,8 @@ impl Interp<'_> {
                     return true;
                 }
                 921 => {} // cancels a G92 offset; the G92 itself is already an error
-                // Smoothing on FANUC; a spline move on LinuxCNC (p.938) and PathPilot.
-                51 if !self.d.linuxcnc_family() => {}
+                // Smoothing on FANUC; a spline move on LinuxCNC (p.938), PathPilot and grblHAL.
+                51 if !self.d.linuxcnc_codes() => {}
                 g if dialect::tapping_codes(self.d.control).contains(&g) => {
                     self.tapping_not_run(b.line, g)
                 }
@@ -366,6 +355,8 @@ impl Interp<'_> {
         if axes {
             self.check_whole_numbers(b);
         }
+        // The axis words of an offset are no move.
+        let axes = axes && !self.only_sets_offset(b, &gs);
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
         let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
         if let Some(g) = non_modal.filter(|_| axes) {
@@ -373,9 +364,15 @@ impl Interp<'_> {
         } else if axes && (has_axis(b) || arc) {
             match self.st.motion {
                 Some(m @ (0 | 10)) => self.linear(b, m),
-                Some(m @ (20 | 30)) => self.arc(b, m == 30),
-                Some(m @ (730 | 740 | 760 | 810..=890)) => self.cycle(b, m),
-                // A tapping code that is not run (`tapping_not_run`): its axes are not known after.
+                Some(m @ (20 | 30)) => {
+                    if !self.arc(b, m == 30) {
+                        self.st = before;
+                        self.out.work_offsets = offsets.unwrap_or_default();
+                        return true;
+                    }
+                }
+                Some(m @ (730 | 740 | 760 | 810..=890)) if self.d.runs_cycle(m) => self.cycle(b, m),
+                // A tapping code or cycle that is not run (`tapping_not_run`): its axes are not known after.
                 Some(_) => self.unknown_axes(b),
                 None => self.issue(
                     b.line,
