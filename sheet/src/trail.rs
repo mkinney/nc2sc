@@ -2,7 +2,7 @@
 //! the places where it comes back near itself.
 //! Provenance: a sweep along X over the boxes of the segments, elementary; our own code.
 
-use crate::geom::{P, cross, dist, dot, seg_cross, sub};
+use crate::geom::{P, add, cross, dist, dot, left, mul, seg_cross, sub, unit};
 
 /// The point of the segment `a`-`b` nearest to `p`.
 fn nearest(p: P, a: P, b: P) -> P {
@@ -45,6 +45,8 @@ pub struct Return {
     pub way: f64,
     /// The area inside of the path between the two places, closed by the line between them.
     pub area: f64,
+    /// That area is on the left of the path.
+    pub on_left: bool,
 }
 
 pub struct Trail<'a> {
@@ -71,12 +73,14 @@ impl Trail<'_> {
         let [p, q] = approach([pts[i], pts[i + 1]], [pts[j], pts[j + 1]]);
         let from = self.along[i] + dist(pts[i], p);
         let ends = turn(p, pts[i + 1]) + turn(pts[j], q) + turn(q, p);
+        let twice = ends + self.twice[j] - self.twice[i + 1];
         Return {
             at: [p, q],
             gap: dist(p, q),
             from,
             way: self.along[j] + dist(pts[j], q) - from,
-            area: (ends + self.twice[j] - self.twice[i + 1]).abs() / 2.0,
+            area: twice.abs() / 2.0,
+            on_left: twice > 0.0,
         }
     }
 
@@ -128,5 +132,26 @@ impl Trail<'_> {
             0.0
         };
         Some([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+    }
+
+    /// The path crosses the line from `a` to `b`.
+    pub fn crosses(&self, a: P, b: P) -> bool {
+        let mut sides = self.pts.windows(2);
+        sides.any(|w| seg_cross(a, b, w[0], w[1]).is_some())
+    }
+
+    /// The way along the path of each of its points between `lo` and `hi`.
+    pub fn points(&self, lo: f64, hi: f64) -> &[f64] {
+        let from = self.along.partition_point(|a| *a < lo);
+        let to = self.along.partition_point(|a| *a <= hi);
+        &self.along[from..to.max(from)]
+    }
+
+    /// The point `off` to the left of the place `way` along the path (below zero: to the right).
+    pub fn beside(&self, way: f64, off: f64) -> Option<P> {
+        let at = self.place(way)?;
+        let j = self.along.partition_point(|a| *a < way).max(1);
+        let side = left(unit(*self.pts.get(j - 1)?, *self.pts.get(j)?));
+        Some(add(at, mul(side, off)))
     }
 }

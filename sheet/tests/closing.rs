@@ -55,6 +55,11 @@ fn leads_near_each_other_and_slots_on_purpose_are_no_errors() {
             "G1 X0. Y0. F1000.\nX60.\nY3.\nX0.\nX-9. Y12.",
         ),
         (
+            "a U with a tongue that is wider at its tip",
+            "X-9. Y-9.",
+            "G1 X0. Y0. F1000.\nX50. Y-2.\nY5.\nX0. Y3.\nX-9. Y12.",
+        ),
+        (
             "a zigzag",
             "X-9. Y-9.",
             "G1 X0. Y0. F1000.\nX60.\nY3.\nX0.\nY6.\nX60.\nY9.\nX0.\nX-9. Y18.",
@@ -74,6 +79,106 @@ fn leads_near_each_other_and_slots_on_purpose_are_no_errors() {
         let r = check(&[cut(at, blocks)]);
         assert_eq!(rules(&r), ["open-cut"], "{name}: {:?}", r.issues);
         assert!(r.pass);
+    }
+}
+
+/// A T slot (neck 3 mm wide) at the top of a 60 by 40 mm part, and the rest of the outline.
+const T_SLOT: &str = "G1 Y40. F1000.\nX28.5\nY30.\nX20.\nY20.\nX40.\nY30.\nX31.5\nY40.\nX50.\nY46.";
+const REST: &str = "G1 Y40. F1000.\nX60.\nY0.\nX0.\nY40.\nX10.\nY46.";
+
+#[test]
+fn a_part_that_a_later_cut_lets_go_is_no_error() {
+    let slot = [cut("X10. Y46.", T_SLOT), cut("X50. Y46.", REST)];
+    // The end missed by 4 mm, and a second cut that goes round the bridge, not through its middle.
+    let sides = cut("X22. Y40.", &format!("{SIDES}\nX10. Y40."));
+    let round = "G1 X18. Y30. F1000.\nX20. Y25.\nX22. Y30.\nX24. Y34.";
+    for (cuts, area) in [(slot, 2034.2), ([sides, cut("X16. Y34.", round)], 1117.7)] {
+        let r = check(&cuts);
+        assert_eq!(rules(&r), ["open-cut"], "{:?}", r.issues);
+        let parts = of(&r, Kind::Part);
+        assert_eq!((parts.len(), parts[0].freed_by_cut), (1, Some(2)));
+        assert!((parts[0].area_mm2 - area).abs() < 1.0, "{parts:?}");
+    }
+}
+
+#[test]
+fn a_later_cut_that_leaves_the_bridge_does_not_hide_it() {
+    let missed = cut("X20. Y40.", &format!("{SIDES}\nX10. Y40."));
+    // Round the whole of it: what is missed is a hole, and its slug stays in a loose part.
+    let round = cut(
+        "X-20. Y50.",
+        "G1 X-10. F1000.\nX50.\nY-10.\nX-10.\nY50.\nX-20.",
+    );
+    // Across it: the lower half comes out, the upper half does not.
+    let across = cut("X-5. Y12.", "G1 X45. F1000.");
+    for second in [round, across] {
+        let r = check(&[missed.clone(), second]);
+        assert!(rules(&r).contains(&"not-closed"), "{:?}", r.issues);
+        assert!(!r.pass);
+        assert_eq!(of(&r, Kind::Part).len(), 1);
+    }
+}
+
+#[test]
+fn a_loop_at_a_corner_does_not_hide_the_missed_end() {
+    // The loop is lost in the kerf, or its slug comes out: then the cut parts something.
+    for (corner, pass) in [
+        ("X41.2\nY31.2\nX40.\nY0.", false),
+        ("X44.\nY34.\nX40.\nY0.", true),
+    ] {
+        let sides = SIDES.replace("X40.\nY0.", corner);
+        let r = check(&[cut("X20. Y40.", &format!("{sides}\nX10. Y40."))]);
+        assert_eq!(rules(&r), ["not-closed"], "{corner}: {:?}", r.issues);
+        assert_eq!(r.pass, pass);
+        assert!(r.issues[0].text.contains("2.000 mm"), "{:?}", r.issues);
+    }
+}
+
+#[test]
+fn dust_beside_a_lead_out_does_not_hide_the_missed_end() {
+    // A disc that is 2.6 mm short of closed. Its lead-out goes back beside the edge, and the dust
+    // between the two counted as a piece that the cut parts: no error and no warning.
+    let r = check(&[cut(
+        "X10.7757 Y33.9843",
+        "G1 X15.5469 Y35.1977 F1000.\nG3 X17.17 Y40.1863 I24.4531 J-5.1977\nG1 X16.2255 Y37.7248\nX16.7931 Y39.8382",
+    )]);
+    assert_eq!(rules(&r), ["not-closed"], "{:?}", r.issues);
+    assert!(!r.pass && of(&r, Kind::Part).is_empty());
+}
+
+#[test]
+fn a_spiral_of_little_more_than_a_turn_is_no_error() {
+    // 12 mm radius at the start and 3 mm more each turn, with a lead-in from its middle.
+    for turns in [1.0, 1.05, 1.15, 1.25] {
+        let mut blocks = String::from("G1 F1000.");
+        for k in 0..=200 {
+            let part = turns * f64::from(k) / 200.0;
+            let (s, c) = (std::f64::consts::TAU * part).sin_cos();
+            let r = 12.0 + 3.0 * part;
+            blocks += &format!("\nX{:.4} Y{:.4}", r * c, r * s);
+        }
+        let r = check(&[cut("X0. Y0.", &format!("{blocks}\nX30. Y30."))]);
+        assert_eq!(rules(&r), ["open-cut"], "{turns}: {:?}", r.issues);
+    }
+}
+
+#[test]
+fn a_lead_in_near_a_different_side_of_a_closed_path_says_nothing() {
+    // In the notch of an L, 4 mm from both of its sides.
+    let notch = cut(
+        "X24. Y24.",
+        "G1 X20. F1000.\nY40.\nX0.\nY0.\nX40.\nY20.\nX20.\nY26.",
+    );
+    // In a narrow hole, 4 mm from each side, and then the outline.
+    let hole = cut(
+        "X14. Y14.",
+        "G1 Y18. F1000.\nX10.\nY10.\nX35.\nY18.\nX14.\nX12.5",
+    );
+    let outline = cut("X20. Y40.", &format!("{SIDES}\nX20.\nX25. Y40."));
+    for cuts in [vec![notch], vec![hole, outline]] {
+        let r = check(&cuts);
+        assert_eq!(rules(&r), Vec::<&str>::new(), "{cuts:?}: {:?}", r.issues);
+        assert_eq!(of(&r, Kind::Part).len(), 1);
     }
 }
 

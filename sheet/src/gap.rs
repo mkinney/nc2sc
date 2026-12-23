@@ -1,45 +1,138 @@
 //! A path that nearly closes between its leads: a piece was meant to come out, and a narrow bridge
 //! of metal still holds it. The ends of such a cut are on the leads, far from the outline, so each
-//! two places of the path are looked at (#121).
+//! two places of the path are looked at, and the metal beside them after the last cut (#121).
 //! Provenance: our own rule, elementary geometry.
 
-use crate::geom::{P, add, dist, mul};
+use crate::geom::{P, add, dist, dot, mul, sub, unit};
 use crate::trail::{Return, Trail};
 
 /// The widest bridge that counts, in kerfs: the same as for the end of a cut (`checks.rs`).
 const WIDEST: f64 = 5.0;
+/// Places looked at along the path between the two ends of a bridge.
+const ROUND: usize = 64;
 
-/// The path past the two places goes on beside itself: a turn of a spiral, not a missed end. Both
-/// are looked at a quarter of the way further on, and a quarter of it back.
-fn spiral(t: &Trail, r: &Return) -> bool {
-    let quarter = r.way / 4.0;
-    let beside = |s: f64| {
-        let ends = (t.place(r.from + s), t.place(r.from + r.way + s));
-        matches!(ends, (Some(a), Some(b)) if dist(a, b) <= 3.0 * r.gap)
-    };
-    quarter > 3.0 * r.gap && (beside(quarter) || beside(-quarter))
+/// The path stops short: at one of the two places it runs towards the other one, to 60 degrees.
+/// Two turns of a spiral and the sides of a slot run past each other.
+fn stops_short(t: &Trail, r: &Return) -> bool {
+    let [p, q] = r.at;
+    let towards =
+        |from: Option<P>, at: P, to: P| from.is_some_and(|f| dot(unit(f, at), unit(at, to)) > 0.5);
+    towards(t.place(r.from + r.way - r.gap), q, p) || towards(t.place(r.from + r.gap), p, q)
 }
 
-/// The width of the bridge that holds the piece inside of a path that nearly closes. The bridge is
-/// wider than the kerf, and narrower than the piece is on average: the two sides of a slot in the
-/// shape of a U or of a zigzag are as far from each other as what is between them is wide, so
-/// they are no bridge. `metal` says whether a place is still metal after the last cut.
-pub fn bridge(pts: &[P], kerf: f64, metal: impl Fn(P) -> bool) -> Option<f64> {
+/// Behind the bridge the two sides go apart, to twice its width within three times its width. The
+/// sides of a tongue that is a little wider at its tip do not.
+fn opens(t: &Trail, r: &Return) -> bool {
+    let s = (3.0 * r.gap).min(r.way / 3.0);
+    let ends = (t.place(r.from + s), t.place(r.from + r.way - s));
+    matches!(ends, (Some(a), Some(b)) if dist(a, b) >= 2.0 * r.gap)
+}
+
+/// Within three bridge widths of the two places the path runs beside itself, the same way, no
+/// further apart than 1.5 bridge widths: a turn of a spiral. The line across is square to both, to
+/// 7 degrees each. A lead-in that comes over a missed end at a steeper angle than twice that is
+/// no such turn; one at a flatter angle is mostly within a kerf of the end, which then closes.
+fn spiral(t: &Trail, r: &Return, kerf: f64) -> bool {
+    let (g, h) = (r.gap, 0.1 * kerf);
+    // Each place with its direction, the first one's from there on, the last one's up to there:
+    // the path can turn into a lead at it.
+    let first = |way: f64| t.place(way).zip(t.place(way + h));
+    let last = |way: f64| t.place(way).zip(t.place(way - h));
+    let square = |a: f64, b: f64| {
+        let (Some((p, on)), Some((q, back))) = (first(a), last(b)) else {
+            return false;
+        };
+        let (along, dir, across) = (unit(p, on), unit(back, q), unit(p, q));
+        dist(p, q) <= 1.5 * g
+            && dot(along, dir) > 0.95
+            && dot(across, along).abs() < 0.12
+            && dot(across, dir).abs() < 0.12
+    };
+    // From the two places outwards: 0, 1, -1, 2, -2, ...
+    let out = |k: i32, step: f64| f64::from(if k % 2 == 1 { k / 2 + 1 } else { -k / 2 }) * step;
+    let steps = (0..=24).map(|i| r.from + out(i, g / 4.0));
+    // A path of just one turn is beside itself only at its first and last point.
+    let points = t.points(r.from - 3.0 * g, r.from + 3.0 * g);
+    let length = t.points(0.0, f64::MAX).last().copied().unwrap_or(0.0);
+    steps.chain(points.iter().copied()).any(|a| {
+        let Some((p, on)) = first(a) else {
+            return false;
+        };
+        (0..=24).any(|j| {
+            let b = r.from + r.way + out(j, g / 4.0);
+            let Some(q) = t.place(b).filter(|q| dist(p, *q) <= 2.0 * g) else {
+                return false;
+            };
+            // The steps are coarse: one of the two places moves until the line across is square.
+            let ahead = dot(sub(q, p), unit(p, on));
+            square(a, (b - ahead).min(length)) || square(a + ahead, b)
+        })
+    })
+}
+
+/// The path itself goes between the two places: they are two turns of a spiral apart.
+fn crossed(t: &Trail, r: &Return) -> bool {
+    let [p, q] = r.at;
+    let short = mul(sub(q, p), 0.1);
+    t.crosses(add(p, short), sub(q, short))
+}
+
+/// After the last cut the bridge still joins what is inside of the path to what is outside of it.
+/// `beside` is how far from the path its two sides are looked at, `piece` names the piece of metal
+/// at a place. Not so when a later cut let the piece go (most of the inside is no longer the
+/// bridge's piece), or when the path is the edge of a piece on its outer side that came out.
+fn holds(t: &Trail, r: &Return, beside: f64, piece: &mut impl FnMut(P) -> Option<u32>) -> bool {
+    let inner = if r.on_left { beside } else { -beside };
+    let mut look = |way: f64, off: f64| t.beside(way, off).and_then(&mut *piece);
+    let inside: Vec<u32> = (1..ROUND)
+        .filter_map(|k| look(r.from + r.way * k as f64 / ROUND as f64, inner))
+        .collect();
+    let mut outside = Vec::new();
+    for k in 1..=4 {
+        let s = (0.5 * r.gap * f64::from(k)).min(r.way / 2.0);
+        outside.extend(look(r.from + s, -inner));
+        outside.extend(look(r.from + r.way - s, -inner));
+    }
+    // A different cut can have split the bridge along its length: each strip can hold.
+    (1..16).any(|k| {
+        let across = mul(sub(r.at[1], r.at[0]), f64::from(k) / 16.0);
+        piece(add(r.at[0], across)).is_some_and(|b| {
+            let same = inside.iter().filter(|i| **i == b).count();
+            same > 0 && 2 * same >= inside.len() && outside.contains(&b)
+        })
+    })
+}
+
+/// The bridge that holds the piece inside of a path that nearly closes. It is wider than the kerf,
+/// and narrower than the piece is on average. Places within a kerf of each other are no bridge, and
+/// they do not hide one. Of two bridges, the one that holds much more counts, else the narrower
+/// one. `beside` and `piece`: see [`holds`].
+pub fn bridge(
+    pts: &[P],
+    kerf: f64,
+    beside: f64,
+    mut piece: impl FnMut(P) -> Option<u32>,
+) -> Option<Return> {
     let t = Trail::new(pts);
     let mut best: Option<Return> = None;
+    let better =
+        |r: &Return, b: &Return| r.area > 2.0 * b.area || (r.gap < b.gap && 2.0 * r.area >= b.area);
     t.any_return(WIDEST * kerf, 3.0 * kerf, |_, _, r| {
-        if best.is_none_or(|b| r.gap < b.gap)
+        if r.gap > kerf
             && r.gap < 0.25 * r.way
             && r.gap * (r.way + r.gap) < 2.0 * r.area
-            && !spiral(&t, &r)
+            && best.as_ref().is_none_or(|b| better(&r, b))
+            && stops_short(&t, &r)
+            && opens(&t, &r)
+            && holds(&t, &r, beside, &mut piece)
+            && !spiral(&t, &r, kerf)
+            && !crossed(&t, &r)
         {
             best = Some(r);
         }
         false
     });
-    // Within a kerf the path does close; what is wrong with such a cut has its own rules.
-    let r = best.filter(|r| r.gap > kerf)?;
-    metal(mul(add(r.at[0], r.at[1]), 0.5)).then_some(r.gap)
+    best
 }
 
 #[cfg(test)]
@@ -49,7 +142,7 @@ mod tests {
     use super::*;
 
     fn at(pts: &[P]) -> Option<f64> {
-        bridge(pts, 1.0, |_| true)
+        bridge(pts, 1.0, 0.7, |_| Some(0)).map(|r| r.gap)
     }
 
     /// A clockwise outline with a lead-in, whose last side stops at `x`, and then a lead-out.
@@ -76,7 +169,46 @@ mod tests {
         assert_eq!(at(&outline(20.0)), None);
         assert_eq!(at(&outline(19.5)), None);
         assert_eq!(at(&outline(10.0)), None);
-        assert_eq!(bridge(&outline(18.0), 1.0, |_| false), None);
+        assert_eq!(bridge(&outline(18.0), 1.0, 0.7, |_| None), None);
+    }
+
+    #[test]
+    fn a_missed_end_at_a_corner_or_in_a_circle_is_a_bridge() {
+        // The start is a corner, and the last side stops 2 mm before it.
+        let corner = [
+            [-5.0, -5.0],
+            [0.0, 0.0],
+            [0.0, 30.0],
+            [40.0, 30.0],
+            [40.0, 0.0],
+            [2.0, 0.0],
+            [2.0, -8.0],
+        ];
+        assert_eq!(at(&corner), Some(2.0));
+        for radius in [4.0, 10.0, 50.0] {
+            // About 2 mm are missing, with a lead-in and a lead-out from the middle.
+            let turn = TAU - 2.0 / radius;
+            let mut p: Vec<P> = vec![[0.0, 0.0]];
+            for k in 0..=400 {
+                let w = turn * f64::from(k) / 400.0;
+                p.push([radius * w.cos(), radius * w.sin()]);
+            }
+            p.push([0.5 * radius, -0.3 * radius]);
+            let gap = at(&p).unwrap();
+            assert!((1.9..=2.0).contains(&gap), "{radius}: {gap}");
+        }
+    }
+
+    #[test]
+    fn a_flat_lead_in_beside_a_missed_end_does_not_hide_it() {
+        // The last side stops 4 mm short, and the lead-in comes over it at 20 to 90 degrees.
+        for degrees in [20.0_f64, 30.0, 45.0, 90.0] {
+            let (s, c) = degrees.to_radians().sin_cos();
+            let mut p = outline(16.0);
+            p[0] = [20.0 - 12.0 * c, 30.0 + 12.0 * s];
+            p[7] = [16.0, 22.0];
+            assert!(at(&p).is_some(), "{degrees}");
+        }
     }
 
     #[test]
@@ -91,6 +223,13 @@ mod tests {
             [-9.0, 12.0],
         ];
         assert_eq!(at(&u), None);
+        // The tongue is wider at its tip.
+        for wider in [1.0, 2.0, 5.0] {
+            let mut u = u;
+            u[2][1] = -wider;
+            u[3][1] = 3.0 + wider;
+            assert_eq!(at(&u), None, "{wider}");
+        }
         let mut zigzag = vec![[-9.0, -9.0]];
         for k in 0..6 {
             let sides = if k % 2 == 1 { [60.0, 0.0] } else { [0.0, 60.0] };
@@ -107,7 +246,16 @@ mod tests {
 
     #[test]
     fn a_spiral_is_no_bridge() {
-        for (inner, turns) in [(10.0, 2.0), (12.0, 3.3), (20.0, 5.0)] {
+        for (inner, turns) in [
+            (12.0, 1.0),
+            (12.0, 1.02),
+            (12.0, 1.05),
+            (12.0, 1.15),
+            (12.0, 1.25),
+            (10.0, 2.0),
+            (12.0, 3.3),
+            (20.0, 5.0),
+        ] {
             let mut p: Vec<P> = vec![[0.0, 0.0]];
             for k in 0..=400 {
                 let w = TAU * turns * f64::from(k) / 400.0;
@@ -115,13 +263,26 @@ mod tests {
                 p.push([r * w.cos(), r * w.sin()]);
             }
             assert_eq!(at(&p), None, "{inner} {turns}");
+            p.push([30.0, 30.0]);
+            assert_eq!(at(&p), None, "{inner} {turns}, with a lead-out");
         }
-        // A square one: each side is 3 mm further out than the one a turn before it.
-        let mut p = vec![[0.0, 0.0]];
-        for k in 0..14_u8 {
-            let r = 12.0 + 0.75 * f64::from(k);
-            p.push([[r, -r], [r, r], [-r, r], [-r, -r]][usize::from(k) % 4]);
+        // From the outside in, 1.95 turns 1.8 mm apart: the ends are two turns apart.
+        let mut p: Vec<P> = vec![[24.0, 4.0]];
+        for k in 0..=300 {
+            let left = 1.95 * (1.0 - f64::from(k) / 300.0);
+            let r = 8.5 + 1.85 * left;
+            p.push([r * (TAU * left).cos(), r * (TAU * left).sin()]);
         }
+        p.push([0.0, 0.0]);
         assert_eq!(at(&p), None);
+        // Square ones: each side is 3 mm further out than the one a turn before it.
+        for corners in [6_u8, 7, 14] {
+            let mut p = vec![[0.0, 0.0]];
+            for k in 0..corners {
+                let r = 12.0 + 0.75 * f64::from(k);
+                p.push([[r, -r], [r, r], [-r, r], [-r, -r]][usize::from(k) % 4]);
+            }
+            assert_eq!(at(&p), None, "{corners}");
+        }
     }
 }

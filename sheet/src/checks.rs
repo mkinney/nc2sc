@@ -15,6 +15,7 @@ use crate::geom::{P, add, dist, left, mul, unit};
 use crate::join::{Effect, Join};
 use crate::pieces::{Kind, Piece};
 use crate::ring::leaves_sheet;
+use crate::trail::Return;
 
 /// What lies beside one cut, read from the last state of the sheet.
 #[derive(Debug, Clone, Default)]
@@ -27,6 +28,8 @@ pub struct Beside {
     /// the reverse.
     pub wrong_side: usize,
     pub right_side: usize,
+    /// A bridge that still holds what is inside of the path.
+    pub bridge: Option<Return>,
 }
 
 /// How many of the [`ROUND`] places round a point lie on a part, and the part met most.
@@ -94,6 +97,9 @@ pub fn look(f: &Field, join: &mut Join, pieces: &[Piece], cuts: &[Cut]) -> Vec<B
             b.pierce = l.around(*first, half + gap);
             b.near_pierce = l.around(*first, c.kerf.max(half + gap));
             b.end = l.around(*last, half + gap);
+            b.bridge = bridge(&c.pts, c.kerf, half + gap, |p| {
+                l.join.piece(l.f, l.f.nearest(p))
+            });
             for (w, by) in c.pts.windows(2).zip(&c.by).filter(|(_, by)| **by != 0.0) {
                 if dist(w[0], w[1]) < 1e-9 {
                     continue;
@@ -120,6 +126,7 @@ pub fn check(
     cuts: &[Cut],
     beside: &[Beside],
     effects: &[Effect],
+    pieces: &[Piece],
     f: &Field,
     offset_path: bool,
 ) -> Vec<Issue> {
@@ -180,10 +187,7 @@ pub fn check(
             // With leads the ends are far from the outline: then any two places of the path.
             let near = end
                 .map(|(d, _)| ("its end is", d, "from its path"))
-                .or_else(|| {
-                    let d = bridge(&c.pts, c.kerf, |p| f.material(f.nearest(p)))?;
-                    Some(("its path comes back to", d, "from itself"))
-                });
+                .or_else(|| Some(("its path comes back to", b.bridge?.gap, "from itself")));
             match near {
                 Some((what, d, from)) => {
                     let text = format!(
@@ -198,6 +202,24 @@ pub fn check(
                 }
             }
             continue;
+        }
+        // It parts something, a slug at a corner for example, and a larger piece was meant to come
+        // out. A lead-in is as near to the edge of a piece that did come out.
+        let loose = pieces.iter().filter(|p| p.kind != Kind::Sheet);
+        let freed = loose.filter(|p| e.frees.contains(&p.root));
+        let freed: f64 = freed.map(|p| p.area_mm2).sum();
+        if let Some(r) = b.bridge.filter(|r| r.area > freed) {
+            // Only dust between the leads came off: nothing says that the cut is right.
+            let (severity, what) = if freed > 0.0 {
+                (Severity::Warning, "parts a piece, but its path also")
+            } else {
+                (Severity::Error, "does not close: its path")
+            };
+            let text = format!(
+                "cut {n} {what} comes back to {:.3} mm from itself and the kerf is {:.3} mm wide, so what is inside of it stays on the sheet",
+                r.gap, c.kerf
+            );
+            say(severity, off, "not-closed", text);
         }
         if !c.offset() {
             plain.push(n);

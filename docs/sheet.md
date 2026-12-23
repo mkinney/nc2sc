@@ -34,7 +34,8 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 
 | Rule | Level | What it finds |
 |---|---|---|
-| `not-closed` | error | The path comes back near itself (5 kerfs), but not to within a kerf: the piece stays on the sheet. Leads do not hide it. The sides of a slot in the shape of a U, a zigzag or a spiral do not count, unless an end of the cut is that near |
+| `not-closed` | error | The path comes back near itself (5 kerfs), but not to within a kerf: the piece stays on the sheet. Leads do not hide it. The sides of a slot in the shape of a U, a zigzag or a spiral do not count, and neither does a place where a later cut lets the piece go, unless an end of the cut is that near |
+| `not-closed` | warning | The same in a cut that does part a piece, when what it leaves on the sheet is larger than that piece (a small loop at a corner, for example) |
 | `open-cut` | warning | A path that parts nothing (a slot, or a forgotten side) |
 | `cut-after-drop` | error | A cut, or a pierce with no move, in a piece that an earlier cut already let go, or a cut that goes on in a part that it let go itself |
 | `cuts-nothing` | warning | A cut or a pierce that meets no material |

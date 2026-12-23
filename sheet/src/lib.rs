@@ -292,6 +292,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         &cuts,
         &beside,
         &effects,
+        &pieces,
         &field,
         cfg.offset_path,
     ));

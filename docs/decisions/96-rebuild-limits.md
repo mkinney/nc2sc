@@ -7,7 +7,14 @@ One pull request for #94, #95, #96 and #121. #95 is a plain error fix and decide
 1. *The search for the floors has a limit* (#96). `--rebuild` stops with an error (exit status 2) after 20,000,000,000 steps (`MAX_STEPS` in `src/rebuild/mod.rs`). A step is about one cell looked at; tool paths count too, each with the time that it costs. A run stopped by the limit gives no model, so it cannot pass.
 2. *A level costs what it cuts.* Only the regions that hold a floor of the level are searched, not the whole grid.
 3. *A cut in the strip that is not compared is a warning, not a difference* (#94). When the cell does not divide the stock, the check has no column in the last, partial cell. The run now looks at the side of the stock itself (0.02 of a cell inside it). A cut there that the model does not have is named with its side, lines, depth and length, in the brief output, in the note of the script and in the new field `rebuild.check.not_compared` of the JSON report (a list of texts, empty when there is nothing to say). `matches`, the verdict and the exit status stay as they were. This replaces the sentence on the strip under "Can be wrong without notice" in [75-rebuild-port.md](75-rebuild-port.md).
-4. *`not-closed` looks at the whole path* (#121). In `sheet-sim`, a cut that parts nothing is also an error when any two places of its path come back to within 5 kerfs of each other, more than a kerf apart, and all of these are true: the distance is less than a quarter of the way between them; it is less than twice the area inside divided by its perimeter; the path does not go on beside itself (a spiral); and there is still metal between them after the last cut. The rule for the ends of a cut is unchanged.
+4. *`not-closed` looks at the whole path* (#121). In `sheet-sim`, a cut that parts nothing is also an error when any two places of its path come back to within 5 kerfs of each other, more than a kerf apart, and all of these are true:
+   - the distance is less than a quarter of the way between them, and less than twice the area inside divided by its perimeter;
+   - at one of the two places the path runs towards the other one (to 60 degrees), and behind them its two sides go apart (to twice the distance within three times the distance);
+   - near them the path does not run beside itself the same way (a turn of a spiral);
+   - after the last cut, the metal between them is still one piece with most of the metal along the inside of the path, and with the metal just outside of it. When a later cut lets the piece go, it is not;
+   - the path itself does not cross between them.
+
+   In a cut that does part a piece, the same is a warning, when the area inside is larger than what the cut let go. It is an error when only dust came off (less than one kerf squared, for example between a lead-out and the edge). The rule for the ends of a cut is unchanged.
 5. *Chords follow the grid* (#121). An arc's chords in `sheet-sim` are within a hundredth of the step of it, and 0.002 mm at most.
 
 **Why.**
@@ -20,8 +27,9 @@ One pull request for #94, #95, #96 and #121. #95 is a plain error fix and decide
   | 1,440 levels, all one region | 49 s | about 21 s |
 
   The second kind still grows with levels x cells, so the limit is needed too. It is 500 levels that each take all of the largest grid, about 4 minutes at the 12 ns a step measured here.
-- A tool that runs along the finished side of a stock touches that side. An error for the strip would refuse such correct programs because of the last digit of an inch size. A warning is never silent, and it says how to get a full check: a `--res` that divides the stock.
-- In rule 4, the two sides of a slot shaped like a U or a zigzag are as far from each other as what lies between them is wide, so the area test keeps them warnings. An outline with a missed end holds a piece much wider than the gap.
+- A tool that runs along the finished side of a stock touches that side. An error for the strip would refuse such correct programs because of the last digit of an inch size. A warning is never silent, and it says how to get a finer check: a finer `--res` that divides the stock. No `--res` makes the check complete: it is as coarse as its cell, and a cut that is in no column is not seen.
+- In rule 4, the shape alone does not say whether a piece was meant to come out: the neck of a T slot looks like a missed end. What the metal is after the last cut does say whether something is still held, so both are asked.
+- A cut that parts something can leave a larger piece behind. That is a warning and not an error, because one cut can also go round several parts on purpose and leave what is between them.
 
 **Dropped.**
 
@@ -29,6 +37,6 @@ One pull request for #94, #95, #96 and #121. #95 is a plain error fix and decide
 - A second grid from the far side of the stock, to compare the strip: it still leaves half a cell, as each grid does.
 - A bridge wider than 5 kerfs as an error: that is a side left open, and a slot on purpose looks the same.
 
-**Can be wrong without notice.** A cut that goes less than 0.02 of a cell into the side of the stock is not named. A spiral whose turns are within 5 kerfs, and a missed end that runs beside the start for a quarter of the outline, both give the warning `open-cut`, not the error.
+**Can be wrong without notice.** A cut that goes less than 0.02 of a cell into the side of the stock is not named. These give the warning `open-cut`, not the error: a last side that passes beside the start (a wrong coordinate across the path, which looks like a turn of a spiral), a lead-in that comes over the missed end at less than about 14 degrees, and a missed tip of a wedge sharper than about 19 degrees. The other way round, a tab on purpose with a narrow neck and a wide head, whose cut stays in the sheet and lets nothing go, is an error: it cannot be told from a missed end.
 
 **Cost to change.** One number for each limit: `MAX_STEPS`, `IN` in `src/rebuild/sides.rs`, `WIDEST` in `sheet/src/gap.rs`, `chord` in `sheet/src/geom.rs`. A reader of the JSON report may now depend on `not_compared`.
