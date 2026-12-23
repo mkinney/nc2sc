@@ -6,6 +6,7 @@
 
 use nc_lint::token::Block;
 
+use crate::catalog::{t, tr};
 use crate::cycles::CycleState;
 use crate::dialect::Control;
 use crate::interp::{Interp, fmt_code};
@@ -58,10 +59,10 @@ impl Interp<'_> {
         }
         let (m, c) = (fmt_code(motion), fmt_code(cycle));
         let why = match cancel_page(cycle) {
-            Some(page) => format!("G{m} cancels the cycle on FANUC (B-64694EN-2/01 p.{page})"),
-            None => format!("no fact says if G{m} cancels the cycle"),
+            Some(page) => tr!("cycle_block.cancels", m = m, page = page),
+            None => tr!("cycle_block.may_cancel", m = m),
         };
-        let text = format!("G{m} beside G{c}: {why}; the motion of the block is not run");
+        let text = tr!("cycle_block.beside", a = m, b = c, why = why);
         self.issue(b.line, Severity::Error, "modal-group", text);
         self.motion_code(motion);
         self.unknown_axes(b);
@@ -111,28 +112,26 @@ impl Interp<'_> {
         let cycle = self.st.motion.filter(|m| is_cycle(*m));
         let dwells = gs.contains(&40) && (self.x_is_dwell_time(b) || !has_axis(b));
         if let Some(m) = cycle.filter(|_| (home.is_some() || dwells) && self.has_cycle_r(b)) {
-            let text = format!(
-                "R of G{} in a block that does not run it (G4, G28, G30 or G53): no fact says how it is read, and it is not used",
-                fmt_code(m)
-            );
+            let text = tr!("cycle_block.r_not_used", code = fmt_code(m));
             self.issue(b.line, Severity::Error, "cycle", text);
         }
         let Some(home) = home else {
             return false;
         };
         let linear = home == 530 && self.d.linuxcnc_family();
-        let needs = "G53 needs G0 or G1 (LinuxCNC p.954, PathPilot KB 1100MX p.13)";
+        let needs = t("cycle_block.g53_needs");
         let cuts = |g: &&i64| matches!(g, 20 | 30 | 331) || is_cycle(**g);
         if let Some(&g) = gs.iter().find(cuts) {
             let why = if linear {
                 needs
             } else {
-                "no fact says which of them takes the axis words"
+                t("cycle_block.whose_axes")
             };
-            let text = format!(
-                "G{} beside G{}: {why}; the motion of the block is not run",
-                fmt_code(g),
-                fmt_code(home)
+            let text = tr!(
+                "cycle_block.beside",
+                a = fmt_code(g),
+                b = fmt_code(home),
+                why = why
             );
             self.issue(b.line, Severity::Error, "motion-codes", text);
             // The data of an older cycle must not drill the next hole.
@@ -141,25 +140,21 @@ impl Interp<'_> {
             return true;
         }
         if linear && self.st.motion.is_some_and(|m| !matches!(m, 0 | 10)) {
-            let text = format!("neither G0 nor G1 is in force: {needs}");
+            let text = tr!("cycle_block.no_linear", needs = needs);
             self.issue(b.line, Severity::Error, "machine-move", text);
         } else if let Some(m) = cycle {
             let (g, m) = (fmt_code(home), fmt_code(m));
             if self.d.control == Control::Fanuc && home != 530 {
                 // The fact of the parameter is of G28 only.
                 let set = if home == 280 {
-                    ", if parameter 5162 bit 0 is set (p.296)"
+                    t("cycle_block.if_5162")
                 } else {
                     ""
                 };
-                let text = format!(
-                    "G{g} with G{m} in force: alarm PS0044 on FANUC (B-64697EN/01 p.412){set}; write G80 first"
-                );
+                let text = tr!("cycle_block.home_alarm", g = g, m = m, set = set);
                 self.issue(b.line, Severity::Error, "machine-move", text);
             } else {
-                let text = format!(
-                    "G{g} with G{m} in force: no fact says what the control does; write G80 first"
-                );
+                let text = tr!("cycle_block.home_unknown", g = g, m = m);
                 self.once(b.line, Severity::Warning, "machine-move", text);
             }
         }
@@ -174,15 +169,14 @@ impl Interp<'_> {
             return false;
         };
         let why = match self.d.control {
-            Control::Tormach => {
-                "both are in group 0 (KB 1100MX p.4), and PathPilot allows one code of a group in a block (KB 15L p.4)"
-            }
-            _ => "no fact says which of them takes the axis words",
+            Control::Tormach => t("cycle_block.group_0"),
+            _ => t("cycle_block.whose_axes"),
         };
-        let text = format!(
-            "G{} beside G{}: {why}; the motion of the block is not run",
-            fmt_code(first),
-            fmt_code(second)
+        let text = tr!(
+            "cycle_block.beside",
+            a = fmt_code(first),
+            b = fmt_code(second),
+            why = why
         );
         self.issue(b.line, Severity::Error, "motion-codes", text);
         self.st.cycle = CycleState::default();
@@ -224,8 +218,10 @@ impl Interp<'_> {
         if axes {
             let here = named && !b.has('X') && !b.has('Y') && count != Some(0.0);
             if here && self.d.control == Control::Haas {
-                let text = format!(
-                    "{code} with no X or Y: Haas drills at the present XY only with Setting 28 on (96-8210 p.510); gcode-sim drilled there"
+                let text = tr!(
+                    "cycle_block.drilled_here",
+                    code = code,
+                    why = t("cycle_block.setting_28")
                 );
                 self.once(b.line, Severity::Warning, "cycle-no-axis", text);
             }
@@ -239,20 +235,23 @@ impl Interp<'_> {
             Control::Fanuc if FANUC_R_DRILLS.contains(&m) && !dwell => return r,
             // L0 only stores the data, whatever Setting 28 says (p.462, p.510).
             Control::Haas if named && count == Some(0.0) => None,
-            Control::Haas if named => {
-                Some("Haas drills at the present XY only with Setting 28 on (96-8210 p.510)")
-            }
-            Control::LinuxCnc => Some("LinuxCNC gives an error (p.963)"),
-            Control::Tormach => Some("PathPilot gives an error (KB 1100MX p.16)"),
-            _ => Some("no fact says if the control drills on it"),
+            Control::Haas if named => Some("cycle_block.setting_28"),
+            Control::LinuxCnc => Some("cycle_block.error_linuxcnc"),
+            Control::Tormach => Some("cycle_block.error_pathpilot"),
+            _ => Some("cycle_block.may_drill"),
         };
         if let Some(why) = why {
             let no_axis = if dwell {
-                "beside G4, with no position for the hole"
+                t("cycle_block.beside_dwell")
             } else {
-                "in a block with no X, Y or Z"
+                t("cycle_block.no_xyz")
             };
-            let text = format!("{code} {no_axis}: {why}; no hole is simulated");
+            let text = tr!(
+                "cycle_block.no_hole",
+                code = code,
+                no_axis = no_axis,
+                why = t(why)
+            );
             self.issue(b.line, Severity::Error, "cycle-no-axis", text);
         }
         if let Some(v) = b.word('R').and_then(|w| w.value).filter(|_| r) {

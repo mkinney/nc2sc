@@ -5,6 +5,7 @@
 
 use std::borrow::Cow;
 
+use crate::catalog::{names, t, tr};
 use nc_lint::token::Block;
 
 use crate::comments::quote;
@@ -44,33 +45,19 @@ pub(crate) fn dialect() -> Dialect {
         arc_radius_rule: Some(LCNC_RADIUS),
         whole_number_is_smallest_unit: true,
         sources: vec![
-            format!("{MATRIX} p.48: I, J and K are always incremental from the arc start"),
-            format!(
-                "{MATRIX} p.52: R is used when a block has R and I/J/K, but a full circle takes I/J/K; a negative R is an arc over 180 degrees; R cannot make a full circle"
-            ),
-            format!(
-                "{MATRIX} p.51: parameter F19 sets how far the start and end radii may differ; no fact gives a number, so gcode-sim takes the limits of LinuxCNC (0.5 mm, or 0.005 mm and 0.1 % of the radius)"
-            ),
-            format!(
-                "{MATRIX} p.40: parameter F91 bit 5 sets if a number without a decimal point is in the smallest unit or in whole units"
-            ),
-            format!(
-                "{MATRIX} p.32, p.38: parameters set the plane and G90 or G91 at power-on; each axis word, and gcode-sim takes the R of a cycle so too, follows the G90 or G91 before it in the block"
-            ),
-            format!(
-                "{MATRIX} p.202: in a cycle, L is the number of repeats and L0 only stores the data; in G91, R is from the initial point and Z from R"
-            ),
-            format!(
-                "{MATRIX} p.204: G98 (the power-on state) returns to the initial point, G99 to R"
-            ),
-            format!("{MATRIX} p.316: G54.1 P1 to P300 are more work offsets; no P, or P0, is P1"),
-            format!("{MATRIX} p.303: G53 in G91 is an incremental move"),
-            format!("{MATRIX} p.113: X in a G4 block is the dwell time"),
-            format!(
-                "{MATRIX} p.121: a 4-digit T is a tool and an offset, an 8-digit T a tool or a group"
-            ),
-            format!("{FUSION} p.103: a 3-digit T is a tool number"),
-            format!("{FUSION} p.33: M3, M4, M5, M6 and M19"),
+            tr!("mazak.p_48_always_incremental_from", matrix = MATRIX),
+            tr!("mazak.p_52_used_when_block", matrix = MATRIX),
+            tr!("mazak.p_51_parameter_f19_sets", matrix = MATRIX),
+            tr!("mazak.p_40_parameter_f91_bit", matrix = MATRIX),
+            tr!("mazak.p_32_p_38_parameters_set", matrix = MATRIX),
+            tr!("mazak.p_202_cycle_number_repeats", matrix = MATRIX),
+            tr!("mazak.p_204_g98_power_state", matrix = MATRIX),
+            tr!("mazak.p_316_g54_1_p1_p300", matrix = MATRIX),
+            tr!("mazak.p_303_g53_g91_incremental", matrix = MATRIX),
+            tr!("mazak.p_113_g4_block_dwell", matrix = MATRIX),
+            tr!("mazak.p_121_digit_tool_offset", matrix = MATRIX),
+            tr!("mazak.p_103_digit_tool_number", fusion = FUSION),
+            tr!("mazak.p_33_m3_m4_m5", fusion = FUSION),
         ],
     }
 }
@@ -119,7 +106,7 @@ impl Interp<'_> {
             self.mazak_error(
                 b.line,
                 "not-simulated",
-                "a comma word (corner rounding ,R or chamfer ,C) is not simulated: the corner has another shape",
+                t("mazak.comma_word_corner_rounding"),
             );
         }
         self.mazak_codes(&mut out);
@@ -130,7 +117,11 @@ impl Interp<'_> {
         if out.words.is_empty() {
             // The shared reader skips a block with no words, and with it a line of bare numbers.
             for (what, raw) in &b.format_issues {
-                let text = format!("{what:?} in `{}`: not simulated", quote(raw));
+                let text = tr!(
+                    "mazak.not_simulated",
+                    what = names::format_issue(*what),
+                    raw = quote(raw)
+                );
                 self.mazak_error(b.line, "word-format", &text);
             }
             if self.seen.held_cycle {
@@ -164,7 +155,7 @@ impl Interp<'_> {
             self.seen.plane = true;
         }
         if has(490) {
-            let text = "G49 moves Z down by the tool length when the control uses MAZATROL tool data (p.128): check the Z level there";
+            let text = t("mazak.g49_moves_down_tool");
             self.once(line, Severity::Warning, "length-cancel", text.into());
         }
         let mut motions: Vec<i64> = gs.iter().copied().filter(|&g| is_motion(g)).collect();
@@ -173,7 +164,7 @@ impl Interp<'_> {
         let one_shot = shots > 0;
         let moves = one_shot || has(501) || !motions.is_empty();
         if cycle && other && ['R', 'D', 'K', 'L'].into_iter().any(|l| b.has(l)) {
-            let text = "R, D, K or L of a cycle in a block that does not run it (G4, G28, G30, G50.1 or G53): no fact says how it is read";
+            let text = t("mazak.cycle_block_does_not");
             self.mazak_error(line, "cycle", text);
         }
         if has(40) && !moves {
@@ -185,11 +176,7 @@ impl Interp<'_> {
             || motions.len() > 1
             || (has(501) && has_axis(b) && (one_shot || !motions.is_empty()))
         {
-            self.mazak_error(
-                line,
-                "motion-codes",
-                "two codes in the block use its axis words: the block is not run",
-            );
+            self.mazak_error(line, "motion-codes", t("mazak.two_codes_block_use"));
             self.drop_move(b);
             b.words
                 .retain(|w| !matches!(w.code(), Some(('G', 280 | 300 | 530))));
@@ -204,11 +191,11 @@ impl Interp<'_> {
             let g91 = gs.iter().rfind(|g| matches!(g, 900 | 910));
             let incremental = g91.map_or(!self.st.absolute, |&g| g == 910);
             if has(530) && incremental {
-                let text = "G53 in G91 is an incremental move on this control: write G90 G53";
+                let text = t("mazak.g53_g91_incremental_move");
                 self.mazak_error(line, "machine-move", text);
             }
             if !has(530) && !has_axis(b) {
-                let text = "G28 or G30 with no axis word: no fact says what moves";
+                let text = t("mazak.g28_g30_no_axis");
                 self.mazak_error(line, "machine-move", text);
             }
             return;
@@ -217,8 +204,7 @@ impl Interp<'_> {
         let in_plane = (cycle && has_axis(b)) || (arc && (has_axis(b) || has_centre(b)));
         if in_plane && !self.seen.plane {
             self.seen.plane = true;
-            let text =
-                "an arc or a cycle before G17, G18 or G19: a parameter sets the plane, G17 assumed";
+            let text = t("mazak.arc_cycle_before_g17");
             self.mazak_error(line, "plane-unset", text);
         }
         if cycle {
@@ -253,15 +239,11 @@ impl Interp<'_> {
         }
         if unset {
             self.seen.distance = true;
-            let text = "axis words, or the R of a cycle, before G90 or G91: a parameter sets which one is in force, G90 assumed";
+            let text = t("mazak.axis_words_cycle_before");
             self.mazak_error(b.line, "distance-unset", text);
         }
         if modes.iter().any(|&m| m != mode) {
-            self.mazak_error(
-                b.line,
-                "distance-mixed",
-                "axis words, or the R of a cycle, in G90 and in G91 in one block: the block is not run",
-            );
+            self.mazak_error(b.line, "distance-mixed", t("mazak.axis_words_cycle_g90"));
             self.seen.held_cycle = cycle;
             self.drop_move(b);
         }
@@ -285,21 +267,21 @@ impl Interp<'_> {
             }
         }
         let why = if b.has('D') || b.has('K') {
-            "D or K in a cycle (more levels of the tool, p.202-203) is not simulated"
+            t("mazak.cycle_more_levels_tool")
         } else if stop && (position || data) {
-            "M0 or M1 in a cycle block holds back the hole (p.203): not simulated"
+            t("mazak.m0_m1_cycle_block")
         } else if (b.word('L')).is_some_and(|w| !whole(&w.raw) || w.value.is_none_or(|l| l < 0.0)) {
-            "the repeat count L is not a whole number"
+            t("mazak.repeat_count_not_whole")
         } else if repeats == Some(0.0) {
             if position {
-                "L0 with X or Y: no fact says if the tool moves there"
+                t("mazak.l0_no_fact_says")
             } else {
                 "" // stores Z and R, and drills nothing (p.202)
             }
         } else if data && !position {
-            "Z or R with no X or Y in a cycle: the manual says both that it drills (p.203) and that it only stores the data (p.204); add X and Y, or L0"
+            t("mazak.cycle_z_or_r_alone")
         } else if position && other_mode {
-            "Z or R kept from a block in the other of G90 and G91: no fact says how it is read; give both again"
+            t("mazak.kept_from_block_other")
         } else {
             return;
         };

@@ -3,6 +3,8 @@
 //! error, `subprogram`. Modes stay as they are at a call and a return, as on the controls.
 //! Provenance: the control facts named in `calls.rs`, in our own words; our own code.
 
+use crate::catalog;
+use crate::catalog::tr;
 use nc_lint::token::Block;
 
 use crate::calls::{
@@ -78,9 +80,9 @@ impl Interp<'_> {
             if !r.frames.is_empty() {
                 r.spent += next.at - here.at;
                 if r.spent > MAX_PROGRAM_BYTES {
-                    let text = format!(
-                        "the subprograms, written out as often as they run, are larger than {} MiB, the most that is read: not simulated from here on",
-                        MAX_PROGRAM_BYTES >> 20
+                    let text = tr!(
+                        "subprogram.subprograms_written_out_often",
+                        max_program_bytes = MAX_PROGRAM_BYTES >> 20
                     );
                     self.issue(b.line, Severity::Error, "too-large", text);
                     break;
@@ -90,7 +92,7 @@ impl Interp<'_> {
         }
         if let Some(f) = r.frames.last() {
             if !ended && r.spent <= MAX_PROGRAM_BYTES {
-                let text = format!("the program ends inside {}: it has no return", f.target);
+                let text = tr!("subprogram.program_ends_inside_no", target = f.target);
                 self.issue(f.start.line, Severity::Error, "subprogram", text);
             }
             self.out
@@ -117,7 +119,7 @@ impl Interp<'_> {
             && !first
             && (b.is_percent || label(b).is_some())
         {
-            let text = format!("{} runs on to the next program: it has no return", f.target);
+            let text = tr!("subprogram.runs_next_program_no", target = f.target);
             self.sub_error(b.line, text);
             return false;
         }
@@ -128,8 +130,7 @@ impl Interp<'_> {
                 return self.skip_own_file(r, b, n);
             }
             if r.started && rules(self.d.control).is_some() {
-                let text =
-                    format!("the main program runs on into O{n}: there is no M30 or M2 before it");
+                let text = tr!("subprogram.main_program_runs_into", n = n);
                 self.sub_error(b.line, text);
                 return false;
             }
@@ -153,24 +154,21 @@ impl Interp<'_> {
         match call_of(b, self.d) {
             Some(Ok(c)) => {
                 if b.codes('G').next().is_some() {
-                    let text = "G codes in the block of a subprogram call are taken to hold in the subprogram: no fact confirms that yet";
+                    let text = catalog::t("subprogram.codes_block_subprogram_call");
                     self.once(b.line, Severity::Warning, "call-with-modes", text.into());
                 }
                 self.call(r, b.line, c);
             }
-            Some(Err(e)) => self.sub_error(b.line, format!("the call is not run: {e}")),
+            Some(Err(e)) => self.sub_error(b.line, tr!("subprogram.call_not_run", error = e)),
             None => {}
         }
         // M73 gives the modes back at the return (LinuxCNC p.986).
         if self.d.linuxcnc_family() && !r.frames.is_empty() && b.has_code(('M', 730)) {
-            let text = "M73 in a subprogram (the modes come back at its end) not simulated: later moves may be wrong";
+            let text = catalog::t("subprogram.m73_subprogram_modes_come");
             self.issue(b.line, Severity::Error, "not-simulated", text.into());
         }
         if !goes_on && let Some(f) = r.frames.last() {
-            let text = format!(
-                "M2 or M30 inside {}: it has no return, and what comes after the call is not run",
-                f.target
-            );
+            let text = tr!("subprogram.m2_m30_inside_no", target = f.target);
             self.sub_error(b.line, text);
             return false;
         }
@@ -178,12 +176,12 @@ impl Interp<'_> {
             return goes_on;
         }
         if b.has('P') || b.has('L') || b.has('Q') {
-            let text = "M99 with a P, L or Q word (a jump or a count) not simulated: taken as a plain return";
+            let text = catalog::t("subprogram.m99_word_jump_count");
             self.sub_error(b.line, text.into());
         }
         match r.frames.last() {
             Some(f) if matches!(f.target, Target::Sub(_)) => {
-                let text = format!("M99 inside {}: the two styles do not mix", f.target);
+                let text = tr!("subprogram.m99_inside_two_styles", target = f.target);
                 self.sub_error(b.line, text);
                 false
             }
@@ -192,7 +190,7 @@ impl Interp<'_> {
                 true
             }
             None => {
-                let text = "M99 in the main program: the control may run it again without end; it is simulated once";
+                let text = catalog::t("subprogram.m99_main_program_control");
                 self.sub_error(b.line, text.into());
                 false
             }
@@ -203,7 +201,7 @@ impl Interp<'_> {
     fn o_word(&mut self, r: &mut Runner, b: &Block, w: OWord, here: Cursor) -> bool {
         r.started = true;
         if w.comment {
-            let text = "a comment on an O-word line: LinuxCNC does not define what it does (p.989)";
+            let text = catalog::t("subprogram.comment_word_line_linuxcnc");
             self.once(b.line, Severity::Warning, "o-word-comment", text.into());
         }
         let target = Target::Sub(w.name);
@@ -214,7 +212,11 @@ impl Interp<'_> {
             }
             (Keyword::Sub, Some(f)) if f.start == here => true,
             (Keyword::Sub, Some(f)) => {
-                let text = format!("{target} inside {}: not allowed", f.target);
+                let text = tr!(
+                    "subprogram.inside_not_allowed",
+                    target = target,
+                    outer = f.target
+                );
                 self.sub_error(b.line, text);
                 false
             }
@@ -224,7 +226,7 @@ impl Interp<'_> {
                 true
             }
             _ => {
-                let text = "endsub or return with no subroutine of that name open";
+                let text = catalog::t("subprogram.endsub_return_no_subroutine");
                 self.sub_error(b.line, text.into());
                 false
             }
@@ -248,16 +250,13 @@ impl Interp<'_> {
             Ok(Some(start)) => start,
             Ok(None) => return,
             Err(e) => {
-                self.sub_error(line, format!("the call is not run: {e}"));
+                self.sub_error(line, tr!("subprogram.call_not_run", error = e));
                 return;
             }
         };
-        self.comp_at_call(line, "a subprogram call");
+        self.comp_at_call(line, catalog::t("subprogram.subprogram_call"));
         if self.d.control == Control::Haas && matches!(c.target, Target::Program(_)) {
-            let text = format!(
-                "M98 calls a program of its own on Haas (96-8210 p.261): the {} in this program was run, check that the control has the same one",
-                c.target
-            );
+            let text = tr!("subprogram.m98_calls_program_own", target = c.target);
             self.once(line, Severity::Warning, "subprogram-file", text);
         }
         if r.frames.is_empty() {
@@ -282,12 +281,10 @@ impl Interp<'_> {
         let index = match &r.index {
             Some(Ok(index)) => index,
             Some(Err(e)) => return Err(e.clone()),
-            None => return Err("the program was not read for its subprograms".into()),
+            None => return Err(catalog::t("subprogram.program_not_read_subprograms").into()),
         };
         if self.d.linuxcnc_family() && !matches!(t, Target::Sub(_)) && index.subs {
-            return Err(
-                "M98 in a program with O-word subroutines: the two styles do not mix".into(),
-            );
+            return Err(catalog::t("subprogram.m98_program_word_subroutines").into());
         }
         Ok(index)
     }
@@ -303,34 +300,32 @@ impl Interp<'_> {
     ) -> Result<Cursor, String> {
         let sub = matches!(t, Target::Sub(_));
         let Some((start, count)) = index.place(t, r.scope()) else {
-            return Err(format!(
-                "{t} is not in this program (a file of its own is not read)"
-            ));
+            return Err(tr!("subprogram.not_program_file_own", target = t));
         };
         if count > 1 {
-            return Err(format!("{count} lines start {t}"));
+            return Err(tr!("subprogram.lines_start", count = count, target = t));
         }
         // By the place: two programs may have a block of the same number.
         if r.frames.iter().any(|f| f.start == start)
             || r.main.map(Target::Program).as_ref() == Some(t)
         {
-            return Err(format!("{t} calls itself, and that would not end"));
+            return Err(tr!("subprogram.calls_itself_would_not", target = t));
         }
         // The line that the main program is at: the call, or the call that opened this subprogram.
         let main = r.frames.first().map_or(line, |f| f.back.line - 1);
         match if sub { Order::Passed } else { rule.order } {
             Order::Below if start.line <= line => {
-                return Err(format!("{t} is not below the call, as the control needs"));
+                return Err(tr!("subprogram.not_below_call_control", target = t));
             }
             Order::Passed if start.line >= main => {
-                return Err(format!("{t} is not before the call, as the control needs"));
+                return Err(tr!("subprogram.not_before_call_control", target = t));
             }
             _ => {}
         }
         if r.frames.len() >= rule.depth {
-            return Err(format!(
-                "more than {} subprograms open at one time",
-                rule.depth
+            return Err(tr!(
+                "subprogram.more_subprograms_open_time",
+                depth = rule.depth
             ));
         }
         Ok(start)
@@ -338,7 +333,7 @@ impl Interp<'_> {
 
     /// The end of a run of the open subprogram: again, or back to the line after the call.
     fn finish(&mut self, r: &mut Runner, line: usize) {
-        self.comp_at_call(line, "the return of a subprogram");
+        self.comp_at_call(line, catalog::t("subprogram.return_subprogram"));
         let Some(f) = r.frames.last_mut() else {
             return;
         };

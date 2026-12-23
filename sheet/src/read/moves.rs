@@ -1,6 +1,7 @@
 //! The moves of the head: lines, arcs and G28 or G30.
 //! Provenance: RS-274/NGC moves and arcs (NIST RS274NGC v3, public).
 
+use gcode_sim::catalog::{f4, t, tr};
 use nc_lint::token::Block;
 
 use super::{Item, MAX_MM, Reader};
@@ -10,11 +11,11 @@ impl Reader<'_> {
     /// G28 and G30: the head goes to a place that only the control knows.
     pub(super) fn home(&mut self, b: &Block) {
         if self.comp.is_some() {
-            let text = "G28 or G30 with the kerf offset on is an alarm on the control";
+            let text = t("sheet.read.moves.g28_g30_kerf_offset");
             self.error(b.line, "kerf-offset", text);
         }
         if self.lit {
-            let text = "G28 or G30 with the cutting on: the head cuts to a place that is not known";
+            let text = t("sheet.read.moves.g28_g30_cutting_head");
             self.error(b.line, "rapid-with-head-on", text);
         }
         let all = !(b.has('X') || b.has('Y') || b.has('Z'));
@@ -31,7 +32,11 @@ impl Reader<'_> {
     pub(super) fn motion(&mut self, b: &Block) {
         let scale = self.scale(b.line);
         let Some(m) = self.motion else {
-            self.error(b.line, "no-motion-code", "axis words with no motion code");
+            self.error(
+                b.line,
+                "no-motion-code",
+                t("sheet.read.moves.axis_words_no_motion"),
+            );
             self.pos = [None; 2];
             return;
         };
@@ -45,8 +50,7 @@ impl Reader<'_> {
             };
             z_moves = old.is_none() || self.z != old;
             if self.lit && self.z_on_sheet && self.z.is_some_and(|z| z < 0.0) {
-                let text =
-                    "Z is below the top of the sheet with the cutting on: the head hits the sheet";
+                let text = t("sheet.read.moves.below_top_sheet_cutting");
                 self.error(b.line, "head-in-sheet", text);
             }
         }
@@ -67,7 +71,11 @@ impl Reader<'_> {
             }
         }
         if to.iter().flatten().any(|v| v.abs() > MAX_MM) {
-            self.error(b.line, "out-of-range", "more than 1 km from zero");
+            self.error(
+                b.line,
+                "out-of-range",
+                t("sheet.read.moves.more_km_from_zero"),
+            );
             self.pos = [None; 2];
             return;
         }
@@ -77,7 +85,7 @@ impl Reader<'_> {
                 self.out.items.push(Item::Jump { to: [u, v] });
             }
             if m != 0 || self.lit || self.comp.is_some() || to.contains(&None) {
-                let text = "a move from or to a position that is not known";
+                let text = t("sheet.read.moves.move_from_position_not");
                 self.error(b.line, "position", text);
             }
             return;
@@ -111,24 +119,22 @@ impl Reader<'_> {
     /// the others).
     fn z_only(&mut self, line: usize, z_moves: bool) {
         if z_moves && self.lit && self.motion == Some(0) {
-            let text = "a rapid in Z with the cutting on: the head leaves its cut height";
+            let text = t("sheet.read.moves.rapid_cutting_head_leaves");
             self.error(line, "rapid-with-head-on", text);
         }
     }
 
     fn arc(&mut self, b: &Block, s: P, e: P, ccw: bool, scale: f64) -> Result<Elem, String> {
         if b.has('P') || b.has('L') || b.has('K') {
-            return Err("an arc with a P, L or K word is not interpreted".into());
+            return Err(t("sheet.read.moves.arc_word_not_interpreted").into());
         }
         let ij = [self.word(b, 'I'), self.word(b, 'J')];
         let centre = match (self.word(b, 'R'), ij) {
             (Some(r), [None, None]) => Centre::R(r * scale),
             (Some(_), _) => {
-                return Err(
-                    "an arc with R and also I or J: which of them holds is not known".into(),
-                );
+                return Err(t("sheet.read.moves.arc_also_them_holds").into());
             }
-            (None, [None, None]) => return Err("an arc with no I, J or R".into()),
+            (None, [None, None]) => return Err(t("sheet.read.moves.arc_no").into()),
             (None, _) => {
                 let mut c = s;
                 for k in 0..2 {
@@ -142,12 +148,12 @@ impl Reader<'_> {
         let a = arc(s, e, centre, ccw)?;
         if let (Elem::Arc { c, r0, r1, .. }, Some(rule)) = (a, self.t.arc_radius_rule) {
             if c.iter().any(|v| v.abs() > MAX_MM) {
-                return Err("the centre is more than 1 km from zero".into());
+                return Err(t("sheet.read.moves.centre_more_km_from").into());
             }
             if rule.refuses(r0, r1, scale > 1.0) {
-                let text = format!(
-                    "the start and end radii differ by {:.4} mm: the control refuses the arc",
-                    (r0 - r1).abs()
+                let text = tr!(
+                    "sheet.read.moves.start_end_radii_differ",
+                    by = f4((r0 - r1).abs())
                 );
                 self.error(b.line, "arc-radius", text);
             }

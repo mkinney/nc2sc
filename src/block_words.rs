@@ -7,22 +7,21 @@ use std::borrow::Cow;
 
 use nc_lint::token::Block;
 
+use crate::catalog::{t, tr};
 use crate::dialect::Control;
 use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
 use crate::mazak::{is_cycle, motion_after};
 
-/// What the facts of the control say about a letter that is given twice.
+/// The id of what the facts of the control say about a letter that is given twice.
 fn twice_fact(c: Control) -> &'static str {
     match c {
-        Control::LinuxCnc => "LinuxCNC allows each letter but G and M once (p.920)",
-        Control::Tormach => "PathPilot allows each letter but G and M once (KB 1100MX p.1)",
-        Control::Mach3 => "Mach3 allows each letter but G and M once (p.116)",
-        Control::Mach4 => "Mach4 allows each letter but G once (p.10)",
-        Control::Fanuc => {
-            "FANUC takes the last one or gives alarm PS5074, by parameter 3403 bit 6 (B-64697EN/01 p.257)"
-        }
-        _ => "no fact says which one the control uses",
+        Control::LinuxCnc => "block_words.once_linuxcnc",
+        Control::Tormach => "block_words.once_pathpilot",
+        Control::Mach3 => "block_words.once_mach3",
+        Control::Mach4 => "block_words.once_mach4",
+        Control::Fanuc => "block_words.once_fanuc",
+        _ => "block_words.once_unknown",
     }
 }
 
@@ -53,11 +52,11 @@ impl Interp<'_> {
             self.seen.held_cycle = false; // the Mazak check has set its own
         }
         // G65 and G66 take sets of I, J and K (Haas 96-8210 p.305, Centroid p.255). A call reports
-        // its own words (`calls.rs`).
+        // its own words (`calls.rs`), and `speed_word` a second S (`spindle.rs`).
         let macro_call = b.codes('G').any(|c| matches!(c.1, 650 | 660));
         let call = b.codes('M').any(|c| matches!(c.1, 970 | 980));
         let own = |l: char| match l {
-            'G' | 'M' => true,
+            'G' | 'M' | 'S' => true,
             'I' | 'J' | 'K' => macro_call,
             'P' | 'L' | 'O' | 'Q' => call,
             _ => false,
@@ -70,25 +69,24 @@ impl Interp<'_> {
         let names: Vec<String> = twice.iter().map(char::to_string).collect();
         let path = twice.iter().any(|l| "XYZIJKRL".contains(*l));
         let run = if path {
-            "the motion of the block is not run"
+            t("block_words.motion_not_run")
         } else if twice == ['T'] {
-            "the tool is not known"
+            t("block_words.tool_not_known")
         } else {
-            "gcode-sim used the first one"
+            t("block_words.first_used")
         };
         // The R of an arc and a `,R` are two different words.
         let corner =
             |l: &char| matches!(l, 'R' | 'C') && count(*l) == 2 && corner_word(&b.text, *l);
         if twice.iter().all(corner) {
-            let text = format!(
-                "a comma word (corner rounding ,R or chamfer ,C) is not simulated: the corner has another shape; {run}"
-            );
+            let text = tr!("block_words.comma_word", run = run);
             self.issue(b.line, Severity::Error, "not-simulated", text);
         } else {
-            let text = format!(
-                "the word {} is in the block twice: {}; {run}",
-                names.join(", "),
-                twice_fact(self.d.control)
+            let text = tr!(
+                "block_words.word_twice",
+                words = names.join(", "),
+                fact = t(twice_fact(self.d.control)),
+                run = run
             );
             self.issue(b.line, Severity::Error, "word-twice", text);
         }
@@ -126,10 +124,7 @@ impl Interp<'_> {
         }
         if let Some((_, g)) = other {
             self.seen.shared_p = true;
-            let text = format!(
-                "one P for G54.1 and G{}: no fact says which of them takes it, so the work offset is not known; write them in two blocks",
-                fmt_code(g)
-            );
+            let text = tr!("block_words.one_p_for_two", code = fmt_code(g));
             self.issue(b.line, Severity::Error, "work-offset", text);
         }
     }

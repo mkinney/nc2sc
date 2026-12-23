@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::catalog::{f3, names, t, tr};
 use serde::Serialize;
 
 use crate::collision::Checker;
@@ -89,19 +90,26 @@ fn assumed_issue(all: &[AssumedAngle]) -> Option<Issue> {
         groups.entry(key).or_default().push(format!("T{}", a.tool));
     }
     let said: Vec<String> = (groups.iter())
-        .map(|((kind, a), tools)| format!("{kind} {a} degrees: {}", tools.join(", ")))
+        .map(|((kind, a), tools)| {
+            tr!(
+                "sim.degrees",
+                kind = names::drill(kind),
+                angle = a,
+                tools = tools.join(", ")
+            )
+        })
         .collect();
     (!said.is_empty()).then(|| Issue {
         line: 0,
         severity: Severity::Warning,
         rule: "assumed-angle",
-        text: format!(
-            "{} an assumed point angle (not one that the program or the tools list states; set the angle in the tools list if it is different). {}.",
-            match all.len() {
-                1 => "1 tool takes".to_string(),
-                n => format!("{n} tools take"),
+        text: tr!(
+            "sim.assumed_point_angle_not",
+            tools_take = match all.len() {
+                1 => t("sim.tool_takes").to_string(),
+                n => tr!("sim.tools_take", count = n),
             },
-            said.join("; ")
+            angles = said.join("; ")
         ),
     })
 }
@@ -129,10 +137,10 @@ fn unchecked(
     [
         (
             "holder-not-checked",
-            "holder (stickout= and holder=)",
+            t("sim.holder_stickout_holder"),
             holder,
         ),
-        ("shank-not-checked", "flute length (flute=)", flute),
+        ("shank-not-checked", t("sim.flute_length_flute"), flute),
     ]
     .into_iter()
     .filter(|(_, _, tools)| !tools.is_empty())
@@ -140,9 +148,10 @@ fn unchecked(
         line: 0,
         severity: Severity::Note,
         rule,
-        text: format!(
-            "the tools list gives no {what}, so it is not checked, for: {}",
-            tools.join(", ")
+        text: tr!(
+            "sim.tools_list_gives_no",
+            what = what,
+            tools = tools.join(", ")
         ),
     })
     .collect()
@@ -223,9 +232,14 @@ pub fn run_with_fixtures(
         }
         sum.cutting_moves += 1;
         sum.removed_mm3 += cut.volume - again;
-        let what = format!(
-            "T{} removes {:.3} mm3, up to {:.3} mm deep at X{:.3} Y{:.3} Z{:.3} (mm)",
-            tool.number, cut.volume, cut.depth, cut.at[0], cut.at[1], cut.at[2]
+        let what = tr!(
+            "sim.removes_mm3_up_deep",
+            tool = tool.number,
+            volume = f3(cut.volume),
+            depth = f3(cut.depth),
+            x = f3(cut.at[0]),
+            y = f3(cut.at[1]),
+            z = f3(cut.at[2])
         );
         if m.kind == MoveKind::Rapid {
             sum.rapid_into_stock += 1;
@@ -234,19 +248,21 @@ pub fn run_with_fixtures(
                 "rapid-into-stock",
                 Severity::Error,
                 m.line,
-                format!("rapid move cuts stock: {what}"),
+                tr!("sim.rapid_move_cuts_stock", what = what),
             );
             continue;
         }
-        if !m.spindle_on {
+        if let Some(why) = crate::spindle::stopped(m) {
             sum.cut_with_spindle_off += 1;
             add(
                 &mut issues,
                 "cut-spindle-off",
                 Severity::Error,
                 m.line,
-                format!("cut with the spindle stopped: {what}"),
+                tr!("sim.cut_spindle_stopped", why = why, what = what),
             );
+        } else {
+            threads.unsure(m, &what);
         }
         let dz = from[2] - m.to[2];
         let run = (m.to[0] - from[0]).hypot(m.to[1] - from[1]);
@@ -257,7 +273,7 @@ pub fn run_with_fixtures(
                 "feed-plunge",
                 Severity::Warning,
                 m.line,
-                format!("feed plunge (steeper than 45 degrees) into stock: {what}"),
+                tr!("sim.feed_plunge_steeper_degrees", what = what),
             );
         }
     }
@@ -265,23 +281,19 @@ pub fn run_with_fixtures(
     issues.extend(checker.finish(&mut sum));
     issues.extend(unchecked(prog, table, fixtures, &sum.tools));
     let top = if above > dex.top {
-        "fixture top"
+        t("sim.fixture_top")
     } else {
-        "stock top"
+        t("sim.stock_top")
     };
     for &(line, z) in &prog.blind_z {
         if z < above {
-            let text = format!(
-                "Z{z:.3} (below the {top}) at an XY that is not known (after G28, G30 or G53): not simulated"
-            );
+            let text = tr!("sim.below_xy_not_known", z = f3(z), top = top);
             add(&mut issues, "unknown-xy", Severity::Error, line, text);
         }
     }
     for &(line, z) in &prog.low_home {
         if z < above - TOUCH_MM {
-            let text = format!(
-                "X or Y goes to a machine position (G28, G30 or G53) with Z at {z:.3}, below the {top}: the tool may go through the part; raise Z in a block before it"
-            );
+            let text = tr!("sim.goes_machine_position_g28", z = f3(z), top = top);
             add(&mut issues, "low-home-move", Severity::Error, line, text);
         }
     }
@@ -316,25 +328,27 @@ pub fn run_with_fixtures(
                     continue;
                 }
             }
-            let text =
-                format!("{why} Its {n} moves are not simulated. Give T{t} in the tools list.");
+            let text = tr!(
+                "sim.moves_not_simulated_give",
+                why = why,
+                moves = n,
+                tool = t
+            );
             add(&mut issues, rule, Severity::Error, 0, text);
         }
     }
     if !more.is_empty() {
-        let text = format!(
-            "and {} more tools whose comments cannot all be read as the same tool, none simulated: {}.",
-            more.len(),
-            more.join(", ")
+        let text = tr!(
+            "sim.more_tools_whose_comments",
+            count = more.len(),
+            tools = more.join(", ")
         );
         add(&mut issues, DISAGREE, Severity::Error, 0, text);
     }
     for (t, n) in missing {
         let text = match t {
-            Some(t) => format!(
-                "T{t} has no shape (no tool table entry and no usable tool comment): its {n} moves are not simulated"
-            ),
-            None => format!("{n} moves before the first tool change are not simulated"),
+            Some(t) => tr!("sim.no_shape_no_tool", tool = t, moves = n),
+            None => tr!("sim.moves_before_first_tool", moves = n),
         };
         add(&mut issues, "tool-unknown", Severity::Error, 0, text);
     }

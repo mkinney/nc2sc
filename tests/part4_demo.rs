@@ -128,11 +128,11 @@ fn part4_says_what_its_readme_says() {
     let readme = text("examples/part4/README.md");
     assert_eq!(
         line,
-        "part4-cut.nc: 1 errors, 31 warnings, 15 passes that cut nothing, 0 tool length questions"
+        "part4-cut.nc: 0 errors, 32 warnings, 15 passes that cut nothing, 0 tool length questions"
     );
     assert!(readme.contains(&line), "the README does not print {line}");
-    // The 31 warnings: 30 feed plunges, and one that names the drill and the spot drill with an
-    // assumed angle.
+    // The 32 warnings: 30 feed plunges, one that names the drill and the spot drill with an
+    // assumed angle, and one for the tap, whose thread is not shown (#59).
     let count = |rule: &str| c.report.issues.iter().filter(|i| i.rule == rule).count();
     assert_eq!(count("assumed-angle"), 1);
     let assumed: Vec<(u32, &str, f64)> = (c.report.run.assumed_angles.iter())
@@ -142,15 +142,13 @@ fn part4_says_what_its_readme_says() {
     assert_eq!(count("feed-plunge"), 30);
     assert_eq!(
         rules(&c, Severity::Warning),
-        vec!["assumed-angle", "feed-plunge"]
+        vec!["assumed-angle", "feed-plunge", "thread-not-shown"]
     );
-    // The 1 error: the tap (T51) has no shape, as before #54.
-    let errors: Vec<&str> = (c.report.issues.iter())
-        .filter(|i| i.severity == Severity::Error)
-        .map(|i| i.text.as_str())
-        .collect();
-    assert_eq!(errors.len(), 1);
-    assert!(errors[0].starts_with("T51 has no shape"), "{errors:?}");
+    // The tap (T51) is checked against its hole and pitch: 1/4-20.
+    assert!(rules(&c, Severity::Error).is_empty());
+    let threads = &c.report.run.threads;
+    assert_eq!((threads.len(), threads[0].tool), (1, Some(51)));
+    assert!((threads[0].pitch_mm.unwrap() - 1.27).abs() < 1e-9);
     // The drill's three holes and the spot drill's three spots are cut.
     let drilled = |d: f64| {
         let holes = c.passes.holes.iter();
@@ -206,7 +204,8 @@ fn part4_against_its_model_says_what_its_readme_says() {
     let under = &d.max_undercut;
     assert_eq!(under.line, 16235);
     assert!((under.amount_mm - point).abs() < 0.01, "{under:?}");
-    // The tap has no shape, so the run does not pass whatever the sizes are.
+    // The program has no error, but the part is out of tolerance, so the run does not pass.
+    assert_eq!(run.report.errors, 0);
     assert!(!run.report.pass && !d.pass);
     let line = format!(
         "max over-cut {:.4} mm (line {}), max under-cut {:.4} mm (line {})",
@@ -223,10 +222,16 @@ fn part4_strict_says_what_its_readme_says() {
     let line = line(&c);
     assert_eq!(
         line,
-        "part4-cut.nc: 3 errors, 30 warnings, 15 passes that cut nothing, 0 tool length questions"
+        "part4-cut.nc: 3 errors, 31 warnings, 15 passes that cut nothing, 0 tool length questions"
     );
     assert!(text("examples/part4/README.md").contains(&line));
-    // The drill, the spot drill and the tap have no shape, as on main.
-    assert_eq!(rules(&c, Severity::Error), vec!["tool-unknown"]);
-    assert_eq!(rules(&c, Severity::Warning), vec!["feed-plunge"]);
+    // The drill and the spot drill have no shape, so there is no hole under the tap.
+    assert_eq!(
+        rules(&c, Severity::Error),
+        vec!["thread-hole", "tool-unknown"]
+    );
+    assert_eq!(
+        rules(&c, Severity::Warning),
+        vec!["feed-plunge", "thread-not-shown"]
+    );
 }

@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
+use crate::catalog::{t, tr};
 use nc_lint::token::Block;
 
 use crate::comments::{Reading, Refused, quote};
@@ -15,6 +16,7 @@ use crate::grbl_block::Feed;
 use crate::issue::{Issue, Severity, Units};
 use crate::mazak::Seen;
 use crate::reach::{Reach, TravelReport};
+use crate::spindle::Turning;
 use crate::threads::{Helix, Rates, Tapped};
 use crate::tools::Tool;
 use crate::transform::Transform;
@@ -43,6 +45,8 @@ pub struct Move {
     pub has_speed: bool,
     /// No M3 or M4 since the last tool change, which stops the spindle. Also for threads only.
     pub after_change: bool,
+    /// What else is known of the spindle, for every cut (#105, #106, #107).
+    pub turning: Turning,
 }
 
 /// The program, interpreted.
@@ -158,7 +162,7 @@ pub fn interpret_on(
             line: 0,
             severity: Severity::Error,
             rule: "travel",
-            text: "the travel of the machine is not checked on SINUMERIK yet: its work offsets are not followed for it".into(),
+            text: t("interp.travel_machine_not_checked").into(),
         });
     }
     it.out
@@ -203,12 +207,7 @@ fn run<'a>(
         full: false,
         reach,
     };
-    it.note_once(
-        0,
-        "assume-high",
-        "the tool is taken to be above the stock at the start and after G53, G28, G30 and a tool change"
-            .into(),
-    );
+    it.note_once(0, "assume-high", t("interp.tool_taken_above_stock").into());
     match d.control {
         Control::Okuma => it.run_okuma(text),
         Control::Sinumerik => it.run_sinumerik(text),
@@ -244,9 +243,9 @@ impl Interp<'_> {
                 b.line,
                 Severity::Error,
                 "macro",
-                format!(
-                    "macro statement not simulated, it may move the tool: `{}`",
-                    quote(&b.text)
+                tr!(
+                    "interp.macro_statement_not_simulated",
+                    text = quote(&b.text)
                 ),
             );
             return true;
@@ -262,6 +261,7 @@ impl Interp<'_> {
         self.report_words(b);
         self.check_known(b);
         self.mach_checks(b);
+        self.check_dwell(b);
         if refused {
             return true;
         }
@@ -304,7 +304,12 @@ impl Interp<'_> {
                 540..=599 => self.work_offset(b, g),
                 g if transform_codes::runs(self.d.control, g) => {} // in `transform_on`
                 100 | 160 | 510 | 511 | 520 | 680 | 920 => {
-                    self.issue(b.line, Severity::Error, "not-simulated", format!("G{} (offsets, rotation, scaling, mirror or polar) not simulated: later moves may be shifted", fmt_code(g)));
+                    self.issue(
+                        b.line,
+                        Severity::Error,
+                        "not-simulated",
+                        tr!("interp.offsets_rotation_scaling_mirror", code = fmt_code(g)),
+                    );
                 }
                 530 | 280 | 300 => non_modal = Some(g),
                 730 | 740 | 760 | 810..=890 if !self.d.runs_cycle(g) => {
@@ -321,8 +326,7 @@ impl Interp<'_> {
                         b.line,
                         Severity::Error,
                         "probe",
-                        "probing move not simulated: the axes it names are unknown afterwards"
-                            .into(),
+                        t("interp.probing_move_not_simulated").into(),
                     );
                     self.unknown_axes(b);
                     return true;
@@ -340,10 +344,7 @@ impl Interp<'_> {
                     b.line,
                     Severity::Error,
                     "code-not-interpreted",
-                    format!(
-                        "G{} is not interpreted by gcode-sim: it may move the tool",
-                        fmt_code(g)
-                    ),
+                    tr!("interp.not_interpreted_may_move", code = fmt_code(g)),
                 ),
             }
         }
@@ -385,10 +386,11 @@ impl Interp<'_> {
                     b.line,
                     Severity::Error,
                     "no-motion-mode",
-                    "axis words with no motion mode in force: the move is not simulated".into(),
+                    t("interp.axis_words_no_motion").into(),
                 ),
             }
         }
+        self.program_stop(b.line, &ms);
         !ms.iter().any(|m| matches!(m, 20 | 300))
     }
 }
