@@ -59,7 +59,7 @@ impl Interp<'_> {
         axes: bool,
     ) -> Option<&'static str> {
         let moves = matches!(self.st.motion, Some(0 | 10 | 20 | 30));
-        if ms.contains(&60) {
+        if ms.contains(&60) || (self.d.linuxcnc_family() && ms.contains(&610)) {
             Some("a tool change")
         } else if gs.iter().any(|g| matches!(g, 180 | 190)) {
             // An alarm on FANUC (p.129), also when G17 is back before the next move.

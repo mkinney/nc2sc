@@ -269,6 +269,12 @@ impl Interp<'_> {
             self.st.tool = self.st.tool_sel;
             self.st.pos[2] = None;
         }
+        // M61 names the tool in the spindle; nothing moves (LinuxCNC p.982, PathPilot KB 1100MX p.21).
+        if self.d.linuxcnc_family() && ms.contains(&610) {
+            let q = b.word('Q').and_then(|w| w.value);
+            let q = q.filter(|q| *q >= 0.0 && q.fract() == 0.0);
+            self.st.tool = q.map(|q| q as u32);
+        }
         if ms.iter().any(|m| matches!(m, 30 | 40)) {
             self.st.spindle_on = true;
         }

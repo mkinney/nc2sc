@@ -82,7 +82,7 @@ These are known limits of this version.
   - G18 or G19; G41/G42 or another `D` while compensation is on; two of G40, G41 and G42 in one block (they are one modal group); an arc as lead-in or lead-out;
   - a `D` that is not in the `--tools` table (a tool known only from its comment is not enough); `D0`, except on Haas and FANUC, where it is no offset; no `D`, except on LinuxCNC and PathPilot, where it is the loaded tool (tool 0 is an error);
   - an inside arc that is not larger than the radius, an inside corner with no room for it, or a path that turns back on itself;
-  - while it is on (the lead-in included): a move in Z only, a canned cycle (also a block that only selects one), a work offset (G54 to G59.3, also the one in force), G28, G30, G53, a tool change, or I, J or K on a straight move; also I, J or K with G40 or on the move after it;
+  - while it is on (the lead-in included): a move in Z only, a canned cycle (also a block that only selects one), a work offset (G54 to G59.3, also the one in force), G28, G30, G53, a tool change (on LinuxCNC and PathPilot also M61), or I, J or K on a straight move; also I, J or K with G40 or on the move after it;
   - on LinuxCNC and PathPilot: a lead-in shorter than the radius (on PathPilot also one equal to it, or a G0), a lead-out shorter than the tool diameter, or two G0 moves in a row while it is on;
   - on Haas: a lead-in or a lead-out that is not longer than the radius, M0, M1, M2, M30 or G103 while it is on;
   - on FANUC: a G41, G42 or G40 block with no move in X or Y (a G40 while no offset is on needs none), or M2 or M30 while it is on.
