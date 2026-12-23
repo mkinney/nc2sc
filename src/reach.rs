@@ -204,10 +204,21 @@ impl Reach {
             }
             let offset = self.at.offset[axis];
             let tool = if axis == 2 { self.at.tool } else { 0 };
-            // A transform (#11) gives an axis that stays the same place but for float noise.
-            if self.last[axis]
-                .is_some_and(|(at, o, t)| (o, t) == (offset, tool) && (v - at).abs() <= NOISE_MM)
+            let shift =
+                (self.travel.as_ref()).and_then(|t| t.shift(&self.names[offset], axis, tool));
+            // A transform (#11) gives an axis that stays the same place but for float noise. A limit
+            // past there is not reported again, but a step of noise can still cross one.
+            if let Some((at, o, t)) = self.last[axis]
+                && (o, t) == (offset, tool)
+                && (v - at).abs() <= NOISE_MM
             {
+                if let (Some(travel), Some(shift)) = (&self.travel, shift)
+                    && excess(travel, axis, at + shift).is_none()
+                    && excess(travel, axis, v + shift).is_some()
+                {
+                    self.last[axis] = Some((v, offset, tool));
+                    past(&mut self.outside, travel, line, axis, v + shift);
+                }
                 continue;
             }
             self.last[axis] = Some((v, offset, tool));
@@ -223,9 +234,7 @@ impl Reach {
             if v > s.max {
                 (s.max, s.max_line) = (v, line);
             }
-            if let Some(travel) = &self.travel
-                && let Some(shift) = travel.shift(&self.names[offset], axis, tool)
-            {
+            if let (Some(travel), Some(shift)) = (&self.travel, shift) {
                 past(&mut self.outside, travel, line, axis, v + shift);
             }
         }
@@ -369,15 +378,20 @@ fn past(
     axis: usize,
     at: f64,
 ) {
+    if let Some(p) = excess(travel, axis, at) {
+        let worst = &mut outside.entry(line).or_default()[axis];
+        if worst.is_none_or(|w| p.by > w.by) {
+            *worst = Some(p);
+        }
+    }
+}
+
+/// How far a machine position is past a limit, if it is by more than the noise.
+fn excess(travel: &Travel, axis: usize, at: f64) -> Option<Past> {
     let Machine::Limits { min, max } = travel.machine() else {
-        return;
+        return None;
     };
     let limit = if at < min[axis] { min[axis] } else { max[axis] };
     let by = (min[axis] - at).max(at - max[axis]);
-    if by > NOISE_MM {
-        let worst = &mut outside.entry(line).or_default()[axis];
-        if worst.is_none_or(|w| by > w.by) {
-            *worst = Some(Past { by, at, limit });
-        }
-    }
+    (by > NOISE_MM).then_some(Past { by, at, limit })
 }

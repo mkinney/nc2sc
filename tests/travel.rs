@@ -364,3 +364,13 @@ fn a_position_is_reported_again_after_a_move_to_a_machine_position() {
     let on = travel("0,0,0,100,100,100", &["G54=0,0,0"], &["T1=0"]);
     assert_eq!(found(&run(body, on)), [("travel", 4), ("travel", 6)]);
 }
+
+#[test]
+fn a_step_within_the_noise_still_crosses_a_limit() {
+    let on = || travel("0,0,0,100,100,100", &["G54=0,0"], &[]);
+    // X100.0000015 is past the limit of 100 by more than the noise, from anywhere; staying there
+    // is one finding.
+    let body = |from: &str| format!("G0 X{from} Y0 Z5\nG0 X100.0000015\nG0 X100.0000015\n");
+    assert_eq!(found(&run(&body("100"), on())), [("travel", 5)]);
+    assert_eq!(found(&run(&body("100.0000008"), on())), [("travel", 5)]);
+}
