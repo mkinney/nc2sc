@@ -31,6 +31,7 @@ pub mod issue;
 mod labels;
 mod length_offsets;
 pub mod limits;
+mod line_ends;
 mod mach;
 mod mach_modes;
 mod main_tapping;

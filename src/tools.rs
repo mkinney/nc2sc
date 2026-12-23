@@ -118,9 +118,11 @@ fn check(t: &Tool) -> Result<(), String> {
 /// the D register (Centroid offsets by half the D diameter, CNC12 mill manual p.247), `wear` is
 /// added to half the tool diameter and may be negative. One of them at most; the cut itself always
 /// has the tool diameter. `f=feed` or `f=pitch` says what F is for a `tap` on Mazak in G94 ([`TapFeed`]).
-/// A table over [`MAX_TABLE_BYTES`] is an error (#39).
+/// A table over [`MAX_TABLE_BYTES`] is an error (#39), and so is a carriage return inside a line
+/// (#131).
 pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
     check_size("the tool table", text.len(), MAX_TABLE_BYTES)?;
+    crate::line_ends::check("the tool table", text)?;
     let mut scale = 1.0;
     let mut out = BTreeMap::new();
     for (i, raw) in text.lines().enumerate() {
