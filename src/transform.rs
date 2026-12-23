@@ -146,11 +146,6 @@ impl Transform {
         }
     }
 
-    /// The largest factor: the chords of an arc are longer by it.
-    pub fn growth(&self) -> f64 {
-        self.factors().into_iter().fold(1.0, f64::max)
-    }
-
     pub fn name(&self) -> &'static str {
         match self.kind {
             Kind::Off => "no transform",

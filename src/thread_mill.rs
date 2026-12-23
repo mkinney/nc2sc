@@ -13,7 +13,8 @@ use crate::thread_check::{Checks, Thread, list};
 use crate::thread_hole::{
     DEPTH_PER_PITCH, Turn, WayOut, coarse_text, meets, metal_text, too_coarse,
 };
-use crate::threads::{Helix, SAME_AXIS_MM, rises_at};
+use crate::thread_way::{Coming, Way, WayIn, cell, has_axis};
+use crate::threads::{Helix, rises_at};
 use crate::tools::Tool;
 
 /// An arc in metal that does not rise at the tool's pitch.
@@ -36,8 +37,8 @@ struct Pass {
     tool: u32,
     /// A helix in it makes a full turn from its first metal to its last ([`Turn`]).
     full_turn: bool,
-    /// Out of the hole of that helix; `None` before it, and for a boss.
-    out: Option<WayOut>,
+    /// Where the tool stands to that helix; `None` with no such helix to come, and for a boss after it.
+    way: Option<Way>,
     /// The helices that cut in it, in `Program::helices`.
     helices: Vec<usize>,
 }
@@ -66,7 +67,8 @@ pub(crate) struct Mill {
     /// The last line with a `thread-hole` error: an arc is many moves.
     hole_line: Option<usize>,
     pass: Option<Pass>,
-    /// The axes with a helix of a full turn, by tool, in cells of [`SAME_AXIS_MM`].
+    coming: Coming,
+    /// The axes with a helix of a full turn, by tool, as [`cell`] gives them.
     axes: BTreeSet<(u32, i64, i64)>,
     /// Wrong arcs of helices of less than a full turn. They are errors about an axis in `axes`; a
     /// lead-in or a lead-out has an axis of its own.
@@ -75,16 +77,6 @@ pub(crate) struct Mill {
     whole: BTreeSet<(u32, i64, i64)>,
     /// The helices that cut in a pass with a full turn: each is about an axis in `whole`, or a lead.
     cut: Vec<usize>,
-}
-
-fn cell([x, y]: [f64; 2]) -> (i64, i64) {
-    let at = |v: f64| (v / SAME_AXIS_MM).round() as i64;
-    (at(x), at(y))
-}
-
-fn has_axis(axes: &BTreeSet<(u32, i64, i64)>, tool: u32, centre: [f64; 2]) -> bool {
-    let (x, y) = cell(centre);
-    (x - 1..=x + 1).any(|x| axes.range((tool, x, y - 1)..=(tool, x, y + 1)).count() > 0)
 }
 
 impl Checks<'_> {
@@ -142,18 +134,20 @@ impl Checks<'_> {
         let at = |k: usize| [0, 1, 2].map(|a| p[a] + (q[a] - p[a]) * k as f64 / n as f64);
         let mut free = |a, b| meets(dex, tool, tool.radius(), [a, b]).depth <= TOUCH_MM;
         for k in 0..n {
-            let out = self.mill.pass.as_mut().and_then(|p| p.out.as_mut());
-            let back = !threads && out.is_some_and(|o| o.turns_back(at(k + 1)));
+            let way = self.mill.pass.as_mut().and_then(|p| p.way.as_mut());
+            let back = !threads && way.is_some_and(|w| w.turns_back(i, at(k + 1)));
             // Standing at the start of the piece, the tool can be free though the piece is not.
             if back || !threads && free(at(k), at(k)) {
                 self.end_pass();
             }
-            if threads || !free(at(k), at(k + 1)) {
-                self.mill.pass.get_or_insert(Pass {
+            if self.mill.pass.is_none() && (threads || !free(at(k), at(k + 1))) {
+                let coming = self.mill.coming.helix(prog, i, tool.number);
+                let way = coming.map(|h| Way::In(WayIn::new(h, i, [at(k), at(k + 1)])));
+                self.mill.pass = Some(Pass {
                     line,
                     tool: tool.number,
                     full_turn: false,
-                    out: None,
+                    way,
                     helices: Vec::new(),
                 });
             }
@@ -232,7 +226,7 @@ impl Checks<'_> {
                 if mill.turn.is_full(want) {
                     p.full_turn = true;
                     let boss = mill.top.is_some_and(|t| t.1);
-                    p.out = (!boss).then(|| WayOut::new(h.centre, h.radius));
+                    p.way = (!boss).then(|| Way::Out(WayOut::new(h.centre, h.radius)));
                     let (x, y) = cell(h.centre);
                     mill.whole.insert((tool.number, x, y));
                 }

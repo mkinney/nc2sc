@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use crate::body::Part;
-use crate::dexel::{Cut, Dexel, lowest};
+use crate::dexel::{Cut, Dexel, ON_RADIUS, lowest};
 use crate::fixture::Fixture;
 use crate::issue::{Issue, Severity};
 use crate::sim::{RunSummary, TOUCH_MM};
@@ -19,9 +19,14 @@ pub const SIDE_MM: f64 = 0.01;
 /// Columns along each side of a tile of [`Checker::tiles`].
 const TILE: usize = 32;
 
-/// The radius to test a part of radius `r` with: [`SIDE_MM`] less, but not for a tiny part.
+/// The radius to test a part of radius `r` with: [`SIDE_MM`] less, but not for a tiny part. A
+/// contact of exactly [`SIDE_MM`] is touching, also when its rounding is a little more.
 pub(crate) fn side(r: f64) -> f64 {
-    if r > 2.0 * SIDE_MM { r - SIDE_MM } else { r }
+    if r > 2.0 * SIDE_MM {
+        r - SIDE_MM - ON_RADIUS
+    } else {
+        r
+    }
 }
 
 /// The part reaches past the cutter by [`SIDE_MM`] or more.
@@ -149,7 +154,8 @@ impl<'a> Checker<'a> {
             return cut;
         }
         let r = tool.radius();
-        // A tool that goes straight up goes no further into a wall: that is touching.
+        // A tool that goes straight up goes no further into a wall: what its flutes take there is
+        // no cut to report. What stands above its flutes at the top of the move stays in `missed`.
         let lift = q1[2] > q0[2] && (q1[0] - q0[0]).hypot(q1[1] - q0[1]) < 1e-9;
         let along = |k: usize| dex.span(q0[k].min(q1[k]) - r, q0[k].max(q1[k]) + r, k);
         let (columns, rows) = (along(0), along(1));
@@ -161,19 +167,19 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 let (x, y) = dex.centre(i, j);
-                let reach = within(q0, q1, [x, y], r);
+                let reach = within(q0, q1, [x, y], r + ON_RADIUS);
                 let (Some((c, d)), Some(low)) = (reach, lowest(tool, q0, q1, x, y)) else {
                     continue;
                 };
                 // The flutes take what is between `low` and `high`. A tool that goes further in than
                 // a graze takes all: what is above its flutes is a hit of its own.
                 let low = low.max(dex.bottom);
-                let high = if within(q0, q1, [x, y], side(r)).is_some() {
+                let deep = within(q0, q1, [x, y], side(r)).is_some();
+                let high = if deep {
                     f64::INFINITY
                 } else {
                     let tip = |s: f64| q0[2] + (q1[2] - q0[2]) * s;
-                    let highest = if lift { tip(c) } else { tip(c).max(tip(d)) };
-                    (highest + up).max(low)
+                    (tip(c).max(tip(d)) + up).max(low)
                 };
                 let old = self.missed.remove(&k).unwrap_or_default();
                 let mut left = Vec::new();
@@ -190,9 +196,11 @@ impl<'a> Checker<'a> {
                         keep(from, to);
                         continue;
                     }
-                    cut.volume += taken * dex.cell * dex.cell;
-                    if to.min(high) - low > cut.depth {
-                        (cut.depth, cut.at) = (to.min(high) - low, [x, y, low]);
+                    if deep || !lift {
+                        cut.volume += taken * dex.cell * dex.cell;
+                        if to.min(high) - low > cut.depth {
+                            (cut.depth, cut.at) = (to.min(high) - low, [x, y, low]);
+                        }
                     }
                     keep(from, low);
                     keep(high, to);
@@ -361,7 +369,7 @@ fn lowest_tip(
 ) -> Option<f64> {
     let (a, b) = within(q0, q1, column, r)?;
     let z = |s: f64| q0[2] + (q1[2] - q0[2]) * s;
-    match (within(q0, q1, column, cutter), before) {
+    match (within(q0, q1, column, cutter + ON_RADIUS), before) {
         (None, true) => Some(z(a).min(z(b))),
         (None, false) => None,
         (Some((c, _)), true) if c < a => Some(z(c)),

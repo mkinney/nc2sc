@@ -49,7 +49,7 @@
 | Tool | Shape | Deepest cut (program Z) | Metal cut | First line |
 |---|---|---|---|---|
 | T147 | flat end mill, 3.000 in (76.20 mm) | -0.020 in (-0.51 mm) | 3.28 cm3 | 16 |
-| T31 | bull-nose end mill, 0.250 in (6.35 mm), corner 0.003 in (0.08 mm) | -0.770 in (-19.56 mm) | 26.90 cm3 | 45 |
+| T31 | bull-nose end mill, 0.250 in (6.35 mm), corner 0.003 in (0.08 mm) | -0.770 in (-19.56 mm) | 26.94 cm3 | 45 |
 | T205 | flat end mill, 0.125 in (3.17 mm) | -0.145 in (-3.68 mm) | 0.36 cm3 | 15990 |
 | T231 | drill, 0.250 in (6.35 mm), 90 degree point (assumed) | -0.118 in (-3.01 mm) | 0.05 cm3 | 16188 |
 | T4 | drill, 0.201 in (5.11 mm), 118 degree point (assumed) | -1.010 in (-25.66 mm) | 0.90 cm3 | 16220 |

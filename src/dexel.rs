@@ -40,6 +40,10 @@ pub struct Dexel {
 /// A cell centre this near a limit (in cells) is on it: the rounding of `(v - origin) / cell`.
 const ON_LIMIT: f64 = 1e-6;
 
+/// A column this near (mm) to a tool's radius is on it, and the tool takes it: the rounding of the
+/// distance must not decide, or the way back along a slot takes what the way out left (#119).
+pub(crate) const ON_RADIUS: f64 = 1e-9;
+
 /// The first of `n` cells from `origin` whose centre is at or past `v`: the one rule for which
 /// cells are before a limit. The sweep, the features and the check all use it.
 fn first_at(origin: f64, cell: f64, n: usize, v: f64) -> usize {
@@ -249,19 +253,24 @@ pub(crate) fn stl_step(v: f64) -> f64 {
 }
 
 /// The lowest point of the tool's lower envelope over the column (x, y) while the tip moves from
-/// `q0` to `q1`, or `None` when the tool does not pass over the column.
+/// `q0` to `q1`, or `None` when the tool does not pass over the column. A column at the radius is
+/// under the tool ([`ON_RADIUS`]).
 pub fn lowest(tool: &Tool, q0: [f64; 3], q1: [f64; 3], x: f64, y: f64) -> Option<f64> {
     let r = tool.radius();
+    let reach = r + ON_RADIUS;
     let (ux, uy, dz) = (q1[0] - q0[0], q1[1] - q0[1], q1[2] - q0[2]);
     let (wx, wy) = (x - q0[0], y - q0[1]);
     let uu = ux * ux + uy * uy;
     let ww = wx * wx + wy * wy;
     if uu < 1e-18 {
-        let h = tool.profile(ww.sqrt())?;
-        return Some(q0[2].min(q1[2]) + h);
+        let d = ww.sqrt();
+        if d > reach {
+            return None;
+        }
+        return Some(q0[2].min(q1[2]) + tool.profile(d.min(r))?);
     }
     let wu = wx * ux + wy * uy;
-    let disc = wu * wu - uu * (ww - r * r);
+    let disc = wu * wu - uu * (ww - reach * reach);
     if disc < 0.0 {
         return None;
     }

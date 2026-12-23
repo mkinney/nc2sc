@@ -13,6 +13,7 @@ use crate::cycles::CycleState;
 use crate::dialect::{self, Control, Dialect};
 use crate::grbl_block::Feed;
 use crate::issue::{Issue, Severity, Units};
+use crate::length_offsets::LengthOffsets;
 use crate::mazak::Seen;
 use crate::reach::{Reach, TravelReport};
 use crate::threads::{Helix, Rates, Tapped};
@@ -114,6 +115,7 @@ pub(crate) struct Interp<'a> {
     pub max_moves: usize,
     pub full: bool,
     pub reach: Reach,
+    pub lengths: LengthOffsets,
 }
 
 pub use crate::limits::MAX_MOVES;
@@ -202,6 +204,7 @@ fn run<'a>(
         max_moves,
         full: false,
         reach,
+        lengths: LengthOffsets::default(),
     };
     it.note_once(
         0,
@@ -269,6 +272,7 @@ impl Interp<'_> {
         let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
         self.select_tool(b, ms.contains(&60));
         self.name_loaded_tool(b, &ms);
+        self.note_length_offset(b);
         if ms.iter().any(|m| matches!(m, 30 | 40)) {
             self.st.spindle_on = true;
         }

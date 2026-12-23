@@ -284,6 +284,7 @@ impl Interp<'_> {
             let text = "M0 and M1 can stop the spindle (a parameter decides): taken as stopped until the next M3 or M4";
             self.note_once(b.line, "program-stop", text.into());
         }
+        self.note_length_offset(b); // of the tool before the change
         if ms.contains(&60) {
             self.st.tool = self.st.tool_sel;
             self.forget(2);

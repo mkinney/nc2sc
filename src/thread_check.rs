@@ -170,7 +170,7 @@ impl<'a> Checks<'a> {
             Some(p) => self.wrong_pitch(line, name, p, want),
             None => {
                 let text = format!(
-                    "{name}: the program does not give the pitch (F and S must be in force, and on Mazak F in G95), so it is not checked against the tool's {want:.4} mm"
+                    "{name}: the program does not give the pitch (F and S must be in force; on Mazak F in G95, or f=feed or f=pitch with the tap in the tools list, a G94 for f=feed, and one H for all its cycles), so it is not checked against the tool's {want:.4} mm"
                 );
                 self.error(line, "thread-pitch", text);
             }

@@ -15,7 +15,7 @@
 
 | Depth below the stock top | Size X x Y | Centre X, Y | Area | |
 |---|---|---|---|---|
-| 0.000 in (0.00 mm) | 3.000 in (76.20 mm) x 2.000 in (50.80 mm) | 0.000 in (0.00 mm), 0.000 in (0.00 mm) | 2143 mm2 | stock surface |
+| 0.000 in (0.00 mm) | 3.000 in (76.20 mm) x 2.000 in (50.80 mm) | 0.000 in (0.00 mm), 0.000 in (0.00 mm) | 2122 mm2 | stock surface |
 | 0.325 in (8.26 mm) | 1.504 in (38.20 mm) x 0.748 in (19.00 mm) | 0.000 in (0.00 mm), 0.000 in (0.00 mm) | 718 mm2 | cut |
 
 ## Holes and openings
@@ -39,10 +39,10 @@
 | Line | | What |
 |---|---|---|
 | 13 | error | rapid move cuts stock: T2 removes 53.778 mm3, up to 1.905 mm deep at X-16.650 Y-9.450 Z13.970 (mm) |
-| 36 | error | rapid move cuts stock: T1 removes 19.875 mm3, up to 1.905 mm deep at X31.750 Y19.050 Z13.970 (mm) |
-| 37 | error | rapid move cuts stock: T1 removes 376.266 mm3, up to 1.834 mm deep at X-14.550 Y19.050 Z14.041 (mm) |
-| 37 | error | rapid move cuts stock: T1 removes 0.002 mm3, up to 0.102 mm deep at X-34.150 Y20.850 Z15.773 (mm) |
-| 38, 38, 39, 39 | error | 4 more of the same (`rapid-into-stock`) |
+| 36 | error | rapid move cuts stock: T1 removes 19.877 mm3, up to 1.905 mm deep at X31.750 Y19.050 Z13.970 (mm) |
+| 37 | error | rapid move cuts stock: T1 removes 376.919 mm3, up to 1.834 mm deep at X-14.550 Y19.050 Z14.041 (mm) |
+| 38 | error | rapid move cuts stock: T1 removes 223.157 mm3, up to 1.859 mm deep at X-31.750 Y7.250 Z14.016 (mm) |
+| 39 | error | 1 more of the same (`rapid-into-stock`) |
 | 14 | warning | feed plunge (steeper than 45 degrees) into stock: T2 removes 35.852 mm3, up to 1.270 mm deep at X-16.650 Y-9.450 Z12.700 (mm) |
 
 ### Only on haas

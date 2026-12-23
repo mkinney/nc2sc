@@ -1,0 +1,35 @@
+## #118, #119, #120 - False errors of the holder check, the threads and the travel check, and what these checks cannot see
+
+**Decided.**
+
+Contacts at exactly a radius (#119):
+
+- A column within 1e-9 mm of a tool's radius is on it, and the tool takes it (`dexel::ON_RADIUS`). Before, the rounding decided, so a way back along the same slot could take a column that the way out had left: a false `rapid-into-stock`. The column is taken and not left, because leaving it would hide a rapid that goes half a cell into raw stock.
+- A side contact of exactly 0.01 mm is touching, as the text of the check says.
+- A tool that goes straight up from a graze (contact of up to 0.01 mm) does cut with its flutes what stands beside them on the way. That is no finding, and only what the flutes do not reach stays remembered. This corrects [17-holder-fixture.md](17-holder-fixture.md), which kept all of it, so that one retract in one block or in two gave different findings.
+
+Threads (#118):
+
+- On Haas, G74 and G84 start the spindle themselves, with no M3 or M4 before them (Mill Programming Workbook 2015, p.82 and p.83), so a stopped spindle or a tool change before them is no error. They need an S above 0. The next cut after the cycle needs its own M3 or M4. This replaces, for these two codes on Haas, the rule of [16-threads.md](16-threads.md) that M3 or M4 must come again after M6.
+- On Mazak in G94, F of G74 and G84 is a feed or the pitch by a parameter and H, and no program says the parameter. The user can say it with the tap: `f=feed` or `f=pitch` in the tools list. Without it the pitch stays an error. `f=feed` also needs a G94 in the program, because a parameter sets G94 or G95 at power-on. H decides too, so when the cycles of one tap have different H words (none counts as one), the pitch is an error from there on.
+- A tool whose radius is under half the diagonal of a cell can fall between the columns: it cuts nothing, and the report looks right. When such a tool goes below the top of the stock over the stock, at feed or at rapid, it is an error (`grid-too-coarse`), once for each tool.
+- Before the full turn of a thread mill, a way that comes in from a wall, nearer to the axis of the coming helix than its radius, and goes out again (each by more than 0.01 mm) has cut a wall with no thread: `thread-pitch`, on the line that cut it. This holds however closely the mill fits. A way in that only goes out, and any way in around a boss, passes.
+
+Travel (#120):
+
+- With a travel given, one tool used with two length offsets (H; on Okuma the H of G56) is an error (`travel-tool-length`), once for each tool: `--tool-length` has one length for it. H0 is no offset. G43 with no H is the tool's own offset on LinuxCNC, PathPilot and grblHAL. An H that is not the T number stays allowed. A bare H counts on FANUC, Haas and Centroid only.
+- When an arc on Grbl starts at a position of another work offset, it is not known if Grbl refuses the block, and with it the work offset that the block selects. The error now says that the travel of the lines after it is not checked for sure. The block is taken as run.
+- The chords of an arc are counted at the size that is cut, also when G51 makes it smaller, with the factor of the plane of the arc only. Each chord still stays within `--chord` of the arc.
+
+**Why.** A false error on a right program teaches the user to skip the report, and a check that cannot see must say so. The contact cases came from rounding and from the order of two blocks, not from a rule: 24 of the 81 slots of #119 failed on the way back.
+
+**Dropped.**
+
+- To leave a column at exactly the radius: a rapid that reaches the first column of the stock at its radius would pass.
+- To take F on Mazak as a feed when F over S fits the pitch of the tool, and as the pitch when F does: then the program is checked against a reading that was chosen to fit it.
+- To make `--tool-length` take H numbers: a new format of the option, and the simple rule (one offset for each tool) covers ordinary programs.
+- To read the grid finer under a small tool: `--res` is the user's choice, and the memory grows with it.
+
+**Cost to change.** `f=` is a field of the tools list that users write, so its two words must stay. The rule name `grid-too-coarse` is new in the report. The rest is inside the checks.
+
+**Not done here.** A cutter compensation and a thread mill (#118, item 3), and the way that a cycle takes between two levels (#120, item 1), belong to #98 and #101.

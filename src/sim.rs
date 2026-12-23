@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use crate::coarse::Coarse;
 use crate::collision::Checker;
 use crate::dexel::Dexel;
 use crate::fixture::Fixture;
@@ -200,6 +201,7 @@ pub fn run_with_fixtures(
     // Where a tool of unknown height is taken to be: above the stock and the fixtures.
     let above = fixtures.iter().map(Fixture::top).fold(dex.top, f64::max);
     let mut threads = Checks::new(prog);
+    let mut coarse = Coarse::default();
     for (i, m) in prog.moves.iter().enumerate() {
         let tool = prog.tool_of(m, table);
         let from = start(m, above);
@@ -212,6 +214,7 @@ pub fn run_with_fixtures(
         sum.tools
             .entry(tool.number)
             .or_insert_with(|| tool.origin.clone());
+        coarse.see(m.line, [from, m.to], tool, dex);
         if threaded {
             // A thread removes nothing, but its shank, holder and fixtures are still checked.
             checker.pass(dex, tool, from, m.to, m.line);
@@ -262,6 +265,7 @@ pub fn run_with_fixtures(
         }
     }
     issues.extend(threads.finish());
+    issues.extend(coarse.finish(dex.cell));
     issues.extend(checker.finish(&mut sum));
     issues.extend(unchecked(prog, table, fixtures, &sum.tools));
     let top = if above > dex.top {
