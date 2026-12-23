@@ -84,10 +84,10 @@ fn what_no_control_reads() {
 fn an_order_that_no_page_gives_needs_brackets() {
     for c in ALL {
         let mixed = eval(c, "[#1+#2*3]");
-        let known = matches!(c, Control::LinuxCnc | Control::Fanuc);
+        let known = !matches!(c, Control::Haas | Control::Centroid);
         assert_eq!(mixed.ok(), known.then_some(13.0), "{c:?}");
         for (text, v) in [("[#1-3-2]", 5.0), ("[#1/2*5]", 25.0), ("[#1-3+2]", 9.0)] {
-            let known = c == Control::LinuxCnc;
+            let known = matches!(c, Control::LinuxCnc | Control::Tormach);
             assert_eq!(eval(c, text).ok(), known.then_some(v), "{c:?} {text}");
         }
     }
@@ -102,11 +102,11 @@ fn signs_and_computed_numbers_only_where_a_page_gives_them() {
         for (text, v) in [("-#1", -10.0), ("-[#1+2]", -12.0), ("[-#1+2]", -8.0)] {
             assert_eq!(eval(c, text).ok(), haas.then_some(v), "{c:?} {text}");
         }
-        let indirect = matches!(c, Control::Haas | Control::Fanuc | Control::LinuxCnc);
+        let indirect = c != Control::Centroid;
         assert_eq!(eval(c, "#[#2+1]").ok(), indirect.then_some(1.0), "{c:?}");
         assert_eq!(eval(c, "#[#2]").ok(), indirect.then_some(10.0), "{c:?}");
         assert!(eval(c, "#[#2/2]").is_err(), "{c:?}");
-        let double = c == Control::LinuxCnc;
+        let double = matches!(c, Control::LinuxCnc | Control::Tormach);
         assert_eq!(eval(c, "##2").ok(), double.then_some(10.0), "{c:?}");
     }
 }

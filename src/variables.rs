@@ -13,6 +13,8 @@ use crate::dialect::Control;
 pub(crate) struct Rules {
     /// The variables for free use. Any other number is of the system, or has a fixed use.
     pub user: &'static [RangeInclusive<u32>],
+    /// Those of them that only a control with an option has: a warning.
+    pub option: &'static [RangeInclusive<u32>],
     /// `* /` go before `+ -`. Else a formula that mixes them needs brackets.
     pub precedence: bool,
     /// Equal operators go from the left. Else one after `-` or `/` needs brackets.
@@ -52,6 +54,7 @@ const LOCALS: RangeInclusive<u32> = 1..=30;
 pub(crate) fn rules(c: Control) -> Option<Rules> {
     let strict = Rules {
         user: &[],
+        option: &[],
         precedence: false,
         from_left: false,
         bare: false,
@@ -65,12 +68,13 @@ pub(crate) fn rules(c: Control) -> Option<Rules> {
     Some(match c {
         Control::Fanuc => Rules {
             user: &[1..=33, 100..=199, 500..=999],
+            option: &[150..=199, 550..=999],
             precedence: true,
             bare: true,
             indirect: true,
             depth: 5,
             rounding: Rounding::BySetting,
-            source: "FANUC Series 30i/31i/32i-MODEL A User's Manual B-63944EN/02 (PDF pages): variables #1-#33, #100-#199 and #500-#999 p.384, #[formula] p.383, a value needs no decimal point p.385 and p.445, and is rounded in a word p.385; operators p.445, * and / before + and -, 5 levels of brackets p.449; / divides only in brackets p.509; M98 keeps the local variables p.464",
+            source: "FANUC Series 30i/31i/32i-MODEL A User's Manual B-63944EN/02 (PDF pages): variables #1-#33, #100-#199 and #500-#999 p.384 (#150-#199 and #550-#999 only with the 600-variable option), #[formula] p.383, a value needs no decimal point p.385 and p.445, and is rounded in a word p.385; operators p.445, * and / before + and -, 5 levels of brackets p.449; / divides only in brackets p.509; M98 keeps the local variables p.464",
             ..strict
         },
         Control::Haas => Rules {
@@ -97,7 +101,11 @@ pub(crate) fn rules(c: Control) -> Option<Rules> {
         },
         Control::Tormach => Rules {
             user: &[1..=30, 31..=5000],
-            source: "Tormach Knowledge Base: Programming - 1100MX: parameters #1-#30 and #31-#5000 p.24, a word takes a parameter or a formula in brackets p.2; CNC Programming Subroutines Reference p.1: call sets #1 to #30 and gives them back",
+            precedence: true,
+            from_left: true,
+            indirect: true,
+            double: true,
+            source: "Tormach Knowledge Base: Programming - 1100MX: parameters #1-#30 and #31-#5000 p.24, ##n and #[formula] p.23; * and / before + and -, equal ones from the left p.25; a word takes a parameter or a formula in brackets p.2; CNC Programming Subroutines Reference p.1: call sets #1 to #30 and gives them back",
             ..strict
         },
         Control::Grbl

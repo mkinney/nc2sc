@@ -13,9 +13,12 @@ use crate::interp::Interp;
 use crate::issue::{Severity, Units};
 use crate::variables::{Rounding, Rules, rules};
 
+/// The signs that only a macro statement has.
+const SIGNS: [char; 3] = ['#', '[', '='];
+
 /// What a macro line is.
 pub(crate) enum Solved {
-    /// An assignment: it is done.
+    /// An assignment that is done, or a line that is reported already: nothing is left to run.
     Set,
     /// The block with the values in it.
     Block(Block),
@@ -32,18 +35,28 @@ struct Written {
 impl Interp<'_> {
     /// Runs an assignment, or writes the values into the block.
     pub(crate) fn solve(&mut self, b: &Block) -> Solved {
-        let Some(r) = rules(self.d.control).filter(|_| b.is_macro) else {
+        let Some(r) = rules(self.d.control) else {
             return Solved::No;
         };
-        let text = after_number(&b.text);
+        if !b.is_macro {
+            return self.dropped(b);
+        }
+        let mut text = after_number(&b.text);
+        if self.d.control == Control::LinuxCnc {
+            text = after_comments(text);
+        }
         let found = if text.starts_with('/') && text.trim_start_matches(['/', ' ']).starts_with('#')
         {
             self.vars.unset_all();
             Err("a line that starts with / may be skipped, so the value is not known".into())
         } else if text.starts_with('#') {
-            self.assign(text, &r).map(|()| Solved::Set)
+            self.assign(b.line, text, &r).map(|()| Solved::Set)
         } else {
-            self.written(b, &r).map(Solved::Block)
+            let written = self.written(b, &r).map(Solved::Block);
+            if written.is_err() && sets(&b.text) {
+                self.vars.unset_all();
+            }
+            written
         };
         match found {
             Ok(solved) => {
@@ -59,6 +72,25 @@ impl Interp<'_> {
         }
     }
 
+    /// A block with no macro statement in its words. The lexer drops a sign or a number with no
+    /// letter before it, and all that follows up to the next letter: in `/2 #1=5` the assignment.
+    fn dropped(&mut self, b: &Block) -> Solved {
+        let code = |raw: &str| raw.split(';').next().is_some_and(|c| c.contains(SIGNS));
+        if !b.format_issues.iter().any(|(_, raw)| code(raw)) {
+            return Solved::No;
+        }
+        self.vars.unset_all();
+        // With words in the block, the dropped text is a `word-format` error.
+        if !b.words.is_empty() {
+            return Solved::No;
+        }
+        let why = "it does not start with a word or #, so what it sets is not known";
+        self.macro_fault = Some(why.into());
+        self.report_macro(b);
+        self.read_comments(b);
+        Solved::Set
+    }
+
     /// The error of a macro statement, with the reason when there is one.
     pub(crate) fn report_macro(&mut self, b: &Block) {
         let why = self.macro_fault.take();
@@ -71,7 +103,7 @@ impl Interp<'_> {
     }
 
     /// `#n=value`. A variable that could not be set has no value afterwards, not its old one.
-    fn assign(&mut self, text: &str, r: &Rules) -> Result<(), String> {
+    fn assign(&mut self, line: usize, text: &str, r: &Rules) -> Result<(), String> {
         let mut t = Reader::new(text, r, &self.vars);
         t.take('#');
         let n = match t.index(0) {
@@ -90,7 +122,13 @@ impl Interp<'_> {
             Err(t.stop())
         };
         match value {
-            Ok(v) => self.vars.set(n, v),
+            Ok(v) => {
+                self.vars.set(n, v);
+                if r.option.iter().any(|o| o.contains(&n)) {
+                    let text = "variables #150 to #199 and #550 to #999 are an option of the control: check that the machine has it";
+                    self.once(line, Severity::Warning, "macro-option", text.into());
+                }
+            }
             // It may set more than one variable.
             Err(_) if text.matches('=').count() > 1 => self.vars.unset_all(),
             Err(_) => self.vars.unset(n),
@@ -249,16 +287,32 @@ fn after_number(text: &str) -> &str {
     })
 }
 
-/// Nothing but comments is left.
-fn only_comments(mut text: &str) -> bool {
-    loop {
-        text = text.trim_start();
-        if text.is_empty() || text.starts_with(';') {
-            return true;
-        }
-        if !text.starts_with('(') {
-            return false;
-        }
-        text = text.find(')').map_or("", |i| &text[i + 1..]);
+/// The text after the comments in brackets that it starts with.
+fn after_comments(mut text: &str) -> &str {
+    text = text.trim_start();
+    while text.starts_with('(') {
+        text = text.find(')').map_or("", |i| text[i + 1..].trim_start());
     }
+    text
+}
+
+/// Nothing but comments is left.
+fn only_comments(text: &str) -> bool {
+    let rest = after_comments(text);
+    rest.is_empty() || rest.starts_with(';')
+}
+
+/// The line has a `=` outside its comments: it may set a variable.
+fn sets(text: &str) -> bool {
+    let mut comment = false;
+    for c in text.chars() {
+        match c {
+            '(' => comment = true,
+            ')' => comment = false,
+            ';' if !comment => return false,
+            '=' if !comment => return true,
+            _ => {}
+        }
+    }
+    false
 }
