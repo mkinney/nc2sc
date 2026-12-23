@@ -71,7 +71,7 @@ try {
   await statusHas("Ready.");
   assert.equal(await run(`${id("control")}.options.length`), 13);
   assert.ok((await run(`${id("limits")}.children.length`)) >= 8, "the limits are listed");
-  assert.match(await run(`${id("version")}.textContent`), /commit [0-9a-f]{12}$/);
+  assert.match(await run(`${id("version")}.textContent`), /^nc2sc \d+\.\d+\.\d+, commit [0-9a-f]{12}$/);
   assert.ok(await run(`!!document.querySelector('a[href$="docs/REPORTING.md"]')`));
   assert.match(await run(`${id("plugin")}.href`), /^https:/);
 
