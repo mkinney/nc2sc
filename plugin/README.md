@@ -7,6 +7,10 @@ Opens a 3-axis milling program (`.nc`, `.tap`, `.ngc`) in SolidCraft as the part
 - a timeline group for each operation;
 - an import report with everything that nc2sc found wrong or assumed, each with its line.
 
+![Part 4 of the examples with its toolpath, a colour for each tool](docs/images/02-toolpath-by-tool.png)
+
+A render of the opened design, not SolidCraft's window. More: [a program as a part](docs/images/01-program-as-part.png), [a fault and its message](docs/images/03-fault-and-message.png).
+
 It is not released yet. It needs SolidCraft 0.67.0 or later and asks for no permission.
 
 **It is not a safety check.** A program without a finding can still be wrong. The report says so after every import.
