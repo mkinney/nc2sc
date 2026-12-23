@@ -46,6 +46,30 @@ The features are then compared with the simulation, column by column. A column m
 
 A CI lane runs the scripts of three programs in SolidCraft and compares the STEP files with the programs (`tools/gcode-rebuild/check.sh`). The decision is in [docs/decisions/75-rebuild-port.md](decisions/75-rebuild-port.md).
 
+## Subprograms
+
+A subprogram in the same program is run where it is called, as often as the call says. Modes, cycles and the position go on through a call and a return. A move or a finding in a subprogram has the line number of the subprogram.
+
+| Control | Call | Repeats | Nesting | Place |
+|---|---|---|---|---|
+| FANUC | `M98 P1000 L3` or `M98 P31000` | 1 to 9999 | 5 | anywhere |
+| Haas | `M97 P100 L3` (block `N100`), `M98 P1000 L3` | 1 to 99 | 9 | P up to 99999. M97: in the `O` program of the call; M98: anywhere |
+| LinuxCNC | `M98 P100 L3`, or `o100 call` | from 0 (skipped) | 10 | M98: below the call; `sub`: before the call |
+| PathPilot | `M98 P100 L3`, also `Q3` or `O100`, or `o100 call` | from 1 | 10 | as LinuxCNC |
+| Centroid | `M98 P9100 L3` (9100 to 9999) | from 0 (skipped) | 20 | before the call |
+
+The manual pages are in the report (`control_sources`). These are errors (`subprogram`), and the run cannot pass: a subprogram that is not in the program or is there twice, one that calls itself, too deep a nesting, a subprogram with no `M99` (or `endsub`), an `M2` or `M30` in a subprogram, an axis word or another M code in the block of a call, `M99` in the main program, `M99 P` (a jump), and a main program that runs on into the next `O` number. On LinuxCNC and PathPilot a label that is defined twice is an error even when it is not called, and on PathPilot so is an `O` number of more than five digits (`o000009` too). The lines run in subprograms may have 64 MiB in all.
+
+On PathPilot an `M98` may also name an `o100 sub` that ends with `M99`. The two styles do not mix: an `M98` (with `L0` too) is an error on LinuxCNC when the program has a `sub`, and on PathPilot when it has a `call`, `return` or `endsub`.
+
+After `o100 call` only values in brackets are read, each a number or a parameter (`[1.5] [#2]`). Any other text there, a formula too, makes the line a `macro` error, and the call is not run.
+
+Two things are warnings: a Haas `M98` (`subprogram-file`: the control runs a program of its own with that number, so check that it is the same one), and a G code in the block of a call (`call-with-modes`: it is taken to hold in the subprogram).
+
+On Grbl, grblHAL and Mazak no call is run: each is an error. A call or a return while cutter compensation (G41/G42) is on is a `cutter-comp` error, because no fact says how the control looks ahead through it; G41 to G40 inside one subprogram is run.
+
+On the five controls of the table the closing `%` ends the program. Program text after it is an error (`after-end`), and it is not run. On Grbl, grblHAL and Mazak no fact says that, so what follows a `%` is run.
+
 ## Mazak EIA/ISO
 
 `--control mazak` reads EIA/ISO programs (#7). A MAZATROL conversational program is not read, and a call of one (M98) is an error. The facts are from the MAZATROL MATRIX manual for machining centers, and for the M codes and the T word also from the FUSION 640M manual. The list of codes is closed: a G or M code that is not in this table is an error, and the block of such a G code is not run.
@@ -73,4 +97,4 @@ Material over the model that the program never cut fails the run, because a miss
 
 ## Limits
 
-3 axes with a vertical tool only (no undercut, T-slot or side cutter); cutter compensation (G41/G42) is applied in G17 only and not on Grbl, grblHAL or Mazak, with the radius of tool `D` of `--tools`, a straight lead-in and lead-out and one move of lookahead, and each case that is not followed is an error (`cutter-comp`) after which the path is simulated as programmed (the list is in the [README](../README.md#what-the-converter-does-not-do-not-bugs)); G10, G52, G68, G92, scaling, polar coordinates, subprograms, macro statements, probing moves and any other G code that gcode-sim does not interpret are not applied, and each is an error where it appears, so the run cannot pass; on FANUC, Haas and Mazak a length without a decimal point is an error, because the control may read `Z-5` as 0.005 mm; a G28, G30 or G53 move of X or Y with Z below the stock top is an error; all work offsets are taken as one zero; the tool holder and shank are not checked. A STEP model read with `--features step` is meshed to within a tenth of `--tol` of its curved faces, so a round wall reads right at the tolerance; the number of mesh steps each way is limited on a freeform, cone, sphere or torus face, so a very large one can be further off. An STL model is compared as it is: export it with a chord error well below `--tol`, because coarse facets show as a false deviation on round walls and can hide a real one.
+3 axes with a vertical tool only (no undercut, T-slot or side cutter); cutter compensation (G41/G42) is applied in G17 only and not on Grbl, grblHAL or Mazak, with the radius of tool `D` of `--tools`, a straight lead-in and lead-out and one move of lookahead, and each case that is not followed is an error (`cutter-comp`) after which the path is simulated as programmed (the list is in the [README](../README.md#what-the-converter-does-not-do-not-bugs)); G10, G52, G68, G92, scaling, polar coordinates, calls to a program in another file, macro statements, probing moves and any other G code that gcode-sim does not interpret are not applied, and each is an error where it appears, so the run cannot pass; on FANUC, Haas and Mazak a length without a decimal point is an error, because the control may read `Z-5` as 0.005 mm; a G28, G30 or G53 move of X or Y with Z below the stock top is an error; all work offsets are taken as one zero; the tool holder and shank are not checked. A STEP model read with `--features step` is meshed to within a tenth of `--tol` of its curved faces, so a round wall reads right at the tolerance; the number of mesh steps each way is limited on a freeform, cone, sphere or torus face, so a very large one can be further off. An STL model is compared as it is: export it with a chord error well below `--tol`, because coarse facets show as a false deviation on round walls and can hide a real one.

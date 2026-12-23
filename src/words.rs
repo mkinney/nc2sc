@@ -3,7 +3,7 @@
 //! Provenance: RS-274/NGC distance modes (NIST RS274NGC v3, public) and the ncfacts claims named
 //! below, in our own words.
 
-use nc_lint::token::{Block, Code, tokenize};
+use nc_lint::token::{Block, Code};
 
 use crate::comments::quote;
 use crate::dialect::Control;
@@ -18,15 +18,6 @@ pub(crate) const NO_GEOMETRY: &[i64] = &[
     40, 80, 90, 150, 400, 430, 431, 490, 500, 501, 610, 611, 640, 690, 930, 940, 950, 960, 970,
     1030, 1870,
 ];
-
-/// The blocks of a program, one line at a time: the words of a whole program take many times the
-/// memory of its text (#39).
-pub(crate) fn blocks(text: &str) -> impl Iterator<Item = Block> {
-    text.lines().enumerate().flat_map(|(i, line)| {
-        let numbered = move |b| Block { line: i + 1, ..b };
-        tokenize(line).into_iter().map(numbered)
-    })
-}
 
 impl Interp<'_> {
     /// Millimetres per program unit; a program that moves before G20/G21 takes the default.

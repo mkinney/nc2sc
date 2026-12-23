@@ -4,6 +4,7 @@
 //! control facts of `dialect.rs`; our own code.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use nc_lint::token::{Block, Code};
 
@@ -14,7 +15,7 @@ use crate::grbl_block::Feed;
 use crate::issue::{Issue, Severity, Units};
 use crate::mazak::Seen;
 use crate::tools::{AssumedAngles, Tool};
-use crate::words::{NO_GEOMETRY, blocks, has_axis, has_centre, is_other_axis};
+use crate::words::{NO_GEOMETRY, has_axis, has_centre, is_other_axis};
 
 pub use crate::motion::{Arc, MoveKind};
 
@@ -67,6 +68,8 @@ pub struct Program {
     /// Moves of X or Y to a machine position (G28, G30, G53) with Z at a known level: line and
     /// that Z (mm).
     pub low_home: Vec<(usize, f64)>,
+    /// The moves of each call of the main program, and the line of that call (#9).
+    pub subs: Vec<(Range<usize>, usize)>,
 }
 
 #[derive(Debug, Clone)]
@@ -154,11 +157,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         "the tool is taken to be above the stock at the start and after G53, G28, G30 and a tool change"
             .into(),
     );
-    for b in blocks(text) {
-        if !it.block(&b) || it.full {
-            break;
-        }
-    }
+    it.run_program(text);
     it.settle_grbl_tool();
     it.comp_off(0);
     it.settle_comment_tools();
@@ -194,7 +193,7 @@ impl Interp<'_> {
     }
 
     /// One block; false ends the run (M2, M30).
-    fn block(&mut self, b: &Block) -> bool {
+    pub(crate) fn block(&mut self, b: &Block) -> bool {
         let go_on = self.run_block(b);
         // After the run: an arc that Grbl refuses gives the unit of its block back.
         self.read_comments(b);
@@ -268,14 +267,11 @@ impl Interp<'_> {
         if ms.contains(&50) {
             self.st.spindle_on = false;
         }
-        // M97 is the local subprogram call of Haas, M198 an external one.
-        if ms.iter().any(|m| matches!(m, 970 | 980 | 990 | 1980)) {
-            self.issue(
-                b.line,
-                Severity::Error,
-                "subprogram",
-                "subprogram call or return (M97/M98/M99/M198) not simulated".into(),
-            );
+        // M97, M98 and M99 are in `subprogram.rs`, but for a control with no rules; M198 calls a file.
+        let no_rules = crate::calls::rules(self.d.control).is_none();
+        if ms.contains(&1980) || no_rules && ms.iter().any(|m| matches!(m, 970 | 980 | 990)) {
+            let text = "subprogram call or return (M97/M98/M99/M198) not simulated".into();
+            self.issue(b.line, Severity::Error, "subprogram", text);
         }
         // M72 restores the units and modes that M70 saved (LinuxCNC p.985).
         if self.d.linuxcnc_codes() && ms.contains(&720) {
