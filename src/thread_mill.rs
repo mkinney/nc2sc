@@ -1,5 +1,6 @@
 //! Checks what a thread mill cuts (#16): each arc in metal must rise at the tool's pitch, the
-//! thread must be wholly inside the stock, and between two retracts the tool must make a full turn.
+//! thread must be wholly inside the stock, and between two retracts the tool must make a full turn
+//! in metal.
 //! Provenance: our own checks.
 
 use std::collections::BTreeSet;
@@ -30,8 +31,35 @@ struct Wrong {
 struct Pass {
     line: usize,
     tool: u32,
-    /// A helix of a full turn cuts metal in it.
+    /// A helix in it makes a full turn from its first metal to its last ([`Turn`]).
     full_turn: bool,
+}
+
+/// How far (radians) a helix turns from where it first meets metal to where it last does. The turns
+/// before and after that are in air and cut no thread; a gap between, as at a cross hole, counts.
+#[derive(Debug, Default)]
+struct Turn {
+    metal: f64,
+    /// Since the last metal.
+    air: f64,
+}
+
+impl Turn {
+    /// The next chord turns through `turn`, changes Z by `rise` and meets metal `depth` deep.
+    fn chord(&mut self, turn: f64, rise: f64, depth: f64) {
+        if depth > TOUCH_MM {
+            // Of a chord through the top of the metal, only the part below it.
+            let part = if rise > depth { depth / rise } else { 1.0 };
+            self.metal += std::mem::take(&mut self.air) + turn * part;
+        } else if self.metal > 0.0 {
+            self.air += turn;
+        }
+    }
+
+    /// A full turn, less what the thread of this pitch turns in a cut that is only a touch.
+    fn is_full(&self, pitch: f64) -> bool {
+        self.metal >= TAU * (1.0 - TOUCH_MM / pitch) - 1e-6
+    }
 }
 
 /// What the checks of thread mills hold between moves.
@@ -44,6 +72,8 @@ pub(crate) struct Mill {
     arc_cuts: bool,
     cut_turn: f64,
     cut_rise: f64,
+    /// Of the helix in progress: its turn in metal, flat arcs left out.
+    turn: Turn,
     /// Of the helix in progress: the first arc at a wrong pitch.
     wrong: Option<Wrong>,
     /// Of the helix in progress: the highest metal that it cuts, and whether that is inside the
@@ -97,7 +127,7 @@ impl Checks<'_> {
                 }
             }
         }
-        self.mill_helix(i, tool, &metal, dex, sum);
+        self.mill_helix(i, path, tool, &metal, dex, sum);
         if path[1][2] >= dex.top {
             self.end_pass();
         }
@@ -126,6 +156,7 @@ impl Checks<'_> {
     fn mill_helix(
         &mut self,
         i: usize,
+        path: [[f64; 3]; 2],
         tool: &Tool,
         metal: &Cut,
         dex: &Dexel,
@@ -144,6 +175,14 @@ impl Checks<'_> {
             (mill.arc, mill.arc_cuts) = (0, false);
             (mill.cut_turn, mill.cut_rise) = (0.0, 0.0);
             (mill.wrong, mill.top) = (None, None);
+            mill.turn = Turn::default();
+        }
+        let want = tool.pitch().unwrap_or(0.0);
+        if let Some(arc) = h.arcs.get(mill.arc).filter(|a| a.rise > 0.0) {
+            let first = (mill.arc.checked_sub(1)).map_or(h.moves.start, |n| h.arcs[n].end);
+            let chord = arc.turn / (arc.end - first) as f64;
+            let rise = (path[1][2] - path[0][2]).abs();
+            mill.turn.chord(chord, rise, metal.depth);
         }
         let full = h.rising_turn() >= TAU - 1e-6;
         if metal.depth > TOUCH_MM {
@@ -155,10 +194,9 @@ impl Checks<'_> {
                 mill.top = Some((top, inside));
             }
             if let Some(p) = mill.pass.as_mut() {
-                p.full_turn |= full;
+                p.full_turn |= mill.turn.is_full(want);
             }
         }
-        let want = tool.pitch().unwrap_or(0.0);
         let wrong = |line, rise: f64, turn: f64| Wrong {
             line,
             tool: tool.number,
@@ -258,7 +296,7 @@ impl Checks<'_> {
             return;
         };
         let text = format!(
-            "thread mill T{} cuts metal, but with no helix of a full turn in the XY plane before it leaves: its thread is not checked",
+            "thread mill T{} cuts metal, but no helix in the XY plane makes a full turn in the metal before it leaves (turns in air do not count): it is not a whole thread",
             p.tool
         );
         self.error(p.line, "thread-pitch", text);

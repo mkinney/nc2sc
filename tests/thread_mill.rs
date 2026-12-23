@@ -115,6 +115,45 @@ fn each_hole_needs_a_full_turn() {
 }
 
 #[test]
+fn only_the_turn_in_metal_counts_as_the_full_turn() {
+    // One turn of the right pitch each. Down from above the stock, only its last quarter is in
+    // metal; up from Z-0.375, only its first quarter.
+    let down = "G1 Z1.125 F300\nG1 X2\nG3 X2 Y0 Z-0.375 I-2\nG1 X0";
+    let up = "G1 Z-0.375 F300\nG1 X2\nG3 X2 Y0 Z1.125 I-2\nG1 X0";
+    // Just short of a turn in metal.
+    let short = "G1 Z0.1 F300\nG1 X2\nG3 X2 Y0 Z-1.4 I-2\nG1 X0";
+    for mill in [down, up, short] {
+        let o = run(&bored(1.25, -8.0, mill));
+        assert_eq!(errors(&o), ["thread-pitch"], "{mill}");
+        assert!(!o.report.pass);
+    }
+    // The last quarter turn is in air, in a counterbore of 14 mm down to Z-3.
+    let bore = "G1 Z-3 F200\nG1 X4\nG3 I-4\nG1 X0\nG0 Z5\nT6 M6";
+    let p = bored(
+        1.25,
+        -8.0,
+        "G1 Z-3.375 F300\nG1 X2\nG3 X2 Y0 Z-1.875 I-2\nG1 X0",
+    );
+    let o = run(&p.replace("T6 M6", bore));
+    assert_eq!(errors(&o), ["thread-pitch"], "{:?}", o.report.issues);
+}
+
+#[test]
+fn a_full_turn_in_metal_passes_from_or_to_the_top_of_the_stock() {
+    for mill in [
+        // Exactly one turn, down from the top face and up to it.
+        "G1 Z0 F300\nG1 X2\nG3 X2 Y0 Z-1.5 I-2\nG1 X0",
+        "G1 Z-1.5 F300\nG1 X2\nG3 X2 Y0 Z0 I-2\nG1 X0",
+        // A turn and a quarter in metal after three quarters in air.
+        "G1 Z1.125 F300\nG1 X2\nG3 X2 Y0 Z-0.375 I-2\nG3 X2 Y0 Z-1.875 I-2\nG1 X0",
+    ] {
+        let o = run(&bored(1.25, -8.0, mill));
+        assert!(o.report.pass, "{mill}: {:?}", o.report.issues);
+        assert_eq!(o.report.run.threads_count, 1);
+    }
+}
+
+#[test]
 fn a_lead_arc_and_rounded_arcs_pass() {
     // A half turn in from the axis, with a rise that is not the pitch, and one out.
     let leads = HELIX
