@@ -13,6 +13,7 @@
 - An arc that needs more than 100,000 chords is an error, with and without a travel, and so is an offset arc of cutter compensation. Before, its chords became longer than the tolerance.
 - With cutter compensation (#1) the tool centre is checked, because that is where the machine goes. A compensated move is cut after later blocks are read, so it keeps the work offsets and the tool of its own block. A move after the lead-in that starts at a position of another work offset or tool is refused when a travel is given: its direction, and so the side of the offset, does not follow from the two numbers.
 - M61 names a tool and moves nothing. Z then stays a position of the tool that it was written with, until the program writes a Z.
+- Grbl has one tool for the whole program (#3), so its length holds before the first `T` too. A block that Grbl refuses does not select its work offset.
 - G53 positions are checked against the limits as they are.
 - The JSON report gets `travel`, only when `--travel` is given. No other field changes.
 

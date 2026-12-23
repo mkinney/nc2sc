@@ -6,11 +6,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use nc_lint::token::Block;
 use serde::Serialize;
 
-use crate::dialect::Control;
-use crate::interp::{Interp, fmt_code};
 use crate::issue::{Issue, Severity};
 use crate::travel::{Machine, Travel};
 
@@ -72,10 +69,20 @@ pub(crate) struct Frame {
     delta: [f64; 3],
 }
 
+/// Where the check stands before a block, for a block that the control then refuses.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Mark {
+    now: usize,
+    at: Frame,
+    last: [Option<(f64, usize, u32)>; 3],
+}
+
 /// What the interpreter keeps for the check; nothing without a travel.
 #[derive(Debug, Clone)]
 pub(crate) struct Reach {
     travel: Option<Travel>,
+    /// The tool of the moves before the first tool change.
+    loaded: u32,
     /// The work offsets of the program; the first is in force at the start.
     names: Vec<String>,
     now: usize,
@@ -94,14 +101,15 @@ pub(crate) struct Reach {
 }
 
 impl Reach {
-    pub(crate) fn new(travel: Option<&Travel>) -> Reach {
+    pub(crate) fn new(travel: Option<&Travel>, loaded: u32) -> Reach {
         Reach {
             travel: travel.cloned(),
+            loaded,
             names: vec!["G54".into()],
             now: 0,
             at: Frame {
                 offset: [0; 3],
-                tool: 0,
+                tool: loaded,
                 delta: [0.0; 3],
             },
             initial: None,
@@ -112,7 +120,16 @@ impl Reach {
         }
     }
 
-    fn select(&mut self, name: &str) {
+    pub(crate) fn mark(&self) -> Mark {
+        let (now, at, last) = (self.now, self.at, self.last);
+        Mark { now, at, last }
+    }
+
+    pub(crate) fn back_to(&mut self, m: Mark) {
+        (self.now, self.at, self.last) = (m.now, m.at, m.last);
+    }
+
+    pub(crate) fn select(&mut self, name: &str) {
         self.now = match self.names.iter().position(|n| n == name) {
             Some(i) => i,
             None => {
@@ -128,7 +145,7 @@ impl Reach {
         self.at.offset[axis] = self.now;
         self.at.delta[axis] = 0.0;
         if axis == 2 {
-            self.at.tool = tool.unwrap_or(0);
+            self.at.tool = tool.unwrap_or(self.loaded);
         }
     }
 
@@ -136,7 +153,7 @@ impl Reach {
     /// so it cannot be taken together with a new one (the start and the end of an arc).
     pub(crate) fn of_another(&self, axis: usize, tool: Option<u32>) -> bool {
         let at = &self.at;
-        let tool = axis == 2 && at.tool != tool.unwrap_or(0);
+        let tool = axis == 2 && at.tool != tool.unwrap_or(self.loaded);
         self.travel.is_some() && (at.offset[axis] != self.now || at.delta[axis] != 0.0 || tool)
     }
 
@@ -364,26 +381,5 @@ fn past(
         if worst.is_none_or(|w| by > w.by) {
             *worst = Some(Past { by, at, limit });
         }
-    }
-}
-
-impl Interp<'_> {
-    /// G54 to G59.3. G54 with a P is a different offset on Centroid (ncfacts `centroid-cnc12`,
-    /// G54). On FANUC the facts do not say what it does, so it is kept apart there too: at worst
-    /// an error asks for its position. A P that may belong to a dwell, a cycle or a call in the
-    /// same block is not taken.
-    pub(crate) fn work_offset(&mut self, b: &Block, g: i64) {
-        let extended = g == 541
-            || (g == 540
-                && matches!(self.d.control, Control::Centroid | Control::Fanuc)
-                && !b.codes('G').any(|c| matches!(c.1, 40 | 730..=890))
-                && !b.codes('M').any(|c| matches!(c.1, 970 | 980 | 1980)));
-        let p = match b.word('P').and_then(|w| w.value) {
-            Some(p) if extended => format!(" P{p}"),
-            _ => String::new(),
-        };
-        let name = format!("G{}{p}", fmt_code(g));
-        self.reach.select(&name);
-        self.out.work_offsets.insert(name);
     }
 }

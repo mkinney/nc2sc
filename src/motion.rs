@@ -196,17 +196,30 @@ impl Interp<'_> {
         }
     }
 
-    pub(crate) fn arc(&mut self, b: &Block, ccw: bool) {
+    /// False: Grbl refuses the arc, and with it the whole block (wiki p.25 and p.27).
+    pub(crate) fn arc(&mut self, b: &Block, ccw: bool) -> bool {
         self.st.cycle = CycleState::default();
-        if let Err(e) = self.arc_inner(b, ccw) {
+        if let Err(e) = self.check_arc_start(b) {
             self.issue(b.line, Severity::Error, "arc", e);
             self.unknown_axes(b);
+            return true; // the control itself takes it
+        }
+        // From a known position, an arc that fails before its first chord is one that cannot be made.
+        let known = self.st.pos.iter().all(Option::is_some);
+        let moves = self.out.moves.len();
+        match self.arc_inner(b, ccw) {
+            Ok(cut) => cut,
+            Err(e) => {
+                self.issue(b.line, Severity::Error, "arc", e);
+                self.unknown_axes(b);
+                self.d.control != Control::Grbl || !known || self.out.moves.len() > moves
+            }
         }
     }
 
-    fn arc_inner(&mut self, b: &Block, ccw: bool) -> Result<(), String> {
+    /// False: the radius check refuses the arc on Grbl, and nothing is cut.
+    fn arc_inner(&mut self, b: &Block, ccw: bool) -> Result<bool, String> {
         let scale = self.scale(b.line);
-        self.check_arc_start(b)?;
         let end = self.target(b)?;
         let (Some(sx), Some(sy), Some(sz)) = (self.st.pos[0], self.st.pos[1], self.st.pos[2])
         else {
@@ -283,6 +296,9 @@ impl Interp<'_> {
                 self.d.name
             );
             self.issue(b.line, Severity::Error, "arc-radius", text);
+            if self.d.control == Control::Grbl {
+                return Ok(false);
+            }
         }
         let a0 = (start[bb] - c[bb]).atan2(start[a] - c[a]);
         let a1 = (e[bb] - c[bb]).atan2(e[a] - c[a]);
@@ -292,7 +308,9 @@ impl Interp<'_> {
             sweep = TAU;
         }
         if let Some(p) = word('P') {
-            if self.d.arc_centre_modes && p >= 1.0 {
+            // On grblHAL P is a count of full turns (p.4), and no fact says if the arc itself is
+            // one of them: an error.
+            if self.d.linuxcnc_family() && p >= 1.0 {
                 sweep += TAU * (p.round() - 1.0);
             } else {
                 self.issue(
@@ -321,7 +339,7 @@ impl Interp<'_> {
         };
         let count = round.chords(1.0, self.o.chord_mm)?;
         if self.comp_move(b, MoveKind::Feed, Some(round), end) {
-            return Ok(());
+            return Ok(true);
         }
         let first = self.out.moves.len();
         for k in 1..=count {
@@ -345,7 +363,7 @@ impl Interp<'_> {
         if n == 2 {
             self.keep_arc(first, &round, (0.0, 1.0));
         }
-        Ok(())
+        Ok(true)
     }
 }
 

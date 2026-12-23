@@ -1,6 +1,7 @@
 //! The words of a block: the end point of a move, numbers without a decimal point, the X word of
-//! a dwell, and the codes that the control's facts do not name. Provenance: RS-274/NGC distance
-//! modes (NIST RS274NGC v3, public) and the ncfacts claims named below, in our own words.
+//! a dwell, the unit, the tool that M61 names, and the codes that the control's facts do not name.
+//! Provenance: RS-274/NGC distance modes (NIST RS274NGC v3, public) and the ncfacts claims named
+//! below, in our own words.
 
 use nc_lint::token::{Block, Code, tokenize};
 
@@ -8,6 +9,15 @@ use crate::comments::quote;
 use crate::dialect::Control;
 use crate::interp::{Interp, fmt_code};
 use crate::issue::{Severity, Units};
+
+/// Codes that change nothing that gcode-sim models (dwell, exact stop, path mode, tool length,
+/// feed mode, spindle speed mode, smoothing). Any other code that is not interpreted is an error:
+/// it may move the tool (a pocket cycle, a macro call), so the run would prove nothing.
+/// The numbers are the code times ten (`G61.1` is 611).
+pub(crate) const NO_GEOMETRY: &[i64] = &[
+    40, 80, 90, 150, 400, 430, 431, 490, 500, 501, 610, 611, 640, 690, 930, 940, 950, 960, 970,
+    1030, 1870,
+];
 
 /// The blocks of a program, one line at a time: the words of a whole program take many times the
 /// memory of its text (#39).
@@ -39,6 +49,82 @@ impl Interp<'_> {
         self.set_units(u);
         self.once(line, sev, "units-unset", text);
         u.scale()
+    }
+
+    /// M61 names the tool in the spindle; nothing moves (LinuxCNC p.982, PathPilot KB 1100MX p.21).
+    pub(crate) fn name_loaded_tool(&mut self, b: &Block, ms: &[i64]) {
+        if self.d.linuxcnc_family() && ms.contains(&610) {
+            let q = b.word('Q').and_then(|w| w.value);
+            let q = q.filter(|q| *q >= 0.0 && q.fract() == 0.0);
+            self.st.tool = q.map(|q| q as u32);
+        }
+    }
+
+    /// Reports the words that cannot be read, and the axes past Z.
+    pub(crate) fn report_words(&mut self, b: &Block) {
+        for (what, raw) in &b.format_issues {
+            self.issue(
+                b.line,
+                Severity::Error,
+                "word-format",
+                format!("{what:?} in `{}`: not simulated", quote(raw)),
+            );
+        }
+        for w in &b.words {
+            if is_other_axis(w.letter) {
+                self.issue(
+                    b.line,
+                    Severity::Error,
+                    "axis-not-simulated",
+                    format!(
+                        "{} axis word `{}` is not simulated (3 axes only)",
+                        w.letter,
+                        quote(&w.raw)
+                    ),
+                );
+            }
+        }
+    }
+
+    /// G54 to G59.3. G54 with a P is a different offset on Centroid (ncfacts `centroid-cnc12`,
+    /// G54). On FANUC the facts do not say what it does, so it is kept apart there too: at worst
+    /// an error asks for its position. A P that may belong to a dwell, a cycle or a call in the
+    /// same block is not taken.
+    pub(crate) fn work_offset(&mut self, b: &Block, g: i64) {
+        let extended = g == 541
+            || (g == 540
+                && matches!(self.d.control, Control::Centroid | Control::Fanuc)
+                && !b.codes('G').any(|c| matches!(c.1, 40 | 730..=890))
+                && !b.codes('M').any(|c| matches!(c.1, 970 | 980 | 1980)));
+        let p = match b.word('P').and_then(|w| w.value) {
+            Some(p) if extended => format!(" P{p}"),
+            _ => String::new(),
+        };
+        let name = format!("G{}{p}", fmt_code(g));
+        self.reach.select(&name);
+        self.out.work_offsets.insert(name);
+    }
+
+    /// The M codes that may move the tool or change the modes, and that are not run.
+    pub(crate) fn report_not_run(&mut self, b: &Block, ms: &[i64]) {
+        // M97 is the local subprogram call of Haas, M198 an external one.
+        if ms.iter().any(|m| matches!(m, 970 | 980 | 990 | 1980)) {
+            self.issue(
+                b.line,
+                Severity::Error,
+                "subprogram",
+                "subprogram call or return (M97/M98/M99/M198) not simulated".into(),
+            );
+        }
+        // M72 restores the units and modes that M70 saved (LinuxCNC p.985).
+        if self.d.linuxcnc_codes() && ms.contains(&720) {
+            self.issue(
+                b.line,
+                Severity::Error,
+                "not-simulated",
+                "M72 (restore modal state) not simulated: later moves may be wrong".into(),
+            );
+        }
     }
 
     /// The end point of a move: the given words in the distance mode, the others unchanged.
@@ -159,7 +245,8 @@ impl Interp<'_> {
 
     /// Whether a block, by its own words, runs the cycle kept from an earlier block (#63). X, Y or Z
     /// does, but not the X of a dwell, and not in a G28, G30 or G53 block: its axes go to a machine
-    /// position (`home_or_machine`), and the interpreter does not run the cycle there. R does too:
+    /// position (`home_or_machine`), and the interpreter does not run the cycle there. Nor in a
+    /// Grbl or grblHAL block whose axes are an offset ([`Self::sets_offset`]). R does too:
     /// FANUC drills on it (B-64694EN-2/01 p.48), and on any control counting it can only report
     /// more. Not the R of FANUC G05.1 (a level, B-64694EN-2/01 p.208) or of PathPilot G64 (a path
     /// deviation, Tormach KB, G64/M59 Guide p.1).
@@ -168,7 +255,7 @@ impl Interp<'_> {
         let moves = if self.x_is_dwell_time(b) {
             b.has('Y') || b.has('Z')
         } else {
-            has_axis(b) && ![280, 300, 530].into_iter().any(code)
+            has_axis(b) && ![280, 300, 530].into_iter().any(code) && !self.sets_offset(b)
         };
         let other_r = match self.d.control {
             Control::Fanuc => code(51),
@@ -188,6 +275,11 @@ impl Interp<'_> {
         }
         dwell
     }
+}
+
+/// A rotary or second linear axis, which gcode-sim does not have.
+pub(crate) fn is_other_axis(letter: char) -> bool {
+    matches!(letter, 'A' | 'B' | 'C' | 'U' | 'V' | 'W')
 }
 
 pub(crate) fn has_axis(b: &Block) -> bool {
