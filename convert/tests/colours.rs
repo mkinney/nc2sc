@@ -61,3 +61,50 @@ fn each_tool_has_its_own_colour_and_rapids_are_red() {
     assert_eq!(all.len(), 10, "{feeds:?}");
     assert!(all.is_disjoint(&rapids.iter().collect()));
 }
+
+/// SolidCraft v0.67 gives a sketch's colour to its drawn curves only, those with `fit` points
+/// (`crates/engine/src/view.rs`); the others are references, in one colour. `fit` has at most 500
+/// points, and with three or more only the degree keeps the corners sharp (`crates/sketch/src/wire.rs`).
+#[test]
+fn every_wire_is_a_drawn_curve_so_it_takes_the_colour() {
+    let mut program = String::from("G21 G90 G17\nG54\nT1 M6\nS5000 M3\nG43 H1 Z5.\nG0 X0. Y0.\n");
+    program += "G1 Z-1. F500.\n";
+    for k in 1..=1200 {
+        program += &format!("X{}. Y{}.\n", k % 7, k % 5);
+    }
+    program += "G0 Z5.\nM5\nM30\n";
+    let options = json!({"control": "fanuc", "stock": "-5,-5,-5,15,15,0", "tools": "T1 flat 4",
+        "cell_mm": 0.5});
+    let mut host = MemoryHost::default();
+    let done = cut(
+        &program,
+        "a.nc",
+        &options::parse(&options).unwrap(),
+        &mut host,
+    )
+    .unwrap();
+    done.write_design(&mut host).unwrap();
+    let design: Value = serde_json::from_slice(&host.design).unwrap();
+    let (mut lines, mut longer, mut feed) = (0, 0, Vec::new());
+    for f in design["features"].as_array().unwrap() {
+        for w in f["sketch"]["wires"].as_array().into_iter().flatten() {
+            let pts = w["pts"].as_array().unwrap();
+            assert_eq!(w["fit"], w["pts"], "{}", w["id"]);
+            assert!((2..=500).contains(&pts.len()), "{}", pts.len());
+            if pts.len() == 2 {
+                assert!(w.get("control").is_none());
+                lines += 1;
+            } else {
+                assert_eq!(w["control"], json!({"degree": 1}));
+                longer += 1;
+            }
+            if f["name"].as_str().unwrap().contains(" - feed") {
+                feed.push(pts.clone());
+            }
+        }
+    }
+    assert!(lines > 0 && longer >= 3, "{lines} {longer}");
+    // The long cut is in several wires, each from where the one before ends: no move is lost.
+    assert!(feed.windows(2).all(|w| w[0].last() == w[1].first()));
+    assert_eq!(feed.iter().map(|w| w.len() - 1).sum::<usize>(), 1201);
+}

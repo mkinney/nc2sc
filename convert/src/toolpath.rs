@@ -1,8 +1,11 @@
 //! The toolpath as SolidCraft sketch wires: the program's operations (a tool change or an
 //! `(OPERATION: ...)` comment starts one), and per operation one sketch of feed moves and one of
-//! rapids, each a set of 3D polylines in world coordinates. A sketch holds at most 20,000 wires
-//! and 1,000,000 points, a wire at most 100,000 points (SolidCraft v0.67 `crates/sketch`
-//! `wire.rs` and `link.rs` limits); a larger operation gets more sketches.
+//! rapids, each a set of 3D polylines in world coordinates. A polyline is written as a curve drawn
+//! through its points: `fit` has them again, as the control points of a spline of degree 1.
+//! SolidCraft draws a wire without `fit` as a projected reference, in its one colour for these.
+//! A sketch holds at most 20,000 wires and 1,000,000 points (`pts` and `fit` together), a drawn
+//! wire at most 500 points (SolidCraft v0.67 `crates/sketch` `wire.rs` and `link.rs` limits); a
+//! longer polyline gets more wires, a larger operation more sketches.
 //! Provenance: our own code; the sketch wire format is SolidCraft's (MIT OR Apache-2.0).
 
 use std::ops::Range;
@@ -14,11 +17,11 @@ use crate::Refusal;
 use crate::json::Writer;
 use crate::limits::MAX_OPERATIONS;
 
-const WIRE_MAX_PTS: usize = 100_000;
+const WIRE_MAX_PTS: usize = 500;
 const SKETCH_MAX_WIRES: usize = 20_000;
 const SKETCH_MAX_PTS: usize = 1_000_000;
 /// Rapids are red; feeds take a colour per tool, in the order the tools first cut. The colour is the
-/// sketch's own: SolidCraft reads the one of a wire for brush strokes only.
+/// sketch's own, which its drawn curves take: the one of a wire is for brush strokes only.
 const RAPID_RGB: [u8; 3] = [214, 48, 39];
 const FEED_RGB: [[u8; 3]; 10] = [
     [31, 119, 180],
@@ -151,7 +154,7 @@ impl Sketches<'_, '_> {
         }
         let full = self
             .open
-            .is_none_or(|(n, p)| n >= SKETCH_MAX_WIRES || p + pts.len() > SKETCH_MAX_PTS);
+            .is_none_or(|(n, p)| n >= SKETCH_MAX_WIRES || p + 2 * pts.len() > SKETCH_MAX_PTS);
         if full {
             self.close()?;
             let id = self.ids.take();
@@ -184,6 +187,20 @@ impl Sketches<'_, '_> {
         })?;
         self.w.int(n as u64 + 1)?;
         self.w.raw("\",\"pts\":[")?;
+        self.points(pts)?;
+        self.w.raw("],\"fit\":[")?;
+        self.points(pts)?;
+        // Two points are a line; more need the degree, or SolidCraft takes a smooth spline.
+        self.w.raw(if pts.len() == 2 {
+            "]}"
+        } else {
+            "],\"control\":{\"degree\":1}}"
+        })?;
+        self.open = Some((n + 1, p + 2 * pts.len()));
+        Ok(())
+    }
+
+    fn points(&mut self, pts: &[[f64; 3]]) -> Result<(), Refusal> {
         for (k, q) in pts.iter().enumerate() {
             self.w.raw(if k == 0 { "[" } else { ",[" })?;
             self.w.num(q[0])?;
@@ -193,8 +210,6 @@ impl Sketches<'_, '_> {
             self.w.num(q[2])?;
             self.w.raw("]")?;
         }
-        self.w.raw("]}")?;
-        self.open = Some((n + 1, p + pts.len()));
         Ok(())
     }
 
