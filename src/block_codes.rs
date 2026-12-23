@@ -5,6 +5,7 @@
 
 use nc_lint::token::Block;
 
+use crate::cycles::CycleState;
 use crate::dialect::{self, Control, Dialect};
 use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
@@ -66,14 +67,32 @@ pub(crate) fn own_motion(c: Control, gs: &[i64], path: Option<i64>) -> Option<i6
 /// D74F-0210-PB11/02.1 p.106, Mazak H740PB0041E p.316), Centroid's G54 (CNC12 mill manual p.253) and
 /// Haas G154 (96-8210 p.441). No Haas fact names G54.1: gcode-sim reads it there as on FANUC (#112).
 /// LinuxCNC and PathPilot have a P on an arc and no G54.1. With two P words one is not explained.
-pub(crate) fn offset_takes_p(d: &Dialect, b: &Block) -> bool {
-    let offset = match d.control {
-        Control::Centroid => b.has_code(('G', 541)) || b.has_code(('G', 540)),
-        Control::Haas => b.has_code(('G', 541)) || b.has_code(('G', 1540)),
-        Control::Fanuc | Control::Mazak => b.has_code(('G', 541)),
-        _ => false,
+///
+/// `Err` when the number is not one of an offset: a whole number from 1 to 12 on Centroid (p.253), to
+/// 99 on Haas (p.441), and to 300 on FANUC (p.106, the larger of its two options) and Mazak (p.316;
+/// `mazak_words.rs` has read its P0 as P1 before).
+pub(crate) fn offset_takes_p(d: &Dialect, b: &Block) -> Result<bool, String> {
+    let (codes, last): (&[i64], f64) = match d.control {
+        Control::Centroid => (&[541, 540], 12.0),
+        Control::Haas => (&[541, 1540], 99.0),
+        Control::Fanuc | Control::Mazak => (&[541], 300.0),
+        _ => return Ok(false),
     };
-    offset && b.words.iter().filter(|w| w.letter == 'P').count() == 1
+    let Some(&g) = codes.iter().find(|&&g| b.has_code(('G', g))) else {
+        return Ok(false);
+    };
+    let mut ps = b.words.iter().filter(|w| w.letter == 'P');
+    let (Some(p), None) = (ps.next(), ps.next()) else {
+        return Ok(false);
+    };
+    let good = |v: f64| v.fract() == 0.0 && (1.0..=last).contains(&v);
+    if p.value.is_some_and(good) {
+        return Ok(true);
+    }
+    Err(format!(
+        "the P beside G{} and an arc is not the number of a work offset of this control: a whole number from 1 to {last}",
+        fmt_code(g)
+    ))
 }
 
 /// Why the transform code `g` cannot start in its block (#117).
@@ -110,20 +129,67 @@ pub(crate) fn start_fault(c: Control, b: &Block, g: i64, gs: &[i64]) -> Result<(
 }
 
 impl Interp<'_> {
-    /// Axis words that no motion takes. A G80 after the motion code of the block is named, where the
-    /// facts do not say that the motion stays (LinuxCNC p.920 and PathPilot KB 1100MX p.4: one code
-    /// of a modal group in a block; Mach4 p.58: G80 on its own line).
-    pub(crate) fn no_motion(&mut self, b: &Block, gs: &[i64]) {
+    /// G80 and motion codes in one block that the control refuses, or that no fact puts in order,
+    /// whatever their order: an error, and true. The block is not run, and no motion is in force.
+    /// - LinuxCNC (p.920) and PathPilot (KB 1100MX p.4): one code of a modal group in a block, and G80
+    ///   is of the group of all motion codes.
+    /// - Haas: the same rule (96-8210 p.461), and G80 is of the group of the cycles (p.353). No Mazak
+    ///   fact says which of two codes of that group counts.
+    /// - FANUC (D74F-0210-PB11/02.1 p.115) and Centroid (CNC12 mill manual p.240) run the last code of
+    ///   a group, so `G80 G81` is the cycle there. Two motion codes beside G80 are an error, as at
+    ///   [`after_g80`].
+    ///
+    /// Mach3 and Mach4 get a warning when the motion code is after the G80 (Mach4 p.58: G80 on its own
+    /// line); before it, the G80 leaves no motion ([`Interp::no_motion`]). Grbl and grblHAL have their
+    /// own check of the groups.
+    pub(crate) fn g80_clash(&mut self, b: &Block, gs: &[i64]) -> bool {
+        // G33.1 has its own error (`rigid_tap_clash`).
+        if !gs.contains(&800) || gs.contains(&331) {
+            return false;
+        }
         let own: Vec<i64> = gs.iter().copied().filter(|&g| is_motion(g)).collect();
-        let why = match own.first().filter(|_| gs.contains(&800)) {
-            Some(_) if own.len() > 1 && g80_has_own_group(self.d.control) => {
+        let Some(&first) = own.first() else {
+            return false;
+        };
+        let (c, one) = (self.d.control, fmt_code(first));
+        let why = match c {
+            Control::LinuxCnc | Control::Tormach => format!(
+                "G{one} and G80 in one block: this control takes one motion code in a block, and G80 is one; the block is not run; write G80 in a block of its own before it"
+            ),
+            _ if g80_has_own_group(c) && own.len() > 1 => {
                 let codes: Vec<String> = own.iter().map(|&g| format!("G{}", fmt_code(g))).collect();
                 format!(
-                    "{} in one block with G80: no fact says which motion mode is in force after it, so the move is not simulated; write one of them",
+                    "{} in one block with G80: no fact says which motion mode is in force after it, so the block is not run; write one of them",
                     codes.join(" and ")
                 )
             }
-            Some(&g) => format!(
+            Control::Haas | Control::Mazak if is_other_motion(first) => format!(
+                "G{one} and G80 in one block are of one modal group, and no fact lets this control run both; the block is not run; write G80 in a block of its own before it"
+            ),
+            Control::Mach3 | Control::Mach4 => {
+                // No motion is left when the G80 is the last of them.
+                if self.st.motion.is_some() {
+                    let text = "a motion code after G80 in one block is run as if G80 were in a block before it: write G80 on its own line, to be sure that the control does so";
+                    self.once(b.line, Severity::Warning, "g80-not-alone", text.into());
+                }
+                return false;
+            }
+            _ => return false,
+        };
+        self.issue(b.line, Severity::Error, "no-motion-mode", why);
+        (self.st.motion, self.st.path) = (None, None);
+        self.st.cycle = CycleState::default();
+        self.unknown_axes(b);
+        true
+    }
+
+    /// Axis words that no motion takes. A G80 after the motion code of the block is named, where the
+    /// facts do not say that the motion stays (Mach4 p.58: G80 on its own line; a cycle code before
+    /// the G80 on FANUC and Centroid).
+    pub(crate) fn no_motion(&mut self, b: &Block, gs: &[i64]) {
+        let own = gs.iter().copied().find(|&g| is_motion(g));
+        let why = match own.filter(|_| gs.contains(&800)) {
+            Some(g) => format!(
                 "G{} and G80 in one block leave no motion mode in force on this control: the move is not simulated; write G80 in a block of its own before it",
                 fmt_code(g)
             ),

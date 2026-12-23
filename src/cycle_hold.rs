@@ -113,8 +113,8 @@ impl Interp<'_> {
     /// Notes the X and Y of a block that drills nothing, when they are not where the next hole is
     /// taken to be without them. FANUC K0 stores the cycle and drills nothing (D74F-0210-PB11/02.1
     /// p.180); neither that page nor a Mach page says if the control keeps the X or Y for the next
-    /// hole. `before` is the transform before the block: polar coordinates keep a radius and an angle
-    /// in it.
+    /// hole. The same number in another work offset is another place. `before` is the transform before
+    /// the block: polar coordinates keep a radius and an angle in it.
     pub(crate) fn hold_xy(&mut self, b: &Block, scale: f64, before: Kind) {
         for (i, l) in AXES.into_iter().enumerate() {
             let Some(v) = b.word(l).and_then(|w| w.value) else {
@@ -129,7 +129,7 @@ impl Interp<'_> {
                 _ if v == 0.0 => continue,
                 _ => false,
             };
-            self.st.cycle.held[i] = !stays;
+            self.st.cycle.held[i] = !stays || self.reach.in_other_offset(i);
         }
     }
 

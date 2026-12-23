@@ -93,7 +93,10 @@ impl Interp<'_> {
         let Some(mut round) = self.arc_path(b.line, ccw, start, e, by)? else {
             return Ok(false);
         };
-        if let Some(p) = word('P').filter(|_| !offset_takes_p(self.d, b)) {
+        let of_offset = offset_takes_p(self.d, b);
+        if let Err(e) = of_offset {
+            self.issue(b.line, Severity::Error, "arc-turns", e);
+        } else if let Some(p) = word('P').filter(|_| of_offset == Ok(false)) {
             // On grblHAL P is a count of full turns (p.4), and no fact says if the arc itself is
             // one of them: an error. No Mach fact names P on an arc.
             if self.d.linuxcnc_family() && p >= 1.0 {

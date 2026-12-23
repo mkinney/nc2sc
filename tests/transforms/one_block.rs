@@ -137,6 +137,26 @@ fn an_x_or_y_of_a_k0_block_that_the_next_hole_leaves_out() {
     clean("fanuc", &format!("{polar}X20. Y30. K0\nX20. Y45."));
 }
 
+/// The same number in another work offset is another place, so it is no word that changes nothing.
+#[test]
+fn a_k0_block_in_another_work_offset_leaves_its_x_open() {
+    let cycle = "G99 G81 X10. Y0. Z-2. R1. F100";
+    let part = "in a block with a repeat count of 0";
+    for (control, stop) in [("fanuc", "K0"), ("mach3", "L0"), ("mach4", "L0")] {
+        let go = format!("G54\nG0 X10. Y0. Z5.\nG55 {cycle} {stop}");
+        refused(control, &format!("{go}\nY5."), part);
+        clean(control, &format!("{go}\nX10. Y5."));
+        // Back in the first offset the word is where the tool is.
+        clean(control, &format!("{go}\nG54 X10. Y0. {stop}\nY5."));
+        clean(
+            control,
+            &format!("G55\nG0 X10. Y0. Z5.\nG55 {cycle} {stop}\nY5."),
+        );
+    }
+    let polar = "G54\nG0 X0. Y0. Z5.\nG16\nG99 G81 X10. Y0. Z-2. R1. F100\nG55 X10. Y0. K0\nY45.";
+    refused("fanuc", polar, part);
+}
+
 /// 96-8210 Rev V p.465: an L0 on an X or Y move goes there and drills nothing.
 #[test]
 fn a_haas_l0_block_moves_in_x_and_y() {

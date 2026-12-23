@@ -131,6 +131,89 @@ fn two_motion_codes_beside_g80_are_named() {
     }
 }
 
+/// The order of the words does not decide if the block is refused.
+#[test]
+fn a_motion_code_that_cannot_be_beside_g80_is_an_error_in_either_order() {
+    let hole = "X5. Y0. Z-2. R1. F100.";
+    for (control, one, two, words) in [
+        ("linuxcnc", "G80", "G0", "X0."),
+        ("tormach", "G80", "G0", "X0."),
+        ("linuxcnc", "G80", "G81", hole),
+        ("tormach", "G80", "G81", hole),
+        ("haas", "G80", "G81", hole),
+        ("mazak", "G80", "G81", hole),
+        // The control refuses the block with no axis word too.
+        ("linuxcnc", "G80", "G0", ""),
+        ("haas", "G80", "G81", ""),
+        // Two motion codes, and a G80 at any place.
+        ("fanuc", "G80 G0", "G1", "X0. F100."),
+        ("fanuc", "G80 G0", "G81", hole),
+        ("centroid", "G80 G0", "G1", "X0. F100."),
+    ] {
+        for block in [
+            format!("{one} {two} {words}"),
+            format!("{two} {one} {words}"),
+        ] {
+            let p = read(control, &block);
+            let found = errors(&p);
+            assert_eq!(found.len(), 1, "{control} {block}: {found:?}");
+            assert_eq!(found[0].0, "no-motion-mode", "{control} {block}");
+            assert!(found[0].1.contains("G80"), "{found:?}");
+            // Nothing of the block is run.
+            assert_eq!(p.moves.len(), read(control, "").moves.len(), "{block}");
+        }
+    }
+    // FANUC and Centroid run the last code of a group.
+    for control in ["fanuc", "centroid"] {
+        same(
+            control,
+            &format!("G80 G99 G81 {hole}"),
+            &format!("G80\nG99 G81 {hole}"),
+        );
+        assert!(!errors(&read(control, &format!("G81 G80 {hole}"))).is_empty());
+    }
+    // Mach: a warning when the G80 is first, an error when it is last.
+    for control in ["mach3", "mach4"] {
+        let p = read(control, "G80 G0 X0.");
+        assert_eq!(errors(&p), [], "{control}");
+        assert!(p.issues.iter().any(|i| i.rule == "g80-not-alone"));
+        let p = read(control, "G80\nG0 X0.");
+        assert!(p.issues.iter().all(|i| i.rule != "g80-not-alone"));
+        assert_eq!(errors(&read(control, "G0 G80 X0."))[0].0, "no-motion-mode");
+    }
+}
+
+/// Centroid CNC12 mill manual p.253, Haas 96-8210 p.441, FANUC D74F-0210-PB11/02.1 p.106 and Mazak
+/// H740PB0041E p.316 give the numbers.
+#[test]
+fn a_p_that_is_no_number_of_a_work_offset_does_not_hide_the_arc_error() {
+    let arc = "G3 X-10. Y0. I-10. F100.";
+    for (control, code, last) in [
+        ("centroid", "G54", 12),
+        ("centroid", "G54.1", 12),
+        ("haas", "G54.1", 99),
+        ("fanuc", "G54.1", 300),
+        ("mazak", "G54.1", 300),
+    ] {
+        same(control, &format!("{code} P{last} {arc}"), arc);
+        same(control, &format!("{code} P1 {arc}"), arc);
+        for p in [format!("{}", last + 1), "1.5".into(), "-1".into()] {
+            let found = read(control, &format!("{code} P{p} {arc}"));
+            // The Mazak check of G54.1 has its own error.
+            let rule = if control == "mazak" {
+                "work-offset"
+            } else {
+                "arc-turns"
+            };
+            assert_eq!(errors(&found)[0].0, rule, "{control} {code} P{p}");
+        }
+    }
+    for control in ["centroid", "fanuc", "haas"] {
+        let p = read(control, &format!("G54.1 P0 {arc}"));
+        assert_eq!(errors(&p)[0].0, "arc-turns", "{control}");
+    }
+}
+
 #[test]
 fn the_words_of_an_arc_beside_g80_are_not_lost_in_a_mirror_block() {
     let p = read("fanuc", "G2 G80 G51.1 X0. I5. J0. F100.");

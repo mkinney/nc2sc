@@ -348,6 +348,7 @@ impl Interp<'_> {
                 ),
             }
         }
+        let clash80 = self.g80_clash(b, &gs);
         self.note_cycle(b, &gs);
         self.mach_lost_motion(b, &gs);
         let axes = !self.dwell_with_x(b);
@@ -360,7 +361,7 @@ impl Interp<'_> {
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
         let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
         let tap = self.st.motion == Some(331) && gs.contains(&331);
-        if self.rigid_tap_clash(b, &gs) || self.one_shot_tap(&gs) {
+        if clash80 || self.rigid_tap_clash(b, &gs) || self.one_shot_tap(&gs) {
             // An error: no motion of the block is run.
         } else if let Some(g) = non_modal.filter(|_| axes) {
             self.home_or_machine(b, g);
