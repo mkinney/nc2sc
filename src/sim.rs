@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use crate::dexel::Dexel;
-use crate::interp::{MoveKind, Program};
+use crate::interp::{Move, MoveKind, Program};
 use crate::issue::{Issue, Severity};
 use crate::thread_check::{Checks, Thread};
 use crate::tools::{Shape, Tool};
@@ -99,6 +99,23 @@ fn assumed_issue(all: &[AssumedAngle]) -> Option<Issue> {
     })
 }
 
+impl Program {
+    /// The shape of the tool of a move: from the table, or from the program's comments.
+    pub fn tool_of<'a>(&'a self, m: &Move, table: &'a BTreeMap<u32, Tool>) -> Option<&'a Tool> {
+        let t = m.tool?;
+        table.get(&t).or_else(|| self.comment_tools.get(&t))
+    }
+}
+
+/// Where a move starts: an unknown X or Y is the end's, an unknown Z is above the stock.
+pub fn start(m: &Move, top: f64) -> [f64; 3] {
+    [
+        m.from[0].unwrap_or(m.to[0]),
+        m.from[1].unwrap_or(m.to[1]),
+        m.from[2].unwrap_or(top.max(m.to[2])),
+    ]
+}
+
 pub fn run(
     prog: &Program,
     table: &BTreeMap<u32, Tool>,
@@ -122,14 +139,8 @@ pub fn run(
     let mut missing: BTreeMap<Option<u32>, usize> = BTreeMap::new();
     let mut threads = Checks::new(prog);
     for (i, m) in prog.moves.iter().enumerate() {
-        let tool = m
-            .tool
-            .and_then(|t| table.get(&t).or_else(|| prog.comment_tools.get(&t)));
-        let from = [
-            m.from[0].unwrap_or(m.to[0]),
-            m.from[1].unwrap_or(m.to[1]),
-            m.from[2].unwrap_or(dex.top.max(m.to[2])),
-        ];
+        let tool = prog.tool_of(m, table);
+        let from = start(m, dex.top);
         let threaded = threads.step(i, [from, m.to], tool, dex, &mut sum);
         let Some(tool) = tool else {
             *missing.entry(m.tool).or_insert(0) += 1;
@@ -204,6 +215,16 @@ pub fn run(
         }
     }
     issues.extend(assumed_issue(&sum.assumed_angles));
+    // A tool with no shape that is in a cycle or a tapping code is an error even when it made no
+    // move (a G84 alone): the facts do not all say that such a block moves nothing (#63). So is a
+    // cycle with no tool loaded, as the moves before the first tool change are.
+    for &t in &prog.cycled_tools {
+        let shaped =
+            t.is_some_and(|t| table.contains_key(&t) || prog.comment_tools.contains_key(&t));
+        if !shaped {
+            missing.entry(t).or_insert(0);
+        }
+    }
     // A tool with no shape from its comments, and why: each finding, when the tool moves or is in
     // a cycle (also a code that made no move: G84 alone, G33.1, G174...). The tools list wins over
     // every comment. At most MAX_DISAGREE tools are named one by one, then one line for the rest.
@@ -231,7 +252,7 @@ pub fn run(
     }
     if !more.is_empty() {
         let text = format!(
-            "and {} more tools whose comments do not all say the same tool, none simulated: {}.",
+            "and {} more tools whose comments cannot all be read as the same tool, none simulated: {}.",
             more.len(),
             more.join(", ")
         );

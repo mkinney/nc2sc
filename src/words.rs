@@ -88,9 +88,35 @@ impl Interp<'_> {
 
     /// G4 on a control where its X is the dwell time, not a move: FANUC (ncfacts `fanuc-0id` and
     /// `fanuc-0if-mc`, G04) and Centroid (ncfacts `centroid-cnc12`, G04).
+    pub(crate) fn x_is_dwell_time(&self, b: &Block) -> bool {
+        b.codes('G').any(|c| c.1 == 40)
+            && matches!(self.d.control, Control::Fanuc | Control::Centroid)
+    }
+
+    /// Whether a block, by its own words, runs the cycle kept from an earlier block (#63). X, Y or Z
+    /// does, but not the X of a dwell, and not in a G28, G30 or G53 block: its axes go to a machine
+    /// position (`home_or_machine`), and the interpreter does not run the cycle there. R does too:
+    /// FANUC drills on it (B-64694EN-2/01 p.48), and on any control counting it can only report
+    /// more. Not the R of FANUC G05.1 (a level, B-64694EN-2/01 p.208) or of PathPilot G64 (a path
+    /// deviation, Tormach KB, G64/M59 Guide p.1).
+    pub(crate) fn runs_kept_cycle(&self, b: &Block) -> bool {
+        let code = |n: i64| b.codes('G').any(|c| c.1 == n);
+        let moves = if self.x_is_dwell_time(b) {
+            b.has('Y') || b.has('Z')
+        } else {
+            has_axis(b) && ![280, 300, 530].into_iter().any(code)
+        };
+        let other_r = match self.d.control {
+            Control::Fanuc => code(51),
+            Control::Tormach => code(640),
+            _ => false,
+        };
+        moves || (b.has('R') && !other_r)
+    }
+
+    /// As [`Self::x_is_dwell_time`], and Y or Z in such a block is an error.
     pub(crate) fn dwell_with_x(&mut self, b: &Block) -> bool {
-        let dwell = b.codes('G').any(|c| c.1 == 40)
-            && matches!(self.d.control, Control::Fanuc | Control::Centroid);
+        let dwell = self.x_is_dwell_time(b);
         if dwell && (b.has('Y') || b.has('Z')) {
             let text = "Y or Z in a dwell block (G4): not simulated, it may move the tool".into();
             self.issue(b.line, Severity::Error, "not-simulated", text);
