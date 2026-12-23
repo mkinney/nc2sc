@@ -166,7 +166,8 @@ fn the_unit_of_a_refused_block_does_not_size_the_tool_of_its_comment() {
 
 #[test]
 fn the_report_does_not_name_the_work_offset_of_a_refused_arc() {
-    let p = format!("{GRBL}G54\nG55 G2 X-5 R1\nM30\n");
+    // In G91, so that the arc is known to be impossible in any work offset (#141).
+    let p = format!("{GRBL}G54\nG55 G91 G2 X-10 R1\nM30\n");
     let o = run("grbl", &p, None);
     assert_eq!(errors(&o), [("arc", 7)]);
     assert_eq!(o.report.work_offsets, ["G54"]);

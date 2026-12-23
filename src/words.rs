@@ -215,19 +215,6 @@ impl Interp<'_> {
         }
     }
 
-    /// With a travel to check, an arc cannot start at a number of one work offset and take its end
-    /// or its centre from another: the shape of the arc is not known from the two.
-    pub(crate) fn check_arc_start(&self, b: &Block) -> Result<(), String> {
-        for (axis, (l, centre)) in [('X', 'I'), ('Y', 'J'), ('Z', 'K')].into_iter().enumerate() {
-            let named = (self.st.absolute && b.has(l)) || (self.st.arc_absolute && b.has(centre));
-            let known = self.st.pos[axis].is_some();
-            if named && known && self.reach.of_another(axis, self.st.tool) {
-                return Err(tr!("words.arc_starts_another_work", axis = l));
-            }
-        }
-        Ok(())
-    }
-
     pub(crate) fn unknown_axes(&mut self, b: &Block) {
         for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
             if b.has(l) {
