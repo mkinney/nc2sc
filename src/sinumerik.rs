@@ -9,7 +9,7 @@ use nc_lint::token::Block;
 
 use crate::comments::quote;
 use crate::dialect::{Control, Dialect, LCNC_RADIUS};
-use crate::interp::Interp;
+use crate::interp::{Interp, State};
 use crate::issue::{Severity, Units};
 use crate::sinumerik_lex::{Line, Value, read};
 use crate::words::blocks;
@@ -57,7 +57,7 @@ pub(crate) fn dialect() -> Dialect {
 }
 
 /// What a block leaves in force, besides the interpreter's own state.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Modes {
     /// D0: the tool length is not applied, until D1. M6 keeps it: it takes the offset that D
     /// selected.
@@ -77,6 +77,8 @@ pub(crate) struct Does {
     /// G53, G153 or SUPA.
     pub machine: bool,
     pub tool_change: bool,
+    /// Its refused text selects a tool, or may.
+    names_tool: bool,
     end: bool,
 }
 
@@ -166,18 +168,14 @@ impl Interp<'_> {
         self.issue(line, Severity::Error, rule, text);
     }
 
-    /// One block; false ends the run.
+    /// One block; false ends the run. A refused block is not run: the state before it is put back.
     fn sinumerik_block(&mut self, modes: &mut Modes, line: usize, b: &Line) -> bool {
         let gs = b.numbers("G");
-        // The unit of a block holds for the whole block, its comment included.
-        if let Some(u) = gs.iter().copied().filter_map(unit).next_back() {
-            self.set_units(u);
-        }
-        self.read_comments(&Block {
-            line,
-            text: comment_text(&b.comment),
-            ..Block::default()
-        });
+        let (state, was) = (self.st.clone(), *modes);
+        // The unit of a block holds for the whole block, its comment included. The comments that
+        // wait for a unit are read after it (`set_units`), when the block is not refused.
+        let units = gs.iter().copied().filter_map(unit).next_back();
+        self.st.units = units.or(self.st.units);
         let mut does = Does::default();
         self.check_words(line, b, &mut does);
         self.facts_name(line, b, &gs);
@@ -203,12 +201,34 @@ impl Interp<'_> {
         }
         does.machine |= b.has("SUPA");
         if let Some(text) = &b.refused {
-            self.refused_text(line, text);
-            does.refused = true;
+            self.refused_text(line, text, &mut does);
         }
         if does.refused || !self.sinumerik_motion(modes, line, b, &does) {
-            self.st.pos = [None; 3];
+            // Not known after it: the position, the motion mode, and a tool that it names.
+            let selects = does.names_tool || b.has("T");
+            self.st = State {
+                pos: [None; 3],
+                motion: None,
+                tool: state.tool.filter(|_| !does.tool_change),
+                tool_sel: state.tool_sel.filter(|_| !selects),
+                ..state
+            };
+            *modes = was;
+            does.end = false;
+        } else {
+            if let Some(u) = units {
+                self.set_units(u);
+            }
+            let offsets = gs.iter().filter(|g| matches!(g, 54..=57 | 505..=599));
+            self.out
+                .work_offsets
+                .extend(offsets.map(|g| format!("G{g}")));
         }
+        self.read_comments(&Block {
+            line,
+            text: comment_text(&b.comment),
+            ..Block::default()
+        });
         !does.end
     }
 
@@ -293,10 +313,7 @@ impl Interp<'_> {
                     .into(),
             ),
             53 | 153 => does.machine = true,
-            54..=57 | 505..=599 => {
-                self.out.work_offsets.insert(format!("G{g}"));
-                modes.no_offset = false;
-            }
+            54..=57 | 505..=599 => modes.no_offset = false,
             500 => modes.no_offset = true,
             58 | 59 => {
                 let text = format!(
@@ -312,7 +329,6 @@ impl Interp<'_> {
                 if matches!(g, 33 | 63 | 331 | 332) {
                     self.taps(line, format!("G{g}"));
                 }
-                self.st.motion = None;
             }
         }
     }
@@ -341,7 +357,8 @@ impl Interp<'_> {
     }
 
     /// Text that is not a word: a cycle or subprogram call, a frame, a variable, an expression.
-    fn refused_text(&mut self, line: usize, text: &str) {
+    fn refused_text(&mut self, line: usize, text: &str, does: &mut Does) {
+        does.refused = true;
         let shown = quote(text);
         self.error(
             line,
@@ -357,15 +374,13 @@ impl Interp<'_> {
         } else if call.starts_with("CYCLE") {
             self.out.cycled_tools.insert(self.st.tool);
         }
-        // `T="DRILL"`: the tool is not known, so M6 does not load the one selected before it, and
-        // with an M6 in the same block the tool in the spindle is not known either.
-        if upper.starts_with('T') && !upper[1..].starts_with(|c: char| c.is_ascii_alphabetic()) {
-            self.st.tool_sel = None;
-            if upper.contains("M6") || upper.contains("M06") {
-                self.st.tool = None;
-            }
-        }
-        self.st.motion = None;
+        // `T="DRILL"`: the tool is not known, so M6 does not load the one selected before it. With
+        // an M6 in the text (`R1=5 T2 M6` too) the tool in the spindle is not known either.
+        does.tool_change |= upper.contains("M6") || upper.contains("M06");
+        does.names_tool = upper.split_whitespace().any(|w| {
+            w.strip_prefix('T')
+                .is_some_and(|n| !n.starts_with(|c: char| c.is_ascii_alphabetic()))
+        });
     }
 
     /// The tool in the spindle taps, so it takes no assumed angle (#54). A tool with no shape, or no

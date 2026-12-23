@@ -251,6 +251,10 @@ impl Interp<'_> {
         by: ArcBy,
         turns: f64,
     ) -> Result<(), String> {
+        let above_zero = self.o.chord_mm > 0.0; // false for a NaN too
+        if !above_zero {
+            return Err("the chord tolerance is not above zero: the arc is not simulated".into());
+        }
         let (a, bb, n) = plane_axes(self.st.plane);
         let mut c = [0.0; 3];
         let full = match by {
@@ -298,8 +302,12 @@ impl Interp<'_> {
         if let Some(rule) = self.d.arc_radius_rule
             && rule.refuses(r0, r1, self.st.units == Some(Units::Inch))
         {
+            let who = match self.d.control {
+                Control::Sinumerik => "over LinuxCNC's limits (this control's own are not known)",
+                _ => "the control refuses the arc",
+            };
             let text = format!(
-                "start and end radii differ by {:.4} mm: the control refuses the arc ({})",
+                "start and end radii differ by {:.4} mm: {who} ({})",
                 (r0 - r1).abs(),
                 self.d.name
             );
