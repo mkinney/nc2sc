@@ -21,6 +21,7 @@ pub fn config(control: &str) -> Config {
         tolerance: 0.05,
         chord: 0.002,
         other_setup: Vec::new(),
+        travel: None,
         assumed: Default::default(),
     }
 }

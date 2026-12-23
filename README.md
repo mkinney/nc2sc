@@ -84,6 +84,7 @@ These are known limits of this version.
   - a `D` that is not in the `--tools` table (a tool known only from its comment is not enough); `D0`, except on Haas and FANUC, where it is no offset; no `D`, except on LinuxCNC and PathPilot, where it is the loaded tool (tool 0 is an error);
   - an inside arc that is not larger than the radius, an inside corner with no room for it, or a path that turns back on itself;
   - while it is on (the lead-in included): a move in Z only, a canned cycle (also a block that only selects one), a work offset (G54 to G59.3, also the one in force), G28, G30, G53, a tool change (on LinuxCNC and PathPilot also M61), or I, J or K on a straight move; also I, J or K with G40 or on the move after it;
+  - an offset arc that needs more than 100,000 chords; with `--travel`, a move after the lead-in from a position of another work offset or tool;
   - on LinuxCNC and PathPilot: a lead-in shorter than the radius (on PathPilot also one equal to it, or a G0), a lead-out shorter than the tool diameter, or two G0 moves in a row while it is on;
   - on Haas: a lead-in or a lead-out that is not longer than the radius, M0, M1, M2, M30 or G103 while it is on;
   - on FANUC: a G41, G42 or G40 block with no move in X or Y (a G40 while no offset is on needs none), or M2 or M30 while it is on;
@@ -95,7 +96,7 @@ These are known limits of this version.
 - **Subprograms:** run when they are in the same program: M98 and M99, the Haas M97, and `sub`, `call` and `return` O-words on LinuxCNC and PathPilot, with the repeat count and the nesting limit of the control ([the rules](docs/usage.md#subprograms)). On Haas an M98 gives a warning, because the control runs a program of its own. On Grbl, grblHAL, Mazak and Okuma each call is an error. So is a call or a return while cutter compensation is on, and, on the other five controls, program text after the closing `%`.
 - **Rotation, mirror, polar coordinates and scaling: one at a time, in the XY plane.** FANUC: G68, G51.1, G16 and G51 P. Haas: G68, G101 about work zero and G51 P. Centroid: G51. Two together, and every other form or control, are errors ([the list](docs/usage.md#rotation-mirror-polar-coordinates-and-scaling)).
 - **Canned cycles:** G73, G74, G76 and G81 to G89, in the XY plane (G17) only; on grblHAL only G73, G81, G82, G83, G85, G86 and G89, and on Grbl and Okuma none (each other one is an error). Each hole is cut as one straight feed to the bottom, with the diameter of the tool: no pecks, dwells, thread form (tapping), fine-boring shift (G76) or back boring (G87). Thread milling shows only the tool's motion.
-- **Work offsets:** G54 to G59 and the others are all taken as one zero.
+- **Work offsets:** G54 to G59 and the others are all taken as one zero for the cut. The travel check keeps them apart.
 - **Start position:** at the start, and after a tool change, G28, G30 or G53, the tool is taken to be above the stock. A move of X or Y to a machine position with Z below the stock top is an error.
 - **Units:** if a program moves before G20 or G21, the converter takes the unit from `--units` (a note). Without `--units` it takes mm and reports an error.
 - **Decimal points:** for FANUC, Haas and Mazak, a length without a decimal point (`Z-5`) is an error, because the control may read it in the smallest unit.
@@ -106,7 +107,8 @@ These are known limits of this version.
 - **Models:** a STEP model (builds with `--features step`) is meshed to within a tenth of `--tol`, but a very large freeform, cone, sphere or torus face can be further off (the number of mesh steps each way is limited). An STL model is compared as it is: export it with a chord error well below `--tol`, or its facets show as a false deviation on round walls and can hide a real one. A model with a corner more than 1 km (1,000,000 mm) from zero, or with more than 2,000,000 triangles, is refused.
 - **Comparison:** the stock bottom, and the sides below the cut, are not compared with the model.
 - **Holder, shank and fixtures: only what you describe.** The shank, the flute length and the holder are checked against the stock for a tool whose `--tools` line gives them, and vise jaws and clamps are checked as the boxes given with `--fixture` ([usage](docs/usage.md)). The web page takes the holder in its tool list and has no field for fixtures.
-- **Not checked:** the spindle head and the machine, feeds and speeds, cycle time and machine travel limits.
+- **Machine travel is checked only when you give it** (`--travel`, command line only). With the travel alone, the program's extent is compared with it. With the machine position of each work offset too (`--work-offset`, `--tool-length`), each move is checked. No machine is built in. Rotary axes, the tool changer and what is on the table are not part of the check.
+- **Not checked:** the spindle head, feeds and speeds, and cycle time.
 
 **A pass is not a safety certificate.** Check every program with the control's own graphics and an air cut before you cut a part.
 

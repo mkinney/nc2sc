@@ -29,6 +29,7 @@ cargo run --release --features step -- part.nc --control haas --stock model,2,0.
 - `--model`: STL (binary or text), or STEP with `--features step`. `--model-units` and `--model-offset X,Y,Z` place it in the program's work coordinates.
 - `--facts`: the ncfacts folder; a G or M code that the control's facts do not name is reported.
 - `--other-setup xmin,ymin,xmax,ymax` (mm, repeatable): another setup removes the uncut stock in this rectangle. See below.
+- `--travel`, `--work-offset`, `--tool-length`: check the program against the travel of the machine. See [Machine travel](#machine-travel).
 - `--probe X,Y`: prints the top of that column and the program line that last cut it.
 
 Exit status 0: no error and the deviation within tolerance; 1: an error or out of tolerance, or a rebuilt model that is not the whole cut; 2: a usage or input error.
@@ -113,6 +114,30 @@ The stock must hold the model: when the model reaches out of it by more than the
 
 Material over the model that the program never cut fails the run, because a missing operation looks exactly like that. When another setup removes it, name its rectangle with `--other-setup`; the report lists each rectangle and how many columns it excused (`uncut_columns_excluded`). Inside a rectangle, an over-cut and material left by a cut of this program still fail.
 
+## Machine travel
+
+An over-travel alarm in the middle of a job costs a setup. gcode-sim has no machine built in: take the numbers from the machine's manual and from the offset pages of the control. All of them are in mm, also for an inch program.
+
+```sh
+# does the program fit on the machine at all?
+gcode-sim part.nc --control haas --stock 100,80,20 --travel 700,400,500
+# does it fit where the part sits on the table?
+gcode-sim part.nc --control haas --stock 100,80,20 --travel -700,-400,-500,0,0,0 \
+    --work-offset G54=-350,-200,-450 --tool-length T1=100 --tool-length T2=85
+```
+
+- `--travel X,Y,Z`: the length of the travel of each axis. The distance between the lowest and the highest position of the program must fit in it.
+- `--travel xmin,ymin,zmin,xmax,ymax,zmax`: the lowest and the highest machine position of each axis. G53 positions are checked against them too. With `X,Y,Z` they are not checked, and a warning (`travel-g53`) says so.
+- `--work-offset G54=X,Y,Z` (repeatable): the machine position of the program zero, as on the offset page. Then each move is checked against the limits. It needs `--travel` with 6 numbers, because a length alone does not say where machine zero is. The names are `G54` to `G59`, `G59.1` to `G59.3` and `"G54.1 P3"` (also `"G54 P3"` when the program writes it so). On Okuma they are `"G15 H1"` to `"G15 H200"`: G16 Hn is offset n for its own block, and a move before the first G15 is in the offset that the control used last, so with `--work-offset` it is an error. On Centroid and FANUC, a G54 in one block with a dwell, a cycle, a subprogram call, a G51 or a G8 and a whole P is an error with `--travel`: the P can be of either. So is a G54.1 in the block of a G51 that scales by P, and a G54 with a P in a block that runs a cycle kept from an earlier block.
+- `--tool-length T1=100` (repeatable): the length offset of the tool. The machine position of Z is the program's Z, plus the Z of the work offset, plus this length. `T0` is what is in the spindle before the first tool change; on Grbl, which has none, the tool of the first `T` is there from the start. The length is taken to be in force (G43) in the whole program.
+- Leave the Z out (`G54=X,Y`) when you do not know the lengths: X and Y are then checked by position and Z by size.
+
+What fails the run: a position past a limit, or an extent that is longer than the travel (`travel`); a work offset of the program with no `--work-offset` when another one has it (`travel-work-offset`); a tool with no length when the offset has a Z (`travel-tool-length`). A note (`travel-size-only`) names each axis that was compared by size only. A program that passes by size can still go past a limit when the part is not in the middle.
+
+Each work offset is measured apart, and so is Z for each tool. A position belongs to the work offset in force when the program wrote it. An axis that a block does not name keeps its position. Under a rotation, mirror, polar coordinates or scaling, the position is where the transform puts the tool. With `--travel`, a G68 or G51 that takes its centre from a position of another work offset is an error (`not-simulated`): give X and Y. With cutter compensation the position is that of the tool centre, not the programmed one; a compensated move after the lead-in from a position of another work offset is an error (`cutter-comp`), because its direction is not known. After M61, Z belongs to the tool before it until the program writes a Z. When G98 returns to the higher of two levels of different work offsets or tools and the Z of one is not given, that level is not known: a move of Z from there without an absolute Z is an error (`travel-work-offset`). The intermediate point of G28 and G30 is checked; the home position itself is not, because the program does not say where it is.
+
+The report has the result in `travel`: `machine_mm`, `extents_mm` (for each work offset and axis the lowest and the highest program position with their lines, and `checked`: `position` or `size`) and `lines_outside`. Without `--travel` the report has no `travel`.
+
 ## Rotation, mirror, polar coordinates and scaling
 
 gcode-sim moves the path to where the control puts it, arcs and drilling cycles included, and says in a note (`transform`) what it applied.
@@ -147,4 +172,4 @@ FANUC scales only the axes that a parameter names: gcode-sim scales X, Y and Z, 
 
 ## Limits
 
-3 axes with a vertical tool only (no undercut, T-slot or side cutter); cutter compensation (G41/G42) is applied in G17 only and not on Grbl, grblHAL, Mazak or Okuma, with the radius of tool `D` of `--tools`, a straight lead-in and lead-out and one move of lookahead, and each case that is not followed is an error (`cutter-comp`) after which the path is simulated as programmed (the list is in the [README](../README.md#what-the-converter-does-not-do-not-bugs)); G10, G52, G92, the uses of G68, G51, G51.1, G101 and G16 that the section above does not name, calls to a program in another file, macro statements, probing moves and any other G code that gcode-sim does not interpret are not applied, and each is an error where it appears, so the run cannot pass; on FANUC, Haas, Mazak and Okuma a length without a decimal point is an error, because the control may read `Z-5` as 0.005 mm; a G28, G30 or G53 move of X or Y with Z below the stock top is an error; all work offsets are taken as one zero; the shank and the holder are checked only for a tool whose `--tools` line gives them, and fixtures only as the boxes given. A STEP model read with `--features step` is meshed to within a tenth of `--tol` of its curved faces, so a round wall reads right at the tolerance; the number of mesh steps each way is limited on a freeform, cone, sphere or torus face, so a very large one can be further off. An STL model is compared as it is: export it with a chord error well below `--tol`, because coarse facets show as a false deviation on round walls and can hide a real one.
+3 axes with a vertical tool only (no undercut, T-slot or side cutter); cutter compensation (G41/G42) is applied in G17 only and not on Grbl, grblHAL, Mazak or Okuma, with the radius of tool `D` of `--tools`, a straight lead-in and lead-out and one move of lookahead, and each case that is not followed is an error (`cutter-comp`) after which the path is simulated as programmed (the list is in the [README](../README.md#what-the-converter-does-not-do-not-bugs)); G10, G52, G92, the uses of G68, G51, G51.1, G101 and G16 that the section above does not name, calls to a program in another file, macro statements, probing moves and any other G code that gcode-sim does not interpret are not applied, and each is an error where it appears, so the run cannot pass; on FANUC, Haas, Mazak and Okuma a length without a decimal point is an error, because the control may read `Z-5` as 0.005 mm; a G28, G30 or G53 move of X or Y with Z below the stock top is an error; all work offsets are taken as one zero; the shank and the holder are checked only for a tool whose `--tools` line gives them, and fixtures only as the boxes given; machine travel is checked only with `--travel`. A STEP model read with `--features step` is meshed to within a tenth of `--tol` of its curved faces, so a round wall reads right at the tolerance; the number of mesh steps each way is limited on a freeform, cone, sphere or torus face, so a very large one can be further off. An STL model is compared as it is: export it with a chord error well below `--tol`, because coarse facets show as a false deviation on round walls and can hide a real one.

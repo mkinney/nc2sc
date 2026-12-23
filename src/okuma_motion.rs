@@ -98,6 +98,18 @@ impl Interp<'_> {
             );
             self.once(b.line, Severity::Error, "tool-length", text);
         }
+        // G16 Hn is work offset n for its own block only (Programming Manual p.56).
+        let before = self.reach.now;
+        if let Some(h) = whole(b, 'H', 1, 200).filter(|_| one_shot) {
+            self.reach.select(&format!("G15 H{h}"));
+        }
+        let moved = self.okuma_path(b, motion, modes);
+        self.reach.now = before;
+        moved
+    }
+
+    /// The path of a move in a work offset.
+    fn okuma_path(&mut self, b: &Block, motion: i64, modes: &Modes) -> Result<(), Refusal> {
         if motion < 20 {
             self.linear(b, motion);
             return Ok(());
@@ -105,6 +117,10 @@ impl Interp<'_> {
         if !modes.plane_set {
             let text = "no G17, G18 or G19 before the first arc: a parameter decides, G17 taken";
             self.once(b.line, Severity::Error, "plane-unset", text.into());
+        }
+        // Before the words are read: that takes the end as one of the work offset in force.
+        if let Err(text) = self.check_arc_start(b) {
+            return refusal("arc", text);
         }
         if let Err(text) = self.okuma_arc_words(b) {
             return refusal("arc", text);

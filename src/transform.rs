@@ -245,6 +245,18 @@ impl Interp<'_> {
         Ok(())
     }
 
+    /// The position of the tool as the centre of a transform. The travel check keeps the work offsets
+    /// apart (#18), and the centre is a place in the one in force.
+    pub(crate) fn centre_here(&self, axis: usize, l: char) -> Result<f64, String> {
+        match self.st.pos[axis] {
+            None => Err(format!("with no {l}, from a position that is not known")),
+            Some(_) if self.reach.of_another(axis, self.st.tool) => Err(format!(
+                "with no {l}, from a position of another work offset: its centre is not known"
+            )),
+            Some(v) => Ok(v),
+        }
+    }
+
     /// X and Y of a block in polar coordinates; `None` when they are not polar, or not named.
     pub(crate) fn polar_xy(&mut self, b: &Block, scale: f64) -> Result<Option<[f64; 2]>, String> {
         let absolute = self.st.absolute;

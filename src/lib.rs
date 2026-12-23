@@ -37,6 +37,7 @@ mod okuma_motion;
 mod okuma_sources;
 mod oword;
 pub mod plain_drill;
+pub mod reach;
 pub mod rebuild;
 pub mod sim;
 mod subprogram;
@@ -45,6 +46,7 @@ pub mod tool_names;
 pub mod tools;
 mod transform;
 mod transform_codes;
+pub mod travel;
 pub mod words;
 pub mod write;
 pub mod zip;
@@ -61,8 +63,10 @@ use crate::fixture::Fixture;
 use crate::interp::{Options, Program};
 use crate::issue::{Issue, Severity, Units};
 use crate::model::Model;
+use crate::reach::TravelReport;
 use crate::sim::RunSummary;
 use crate::tools::{AssumedAngles, Tool};
+use crate::travel::Travel;
 
 /// How the stock is given.
 #[derive(Debug, Clone, PartialEq)]
@@ -92,6 +96,8 @@ pub struct Config {
     /// Point angles for drills and spot drills that the program names without one (#54). The
     /// command line assumes none unless it is asked to.
     pub assumed: AssumedAngles,
+    /// The travel of the machine; `None` does not check it (#18).
+    pub travel: Option<Travel>,
 }
 
 /// What the run gives back.
@@ -116,6 +122,9 @@ pub struct Report {
     pub stock_mm: Stock,
     pub resolution_mm: f64,
     pub work_offsets: Vec<String>,
+    /// The program's extent and the check of the travel, when one is given (#18).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub travel: Option<TravelReport>,
     pub run: RunSummary,
     pub errors: usize,
     pub warnings: usize,
@@ -143,7 +152,8 @@ pub const LIMITS: &[&str] = &[
     "the tool is taken to be above the stock after G53, G28, G30 and a tool change; a move of X or Y to a machine position with Z below the stock top is an error",
     "FANUC, Haas, Mazak and Okuma may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",
     "the shank, the flute length and the holder are checked only for a tool whose line in the tools list gives them, and fixtures only as the boxes given; a holder has no upper end",
-    "feeds, speeds and machine limits are not checked",
+    "feeds and speeds are not checked",
+    "machine travel is checked only when it is given (--travel); rotary axes, the tool changer and what is on the table are not part of it",
     "the stock bottom and the sides below the cut are not compared with the model",
 ];
 
@@ -239,7 +249,8 @@ pub fn run_with_fixtures(
         assumed: cfg.assumed,
         tools: cfg.tools.clone(),
     };
-    let mut prog = interp::interpret(program, &dialect, &opts);
+    let travel = cfg.travel.as_ref();
+    let mut prog = interp::interpret_on(program, &dialect, &opts, limits::MAX_MOVES, travel);
     let stock = match &cfg.stock {
         StockSpec::Box(s) => *s,
         StockSpec::Size(s) => Stock {
@@ -290,6 +301,7 @@ pub fn run_with_fixtures(
         stock_mm: stock,
         resolution_mm: cfg.resolution,
         work_offsets: prog.work_offsets.iter().cloned().collect(),
+        travel: prog.travel.clone(),
         run: summary,
         errors,
         warnings,

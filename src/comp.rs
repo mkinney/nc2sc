@@ -75,7 +75,40 @@ pub fn dist(a: P2, b: P2) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
+/// Most chords of one arc. An arc that needs more (a helix of hundreds of turns) is refused: longer
+/// chords would leave the arc by more than the chord tolerance.
+const MAX_CHORDS: usize = 100_000;
+
 impl Path {
+    /// The number of straight moves for this part (0 to 1) of the path, each at most `chord_mm`
+    /// from it. More than [`MAX_CHORDS`] is an error.
+    pub(crate) fn chords(&self, part: f64, chord_mm: f64) -> Result<usize, String> {
+        let Path::Arc { r0, r1, sweep, .. } = *self else {
+            return Ok(1);
+        };
+        let r = r0.max(r1);
+        let step = if r <= chord_mm {
+            TAU / 8.0
+        } else {
+            2.0 * (1.0 - chord_mm / r).acos()
+        };
+        let count = ((sweep.abs() * part / step).ceil() as usize).max(1);
+        if count > MAX_CHORDS {
+            return Err(format!(
+                "the arc needs more than {MAX_CHORDS} chords to stay within {chord_mm} mm of it: not simulated"
+            ));
+        }
+        Ok(count)
+    }
+
+    /// The path with its radii `by` times as large, to count its chords.
+    pub(crate) fn grown(mut self, by: f64) -> Path {
+        if let Path::Arc { r0, r1, .. } = &mut self {
+            (*r0, *r1) = (*r0 * by, *r1 * by);
+        }
+        self
+    }
+
     /// The point at `t`, from 0 (the start) to 1 (the end).
     pub fn point(&self, t: f64) -> P2 {
         match *self {

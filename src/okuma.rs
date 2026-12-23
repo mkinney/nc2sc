@@ -286,7 +286,7 @@ impl Interp<'_> {
         }
         if ms.contains(&60) {
             self.st.tool = self.st.tool_sel;
-            self.st.pos[2] = None;
+            self.forget(2);
             modes.length = false;
         }
         !ms.iter().any(|m| matches!(m, 20 | 300))
@@ -348,6 +348,8 @@ impl Interp<'_> {
                     let h = whole(b, 'H', 0, 200).unwrap_or(0);
                     self.out.work_offsets.insert(format!("G{} H{h}", g / 10));
                     if g == 150 {
+                        // H0 moves to machine positions, which are checked as such.
+                        (h > 0).then(|| self.reach.select(&format!("G15 H{h}")));
                         modes.machine = h == 0;
                         modes.offset_set = true;
                         modes.after_offset = true;

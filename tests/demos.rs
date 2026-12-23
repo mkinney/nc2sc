@@ -52,6 +52,7 @@ fn demo(program: &str, table: Option<&str>, control: &str, stock: [f64; 6]) -> D
             tolerance: 0.1,
             chord: 0.002,
             other_setup: Vec::new(),
+            travel: None,
             assumed: Default::default(),
         },
     }

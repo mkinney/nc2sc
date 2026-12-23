@@ -35,6 +35,7 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | #3 | The Grbl v1.1 and grblHAL dialects: which codes each accepts; on Grbl every canned cycle and M6 is an error, and the first T names the one tool | [3-grbl-dialects.md](3-grbl-dialects.md) |
 | #71 | The `nc2sc` label is dropped; the problem form adds only `bug` | [71-drop-nc2sc-label.md](71-drop-nc2sc-label.md) |
 | #69 | Each new issue gets exactly one kind label; the problem form adds `bug` next to `nc2sc` | [69-kind-labels.md](69-kind-labels.md) |
+| #18 | Machine travel is checked only when it is given, no machine is built in; by size without the machine position of the work offset, by position with it; what is missing is an error, not a pass; the report gets `travel` | [18-machine-travel.md](18-machine-travel.md) |
 | #11 | Rotation, mirror, polar coordinates and scaling are applied one at a time in the XY plane; what the facts leave open is an error or a warning | [11-transforms.md](11-transforms.md) |
 | #63 | A tool with no shape in a cycle or tapping code (also on a block with only R, or with no tool loaded) is `tool-unknown` even when it makes no move (a `G84` alone), once per tool; a bare cycle block stays no move, with what each control's facts say | [63-cycle-no-move.md](63-cycle-no-move.md) |
 | #23 | The web page: GitHub Pages, conversion in the browser with nothing uploaded, what is published, one converter for the page and the plugin, its limits | [23-web-page.md](23-web-page.md) |
