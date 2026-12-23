@@ -11,6 +11,7 @@ use gcode_sim::issue::{Issue, Severity};
 use crate::cuts::Cut;
 use crate::field::{Field, Sheet};
 use crate::geom::{P, add, dist, left, mul, unit};
+use crate::held::Held;
 use crate::join::{Effect, Join};
 use crate::pieces::{Kind, Piece};
 use crate::ring::leaves_sheet;
@@ -144,14 +145,14 @@ pub fn look(f: &Field, join: &mut Join, pieces: &[Piece], cuts: &[Cut]) -> Vec<B
 }
 
 /// The rules. `offset_path`: the caller says that the program's path is the middle of the kerf.
-/// `tab`: the widest tab (mm) that the cuts leave on purpose.
+/// `held`: the contours that tabs hold; `beside` is then read with their gaps closed.
 pub fn check(
     cuts: &[Cut],
     beside: &[Beside],
     effects: &[Effect],
     sheet: &Sheet,
     offset_path: bool,
-    tab: Option<f64>,
+    held: &Held,
 ) -> Vec<Issue> {
     let mut out = tabs::marks(cuts, effects);
     let mut plain = Vec::new();
@@ -189,7 +190,9 @@ pub fn check(
             say(Severity::Error, on, "cut-after-drop", text);
         }
         let back = c.closest_return();
-        let gone = leaves_sheet(&c.pts, c.kerf, sheet);
+        let gap = held.own.get(&k);
+        let gone = leaves_sheet(&c.pts, c.kerf, sheet)
+            || gap.is_some_and(|g| leaves_sheet(&g.ring, c.kerf, sheet));
         if gone {
             let what = if e.nothing {
                 "is a closed path off the sheet: it cuts no piece"
@@ -207,18 +210,14 @@ pub fn check(
         }
         // A closed path parts the sheet, also when the piece in it is dust or all of it is kerf.
         let closed = gone || back.is_some_and(|(d, _)| d <= c.kerf) && c.encloses();
-        if !e.parts && !closed {
-            if let Some(d) = tab.and_then(|t| tabs::stops_short(c, t + c.kerf)) {
-                say(Severity::Note, off, "tab", tabs::text(n, d - c.kerf));
-                continue;
-            }
+        if let Some(g) = gap.filter(|_| !closed) {
+            say(Severity::Note, off, "tab", tabs::text(n, g.wide - c.kerf));
+        } else if !e.parts && !closed {
+            let linked = held.linked.contains(&k);
             // Nearly back at its own path: a piece was meant to come out, and it does not.
             let near = back.filter(|(d, along)| *d <= 5.0 * c.kerf && *d < 0.25 * along);
             match near {
-                Some((d, _))
-                    if d <= c.kerf
-                        || !tab.is_some_and(|t| tabs::between_tabs(cuts, k, t + c.kerf)) =>
-                {
+                Some((d, _)) if d <= c.kerf || !linked => {
                     let text = format!(
                         "cut {n} does not close: its end is {d:.3} mm from its path and the kerf is {:.3} mm wide, so the piece stays on the sheet",
                         c.kerf
@@ -230,7 +229,9 @@ pub fn check(
                     say(Severity::Warning, off, "open-cut", text);
                 }
             }
-            continue;
+            if !linked {
+                continue;
+            }
         }
         if !c.offset() {
             plain.push(n);

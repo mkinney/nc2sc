@@ -7,12 +7,52 @@ use gcode_sim::issue::Severity;
 use nc_lint::token::Block;
 
 use super::Reader;
-use crate::codes::Act;
+use crate::codes::{Act, Process};
+
+#[derive(Debug, Default)]
+pub(super) struct Nozzle {
+    abrasive: bool,
+    /// The warning for its height is given.
+    told_low: bool,
+}
 
 impl Reader<'_> {
+    pub(super) fn is_waterjet(&self) -> bool {
+        self.t.process == Process::Waterjet
+    }
+
+    /// The jet cuts through: with the abrasive off, it only clears the nozzle.
+    fn jet_cuts(&self) -> bool {
+        self.nozzle.abrasive || !self.t.has_abrasive()
+    }
+
+    /// The height of the nozzle with the water on. No code says where Z0 is, and some machines
+    /// have it at the top of their travel, so this is a warning, once.
+    pub(super) fn jet_height(&mut self, line: usize) {
+        let low = self.is_waterjet() && self.lit && self.z.is_some_and(|z| z < 0.0);
+        if low && !self.nozzle.told_low {
+            self.nozzle.told_low = true;
+            let text = "Z is below zero with the water on (the first time): if Z0 is the top of the sheet, the nozzle is in the sheet";
+            self.issue(line, Severity::Warning, "head-in-sheet", text.into());
+        }
+    }
+
+    /// A feed in Z only after the first move of a cut. `known`: the height before it is.
+    pub(super) fn jet_in_z(&mut self, line: usize, known: bool) {
+        if !self.open.moved || !self.jet_cuts() {
+            return;
+        }
+        let text = if known {
+            "a feed in Z only in a cut with the jet on: it cuts on in one place"
+        } else {
+            "a feed in Z only in a cut with the jet on, from a height that the program does not give: if Z moves, the jet cuts on in one place"
+        };
+        self.issue(line, Severity::Warning, "z-feed-with-water-on", text.into());
+    }
+
     pub(super) fn abrasive(&mut self, line: usize, a: Act) {
-        self.abrasive_on = a == Act::AbrasiveOn;
-        if self.abrasive_on && !self.lit {
+        self.nozzle.abrasive = a == Act::AbrasiveOn;
+        if self.nozzle.abrasive && !self.lit {
             let text = "the abrasive starts with the water off: it stands in the closed nozzle";
             self.issue(
                 line,
@@ -25,7 +65,7 @@ impl Reader<'_> {
 
     /// The water goes off.
     pub(super) fn water_off(&mut self, line: usize) {
-        if self.abrasive_on {
+        if self.nozzle.abrasive {
             let text =
                 "the water stops before the abrasive: the abrasive stands in the closed nozzle";
             self.issue(
@@ -64,7 +104,7 @@ impl Reader<'_> {
             return;
         }
         let Some(p) = self.word(b, 'P') else { return };
-        let cuts = self.abrasive_on || !self.t.has_abrasive();
+        let cuts = self.jet_cuts();
         // With the abrasive off, a dwell at the end clears the nozzle.
         if self.open.moved && cuts && p > 0.0 {
             let text = "a dwell in a cut with the jet on: it cuts on in one place";
@@ -94,7 +134,7 @@ impl Reader<'_> {
 
     /// A cutting move: with no abrasive in the jet it is an error, once for each cut.
     pub(super) fn jet_move(&mut self, line: usize) {
-        if !self.lit || self.abrasive_on || !self.t.has_abrasive() || self.open.told {
+        if !self.lit || self.nozzle.abrasive || !self.t.has_abrasive() || self.open.told {
             return;
         }
         if self.open.unsure == line {

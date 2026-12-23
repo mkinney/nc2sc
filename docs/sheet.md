@@ -21,7 +21,7 @@ solidcraft-cli run sheet/part.solidcraft.json --save part.sc --out part.step
 | `--kerf <mm>` | The kerf width. Without it, the width comes from the tool comment that CamCraft's posts write, `(T1 ... - KERF 1.5)`, in the program's unit |
 | `--sheet xmin,ymin,xmax,ymax` | The sheet (mm, in the program's coordinates). Without it, a margin round the cuts (a note says so) |
 | `--offset-path` | The CAM already moved the path by half a kerf: a program with no G41 or G42 is right as it is |
-| `--tabs <mm>` | The widest tab (micro-joint) that the cuts leave on purpose. A cut that stops within it is no error; the piece stays in the sheet. A wider gap is the error `not-closed` up to five kerfs, as without the option, and the warning `open-cut` past them. A narrow part in several cuts, with such tabs between their ends, is an `open-cut` and no error |
+| `--tabs <mm>` | The widest tab (micro-joint) that the cuts leave on purpose. A cut that stops within it is no error, also with a lead-out after it; the piece stays in the sheet. Its pierce, leads and kerf side, and the holes in it, are checked as if the gap were closed. A wider gap is the error `not-closed` up to five kerfs, as without the option, and the warning `open-cut` past them. A narrow part in several cuts, with such tabs between their ends, is an `open-cut` and no error |
 | `--cut-power <S>` | `grbl-laser`: a run of the beam with a lower S marks the sheet and does not cut through. Without it, each run cuts through |
 | `--water <on>,<off>` | `waterjet-iso`, required: the M codes of the water valve, such as `M10,M11`. No standard gives them, so there is no default |
 | `--abrasive <on>,<off>` | `waterjet-iso`: the M codes of the abrasive. Leave it out for a job with water only |
@@ -66,11 +66,12 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 | `lead-in-part`, `lead-out-in-part` | error | The cut starts or ends in a part |
 | `kerf-wrong-side` | error | G41 or G42 puts the kerf on the part |
 | `no-kerf-offset` | warning | No G41 or G42, and no `--offset-path` |
-| `tab` | note | A cut that stops within `--tabs` of its own path, with that path ahead of its end |
-| `dwell-with-beam-off` | warning | Laser: a dwell that pierces nothing, with M4 or in the mode G0 |
+| `tab` | note | A cut whose contour stops within `--tabs` of its own start, with one side of the gap ahead of the other. The leads do not count, but together they are not longer than the contour |
+| `dwell-with-beam-off` | warning | Laser: a dwell that pierces nothing, with M4, in the mode G0, or with S0 where the next cut starts |
 | `dwell-with-beam-on` | warning | Laser: a dwell with M3 after the first move of a cut |
 | `z-feed-with-beam-on` | warning | Laser: a feed in Z only after the first move of a cut, or from a height that the program does not give |
 | `dwell-with-water-on` | warning | Waterjet: a dwell after the first move of a cut, with the jet cutting (not after the abrasive is off) |
+| `z-feed-with-water-on` | warning | Waterjet: a feed in Z only after the first move of a cut, with the jet cutting |
 | `stop-with-water-on` | warning | Waterjet: M0 or M1 with the water on |
 | `stop-with-beam-on`, `beam-armed-at-end` | warning | Laser: M0 or M1 while M3 burns; the text ends with M3 or M4 in force |
 | `feed-with-s0` | note | Laser: feed moves with S0; the beam is off in them |
@@ -80,7 +81,7 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 | `kerf-width` | warning | D of G41.1 or G42.1 is not the kerf width |
 | `kerf-offset` | error | An offset that the control refuses, or whose width is not known |
 | `feed-with-head-off`, `rapid-with-head-on` | error | A cutting move with the torch off, a rapid with it on (also one in Z only) |
-| `head-in-sheet`, `head-on-at-end`, `head-on-twice` | error | Z below the sheet with the torch on; no torch-off code |
+| `head-in-sheet`, `head-on-at-end`, `head-on-twice` | error | Z below the sheet with the torch on; no torch-off code. Waterjet: Z below zero with the water on is a warning, once, since no code says that Z0 is the top of the sheet |
 | `off-sheet` | error | A closed path leaves the sheet, or is all off it. Its leads do not hide it. One lead may be off the sheet; two leads that meet within a kerf off the sheet count as a closed path |
 | `arc`, `arc-radius` | error | An arc with no centre or radius, or with both R and I or J; radii that differ by more than the control allows |
 | `no-kerf`, `no-units`, `no-cut` | error | The kerf width or the unit is not known; nothing is cut |
@@ -94,7 +95,7 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 - A cut that goes on in a part that it let go itself counts from one kerf squared of material; less is taken as the roughness of the grid. The path is followed in steps of half a kerf, and the place where it closes can split a step, so up to about one and a half kerfs squared is not reported.
 - Edges are placed to within a twentieth of the grid step, sharp corners to within one step.
 - Not read yet, each an error: lasers other than Grbl v1.1 (LinuxCNC, grblHAL, Cincinnati, Mazak), waterjets with a language of their own (MatCam, FlowCUT, Hypertherm), gas and frequency codes, low-pressure pierce codes, `G4 X`, and settings lines such as `$32=1` in the program.
-- Taper compensation, jet lag and the depth of a mark are not modelled. A contour in several cuts with tabs between them gives an `open-cut` warning for each.
+- Taper compensation, jet lag and the depth of a mark are not modelled. A contour in several cuts with tabs between them gives an `open-cut` warning for each; with `--tabs`, their leads and the holes inside are checked as for a contour that closes. Without `--tabs`, what falls out of a hole in such a part is taken for a part.
 - A Grbl feed move under M5 is an error, also when it is only a slow way to the next cut.
 - Feeds, power, gas, heights and pierce values are listed, not checked.
 - Work offsets are one zero; a second one in a program is an error. Subprograms, macros, G10, G52, G68 and G92 are errors.

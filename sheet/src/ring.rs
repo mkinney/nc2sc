@@ -86,7 +86,7 @@ pub fn touches_itself(pts: &[P], kerf: f64) -> bool {
 }
 
 /// `test` holds for two segments of the path whose boxes are within `kerf` of each other.
-fn any_pair(pts: &[P], kerf: f64, test: impl Fn(usize, usize) -> bool) -> bool {
+pub(crate) fn any_pair(pts: &[P], kerf: f64, test: impl Fn(usize, usize) -> bool) -> bool {
     let span = |k: usize, axis: usize| {
         let (a, b) = (pts[k][axis], pts[k + 1][axis]);
         (a.min(b), a.max(b))

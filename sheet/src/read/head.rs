@@ -70,10 +70,11 @@ impl Reader<'_> {
             values: self.values.clone(),
         });
         // The head goes to its cut height, which only the control knows when it is not set here.
-        // A laser has no height control: its Z stays as it is.
-        if !self.is_laser() {
+        // A laser and a waterjet have no height control here: their Z stays as it is.
+        if !self.is_laser() && !self.is_waterjet() {
             self.z = self.values.set.get("cut_height_mm").copied();
         }
+        self.jet_height(line);
     }
 
     pub(super) fn off(&mut self, line: usize) {
@@ -81,7 +82,7 @@ impl Reader<'_> {
             self.out.items.push(Item::Off { line });
         }
         self.lit = false;
-        if !self.is_laser() {
+        if !self.is_laser() && !self.is_waterjet() {
             self.z = None;
         }
     }

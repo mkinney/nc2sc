@@ -54,6 +54,7 @@ impl Reader<'_> {
                     "Z is below the top of the sheet with the cutting on: the head hits the sheet";
                 self.error(b.line, "head-in-sheet", text);
             }
+            self.jet_height(b.line);
         }
         let arc_move = m >= 20;
         if !(b.has('X') || b.has('Y') || arc_move) {
@@ -109,6 +110,7 @@ impl Reader<'_> {
             self.jet_move(b.line);
         }
         self.open.moved = true;
+        self.beam.dark_dwell = None;
         self.out.items.push(Item::Move {
             line: b.line,
             rapid,
@@ -122,6 +124,9 @@ impl Reader<'_> {
     fn z_only(&mut self, line: usize, z_moves: bool, z_known: bool) {
         if z_moves && self.lit && self.is_laser() {
             self.beam_in_z(line, z_known);
+        }
+        if z_moves && self.lit && self.is_waterjet() && self.motion != Some(0) {
+            self.jet_in_z(line, z_known);
         }
         if z_moves && self.lit && self.motion == Some(0) {
             let text = "a rapid in Z with the cutting on: the head leaves its cut height";

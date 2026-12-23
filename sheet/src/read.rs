@@ -106,7 +106,7 @@ struct Reader<'a> {
     values: Values,
     open: Open,
     beam: beam::Beam,
-    abrasive_on: bool,
+    nozzle: jet::Nozzle,
 }
 
 /// The number after `KERF` in a tool comment `(T<n> ... - KERF 1.5)`, in the program's unit.
@@ -140,7 +140,7 @@ pub fn read(text: &str, t: &Table, kerf: Option<f64>, through: Option<f64>) -> R
         values: Values::default(),
         open: Open::default(),
         beam: beam::Beam::default(),
-        abrasive_on: false,
+        nozzle: jet::Nozzle::default(),
     };
     if r.is_laser() {
         r.beam.through = through;

@@ -37,6 +37,8 @@ pub(super) struct Beam {
     /// The lines that the control refuses: it runs nothing of them.
     pub(super) refused: BTreeSet<usize>,
     told_dark: bool,
+    /// The line of a dwell with S0, when the head has not moved since.
+    pub(super) dark_dwell: Option<usize>,
 }
 
 impl Reader<'_> {
@@ -90,6 +92,11 @@ impl Reader<'_> {
                 ..Values::default()
             };
             self.on(b.line);
+            // Between the lines of an engraving such a dwell can be right.
+            if let Some(line) = self.beam.dark_dwell.take().filter(|_| !mark) {
+                let text = "a dwell with S0, and the cut starts in the same place: the beam is off in the dwell, so it pierces nothing";
+                self.issue(line, Severity::Warning, "dwell-with-beam-off", text.into());
+            }
         }
         if self.lit
             && let Some(v) = self.open_values()
@@ -102,6 +109,9 @@ impl Reader<'_> {
         let Some(p) = self.word(b, 'P').filter(|_| b.has_code(('G', 40))) else {
             return;
         };
+        if self.beam.mode.is_some() && self.beam.power == Some(0.0) && p > 0.0 {
+            self.beam.dark_dwell = Some(b.line);
+        }
         if self.lit && steady {
             if self.open.moved && p > 0.0 {
                 let text = "a dwell with M3 in a cut: the beam burns on in one place";

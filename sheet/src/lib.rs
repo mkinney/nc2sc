@@ -9,6 +9,7 @@ pub mod comp;
 pub mod cuts;
 pub mod field;
 pub mod geom;
+pub mod held;
 pub mod join;
 pub mod outline;
 pub mod pieces;
@@ -28,6 +29,7 @@ use serde::Serialize;
 use crate::cuts::Cut;
 use crate::field::{Field, Sheet};
 use crate::geom::P;
+use crate::held::Held;
 use crate::join::Join;
 use crate::pieces::{Kind, Piece};
 use crate::process::ProcessOptions;
@@ -194,6 +196,12 @@ fn cap(issues: Vec<Issue>) -> Vec<Issue> {
     out
 }
 
+/// The parts among the pieces, as the join knows them.
+fn parts(pieces: &[Piece]) -> Vec<u32> {
+    let parts = pieces.iter().filter(|p| p.kind == Kind::Part);
+    parts.map(|p| p.root).collect()
+}
+
 /// Reads the program and cuts the sheet. An error here is one of the options or the size; what is
 /// wrong with the program is in the report.
 pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
@@ -275,15 +283,21 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
             text: format!("{slivers} pieces smaller than {dust:.2} mm2 are left out"),
         });
     }
-    let beside = checks::look(&field, &mut join, &pieces, &cuts);
+    let mut beside = checks::look(&field, &mut join, &pieces, &cuts);
     let points = (dust / (field.step[0] * field.step[1])).max(1.0) as u32;
     let roots: Vec<u32> = pieces.iter().map(|p| p.root).collect();
-    let parts: Vec<u32> = pieces
-        .iter()
-        .filter(|p| p.kind == Kind::Part)
-        .map(|p| p.root)
-        .collect();
-    let effects = join.undo(&field, &cuts, &roots, &parts, points);
+    let mut effects = join.undo(&field, &cuts, &roots, &parts(&pieces), points);
+    let mut held = Held::default();
+    if let Some(tab) = cfg.process.tabs
+        && let Some(mut c) = held::close(&field, &cuts, &effects, tab, (dust, points))?
+    {
+        beside = checks::look(&c.field, &mut c.join, &c.pieces, &cuts);
+        if c.sort(&mut pieces) {
+            effects = Join::new(&field).undo(&field, &cuts, &roots, &parts(&pieces), points);
+            pieces::name(&mut pieces);
+        }
+        held = c.held;
+    }
     for (k, e) in effects.iter().enumerate() {
         for p in pieces.iter_mut().filter(|p| p.kind != Kind::Sheet) {
             if e.frees.contains(&p.root) {
@@ -297,7 +311,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         &effects,
         &sheet,
         cfg.offset_path,
-        cfg.process.tabs,
+        &held,
     ));
     issues.sort_by_key(|i| (i.severity, i.line));
     let count = |s| issues.iter().filter(|i| i.severity == s).count();

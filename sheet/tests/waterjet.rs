@@ -238,7 +238,7 @@ fn what_the_standard_does_not_have_never_passes() {
 #[test]
 fn a_tab_within_the_stated_width_is_no_error() {
     // The path stops 1.5 mm before its start: with the kerf of 1 mm, 0.5 mm of metal is left.
-    let text = "G0 X10. Y15.\nM10\nM12\nG1 X20. F300.\nY0.\nX0.\nY15.\nX8.5\nM13\nM11\n";
+    let text = "G0 X10. Y20.\nM10\nM12\nG1 Y15. F300.\nX20.\nY0.\nX0.\nY15.\nX8.5\nM13\nM11\n";
     let tabs = |w: Option<f64>| {
         let mut cfg = abrasive();
         cfg.process.tabs = w;
