@@ -49,7 +49,8 @@ pub struct Checker<'a> {
     hits: BTreeMap<(usize, u32, &'static str, usize), Hit>,
     /// Columns that a cutter took with its outer [`SIDE_MM`] only, while they stood higher than its
     /// flutes, and that height: the stock shows them as cut, but the material is still there. When
-    /// the tool goes further in, also in many small moves, it is a hit.
+    /// a tool goes further in, also in many small moves, or a wider part of a tool goes there, it
+    /// is a hit.
     missed: BTreeMap<usize, f64>,
 }
 
@@ -197,7 +198,9 @@ impl<'a> Checker<'a> {
                     });
                 }
             };
-            if before && !wide && !self.missed.is_empty() {
+            // The stock shows these as cut, but they still stand, for each tool. Behind the cutter
+            // only a wider part is over a column.
+            if (before || wide) && !self.missed.is_empty() {
                 for j in rows.clone() {
                     let row = j * dex.nx;
                     for (&k, &h) in (self.missed).range(row + columns.start..row + columns.end) {
