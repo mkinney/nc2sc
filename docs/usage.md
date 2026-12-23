@@ -11,7 +11,7 @@ cargo run --release -- part.nc --control tormach --stock 101.6,76.2,19.05 \
 cargo run --release --features step -- part.nc --control haas --stock model,2,0.5 --model part.step
 ```
 
-- `--control`: `linuxcnc`, `tormach`, `fanuc`, `centroid`, `haas`, `grbl` (Grbl v1.1), `grblhal`, `mazak` (see [Mazak EIA/ISO](#mazak-eiaiso)) or `okuma` (see [Okuma OSP](#okuma-osp)). The control changes what the program cuts in a few places (arc centre modes, the G98 return level, the repeat word of a cycle, the arc radius check); each rule has its manual page in the report.
+- `--control`: `linuxcnc`, `tormach`, `fanuc`, `centroid`, `haas`, `grbl` (Grbl v1.1), `grblhal`, `mazak` (see [Mazak EIA/ISO](#mazak-eiaiso)) `okuma` (see [Okuma OSP](#okuma-osp)) or `sinumerik` (see [SINUMERIK](#sinumerik)). The control changes what the program cuts in a few places (arc centre modes, the G98 return level, the repeat word of a cycle, the arc radius check); each rule has its manual page in the report.
   - **Grbl** has no canned cycle, no tool change (M6) and no G90.1: a block with a code or a word letter that Grbl does not have is an error (`not-on-control`) and is not run, as at the machine (after an M6 the run goes on, to show the cut). A block that Grbl refuses for another reason (`block-refused`: two codes of one modal group, an arc with no end in its plane, a word that nothing uses, a feed move with no F) is not run either, and changes no mode and no unit. G43.1 moves nothing, and an offset other than zero is an error, on grblHAL too. The first T names the tool in the spindle for the whole program, and a program with no T cuts with tool 0 (`0 flat 6` in `--tools`); a second, different T is an error (`tool-change`).
   - **grblHAL** runs G73, G81, G82, G83, G85, G86 and G89; the other cycles, L in a cycle and P on an arc are errors. So are a cycle block without its Z, R, Q (G73, G83) or P (G82, G89), G53 without G0 or G1 in its block, and a code that its document does not name or gives only to a lathe or a plugin (`not-on-control`). A block with two codes of one modal group, a word twice, a feed move (G1, G2, G3) with no F, or a code without a word that it needs (G4 with no P) is an error and is not run (`block-refused`). After G80 the control is in G1. The reasons are in [3-grbl-dialects.md](decisions/3-grbl-dialects.md).
 - `--stock`: a size `X,Y,Z` in mm (centred on X0 Y0, top at Z0), a box `xmin,ymin,zmin,xmax,ymax,zmax`, or `model,XY,TOP` (the model's box grown by the margins).
@@ -73,9 +73,9 @@ After `o100 call` only values in brackets are read, each a number or a parameter
 
 Two things are warnings: a Haas `M98` (`subprogram-file`: the control runs a program of its own with that number, so check that it is the same one), and a G code in the block of a call (`call-with-modes`: it is taken to hold in the subprogram).
 
-On Grbl, grblHAL, Mazak and Okuma no call is run: each is an error. A call or a return while cutter compensation (G41/G42) is on is a `cutter-comp` error, because no fact says how the control looks ahead through it; G41 to G40 inside one subprogram is run.
+On Grbl, grblHAL, Mazak, Okuma and SINUMERIK no call is run: each is an error. A call or a return while cutter compensation (G41/G42) is on is a `cutter-comp` error, because no fact says how the control looks ahead through it; G41 to G40 inside one subprogram is run.
 
-On the five controls of the table the closing `%` ends the program. Program text after it is an error (`after-end`), and it is not run. On Grbl, grblHAL, Mazak and Okuma no fact says that, so what follows a `%` is run.
+On the five controls of the table the closing `%` ends the program. Program text after it is an error (`after-end`), and it is not run. On Grbl, grblHAL, Mazak and Okuma no fact says that, so what follows a `%` is run. SINUMERIK has its own rule ([SINUMERIK](#sinumerik)).
 
 ## Mazak EIA/ISO
 
@@ -93,6 +93,25 @@ On the five controls of the table the closing `%` ends the program. Program text
 | M3, M4, M5, M2, M30 | The spindle, and the end of the program |
 
 Errors, for example: X, Y, Z, I, J, K, R or L twice in one block (`word-twice`: the block is not run), the corner words `,R` and `,C`, G41 and G42 (the path is simulated as programmed), the tapping codes G63, G84.2 and G84.3, G10, G52, G68, G92, G87 (it cuts upward), M97, M98 and M99, D or K in a cycle, R, D, K or L in a G4, G28, G30, G50.1 or G53 block while a cycle is in force, a cycle or arc code in one block with G28, G30 or G53, M0 or M1 in a cycle block, a cycle block with Z or R but no X or Y (add L0 to only store them), G90 and G91 words mixed in one block (the R of a cycle counts too), a hole in G91 with a Z or R kept from G90, or the other way round, and a cycle that starts below R. No fact gives the limit of this control's arc radius check (parameter F19 sets it), so LinuxCNC's is used. The reasons are in the [decision](decisions/7-mazak-eia.md).
+
+## SINUMERIK
+
+`--control sinumerik` reads a first part of the language of the SINUMERIK 828D (#5). It is closed by default: what is not in this table is an error, never skipped. Its block is not run and changes no mode or unit; the tool's position and the motion code are then not known until the program gives them again, and neither is a tool that the block selects or loads, or may (`M=R1`). Only G41, G42, another D and another M code leave the moves running, with the error.
+
+| Read | Notes |
+|---|---|
+| G0, G1, G2, G3 | Axis words as `X10`, `X=10`, `X=AC(10)` (absolute) or `X=IC(10)` (incremental) |
+| Arcs | `CR=` (negative for more than 180 degrees), or I, J and K from the start point, `I=AC()` for an absolute centre. With a centre and no end point it is a full circle. `TURN=` adds full circles |
+| G70, G700 / G71, G710 | Inch / millimetre |
+| G90, G91, G17, G18, G19 | A move in G18 or G19 is run, and is an error: the plane decides the axis of the tool length |
+| G54 to G57, G505 to G599 | All taken as one zero. A move after G500 (no work offset) is an error |
+| G53, G153, SUPA | A move to a machine position, for its own block |
+| T with a number, M6, D1 | A move after D0, and any other D, is an error |
+| No effect on the path | G4, G9, G40, G60, G601 to G603, G64 (a note: the control rounds corners), G93 to G95, F, S, N, M0, M1, M7 to M9, M40 to M45, MSG, WORKPIECE, a first line with only `%` and a name (`%_N_PART_MPF`; with more text on it, it is read as a block), comments after `;` |
+| M3, M4, M5, M19 | The spindle |
+| M2, M17, M30 | The end of the run. Program text after it is not run, and is an error (`after-end`): a file with a subprogram first (it ends with M17) does not run its main program. Blank lines, comments and a line with only `%` and a name are no error |
+
+Errors, for example: `T="NAME"`, G41 and G42, G58 and G59 (their meaning differs between SINUMERIK controls), G74, G75, thread codes (G33, G63, G331, G332), CYCLE and MCALL, TRANS, ROT and the other frames, R parameters and expressions, subprogram calls, a comment in brackets. No fact gives the limit of this control's arc radius check, so LinuxCNC's is used. A block that starts with `/` is run. The reasons are in the [decision](decisions/5-sinumerik.md).
 
 ## Okuma OSP
 
@@ -132,7 +151,7 @@ gcode-sim part.nc --control haas --stock 100,80,20 --travel -700,-400,-500,0,0,0
 - `--tool-length T1=100` (repeatable): the length offset of the tool. The machine position of Z is the program's Z, plus the Z of the work offset, plus this length. `T0` is what is in the spindle before the first tool change; on Grbl, which has none, the tool of the first `T` is there from the start. The length is taken to be in force (G43) in the whole program.
 - Leave the Z out (`G54=X,Y`) when you do not know the lengths: X and Y are then checked by position and Z by size.
 
-What fails the run: a position past a limit, or an extent that is longer than the travel (`travel`); a work offset of the program with no `--work-offset` when another one has it (`travel-work-offset`); a tool with no length when the offset has a Z (`travel-tool-length`). A note (`travel-size-only`) names each axis that was compared by size only. A program that passes by size can still go past a limit when the part is not in the middle.
+What fails the run: a position past a limit, or an extent that is longer than the travel (`travel`); a work offset of the program with no `--work-offset` when another one has it (`travel-work-offset`); a tool with no length when the offset has a Z (`travel-tool-length`). A note (`travel-size-only`) names each axis that was compared by size only. A program that passes by size can still go past a limit when the part is not in the middle. On SINUMERIK the travel is not checked yet: `--travel` is one error (`travel`), and the report has no `travel`.
 
 Each work offset is measured apart, and so is Z for each tool. A position belongs to the work offset in force when the program wrote it. An axis that a block does not name keeps its position. Under a rotation, mirror, polar coordinates or scaling, the position is where the transform puts the tool. With `--travel`, a G68 or G51 that takes its centre from a position of another work offset is an error (`not-simulated`): give X and Y. With cutter compensation the position is that of the tool centre, not the programmed one; a compensated move after the lead-in from a position of another work offset is an error (`cutter-comp`), because its direction is not known. After M61, Z belongs to the tool before it until the program writes a Z. When G98 returns to the higher of two levels of different work offsets or tools and the Z of one is not given, that level is not known: a move of Z from there without an absolute Z is an error (`travel-work-offset`). The intermediate point of G28 and G30 is checked; the home position itself is not, because the program does not say where it is.
 

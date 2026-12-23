@@ -81,11 +81,15 @@ const MAX_CHORDS: usize = 100_000;
 
 impl Path {
     /// The number of straight moves for this part (0 to 1) of the path, each at most `chord_mm`
-    /// from it. More than [`MAX_CHORDS`] is an error.
+    /// from it. More than [`MAX_CHORDS`], or a tolerance that is not above zero, is an error.
     pub(crate) fn chords(&self, part: f64, chord_mm: f64) -> Result<usize, String> {
         let Path::Arc { r0, r1, sweep, .. } = *self else {
             return Ok(1);
         };
+        let above_zero = chord_mm > 0.0; // false for a NaN too
+        if !above_zero {
+            return Err("the chord tolerance is not above zero: the arc is not simulated".into());
+        }
         let r = r0.max(r1);
         let step = if r <= chord_mm {
             TAU / 8.0

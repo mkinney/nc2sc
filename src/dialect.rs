@@ -22,6 +22,8 @@ pub enum Control {
     Mazak,
     /// Okuma OSP for machining centers, read by its own closed reader (`okuma.rs`, #8).
     Okuma,
+    /// Siemens SINUMERIK 828D, read by its own closed reader (`sinumerik.rs`, #5).
+    Sinumerik,
 }
 
 /// What one control does with the words that change the cut.
@@ -102,7 +104,8 @@ const FANUC_0IF: &str =
     "FANUC Series 0i-MODEL F Plus For Machining Center System Operator's Manual, B-64694EN-2/01";
 
 /// The names that `--control` accepts.
-pub const NAMES: &str = "linuxcnc, tormach, fanuc, centroid, haas, grbl, grblhal, mazak, okuma";
+pub const NAMES: &str =
+    "linuxcnc, tormach, fanuc, centroid, haas, grbl, grblhal, mazak, okuma, sinumerik";
 
 impl Dialect {
     /// LinuxCNC, and PathPilot, which is built on it.
@@ -262,6 +265,7 @@ impl Dialect {
                 whole_number_is_smallest_unit: true,
                 sources: crate::okuma_sources::sources(),
             },
+            "sinumerik" | "828d" | "840d" => crate::sinumerik::dialect(),
             other => return Err(format!("unknown control `{other}`; use one of: {NAMES}")),
         };
         let calls = crate::calls::rules(d.control);
@@ -287,6 +291,8 @@ impl Dialect {
 ///   none names G74. All three are listed anyway, they can only refuse more.
 /// - Mazak EIA/ISO (H740PB0041E): G74 p.33, G84 p.34, the tapping mode G63 p.107, synchronous
 ///   tapping G84.2 p.222 and G84.3 p.223.
+/// - SINUMERIK 828D (A5E48764001B AH): G33 p.229, G63 p.253, G331 and G332 p.249. The other codes
+///   are not cycles there (G74 is a reference move, p.360); its reader is `sinumerik.rs`.
 /// - Okuma OSP-P300M (Pocketbook ME30-004-R1): G74 and G84 p.33, G272 to G274 and G282 to G284
 ///   (deep-hole and synchronized tapping) p.36; and thread cutting, G33 p.31, G178 and G179 p.35.
 pub fn tapping_codes(c: Control) -> &'static [i64] {
@@ -297,6 +303,7 @@ pub fn tapping_codes(c: Control) -> &'static [i64] {
         Control::Centroid => &[740, 840],
         Control::Haas => &[740, 840, 1740, 1840, 1550, 1640],
         Control::Mazak => &[740, 840, 842, 843, 630],
+        Control::Sinumerik => &[330, 630, 3310, 3320],
         Control::Okuma => &[
             740, 840, 330, 1780, 1790, 2720, 2730, 2740, 2820, 2830, 2840,
         ],
@@ -348,7 +355,8 @@ mod tests {
         }
         assert!(Dialect::by_name("Haas").is_ok());
         assert!(Dialect::by_name("OSP").is_ok());
-        assert!(Dialect::by_name("sinumerik").is_err());
+        assert!(Dialect::by_name("840D").is_ok());
+        assert!(Dialect::by_name("heidenhain").is_err());
     }
 
     #[test]

@@ -21,21 +21,25 @@ pub(crate) const NO_GEOMETRY: &[i64] = &[
 ];
 
 impl Interp<'_> {
-    /// Millimetres per program unit; a program that moves before G20/G21 takes the default.
+    /// Millimetres per program unit; a program that moves before it sets a unit takes the default.
     pub(crate) fn scale(&mut self, line: usize) -> f64 {
         if let Some(u) = self.st.units {
             return u.scale();
         }
+        let codes = match self.d.control {
+            Control::Sinumerik => "G70/G71/G700/G710",
+            _ => "G20/G21",
+        };
         let (u, sev, text) = match self.o.default_units {
             Some(u) => (
                 u,
                 Severity::Note,
-                format!("no G20/G21 before the first move: {u:?} assumed (--units)"),
+                format!("no {codes} before the first move: {u:?} assumed (--units)"),
             ),
             None => (
                 Units::Mm,
                 Severity::Error,
-                "no G20/G21 before the first move and no --units: mm assumed".to_string(),
+                format!("no {codes} before the first move and no --units: mm assumed"),
             ),
         };
         self.set_units(u);

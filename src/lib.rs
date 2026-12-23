@@ -4,6 +4,7 @@
 //! a 2.5D part as an editable SolidCraft model (level 2, `rebuild`).
 //! Provenance: our own code; control facts from ncfacts (manual and page in dialect.rs).
 
+mod arc;
 pub mod body;
 mod calls;
 pub mod collision;
@@ -35,11 +36,15 @@ pub mod motion;
 mod okuma;
 mod okuma_motion;
 mod okuma_sources;
+mod options;
 mod oword;
 pub mod plain_drill;
 pub mod reach;
 pub mod rebuild;
 pub mod sim;
+mod sinumerik;
+mod sinumerik_lex;
+mod sinumerik_motion;
 mod subprogram;
 pub mod surface;
 pub mod tool_names;

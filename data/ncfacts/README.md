@@ -14,6 +14,9 @@ The first seven files are copied unchanged from [CamCraftLabs](https://github.co
 | `mazak-eia-iso.jsonl`, `mazak-eia-iso-640m.jsonl` | `mazak` |
 | `okuma-osp-p300.jsonl` (a selection) | `okuma` |
 | `okuma-osp-p200m.jsonl` (a selection) | `okuma`: the rules of arcs, G4, G15, G16 and the power-on modes |
+| `sinumerik-828d-mill.jsonl` | `sinumerik` |
+
+`sinumerik-828d-mill.jsonl` is a **selection**: 82 lines of the 6,399 of that file at the same commit, each line unchanged. They are the facts of the words that gcode-sim reads or names for this control (#5). To read more of its language, copy the lines (or the whole file) from CamCraftLabs.
 
 The two Mazak files are **selections**: 88 lines of the 1,931 and 11 lines of the 2,025 of those files at the same commit, each line unchanged. They are the facts of the codes and rules that gcode-sim uses for this control (#7); the second file is there for M2 to M9, M19, M30 and the T word. To read more codes, copy their lines (or the whole file) from CamCraftLabs.
 

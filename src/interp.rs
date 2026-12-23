@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use nc_lint::token::{Block, Code};
+use nc_lint::token::Block;
 
 use crate::comments::{Reading, Refused, quote};
 use crate::cycles::CycleState;
@@ -15,7 +15,7 @@ use crate::grbl_block::Feed;
 use crate::issue::{Issue, Severity, Units};
 use crate::mazak::Seen;
 use crate::reach::{Reach, TravelReport};
-use crate::tools::{AssumedAngles, Tool};
+use crate::tools::Tool;
 use crate::transform::Transform;
 use crate::transform_codes;
 use crate::travel::Travel;
@@ -23,6 +23,7 @@ pub(crate) use crate::words::fmt_code;
 use crate::words::{NO_GEOMETRY, has_axis, has_centre};
 
 pub use crate::motion::{Arc, MoveKind};
+pub use crate::options::Options;
 
 /// One straight tool move. Arcs arrive here as short chords.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,21 +38,6 @@ pub struct Move {
     /// The move is part of a canned drilling cycle.
     pub cycle: bool,
     pub spindle_on: bool,
-}
-
-/// What the caller decides about the run.
-#[derive(Debug, Clone, Default)]
-pub struct Options {
-    /// The unit before the program sets one (a control setting); `None` refuses to guess.
-    pub default_units: Option<Units>,
-    /// Largest distance between an arc and its chords (mm).
-    pub chord_mm: f64,
-    /// The codes that the control's facts name; a code outside it is reported.
-    pub known_codes: Option<BTreeSet<Code>>,
-    /// The point angles of drills and spot drills whose comments give none (#54).
-    pub assumed: AssumedAngles,
-    /// The tool table: G41/G42 with D<n> offset by the radius of its tool n (#1).
-    pub tools: BTreeMap<u32, Tool>,
 }
 
 /// The program, interpreted.
@@ -150,10 +136,21 @@ pub fn interpret_on(
     let loaded = (travel.is_some() && d.control == Control::Grbl)
         .then(|| run(text, d, o, max_moves, reach(None, 0)).st.tool)
         .flatten();
+    // The SINUMERIK reader (#5) does not tell the travel check its work offsets: no check, an error.
+    let unchecked = travel.is_some() && d.control == Control::Sinumerik;
+    let travel = travel.filter(|_| !unchecked);
     let mut it = run(text, d, o, max_moves, reach(travel, loaded.unwrap_or(0)));
     let (travel, found) = it.reach.finish();
     it.out.travel = travel;
     it.out.issues.extend(found);
+    if unchecked {
+        it.out.issues.push(Issue {
+            line: 0,
+            severity: Severity::Error,
+            rule: "travel",
+            text: "the travel of the machine is not checked on SINUMERIK yet: its work offsets are not followed for it".into(),
+        });
+    }
     it.out
 }
 
@@ -200,10 +197,10 @@ fn run<'a>(
         "the tool is taken to be above the stock at the start and after G53, G28, G30 and a tool change"
             .into(),
     );
-    if d.control == Control::Okuma {
-        it.run_okuma(text);
-    } else {
-        it.run_program(text);
+    match d.control {
+        Control::Okuma => it.run_okuma(text),
+        Control::Sinumerik => it.run_sinumerik(text),
+        _ => it.run_program(text),
     }
     it.settle_grbl_tool();
     it.comp_off(0);
