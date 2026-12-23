@@ -61,7 +61,10 @@ fn a_second_opening_in_the_same_pass_needs_a_stop_before_it() {
     ];
     let start = "G00 X0. Y0.\nT91\nC001\n";
     for [one, two] in [square, circle] {
-        clean(&go_with(&format!("{start}{one}"), &moved()));
+        // The lead-out goes back in the slit of the lead-in: no overlap.
+        let r = go_with(&format!("{start}{one}"), &moved());
+        clean(&r);
+        assert_eq!(has(&r, "overlap"), 0, "{:?}", r.issues);
         let r = go_with(&format!("{start}{one}{two}"), &moved());
         assert_eq!(pieces(&r, Kind::Scrap).len(), 2);
         assert_eq!(warnings(&r), ["slug-drop"], "{two}: {:?}", r.issues);

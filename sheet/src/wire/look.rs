@@ -47,7 +47,8 @@ impl Ring {
 pub struct Seen {
     /// The way along each piece (mm).
     pub beside: BTreeMap<usize, f64>,
-    /// The same as stretches of the path: from and to, along the path (mm).
+    /// The stretches of the path (from and to, mm) with the piece on one side only: a lead-out in
+    /// its own slit has it on both.
     pub runs: BTreeMap<usize, Vec<[f64; 2]>>,
     /// Places where the offset puts the wire on the side that falls away, and on the side that
     /// stays.
@@ -153,6 +154,9 @@ pub fn look(f: &Field, join: &mut Join, pieces: &[Piece], cuts: &[Cut], w: &Wire
                 let sides = [l.at(add(q, n)), l.at(add(q, mul(n, -1.0)))];
                 for piece in sides.iter().flatten() {
                     *s.beside.entry(*piece).or_default() += step;
+                    if sides[0] == sides[1] {
+                        continue;
+                    }
                     let runs = s.runs.entry(*piece).or_default();
                     match runs.last_mut() {
                         Some(r) if at - step <= r[1] + 1e-6 => r[1] = at,
