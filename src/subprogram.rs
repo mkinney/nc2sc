@@ -216,7 +216,7 @@ impl Interp<'_> {
         let target = Target::Sub(w.name);
         match (w.keyword, r.frames.last()) {
             (Keyword::Call, _) => {
-                let values = self.call_values(&w.values);
+                let values = self.call_values(b, &w.values);
                 let open = r.frames.len();
                 self.call(r, b.line, Call { target, repeats: 1 });
                 if r.frames.len() > open {

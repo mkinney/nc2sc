@@ -89,7 +89,7 @@ fn a_call_has_its_own_local_variables() {
         let text = format!("{sub}{HEAD}#1=-3.\no9 call\nM2\n");
         let o = run(control, &text, None);
         assert!(rules(&o).contains(&("macro", 2)), "{control}");
-        // A value that is not known is an error where it is used.
+        // A value that is not known is an error where it is used, and at the call.
         let text = format!("{sub}{HEAD}o9 call [#7]\nM2\n");
         assert!(rules(&run(control, &text, None)).contains(&("macro", 2)));
     }
@@ -210,6 +210,30 @@ fn a_value_is_rounded_as_the_control_does() {
     let o = run("haas", text, None);
     let x = o.program.moves.last().unwrap().to[0];
     assert!((x - 0.0333 * 25.4).abs() < 1e-9, "{x}");
+}
+
+/// Haas 96-8210 p.332 and p.397, FANUC B-64694EN-2/01 p.199: an angle has 3 decimals, also in inch.
+#[test]
+fn an_angle_in_inch_is_rounded_as_an_angle() {
+    let text = |g68: &str| {
+        format!(
+            "G20 G90 G17\nT1 M6\nS5000 M3\nG0 X0. Y0. Z1.\n{g68}\nG1 X20. Y0. F100\nG69\nG0 Z2.\nM30\n"
+        )
+    };
+    for control in ["haas", "fanuc"] {
+        for (with, written) in [
+            ("G68 X0. Y0. R[0.0006]", "G68 X0. Y0. R0.001"),
+            ("G68 X0. Y0. R[22.12345]", "G68 X0. Y0. R22.123"),
+            // The centre in the same block is still a length.
+            ("G68 X[0.12344] Y0. R[0.0004]", "G68 X0.1234 Y0. R0."),
+        ] {
+            let run = |g68: &str| run(control, &text(g68), None);
+            let (a, b) = (run(with), run(written));
+            assert_eq!(a.report.errors, 0, "{control}: {:?}", a.report.issues);
+            assert_eq!(b.report.errors, 0, "{control}: {:?}", b.report.issues);
+            assert_eq!(path(&a), path(&b), "{control}: {with}");
+        }
+    }
 }
 
 #[test]

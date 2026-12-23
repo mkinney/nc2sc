@@ -118,7 +118,52 @@ fn fanuc_variables_of_an_option_get_one_warning() {
     assert_eq!(warned("fanuc", "#550=2.\nG1 X#550 F100\n"), [5]);
     let standard = "#33=1.\n#100=1.\n#149=1.\n#500=1.\n#549=1.\nG1 X#549 F100\n";
     assert!(warned("fanuc", standard).is_empty());
-    assert!(warned("haas", "#150=2.\n#600=3.\nG1 X#150 Y#600 F100\n").is_empty());
+}
+
+/// Haas 96-8210 p.309: #147 to #199 are for probe values when that option is installed.
+#[test]
+fn haas_variables_for_probe_values_get_one_warning() {
+    let warned = |body: &str| {
+        let o = go("haas", body);
+        assert_eq!(o.report.errors, 0, "{:?}", o.report.issues);
+        let found = o.report.issues.iter().filter(|i| i.rule == "macro-option");
+        found
+            .map(|i| (i.line, i.text.contains("probe")))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(warned("#150=5.\nG1 X#150 F100\n"), [(5, true)]);
+    let body = "#146=1.\n#147=2.\n#199=3.\nG1 X#147 Y#199 F100\n";
+    assert_eq!(warned(body), [(6, true)]);
+    assert_eq!(warned("#1=199.\n#[#1]=2.\nG1 X#199 F100\n"), [(6, true)]);
+    let free = "#33=1.\n#100=1.\n#146=1.\n#500=1.\n#600=3.\nG1 X#146 Y#600 F100\n";
+    assert!(warned(free).is_empty());
+}
+
+#[test]
+fn a_call_value_that_is_not_known_is_an_error_at_the_call() {
+    for control in ["linuxcnc", "tormach"] {
+        let go = |call: &str| {
+            let text = format!("o9 sub\nG1 X#1 F100\no9 endsub\n{HEAD}#2=5.\n{call}\nM2\n");
+            run(control, &text, None)
+        };
+        // The subroutine does not use the second value.
+        for (value, why) in [
+            ("#5221", "system variable"),
+            ("#7", "no value"),
+            ("#<depth>", "a parameter with a name"),
+        ] {
+            let o = go(&format!("o9 call [5.] [{value}]"));
+            let mut found = o.report.issues.iter();
+            let there = found.any(|i| i.rule == "macro" && i.line == 9 && i.text.contains(why));
+            assert!(
+                there && !o.report.pass,
+                "{control} {value}: {:?}",
+                o.report.issues
+            );
+        }
+        let o = go("o9 call [5.] [#2]");
+        assert_eq!(o.report.errors, 0, "{control}: {:?}", o.report.issues);
+    }
 }
 
 #[test]

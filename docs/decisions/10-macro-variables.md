@@ -10,13 +10,14 @@
 | Operators outside brackets (`#1=#2+1`) | FANUC only: its page writes the operators that way (p.445). There `/` may also skip the rest of the block (p.509), so `/` needs brackets |
 | A minus sign before a variable (`X-#1`) | Haas only (p.330). For FANUC no page was at hand, though such programs are common |
 | `#1=10`, then `X#1` | 10 mm or 10 inch. FANUC says so (p.385, p.445). Haas has no such sentence, but its pages count a whole number as it is (`#599=[#599-1]` p.385, 7 is 7.000 p.301) |
-| Rounding in a word | Haas: 3 decimals in mm, 4 in inch (p.330). FANUC rounds to the smallest unit (p.385), which is a setting: taken as the same, with a warning. In G91 the difference adds up, so it is not left out |
-| An `o100 call` | Sets #1 to #30, and the caller's own come back at the end (O Codes, Subroutines; PathPilot CNC Programming Subroutines Reference p.1). One that the call does not give: the two LinuxCNC pages disagree (0, or the caller's value), so it has no value |
+| Rounding in a word | Haas: 3 decimals in mm, 4 in inch (p.330). FANUC rounds to the smallest unit (p.385), which is a setting: taken as the same, with a warning. In G91 the difference adds up, so it is not left out. The R of a G68 is an angle: 0.001 degree, in inch too (Haas p.332 and p.397, FANUC B-64694EN-2/01 p.199) |
+| An `o100 call` | Sets #1 to #30, and the caller's own come back at the end (O Codes, Subroutines; PathPilot CNC Programming Subroutines Reference p.1). One that the call does not give: the two LinuxCNC pages disagree (0, or the caller's value), so it has no value. One that the call gives and that is not known is an error at the call, used or not |
 | M98 and M97 | The local variables are shared: FANUC p.464, Haas p.308, Centroid p.233, LinuxCNC O Codes, Fanuc-Style Programs. For PathPilot no page says it, so they have no value in and after the call |
 | G, M, N, O, P, L from a variable, and K in a FANUC cycle | An error: they decide what a block is or how often it runs. The calls of a program are also found before it runs, without values |
 | `/#1=5` and `/2 #1=5` | An error: a switch of the control decides if the variable is set |
 | `#`, `[` or `=` in text that the lexer drops, after a number or a sign with no letter (`2 #1=5`) | An error, and no variable has a value afterwards. The lexer gives such a line no words, so it would pass in silence and the old value would be cut |
 | FANUC #150 to #199 and #550 to #999 | Read, with a warning: only a control with the 600-variable option has them (p.384) |
+| Haas #147 to #199 | Read, with a warning: they are for probe values when the probe option is installed (p.309) |
 | A comment before an assignment | Read on LinuxCNC, where comments and settings may stand in any order (p.909, p.921). An error on the others: no page was read for them |
 | Two statements in a line, or one with other words | An error. On LinuxCNC a value set in a line holds only after it, and no page was read for the others |
 

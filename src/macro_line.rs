@@ -125,8 +125,12 @@ impl Interp<'_> {
             Ok(v) => {
                 self.vars.set(n, v);
                 if r.option.iter().any(|o| o.contains(&n)) {
-                    let text = "variables #150 to #199 and #550 to #999 are an option of the control: check that the machine has it";
-                    self.once(line, Severity::Warning, "macro-option", text.into());
+                    self.once(
+                        line,
+                        Severity::Warning,
+                        "macro-option",
+                        r.option_text.into(),
+                    );
                 }
             }
             // It may set more than one variable.
@@ -170,6 +174,8 @@ impl Interp<'_> {
             Some(Units::Inch) => 10_000.0,
             _ => 1_000.0,
         };
+        // The R of a G68 is an angle, not a length.
+        let turn = out.has_code(('G', 680));
         let mut rounded = false;
         for i in w.from_variables {
             let Some(w) = out.words.get_mut(i) else {
@@ -179,6 +185,8 @@ impl Interp<'_> {
                 continue;
             };
             if r.rounding != Rounding::No {
+                let angle = matches!(w.letter, 'A'..='C') || (turn && w.letter == 'R');
+                let steps = if angle { 1_000.0 } else { steps };
                 let to = (v * steps).round() / steps;
                 rounded |= (to - v).abs() > 1e-9;
                 w.value = Some(to);
@@ -186,19 +194,32 @@ impl Interp<'_> {
             }
         }
         if rounded && r.rounding == Rounding::BySetting {
-            let text = "the value of a variable is rounded in a word, here to 0.001 mm or 0.0001 inch: a control that is set to another smallest unit rounds it otherwise";
+            let text = "the value of a variable is rounded in a word, here to 0.001 mm or 0.0001 inch, and an angle to 0.001 degree: a control that is set to another smallest unit rounds it otherwise";
             self.once(b.line, Severity::Warning, "macro-rounding", text.into());
         }
         (out.line, out.text) = (b.line, b.text.clone());
         Ok(out)
     }
 
-    /// The values of an `o100 call`; `None` for one that is not known. A subroutine that uses it
-    /// gets the error there.
-    pub(crate) fn call_values(&self, values: &[String]) -> Vec<Option<f64>> {
-        let r = rules(self.d.control);
-        let value = |v: &String| Reader::new(v, r.as_ref()?, &self.vars).value(0).ok();
-        values.iter().map(value).collect()
+    /// The values of an `o100 call`. One that is not known is an error here, also when the subroutine
+    /// does not use it; it is `None`, so a use of it is an error too.
+    pub(crate) fn call_values(&mut self, b: &Block, values: &[String]) -> Vec<Option<f64>> {
+        let Some(r) = rules(self.d.control) else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        for v in values {
+            let value = Reader::new(v, &r, &self.vars).value(0);
+            if let Err(why) = &value {
+                let text = format!(
+                    "a value of the call is not known, in `{}`: {why}",
+                    quote(&b.text)
+                );
+                self.issue(b.line, Severity::Error, "macro", text);
+            }
+            found.push(value.ok());
+        }
+        found
     }
 
     /// No page says what the local variables are in and after an M98 of PathPilot.

@@ -13,8 +13,10 @@ use crate::dialect::Control;
 pub(crate) struct Rules {
     /// The variables for free use. Any other number is of the system, or has a fixed use.
     pub user: &'static [RangeInclusive<u32>],
-    /// Those of them that only a control with an option has: a warning.
+    /// Those of them that an option of the control gives, or takes for itself: a warning.
     pub option: &'static [RangeInclusive<u32>],
+    /// The text of that warning.
+    pub option_text: &'static str,
     /// `* /` go before `+ -`. Else a formula that mixes them needs brackets.
     pub precedence: bool,
     /// Equal operators go from the left. Else one after `-` or `/` needs brackets.
@@ -38,7 +40,7 @@ pub(crate) struct Rules {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Rounding {
     No,
-    /// To 0.001 mm or 0.0001 inch.
+    /// To 0.001 mm or 0.0001 inch, an angle to 0.001 degree.
     Yes,
     /// The same, but the step is a setting of the control.
     BySetting,
@@ -50,11 +52,15 @@ const MAX_DEPTH: usize = 20;
 /// The local variables of LinuxCNC and PathPilot: the values of an `o100 call`.
 const LOCALS: RangeInclusive<u32> = 1..=30;
 
+/// The variables of Haas for probe values, when the probe option is installed.
+const HAAS_PROBE: RangeInclusive<u32> = 147..=199;
+
 /// The rules of a control, or `None`: a variable is then an error.
 pub(crate) fn rules(c: Control) -> Option<Rules> {
     let strict = Rules {
         user: &[],
         option: &[],
+        option_text: "",
         precedence: false,
         from_left: false,
         bare: false,
@@ -69,20 +75,23 @@ pub(crate) fn rules(c: Control) -> Option<Rules> {
         Control::Fanuc => Rules {
             user: &[1..=33, 100..=199, 500..=999],
             option: &[150..=199, 550..=999],
+            option_text: "variables #150 to #199 and #550 to #999 are an option of the control: check that the machine has it",
             precedence: true,
             bare: true,
             indirect: true,
             depth: 5,
             rounding: Rounding::BySetting,
-            source: "FANUC Series 30i/31i/32i-MODEL A User's Manual B-63944EN/02 (PDF pages): variables #1-#33, #100-#199 and #500-#999 p.384 (#150-#199 and #550-#999 only with the 600-variable option), #[formula] p.383, a value needs no decimal point p.385 and p.445, and is rounded in a word p.385; operators p.445, * and / before + and -, 5 levels of brackets p.449; / divides only in brackets p.509; M98 keeps the local variables p.464",
+            source: "FANUC Series 30i/31i/32i-MODEL A User's Manual B-63944EN/02 (PDF pages): variables #1-#33, #100-#199 and #500-#999 p.384 (#150-#199 and #550-#999 only with the 600-variable option), #[formula] p.383, a value needs no decimal point p.385 and p.445, and is rounded in a word p.385 (the angle R of G68 to 0.001 degree: B-64694EN-2/01 p.199); operators p.445, * and / before + and -, 5 levels of brackets p.449; / divides only in brackets p.509; M98 keeps the local variables p.464",
             ..strict
         },
         Control::Haas => Rules {
             user: &[1..=33, 100..=199, 500..=549, 600..=699],
+            option: &[HAAS_PROBE],
+            option_text: "variables #147 to #199 are reserved for probe values on a control with the probe option, and probing may change them: check the machine, or use others",
             minus: true,
             indirect: true,
             rounding: Rounding::Yes,
-            source: "Haas Mill Operator's Manual, Next Generation Control, 96-8210: variables #1-#33 p.307, #100-#199 p.308, #500-#549 and #600-#699 p.309, #[formula] p.328; formulas are in brackets p.335, operators p.334; in a word also with a minus sign, rounded to 3 decimals in mm and 4 in inch p.330; M97 and M98 keep the local variables p.308",
+            source: "Haas Mill Operator's Manual, Next Generation Control, 96-8210: variables #1-#33 p.307, #100-#199 p.308 (#147-#199 are for probe values when the probe option is installed p.309), #500-#549 and #600-#699 p.309, #[formula] p.328; formulas are in brackets p.335, operators p.334; in a word also with a minus sign, rounded to 3 decimals in mm and 4 in inch p.330, an angle to 3 p.332 and p.397; M97 and M98 keep the local variables p.308",
             ..strict
         },
         Control::Centroid => Rules {
