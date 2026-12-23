@@ -13,6 +13,7 @@ use nc_lint::token::Block;
 
 use super::{Item, Reader, Values};
 use crate::codes::{Act, Process};
+use crate::start::Start;
 
 /// The errors of gcode-sim's Grbl reader for a block that the control refuses (#3), and the one
 /// that ends its run: after it, no block is checked.
@@ -85,6 +86,7 @@ impl Reader<'_> {
         if on && !self.lit && (steady || moves || home) {
             self.values = Values {
                 mark,
+                start: if steady { Start::Steady } else { Start::Moving },
                 ..Values::default()
             };
             self.on(b.line);
@@ -101,6 +103,12 @@ impl Reader<'_> {
             return;
         };
         if self.lit && steady {
+            if self.open.moved && p > 0.0 {
+                let text = "a dwell with M3 in a cut: the beam burns on in one place";
+                self.issue(b.line, Severity::Warning, "dwell-with-beam-on", text.into());
+            } else if p > 0.0 {
+                self.burns_in_place();
+            }
             self.pierce_time("pierce_delay_s", p);
         } else if armed && !(self.lit && self.open.moved) {
             let text = if steady {
@@ -129,6 +137,7 @@ impl Reader<'_> {
             && self.beam.mode == Some(Act::BeamSteady)
             && (b.has_code(('M', 0)) || b.has_code(('M', 10)))
         {
+            self.burns_in_place();
             let text = "the program stops with M3 in force in a feed mode: the beam may burn on in one place";
             self.issue(b.line, Severity::Warning, "stop-with-beam-on", text.into());
         }
@@ -165,6 +174,15 @@ impl Reader<'_> {
         match self.out.items.get_mut(self.open.at) {
             Some(Item::On { values, .. }) => Some(&mut values.set),
             _ => None,
+        }
+    }
+
+    /// The beam stands before the first move of the open cut: a pierce.
+    fn burns_in_place(&mut self) {
+        if !self.open.moved
+            && let Some(Item::On { values, .. }) = self.out.items.get_mut(self.open.at)
+        {
+            values.start = Start::InPlace;
         }
     }
 

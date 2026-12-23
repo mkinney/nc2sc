@@ -16,6 +16,7 @@ pub mod process;
 pub mod read;
 pub mod ring;
 pub mod script;
+pub mod start;
 pub mod svg;
 pub mod tabs;
 

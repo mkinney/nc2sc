@@ -14,6 +14,12 @@ pub fn text(cut: usize, metal: f64) -> String {
     )
 }
 
+/// The widest gap (mm) that counts as a path that was meant to close: five kerfs, or five times
+/// the user's `--tabs` with the kerf beside it. A wider one is an open cut.
+pub fn near(kerf: f64, tab: Option<f64>) -> f64 {
+    (5.0 * kerf).max(tab.map_or(0.0, |t| 5.0 * t + kerf))
+}
+
 /// The issues of the cuts that only mark the sheet, and one note for all of them.
 pub fn marks(cuts: &[Cut], effects: &[Effect]) -> Vec<Issue> {
     let mut out = Vec::new();

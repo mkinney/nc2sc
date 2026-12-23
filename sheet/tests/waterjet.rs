@@ -133,6 +133,40 @@ fn the_abrasive_flows_only_with_the_water() {
 }
 
 #[test]
+fn a_valve_beside_a_move_or_a_dwell_has_no_known_order() {
+    // The abrasive on beside the lead-in, off beside the lead-out, and beside a rapid.
+    for (old, new) in [
+        ("M12\nG4 P0.8\nG1 Y15. F300.\n", "G1 Y15. F300. M12\n"),
+        ("Y18.\nM13\n", "Y18. M13\n"),
+        ("G0 X10. Y20.\n", "G0 X10. Y20. M13\n"),
+    ] {
+        let r = read(&with(old, new), &abrasive());
+        assert_eq!(rules(&r), ["order-not-known"], "{new}: {:?}", r.issues);
+        assert!(!r.pass, "{new}");
+    }
+    // The moves after that block are judged as before.
+    let r = read(&with("X0.\n", "X0. M13\n"), &abrasive());
+    assert_eq!(rules(&r), ["order-not-known", "cut-with-no-abrasive"]);
+    // Beside a dwell only the time of the pierce is in doubt.
+    let r = read(&with("M12\nG4 P0.8\n", "M12 G4 P0.8\n"), &abrasive());
+    assert_eq!(rules(&r), ["order-not-known"], "{:?}", r.issues);
+    assert!(r.pass && !r.cuts[0].values.contains_key("pierce_dwell_p"));
+}
+
+#[test]
+fn a_stop_with_the_water_on_is_a_warning() {
+    for m in ["M0", "M1"] {
+        let r = read(&with("M13\n", &format!("{m}\nM13\n")), &abrasive());
+        assert_eq!(rules(&r), ["stop-with-water-on"], "{:?}", r.issues);
+        // With the water off, also by the same block, it is right.
+        for new in [format!("M11\n{m}\n"), format!("M11 {m}\n")] {
+            let r = read(&with("M11\n", &new), &abrasive());
+            assert!(!rules(&r).contains(&"stop-with-water-on"), "{new}");
+        }
+    }
+}
+
+#[test]
 fn the_checks_of_plasma_hold_for_the_waterjet() {
     let cfg = abrasive();
     assert_eq!(rules(&read(&program(OUTLINE), &cfg)), NONE);

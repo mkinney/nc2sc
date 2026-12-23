@@ -14,6 +14,7 @@ use crate::geom::{P, add, dist, left, mul, unit};
 use crate::join::{Effect, Join};
 use crate::pieces::{Kind, Piece};
 use crate::ring::leaves_sheet;
+use crate::start::{Start, on_own_corner};
 use crate::tabs;
 
 /// What lies beside one cut, read from the last state of the sheet.
@@ -27,6 +28,9 @@ pub struct Beside {
     /// the reverse.
     pub wrong_side: usize,
     pub right_side: usize,
+    /// The way (mm) that the cut goes with one part on both of its sides; only for a cut that
+    /// starts in a move, whose start on an edge is no error.
+    pub through: f64,
 }
 
 /// How many of the [`ROUND`] places round a point lie on a part, and the part met most.
@@ -77,6 +81,28 @@ impl Look<'_> {
         }
         out
     }
+
+    /// The way of the cut with the same part on both sides, in steps of a kerf at most.
+    fn through(&mut self, c: &Cut, off: f64) -> f64 {
+        let mut way = 0.0;
+        for w in c.pts.windows(2) {
+            let (n, long) = (mul(left(unit(w[0], w[1])), off), dist(w[0], w[1]));
+            let steps = (long / c.kerf).ceil().max(1.0);
+            for k in 0..steps as usize {
+                let t = (k as f64 + 0.5) / steps;
+                let p = add(mul(w[0], 1.0 - t), mul(w[1], t));
+                let [a, b] = [n, mul(n, -1.0)].map(|n| {
+                    self.at(add(p, n))
+                        .filter(|p| p.kind == Kind::Part)
+                        .map(|p| p.root)
+                });
+                if a.is_some() && a == b {
+                    way += long / steps;
+                }
+            }
+        }
+        way
+    }
 }
 
 /// Looks at the sheet beside each cut.
@@ -94,6 +120,9 @@ pub fn look(f: &Field, join: &mut Join, pieces: &[Piece], cuts: &[Cut]) -> Vec<B
             b.pierce = l.around(*first, half + gap);
             b.near_pierce = l.around(*first, c.kerf.max(half + gap));
             b.end = l.around(*last, half + gap);
+            if c.values.start != Start::InPlace && c.kerf > 0.0 {
+                b.through = l.through(c, half + gap);
+            }
             for (w, by) in c.pts.windows(2).zip(&c.by).filter(|(_, by)| **by != 0.0) {
                 if dist(w[0], w[1]) < 1e-9 {
                     continue;
@@ -181,7 +210,7 @@ pub fn check(
         let closed = gone || back.is_some_and(|(d, _)| d <= c.kerf) && c.encloses();
         if !e.parts && !closed {
             // Nearly back at its own path: a piece was meant to come out, and it does not.
-            let near = back.filter(|(d, along)| *d <= 5.0 * c.kerf && *d < 0.25 * along);
+            let near = back.filter(|(d, along)| *d <= tabs::near(c.kerf, tab) && *d < 0.25 * along);
             match near {
                 Some((d, _)) if d > c.kerf && tab.is_some_and(|t| d - c.kerf <= t) => {
                     say(Severity::Note, off, "tab", tabs::text(n, d - c.kerf));
@@ -203,25 +232,42 @@ pub fn check(
         if !c.offset() {
             plain.push(n);
         }
-        if b.pierce.in_part() {
+        let start = c.values.start;
+        let corner = on_own_corner(c);
+        if b.pierce.in_part() && !corner {
             let text = format!(
                 "cut {n} pierces in {}: the lead-in is on the part's side of the edge",
                 b.pierce.name
             );
             say(Severity::Error, on, "lead-in-part", text);
-        } else if b.pierce.part > 0 {
+        } else if b.pierce.part > 0 && start == Start::Steady {
+            let text = format!(
+                "cut {n} starts on the edge of {} with M3 and no lead-in: the beam has its full power while the head speeds up, which can scorch the edge",
+                b.pierce.name
+            );
+            say(Severity::Warning, on, "start-on-edge", text);
+        } else if b.pierce.part > 0 && start == Start::InPlace {
             let text = format!("cut {n} pierces on the edge of {}", b.pierce.name);
             say(Severity::Error, on, "pierce-on-edge", text);
-        } else if b.near_pierce.part > 0 {
+        } else if b.near_pierce.part > 0 && start == Start::InPlace {
             let text = format!(
                 "cut {n} pierces less than half a kerf from the edge of {}: a pierce hole is wider than the kerf",
                 b.near_pierce.name
             );
             say(Severity::Warning, on, "pierce-near-edge", text);
         }
-        if b.end.in_part() {
+        let end_in = b.end.in_part() && !(corner && c.ends_at_start());
+        if end_in {
             let text = format!("cut {n} ends in {}: the lead-out cuts the part", b.end.name);
             say(Severity::Error, off, "lead-out-in-part", text);
+        }
+        let leads_in_part = b.pierce.in_part() && !corner || end_in;
+        if b.through > 2.0 * c.kerf && !leads_in_part {
+            let text = format!(
+                "cut {n} goes {:.1} mm through a part, with the part on both sides: a slot on purpose, or a move to the next contour with the beam on (no G0)",
+                b.through
+            );
+            say(Severity::Warning, on, "cut-through-part", text);
         }
         if b.wrong_side > b.right_side {
             let text = format!(

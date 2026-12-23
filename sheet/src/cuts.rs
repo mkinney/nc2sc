@@ -32,6 +32,11 @@ impl Cut {
         area(&self.pts).abs() > self.kerf * self.kerf
     }
 
+    /// Its last point is its first, to within a quarter of the kerf.
+    pub fn ends_at_start(&self) -> bool {
+        matches!((self.pts.first(), self.pts.last()), (Some(a), Some(b)) if dist(*a, *b) <= self.kerf / 4.0)
+    }
+
     /// Any part of it has the kerf offset on.
     pub fn offset(&self) -> bool {
         self.by.iter().any(|b| *b != 0.0)

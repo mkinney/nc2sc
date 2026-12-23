@@ -9,6 +9,7 @@ use nc_lint::token::{Block, Code, tokenize};
 
 use crate::codes::{Act, Table};
 use crate::geom::{Elem, P};
+use crate::start::Start;
 
 mod beam;
 mod groups;
@@ -37,6 +38,7 @@ pub struct Values {
     pub from_table: bool,
     /// It marks the sheet and does not cut through (a laser under the user's `--cut-power`).
     pub mark: bool,
+    pub start: Start,
 }
 
 /// The cut that is open.
@@ -48,6 +50,8 @@ struct Open {
     moved: bool,
     /// Its error for the abrasive is given.
     told: bool,
+    /// The line of a move with an abrasive code beside it: which comes first is not known.
+    unsure: usize,
 }
 
 /// What the program does, in order.
@@ -290,7 +294,7 @@ impl Reader<'_> {
         if self.is_laser() {
             self.beam_before(b, plain && moves, home);
         }
-        self.jet_dwell(b);
+        self.jet_before(b, home || moves);
         if home {
             self.home(b);
         } else if plain && moves {
@@ -307,6 +311,7 @@ impl Reader<'_> {
         if self.is_laser() {
             self.beam_after(b, done);
         }
+        self.jet_stop(b);
         done
     }
 

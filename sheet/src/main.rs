@@ -21,7 +21,8 @@ const USAGE: &str = "usage:
 --sheet: the sheet's corners (mm, the program's coordinates). Without it, a margin round the cuts.
 --offset-path: the CAM moved the path by half a kerf already, so a program with no G41 or G42 is
 right as it is.
---tabs: the widest tab (mm) that the cuts leave on purpose; a wider gap is an error.
+--tabs: the widest tab (mm) that the cuts leave on purpose. A gap up to five times as wide (or five
+kerfs) is an error; a path with a wider one is an open cut, a warning.
 --cut-power: grbl-laser: a lower S marks the sheet, it does not cut through.
 --water, --abrasive: waterjet-iso: the M codes, such as M10,M11. --water is needed; leave
 --abrasive out for a job with water only.
