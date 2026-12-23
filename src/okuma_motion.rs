@@ -176,8 +176,20 @@ impl Interp<'_> {
         // The same number is another place in another work offset, and for Z also with another tool
         // length offset. `target` takes the end as one of the offset in force, so this comes first.
         let taken_up = modes.z_length[usize::from(!self.st.absolute)];
-        let shifted = (self.st.absolute && self.reach.in_other_offset(n))
-            || (n == 2 && modes.length != taken_up);
+        let other_place = |axis: usize| {
+            (self.st.absolute && self.reach.in_other_offset(axis))
+                || (axis == 2 && modes.length != taken_up)
+        };
+        let shifted = other_place(n);
+        // In the plane that is an arc whose shape is not known (#114). With no end it is a full circle
+        // about the place where the tool is.
+        if b.has(axes[u]) && (other_place(u) || other_place(v)) {
+            return Err(tr!(
+                "okuma_motion.arc_from_other_offset",
+                first = axes[u],
+                second = axes[v]
+            ));
+        }
         let scale = self.scale(b.line);
         let end = self.target(b)?;
         let (Some(u0), Some(v0), Some(u1), Some(v1)) =

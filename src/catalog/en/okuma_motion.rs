@@ -19,5 +19,6 @@ pub const ENTRIES: Entries = &[
     ("okuma_motion.r0_arc_no_zero", "R0: an arc has no zero radius"),
     ("okuma_motion.full_turn_helix_must", "a full turn with {across}: a helix must be less than one turn"),
     ("okuma_motion.full_turn_other_offset", "a full turn with {across}, whose number was written with another work offset or tool length offset: it may be a helix, which must be less than one turn; move {across} in a block before the arc"),
+    ("okuma_motion.arc_from_other_offset", "an arc from a place that was written with another work offset or tool length offset: its shape is not known; move {first} and {second} in a block before the arc"),
     ("okuma_motion.less_half_distance_end", "R is {short} mm less than half the distance to the end point"),
 ];

@@ -90,6 +90,35 @@ fn a_full_circle_with_a_third_axis_of_another_offset_may_be_a_helix() {
     }
 }
 
+/// The arc starts at a place of another offset and ends at one of the offset in force, so its shape
+/// depends on the distance between the two (#114, #141).
+#[test]
+fn an_arc_from_a_place_of_another_offset_is_an_error() {
+    for (before, arc) in [
+        ("G56 H2\n", "G18 G2 X0. Y0. Z5. I5. F100"),
+        ("G56 H2\n", "G18 G2 X10. Z5. I5. F100"),
+        ("G56 H2\n", "G91 G18 G2 X10. Z0. I5. F100"),
+        ("G15 H2\nG0 X0. Y0.\n", "G18 G2 X0. Y0. Z5. I5. F100"),
+        ("G15 H2\nG0 Z5.\n", "G2 X0. Y0. Z5. I5. F100"),
+        ("G15 H2\nG0 X0. Z5.\n", "G2 X10. Y0. I5. F100"),
+        ("G0 Z5.\n", "G16 H2 G2 X10. Y0. I5. F100"),
+    ] {
+        let o = after_head(&format!("{before}{arc}\n"));
+        let line = HEAD_LINES + before.lines().count() + 1;
+        assert_eq!(errors(&o), [("arc", line)], "{before}{arc}");
+    }
+    for body in [
+        "G56 H2\nG0 Z5.\nG18 G2 X10. Y0. Z5. I5. F100",
+        "G56 H2\nG91 G0 Z0.\nG18 G2 X10. Z0. I5. F100",
+        "G15 H2\nG0 X0. Y0.\nG2 X10. Y0. I5. F100",
+        "G15 H2\nG0 X0. Y0.\nG91 G18 G2 X10. Z0. I5. F100",
+        "G56 H2\nG2 X10. Y0. I5. F100",
+    ] {
+        let o = after_head(&format!("{body}\n"));
+        assert_eq!(errors(&o), [], "{body}: {:?}", o.report.issues);
+    }
+}
+
 #[test]
 fn a_helix_a_hair_from_a_full_turn_is_not_one() {
     // The end is 2e-7 mm off the line from the centre through the start: 4e-8 radians.
