@@ -147,6 +147,52 @@ fn an_arc_with_only_r_or_k_is_an_error() {
 }
 
 #[test]
+fn an_arc_with_a_radius_and_a_centre_is_an_error() {
+    for block in [
+        "G2 X20. Y10. R5. I50. J20.",
+        "G3 X20. Y10. R5. I5.",
+        "G2 X20. Y10. J0. R5.",
+    ] {
+        let r = go(&[cut("X10. Y10.", &format!("{block} F500."))]).report;
+        assert!(
+            !r.pass && rules(&r).contains(&"arc"),
+            "{block}: {:?}",
+            r.issues
+        );
+    }
+    // Each of the two alone is right.
+    for block in ["G2 X20. Y10. R5.", "G2 X20. Y10. I5. J0."] {
+        let r = go(&[cut("X10. Y10.", &format!("{block} F500."))]).report;
+        assert_eq!(rules(&r), ["open-cut"], "{block}: {:?}", r.issues);
+    }
+}
+
+#[test]
+fn an_arc_word_that_no_move_takes_is_an_error() {
+    // G2 is in force, but the block has no arc: nothing takes the word.
+    for block in [
+        "P3",
+        "L2",
+        "G2 P3",
+        "M8 P3",
+        "G30 I5.",
+        "G30 R5.",
+        "G28.1 R5.",
+    ] {
+        let blocks = format!("G2 X20. Y10. R5. F500.\nM205\n{block}\nG0 X50. Y50.\nG16\nG1 X60.");
+        let r = go(&[cut("X10. Y10.", &blocks)]).report;
+        assert!(
+            !r.pass && rules(&r).contains(&"not-interpreted"),
+            "{block}: {:?}",
+            r.issues
+        );
+    }
+    // The dwell takes its P, also with G2 in force.
+    let r = go(&[cut("X10. Y10.", "G2 X20. Y10. R5. F500.\nG4 P3.")]).report;
+    assert_eq!(rules(&r), ["open-cut"], "{:?}", r.issues);
+}
+
+#[test]
 fn a_code_with_more_than_one_decimal_is_an_error() {
     for (old, new) in [
         ("G1 Y30.", "G1.01 Y30."),

@@ -177,6 +177,59 @@ fn a_pierce_with_no_move_in_a_loose_part_is_an_error() {
 }
 
 #[test]
+fn a_closed_path_with_leads_that_leaves_the_sheet_is_an_error() {
+    let cfg = Config {
+        sheet: Some(nc2sc_sheet::field::Sheet {
+            min: [0.0, 0.0],
+            max: [50.0, 50.0],
+        }),
+        offset_path: true,
+        ..config()
+    };
+    let run = |at: &str, blocks: &str| go_with(&[cut(at, blocks)], &cfg).report;
+    // The ends of the cut are 5 mm from the outline: only the path between the leads closes.
+    let r = run(
+        "X20. Y45.",
+        "G1 Y40. F2000.\nX55.\nY10.\nX10.\nY40.\nX20.\nX25. Y45.",
+    );
+    assert_eq!(rules(&r), ["off-sheet"], "{:?}", r.issues);
+    // All of it off the sheet, leads too.
+    let r = run(
+        "X70. Y95.",
+        "G1 Y90. F2000.\nX95.\nY60.\nX60.\nY90.\nX70.\nX75. Y95.",
+    );
+    assert_eq!(rules(&r), ["off-sheet"], "{:?}", r.issues);
+    // On the sheet, and with only the lead-in off it, the part is whole.
+    for (at, end) in [("X20. Y45.", "X25. Y45."), ("X20. Y55.", "X20.")] {
+        let r = run(
+            at,
+            &format!("G1 Y40. F2000.\nX45.\nY10.\nX10.\nY40.\nX20.\n{end}"),
+        );
+        assert_eq!(rules(&r), Vec::<&str>::new(), "{at}: {:?}", r.issues);
+        assert_eq!(of(&r, Kind::Part).len(), 1);
+    }
+    // From edge to edge: the sheet is cut in two, and nothing closes.
+    let r = run("X-5. Y20.", "G1 X30. F2000.\nY30.\nX55.");
+    assert_eq!(rules(&r), Vec::<&str>::new(), "{:?}", r.issues);
+}
+
+#[test]
+fn the_kerf_offset_does_not_reach_past_g30() {
+    let first = "G0 X10. Y10.\nG16\nG41.1 D1.\nG1 X20. F500.\nM205\nG40\nG30\nG0 X40. Y40.\n";
+    for (second, length) in [
+        ("G15\nG16\nG1 X45.\nM205\n", 5.0),
+        // A new offset, and an arc: the head did not come from the first cut.
+        ("G16\nG41.1 D1.\nG1 X45.\nM205\nG40\n", 25.25_f64.sqrt()),
+        ("G16\nG2 X50. I5. J0.\nM205\n", 5.0 * std::f64::consts::PI),
+    ] {
+        let r = go(&[format!("{first}{second}")]).report;
+        let got = r.cuts[1].length_mm;
+        assert!((got - length).abs() < 0.01, "{second}: {got}, not {length}");
+        assert!(!rules(&r).contains(&"kerf-offset"), "{:?}", r.issues);
+    }
+}
+
+#[test]
 fn an_offset_that_the_control_refuses_is_an_error() {
     // A lead-in shorter than the offset, a slot narrower than the kerf, G41 on G41, G30 in G41.
     let bad = [

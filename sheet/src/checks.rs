@@ -13,6 +13,7 @@ use crate::field::{Field, Sheet};
 use crate::geom::{P, add, dist, left, mul, unit};
 use crate::join::{Effect, Join};
 use crate::pieces::{Kind, Piece};
+use crate::ring::leaves_sheet;
 
 /// What lies beside one cut, read from the last state of the sheet.
 #[derive(Debug, Clone, Default)]
@@ -146,12 +147,8 @@ pub fn check(
             );
             say(Severity::Error, on, "cut-after-drop", text);
         }
-        let off_sheet = c
-            .pts
-            .iter()
-            .any(|p| (0..2).any(|i| p[i] < sheet.min[i] - 1e-6 || p[i] > sheet.max[i] + 1e-6));
         let back = c.closest_return();
-        let gone = off_sheet && back.is_some_and(|(d, _)| d <= c.kerf);
+        let gone = leaves_sheet(&c.pts, c.kerf, sheet);
         if gone {
             let what = if e.nothing {
                 "is a closed path off the sheet: it cuts no piece"
@@ -168,7 +165,7 @@ pub fn check(
             continue;
         }
         // A closed path parts the sheet, also when the piece in it is dust or all of it is kerf.
-        let closed = back.is_some_and(|(d, _)| d <= c.kerf) && c.encloses();
+        let closed = gone || back.is_some_and(|(d, _)| d <= c.kerf) && c.encloses();
         if !e.parts && !closed {
             // Nearly back at its own path: a piece was meant to come out, and it does not.
             let near = back.filter(|(d, along)| *d <= 5.0 * c.kerf && *d < 0.25 * along);

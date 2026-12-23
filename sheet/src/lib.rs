@@ -13,6 +13,7 @@ pub mod join;
 pub mod outline;
 pub mod pieces;
 pub mod read;
+pub mod ring;
 pub mod script;
 pub mod svg;
 

@@ -47,11 +47,12 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 | `kerf-offset` | error | An offset that the control refuses, or whose width is not known |
 | `feed-with-head-off`, `rapid-with-head-on` | error | A cutting move with the torch off, a rapid with it on (also one in Z only) |
 | `head-in-sheet`, `head-on-at-end`, `head-on-twice` | error | Z below the sheet with the torch on; no torch-off code |
-| `off-sheet` | error | A closed path leaves the sheet, or is all off it |
+| `off-sheet` | error | A closed path leaves the sheet, or is all off it. Its leads do not hide it. One lead may be off the sheet; two leads that meet within a kerf off the sheet count as a closed path |
+| `arc`, `arc-radius` | error | An arc with no centre or radius, or with both R and I or J; radii that differ by more than the control allows |
 | `no-kerf`, `no-units`, `no-cut` | error | The kerf width or the unit is not known; nothing is cut |
 | `modal-group` | error | Two codes of one modal group in a block (`G0 G1`, `G20 G21`), or a motion code with G28 or G30. The block is not read |
 | `order-not-known` | error | A block that turns the torch on or off and also moves (a full circle, Z alone, G28 and G30 too), or that has two of the codes for probe, torch on and torch off |
-| `not-interpreted`, `bad-word` | error | A code or a word that is not read: also a code with more than one decimal (G1.01), a P, D or H word that no code of its block takes, and axis words beside G28.1 or G30.1. It is never skipped silently |
+| `not-interpreted`, `bad-word` | error | A code or a word that is not read: also a code with more than one decimal (G1.01), a P, D or H word that no code of its block takes, an I, J, K, L, P or R in a block with no arc (also with G2 or G3 in force), and axis words beside G28.1 or G30.1. It is never skipped silently |
 
 ## Limits
 

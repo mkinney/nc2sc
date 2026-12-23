@@ -23,7 +23,8 @@ pub(super) fn rounded(b: &Block) -> Option<&str> {
 }
 
 impl Reader<'_> {
-    /// Each word that no code of the block takes is an error. `arc`: G2 or G3 is in force.
+    /// Each word that no code of the block takes is an error. `arc`: the block
+    /// moves in an arc; G2 or G3 in force is not enough.
     pub(super) fn unread(&mut self, b: &Block, codes: &[Code], arc: bool) {
         let takes_p = codes.iter().any(|c| {
             matches!(c, ('G', 40 | 640))

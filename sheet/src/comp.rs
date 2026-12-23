@@ -50,23 +50,27 @@ pub fn apply(items: &[Item]) -> (Vec<Option<Path>>, Vec<(usize, String)>) {
     }
     let moves: Vec<usize> = (0..out.len()).filter(|i| out[*i].is_some()).collect();
     let comp_of = |out: &[Option<Path>], i: usize| out[i].as_ref().and_then(|p| p.comp);
+    // The head came to item `b` from a place that is not known: it did not go on from item `a`.
+    let jumped = |a: usize, b: usize| items[a..b].iter().any(|it| matches!(it, Item::Jump { .. }));
     let mut k = 0;
     while k < moves.len() {
         let Some(c) = comp_of(&out, moves[k]) else {
             k += 1;
             continue;
         };
-        let same = moves[k..]
-            .iter()
-            .take_while(|i| comp_of(&out, **i).is_some_and(|d| d.id == c.id))
+        let same = 1 + moves[k..]
+            .windows(2)
+            .take_while(|w| {
+                comp_of(&out, w[1]).is_some_and(|d| d.id == c.id) && !jumped(w[0], w[1])
+            })
             .count();
         let run = &moves[k..k + same];
         if let Err(e) = offset_run(&mut out, &elems, run, c.by) {
             bad.push(e);
         }
         k += same;
-        // The move after G40 starts where the offset path ended.
-        if k < moves.len() {
+        // The move after G40 starts where the offset path ended, if the head is still there.
+        if k < moves.len() && !jumped(moves[k - 1], moves[k]) {
             let end = run
                 .last()
                 .and_then(|i| out[*i].as_ref())

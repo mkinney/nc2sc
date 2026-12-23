@@ -122,7 +122,12 @@ impl Reader<'_> {
         }
         let ij = [self.word(b, 'I'), self.word(b, 'J')];
         let centre = match (self.word(b, 'R'), ij) {
-            (Some(r), _) => Centre::R(r * scale),
+            (Some(r), [None, None]) => Centre::R(r * scale),
+            (Some(_), _) => {
+                return Err(
+                    "an arc with R and also I or J: which of them holds is not known".into(),
+                );
+            }
             (None, [None, None]) => return Err("an arc with no I, J or R".into()),
             (None, _) => {
                 let mut c = s;

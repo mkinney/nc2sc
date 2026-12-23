@@ -246,10 +246,11 @@ impl Reader<'_> {
             }
         }
         let arc = self.motion.is_some_and(|m| m >= 20);
-        self.unread(b, &codes, arc);
         // An arc can be a full circle with no X or Y.
         let moves = ['X', 'Y', 'Z', 'I', 'J'].iter().any(|l| b.has(*l))
             || arc && (b.has('K') || b.has('R'));
+        // The arc words are read only when the block moves in an arc.
+        self.unread(b, &codes, arc && moves && plain && !home);
         if switch.is_some() && (home || moves) {
             let text =
                 "the cutting goes on or off in a block with a move: which comes first is not known";
