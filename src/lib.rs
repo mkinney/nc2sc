@@ -6,6 +6,7 @@
 
 mod angles;
 mod arc;
+mod block_words;
 pub mod body;
 mod calls;
 pub mod catalog;
@@ -14,6 +15,7 @@ pub mod comments;
 pub mod comp;
 mod comp_run;
 mod comp_words;
+mod cycle_block;
 pub mod cycles;
 pub mod deviation;
 pub mod dexel;
