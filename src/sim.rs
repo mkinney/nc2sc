@@ -10,7 +10,7 @@ use serde::Serialize;
 use crate::collision::Checker;
 use crate::dexel::Dexel;
 use crate::fixture::Fixture;
-use crate::interp::{MoveKind, Program};
+use crate::interp::{Move, MoveKind, Program};
 use crate::issue::{Issue, Severity};
 use crate::tools::{Shape, Tool};
 
@@ -144,6 +144,23 @@ fn unchecked(
     .collect()
 }
 
+impl Program {
+    /// The shape of the tool of a move: from the table, or from the program's comments.
+    pub fn tool_of<'a>(&'a self, m: &Move, table: &'a BTreeMap<u32, Tool>) -> Option<&'a Tool> {
+        let t = m.tool?;
+        table.get(&t).or_else(|| self.comment_tools.get(&t))
+    }
+}
+
+/// Where a move starts: an unknown X or Y is the end's, an unknown Z is above the stock.
+pub fn start(m: &Move, top: f64) -> [f64; 3] {
+    [
+        m.from[0].unwrap_or(m.to[0]),
+        m.from[1].unwrap_or(m.to[1]),
+        m.from[2].unwrap_or(top.max(m.to[2])),
+    ]
+}
+
 pub fn run(
     prog: &Program,
     table: &BTreeMap<u32, Tool>,
@@ -179,10 +196,7 @@ pub fn run_with_fixtures(
     // Where a tool of unknown height is taken to be: above the stock and the fixtures.
     let above = fixtures.iter().map(Fixture::top).fold(dex.top, f64::max);
     for m in &prog.moves {
-        let tool = m
-            .tool
-            .and_then(|t| table.get(&t).or_else(|| prog.comment_tools.get(&t)));
-        let Some(tool) = tool else {
+        let Some(tool) = prog.tool_of(m, table) else {
             *missing.entry(m.tool).or_insert(0) += 1;
             sum.moves_without_tool += 1;
             continue;
@@ -190,11 +204,7 @@ pub fn run_with_fixtures(
         sum.tools
             .entry(tool.number)
             .or_insert_with(|| tool.origin.clone());
-        let from = [
-            m.from[0].unwrap_or(m.to[0]),
-            m.from[1].unwrap_or(m.to[1]),
-            m.from[2].unwrap_or(above.max(m.to[2])),
-        ];
+        let from = start(m, above);
         let cut = checker.sweep(dex, tool, from, m.to, m.line);
         if cut.depth <= TOUCH_MM {
             continue;
@@ -263,6 +273,16 @@ pub fn run_with_fixtures(
         }
     }
     issues.extend(assumed_issue(&sum.assumed_angles));
+    // A tool with no shape that is in a cycle or a tapping code is an error even when it made no
+    // move (a G84 alone): the facts do not all say that such a block moves nothing (#63). So is a
+    // cycle with no tool loaded, as the moves before the first tool change are.
+    for &t in &prog.cycled_tools {
+        let shaped =
+            t.is_some_and(|t| table.contains_key(&t) || prog.comment_tools.contains_key(&t));
+        if !shaped {
+            missing.entry(t).or_insert(0);
+        }
+    }
     // A tool with no shape from its comments, and why: each finding, when the tool moves or is in
     // a cycle (also a code that made no move: G84 alone, G33.1, G174...). The tools list wins over
     // every comment. At most MAX_DISAGREE tools are named one by one, then one line for the rest.

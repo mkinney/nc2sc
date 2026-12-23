@@ -13,7 +13,7 @@ cargo run --release --features step -- part.nc --control haas --stock model,2,0.
 
 - `--control`: `linuxcnc`, `tormach`, `fanuc`, `centroid` or `haas`. The control changes what the program cuts in a few places (arc centre modes, the G98 return level, the repeat word of a cycle, the arc radius check); each rule has its manual page in the report.
 - `--stock`: a size `X,Y,Z` in mm (centred on X0 Y0, top at Z0), a box `xmin,ymin,zmin,xmax,ymax,zmax`, or `model,XY,TOP` (the model's box grown by the margins).
-- `--tools`: one line a tool, `<T> <flat|ball|bull|drill|chamfer> <diameter> [r=<corner>] [angle=<deg>]` and the fields of the shank and holder below, and `units mm` or `units inch` lines. A tool that is not in the table is read from CamCraft's tool comment, for example `(T31 ... - BULL-NOSE D0.25 R0.003)`; a drill or chamfer comment gives its angle only as `<N>deg` in the name. A tap has no shape: its moves are not simulated, an error ([#59](https://github.com/mkinney/nc2sc/issues/59)).
+- `--tools`: one line a tool, `<T> <flat|ball|bull|drill|chamfer> <diameter> [r=<corner>] [angle=<deg>]` and the fields of the shank and holder below, and `units mm` or `units inch` lines. A tool that is not in the table is read from CamCraft's tool comment, for example `(T31 ... - BULL-NOSE D0.25 R0.003)`; a drill or chamfer comment gives its angle only as `<N>deg` in the name. A tap has no shape: its moves are not simulated, an error ([#59](https://github.com/mkinney/nc2sc/issues/59)). A tool with no shape (no table entry and no usable comment) is an error that names it (`tool-unknown`), once per tool, when it moves, and also when it is only in a canned cycle or a tapping code that moves nothing, such as a `G84` with no axis word or a block with only R; a cycle with no tool loaded is the same error as the moves before the first tool change ([#63](https://github.com/mkinney/nc2sc/issues/63)).
 - **Shank and holder** ([#17](https://github.com/mkinney/nc2sc/issues/17)): four more fields of a `--tools` line, in the unit of the line, measured from the tip: `flute=<cutting length>`, `shank=<diameter>` (the cutter's when it is not given), `stickout=<tip to the lower face of the holder>` and `holder=<diameter>x<length>[,<diameter>x<length>...]`, the holder's cylinders from its lower face up. Example: `T1 flat 6 flute=12 stickout=25 holder=30x20,50x40`.
   - `shank-into-stock` (error): material stands higher than the flutes where the tool goes. A shank that is thinner than the cutter does not help, because the flutes do not cut that material.
   - `holder-into-stock` (error): the holder goes into the stock that is left at that moment, or material stands higher than its lower face where the cutter goes.
@@ -29,11 +29,30 @@ cargo run --release --features step -- part.nc --control haas --stock model,2,0.
 - `--other-setup xmin,ymin,xmax,ymax` (mm, repeatable): another setup removes the uncut stock in this rectangle. See below.
 - `--probe X,Y`: prints the top of that column and the program line that last cut it.
 
-Exit status 0: no error and the deviation within tolerance; 1: an error or out of tolerance; 2: a usage or input error.
+Exit status 0: no error and the deviation within tolerance; 1: an error or out of tolerance, or a rebuilt model that is not the whole cut; 2: a usage or input error.
+
+## Rebuild an editable model
+
+```sh
+cargo run --release -- part.nc --control linuxcnc --stock 0,0,-9.525,50.8,38.1,0 \
+    --rebuild --out sim/ --format brief
+solidcraft-cli run sim/part.solidcraft.json --save part.sc --out part.step
+```
+
+`--rebuild` turns a 2.5D program back into features and writes them as a SolidCraft command script. The second command makes the design (`.sc`), where each feature can be edited, and a STEP file. The features are:
+
+- *Floors*: each flat floor is a sketch and a cut (`Face`, `Step` or `Pocket`), with lines and true arcs and the islands that stay standing. The outline comes from the tool paths, not from the grid, so it has the exact sizes of the program. A round pocket is a `Bore`.
+- *Holes*: each place that a drill or a cone tool goes straight down, with its point angle. Pecks are one hole.
+
+Each name has the program lines that cut the feature. Curves that differ by less than 0.4 of `--tol` become one, so the rounding of a program does not make extra corners.
+
+The features are then compared with the simulation, column by column. A column may differ by the width of one cell at a wall and by `--tol` in Z. What does not fit in these features is listed with its tool and lines ("not rebuilt"), in the output, in the report (`rebuild`) and in the script's note; the verdict is then FAIL and the exit status 1. Ball-nose surfaces, chamfers along an edge, the corner radius of a bull-nose tool and ramps that stay in the part are in this group. So is a floor smaller than four cells: it gets no feature, but its columns still count, so the run fails, unless it is within one cell of a deeper feature; use a finer `--res` to rebuild it. When the stock is less than one full cell wide in X or Y, it cannot be compared: the run stops with an error (exit status 2) that asks for a finer `--res`. A program with errors is rebuilt too, with a warning in the script's note.
+
+A CI lane runs the scripts of three programs in SolidCraft and compares the STEP files with the programs (`tools/gcode-rebuild/check.sh`). The decision is in [docs/decisions/75-rebuild-port.md](decisions/75-rebuild-port.md).
 
 ## How the deviation is measured
 
-The stock is a Z-dexel grid: one material column for each XY cell. For each column, gcode-sim takes the top of its material and measures the distance to the nearest model surface. The point is an over-cut when it lies inside the model and material left when it lies outside. Model material that is gone above the top is an over-cut too, so a deep gouge is found when its floor is near another surface of the model. A wall is found to within half a cell, so use a resolution no larger than the tolerance.
+The stock is a Z-dexel grid: one material column for each XY cell. For each column, gcode-sim takes the top of its material and measures the distance to the nearest model surface. The point is an over-cut when it lies inside the model and material left when it lies outside. Model material that is gone above the top is an over-cut too, so a deep gouge is found when its floor is near another surface of the model. A wall is found to within half a cell, so use a resolution no larger than the tolerance. Far from zero in X or Y, where the numbers of an STL file are coarse, a grid too fine for them is refused with the smallest `--res` that works (0.03125 mm at 40,000 mm), also when no STL is written. Far from zero in Z, the tops in the STL and 3MF are rounded to STL numbers (0.004 mm apart at 40,000 mm), and material thinner than one such step is written one step high; only a film under 0.0005 mm is left out, as everywhere.
 
 The stock must hold the model: when the model reaches out of it by more than the tolerance, the run fails (`model-outside-stock`). Check `--stock` and `--model-offset` then.
 

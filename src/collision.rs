@@ -129,11 +129,9 @@ impl<'a> Checker<'a> {
         }
         let r = tool.radius();
         let along = |k: usize| dex.span(q0[k].min(q1[k]) - r, q0[k].max(q1[k]) + r, k);
-        let (Some((i0, i1)), Some((j0, j1))) = (along(0), along(1)) else {
-            return;
-        };
-        for j in j0..=j1 {
-            for i in i0..=i1 {
+        let (columns, rows) = (along(0), along(1));
+        for j in rows {
+            for i in columns.clone() {
                 let k = j * dex.nx + i;
                 let kept = self.missed.get(&k).copied();
                 let old = kept.unwrap_or(dex.h[k]);
@@ -181,9 +179,10 @@ impl<'a> Checker<'a> {
                 continue;
             }
             let along = |k: usize| dex.span(q0[k].min(q1[k]) - r, q0[k].max(q1[k]) + r, k);
-            let (Some((i0, i1)), Some((j0, j1))) = (along(0), along(1)) else {
+            let (columns, rows) = (along(0), along(1));
+            if columns.is_empty() || rows.is_empty() {
                 continue;
-            };
+            }
             let mut worst: Option<Hit> = None;
             let mut look = |i: usize, j: usize, h: f64| {
                 let (x, y) = dex.centre(i, j);
@@ -199,15 +198,15 @@ impl<'a> Checker<'a> {
                 }
             };
             if before && !wide && !self.missed.is_empty() {
-                for j in j0..=j1 {
+                for j in rows.clone() {
                     let row = j * dex.nx;
-                    for (&k, &h) in self.missed.range(row + i0..=row + i1) {
+                    for (&k, &h) in (self.missed).range(row + columns.start..row + columns.end) {
                         look(k - row, j, h);
                     }
                 }
             }
-            for tj in j0 / TILE..=j1 / TILE {
-                for ti in i0 / TILE..=i1 / TILE {
+            for tj in rows.start / TILE..=(rows.end - 1) / TILE {
+                for ti in columns.start / TILE..=(columns.end - 1) / TILE {
                     let t = tj * self.tiles_x + ti;
                     if self.tiles[t] <= floor {
                         continue;
