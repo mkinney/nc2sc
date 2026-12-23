@@ -251,6 +251,11 @@ impl Interp<'_> {
     pub(crate) fn centre_here(&self, axis: usize, l: char) -> Result<f64, String> {
         match self.st.pos[axis] {
             None => Err(tr!("transform.no_axis_from_unknown", axis = l)),
+            // The facts say "current position" and "last commanded position" (Haas 96-8210 p.398 and
+            // p.388), not which value that is after a cancel (#117).
+            Some(_) if self.st.transform.loose[axis] => {
+                Err(tr!("transform.no_axis_right_after", axis = l))
+            }
             Some(_) if self.reach.of_another(axis, self.st.tool) => {
                 Err(tr!("transform.no_axis_from_other_offset", axis = l))
             }

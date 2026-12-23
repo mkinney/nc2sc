@@ -6,7 +6,6 @@ use findings::catalog::Entries;
 pub const ENTRIES: Entries = &[
     ("cycles.outside_xy_plane_not", "G{code} outside the XY plane not simulated"),
     ("cycles.without_none_force", "G{code} without Z or R (none in force)"),
-    ("cycles.repeat_cycle_not_simulated", "L (repeat) in a cycle not simulated: the grblHAL document is not sure of it"),
     ("cycles.repeat_count_more_runs", "a repeat count of {repeats} is more than gcode-sim runs ({max_repeats})"),
     ("cycles.repeat_count_absolute_mode", "a repeat count in absolute mode drills the same hole again"),
     ("cycles.incremental_cycle_from_not", "incremental cycle from a Z that is not known"),

@@ -37,15 +37,6 @@ fn cancel_page(cycle: i64) -> Option<u16> {
 }
 
 impl Interp<'_> {
-    /// G0 to G3 or a cycle comes in force. G0 to G3 end a cycle, also in a block with no axis word,
-    /// so its Z, its R and the level that it started from do not stay for a later one.
-    pub(crate) fn motion_code(&mut self, g: i64) {
-        self.st.motion = Some(g);
-        if !is_cycle(g) {
-            self.st.cycle = CycleState::default();
-        }
-    }
-
     /// FANUC: G0 to G3 beside a cycle code, in any order. True: it is an error, and no motion of the
     /// block is run. G28, G30 or G53 (`home`) in the block is the error of [`Self::cycle_beside`].
     pub(crate) fn cycle_cancelled(&mut self, b: &Block, gs: &[i64], home: Option<i64>) -> bool {
@@ -64,7 +55,7 @@ impl Interp<'_> {
         };
         let text = tr!("cycle_block.beside", a = m, b = c, why = why);
         self.issue(b.line, Severity::Error, "modal-group", text);
-        self.motion_code(motion);
+        self.path_code(motion, &[]);
         self.unknown_axes(b);
         true
     }

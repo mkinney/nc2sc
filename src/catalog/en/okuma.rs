@@ -12,7 +12,7 @@ pub const ENTRIES: Entries = &[
     ("okuma.g56_needs_whole_number", "G56 needs H, a whole number 0 to 300"),
     ("okuma.g30_needs_p1_p32", "G30 needs P1 to P32 and no axis word"),
     ("okuma.axis_word_dwell_block", "an axis word in a dwell block (G4)"),
-    ("okuma.g4_needs_time_from", "G4 needs one time from 0.01 to 999999.99 s, in F or in P"),
+    ("okuma.g4_needs_time_from", "G4 needs one time from 0.01 to 99999.999 s, in F or in P"),
     ("okuma.t_needs_whole_number", "T needs a whole number 1 to 9999"),
     ("okuma.two_codes_group", "two codes of one group in `{text}`"),
     ("okuma.g30_another_motion_dwell", "G30 with another motion, dwell or work offset code"),
