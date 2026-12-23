@@ -37,6 +37,7 @@ fn stays(c: &Case, k: usize) -> bool {
 pub(super) fn dropped(c: &Case, out: &mut Say) {
     let passes = &c.wired.passes;
     let mut loose: Vec<usize> = Vec::new();
+    let mut switched = None;
     for (k, e) in c.effects.iter().enumerate() {
         let line = c.cuts[k].lines[0];
         let by: Vec<Kind> = c.seen[k].beside.keys().map(|p| c.pieces[*p].kind).collect();
@@ -52,6 +53,7 @@ pub(super) fn dropped(c: &Case, out: &mut Say) {
             out.say(Severity::Warning, line, "cut-after-drop", text);
         }
         let on = laps::goes_on(c, k, out);
+        switched = switched.or(on.switched);
         // A part that an earlier pass let go, and that this one goes along or into.
         let gone = c.pieces.iter().enumerate().find_map(|(n, p)| {
             let by = p.freed_by_cut.filter(|by| *by <= k)?;
@@ -95,7 +97,7 @@ pub(super) fn dropped(c: &Case, out: &mut Say) {
             );
             out.say(Severity::Error, line, "cut-after-drop", text);
         }
-        if on || stays(c, k) {
+        if on.now || stays(c, k) {
             loose.push(k);
         }
     }
@@ -103,19 +105,20 @@ pub(super) fn dropped(c: &Case, out: &mut Say) {
         let text = tr!("sheet.wire.check.no_stop", passes = list(&loose));
         out.say(Severity::Warning, c.cuts[*k].lines[1], "slug-drop", text);
     }
-    optional(c, out);
+    optional(c, switched, out);
 }
 
 /// Only an M01 stops for a loose piece, the wire cuts on after it, and a setting of the control
-/// can switch it off.
-fn optional(c: &Case, out: &mut Say) {
+/// can switch it off. `inside` is the line of such a stop with the cut in the same pass.
+fn optional(c: &Case, inside: Option<usize>, out: &mut Say) {
     let stops = &c.wired.stops;
     let only = c.fresh.iter().find(|j| {
         let next = c.wired.passes.iter().find(|p| p.stops > **j);
         next.is_some_and(|p| stops[**j..p.stops].iter().all(|s| !s.sure))
     });
-    if let Some(j) = only {
+    let lines = only.map(|j| stops[*j].line).into_iter().chain(inside);
+    if let Some(line) = lines.min() {
         let text = t("sheet.wire.check.optional_stop").into();
-        out.say(Severity::Warning, stops[*j].line, "optional-stop", text);
+        out.say(Severity::Warning, line, "optional-stop", text);
     }
 }

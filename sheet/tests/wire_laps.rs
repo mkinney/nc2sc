@@ -127,6 +127,41 @@ fn a_second_opening_in_the_same_pass_needs_a_stop_before_it() {
     clean(&go_with(&out, &moved()));
 }
 
+/// The slug is loose, the wire goes back to its start hole, and then cuts new material in the slug.
+#[test]
+fn a_cut_into_the_slug_of_the_same_pass_is_an_error() {
+    let start = "G00 X0. Y0.\nT91\nC001\nG01 X5. Y0.\nY5.\nX-5.\nY-5.\nX5.\nY0.\nX0.\n";
+    let with = |stop: &str, more: &str| go_with(&format!("{start}{stop}{more}"), &moved());
+    for more in ["Y4.\nX3.\nY-3.\nX0.\nY0.\n", "Y4.\nY0.\n"] {
+        let r = with("", more);
+        assert_eq!(errors(&r), ["cut-after-drop"], "{more}: {:?}", r.issues);
+        // The condition changes nothing.
+        let r = with("C002\n", more);
+        assert_eq!(errors(&r), ["cut-after-drop"], "{more}: {:?}", r.issues);
+        clean(&with("M00\n", more));
+        let r = with("M01\n", more);
+        assert_eq!((errors(&r), warnings(&r)), (vec![], vec!["optional-stop"]));
+        clean(&with("M01\nM00\n", more));
+        clean(&go_with(&format!("FLAG2D1\n{start}M01\n{more}"), &moved()));
+    }
+}
+
+/// An M01 inside a pass can be switched off as one between two passes can.
+#[test]
+fn an_optional_stop_inside_a_pass_is_a_warning() {
+    let r = punched(&format!("M01\n{LAP}X-5.\n"));
+    assert_eq!(errors(&r), Vec::<&str>::new(), "{:?}", r.issues);
+    assert_eq!(warnings(&r), ["cut-after-drop", "optional-stop"]);
+    // Only the lead-out comes after it.
+    clean(&punched("M01\nX-5.\n"));
+    let start = "G00 X0. Y0.\nT91\nC001\nG01 X5. Y0.\nY5.\nX-5.\nY-5.\nX5.\nY0.\n";
+    clean(&go_with(&format!("{start}M01\nX0.\n"), &moved()));
+    let two = "X0.\nM01\nX15.\nY5.\nX25.\nY-5.\nX15.\nY0.\nX18.\n";
+    let r = go_with(&format!("{start}{two}"), &moved());
+    assert_eq!(errors(&r), Vec::<&str>::new(), "{:?}", r.issues);
+    assert!(warnings(&r).contains(&"optional-stop"), "{:?}", r.issues);
+}
+
 /// Round punches with arcs for leads: the path has no corner where one is let go.
 #[test]
 fn round_punches_in_one_pass_need_a_stop_after_the_lead_out() {

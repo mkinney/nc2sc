@@ -24,6 +24,7 @@ pub const ENTRIES: Entries = &[
     ("sheet.wire.check.after_drop_and_stop", "pass {n} cuts along {piece}, which pass {by} already let go: right only when the operator fixes it in its place at the stop between them"),
     ("sheet.wire.check.starts_in_loose", "pass {n} starts in a piece that an earlier pass already let go"),
     ("sheet.wire.check.cuts_loose", "pass {n} cuts {way} mm into a loose piece that an earlier pass let go, with no stop (M00 or M01) between them to take it out: it has dropped or moved"),
+    ("sheet.wire.check.cuts_own_slug", "pass {n} lets a piece go and then cuts {way} mm into it, with no stop (M00 or M01) between them to take it out: it has dropped or moved"),
     ("sheet.wire.check.optional_stop", "a piece is loose here, and only M01 stops to take it out or to fix it: the control passes M01 when its optional stop is off; use M00, or FLAG2D1 where the control has it"),
     ("sheet.wire.check.no_stop", "a piece drops in pass {passes}, and the wire cuts on with no stop (M00 or M01) to take it out: a loose piece can short or break the wire"),
     ("sheet.wire.check.wrong_side", "pass {n}: the start hole is on one side of the path and G41 or G42 puts the wire on the other: the offset is on the wrong side, or the hole is in the part"),

@@ -42,6 +42,9 @@ pub struct Effect {
     pub releases: Vec<(f64, Option<u32>)>,
     /// The stretches of the path (mm) that cut with the full width in what hangs on the edge.
     pub solid: Vec<[f64; 2]>,
+    /// The stretches that cut with the full width in a piece that hangs on nothing, and that no stop
+    /// has looked at.
+    pub inside: Vec<[f64; 2]>,
     /// It takes away no material.
     pub nothing: bool,
 }
@@ -286,11 +289,13 @@ impl Join {
                         }
                     }
                 }
-                let mut solid = 0;
+                let (mut solid, mut inside) = (0, 0);
                 for (_, n) in step {
                     let id = self.id(f, *n);
                     let r = self.root(id) as usize;
                     solid += usize::from(self.held[r]);
+                    let whole = !self.held[r] && self.points[r] >= sliver;
+                    inside += usize::from(whole && f.mark(*n).is_none());
                     if self.part[r] && !self.held[r] {
                         // It was loose at a stop, and still whole here: the stop came between.
                         let held = f.mark(*n).is_some();
@@ -302,9 +307,12 @@ impl Join {
                 let (Some(end), Some(long)) = (ends.get(at), lengths.get(at)) else {
                     continue;
                 };
-                let area = solid as f64 * f.step[0] * f.step[1];
-                if area > 0.5 * long * list[k].kerf {
+                let full = |n: usize| n as f64 * f.step[0] * f.step[1] > 0.5 * long * list[k].kerf;
+                if full(solid) {
                     e.solid.push([end - long, *end]);
+                }
+                if full(inside) {
+                    e.inside.push([end - long, *end]);
                 }
                 // A piece that this step joins to the rest came free with it.
                 if !loose.is_empty() {
