@@ -8,7 +8,7 @@ use common::config;
 use gcode_sim::tools::AssumedAngles;
 use gcode_sim::{Config, Outcome, StockSpec};
 
-const CONTROLS: &[&str] = &["linuxcnc", "tormach", "centroid", "fanuc", "haas"];
+const CONTROLS: &[&str] = &["linuxcnc", "tormach", "centroid", "fanuc", "haas", "mazak"];
 
 /// The issue's run: no tools list, a 20 x 20 x 15 stock, a 118 degree drill angle.
 fn run(program: &str, control: &str) -> Outcome {
@@ -149,9 +149,11 @@ fn a_home_or_machine_block_under_a_kept_cycle_does_not_run_the_cycle() {
     // there. The cycle stays in force for the next block; a cycle code or R in the block counts.
     for control in CONTROLS {
         for block in ["G91 G28 Z0.", "G91 G30 Z0.", "G28", "G30", "G53 Z0."] {
+            // On Mazak, G28 or G30 with no axis word is an error of its own (#7).
+            let own = usize::from(*control == "mazak" && matches!(block, "G28" | "G30"));
             assert_eq!(
                 under_a_kept_g81(block, control),
-                (0, 0),
+                (own, 0),
                 "{block} {control}"
             );
         }
@@ -201,9 +203,9 @@ fn an_r_that_belongs_to_another_code_is_not_the_r_of_the_cycle() {
 fn the_x_of_a_dwell_under_a_kept_cycle_is_a_time_not_a_move() {
     // The review of 8cc146e: on FANUC and Centroid the X of G04 is the dwell time, so T8 does not
     // drill under the G81 kept from T9. Y, Z or R in the block still counts, and so does the X on
-    // a control where it is not the time.
+    // a control where it is not the time. Mazak is as FANUC here (H740PB0041E p.113, #7).
     let errors = under_a_kept_g81;
-    for control in ["fanuc", "centroid"] {
+    for control in ["fanuc", "centroid", "mazak"] {
         for dwell in ["G04 X1.", "G04 P1000"] {
             assert_eq!(errors(dwell, control), (0, 0), "{dwell} {control}");
         }
@@ -214,6 +216,29 @@ fn the_x_of_a_dwell_under_a_kept_cycle_is_a_time_not_a_move() {
     for control in ["linuxcnc", "tormach", "haas"] {
         assert_eq!(errors("G04 X1.", control).1, 1, "{control}");
     }
+}
+
+#[test]
+fn a_cycle_block_that_the_mazak_check_holds_back_names_a_shapeless_tool() {
+    // The check of a Mazak block (#7) takes the words out of a cycle block that it does not run, but
+    // the tool is in the cycle all the same. With L0 the block only stores its data (H740PB0041E
+    // p.202), so no tool drills there.
+    for block in [
+        "R2.",
+        "Z-3.",
+        "X5. K2.",
+        "X5. L1.5",
+        "X5. M1",
+        "X5. G91 R2.",
+    ] {
+        assert_eq!(under_a_kept_g81(block, "mazak"), (2, 1), "{block}");
+    }
+    assert_eq!(under_a_kept_g81("Z-3. R2. L0", "mazak"), (0, 0));
+    // A held block of T9 says nothing about T8 in the blocks after it.
+    assert_eq!(
+        under_a_kept_g81("T9 M6\nZ-3.\nT8 M6\nG4 X1.", "mazak"),
+        (1, 0)
+    );
 }
 
 #[test]

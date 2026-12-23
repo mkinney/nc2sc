@@ -22,6 +22,8 @@ pub mod interp;
 pub mod issue;
 pub mod limits;
 mod main_tapping;
+mod mazak;
+mod mazak_words;
 pub mod mesh;
 pub mod model;
 pub mod motion;
@@ -124,7 +126,7 @@ pub const LIMITS: &[&str] = &[
     "G10, G52, G68, G92, scaling, polar, macros, probing and subprograms are not applied; each is an error",
     "all work offsets are taken as one zero (the program's work coordinates)",
     "the tool is taken to be above the stock after G53, G28, G30 and a tool change; a move of X or Y to a machine position with Z below the stock top is an error",
-    "FANUC and Haas may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",
+    "FANUC, Haas and Mazak may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",
     "tool holder, shank and flute length are not checked; feeds, speeds and machine limits are not checked",
     "the stock bottom and the sides below the cut are not compared with the model",
 ];

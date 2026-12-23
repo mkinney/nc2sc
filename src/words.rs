@@ -119,7 +119,7 @@ impl Interp<'_> {
         }
     }
 
-    /// FANUC and Haas may read `Z-5` as 5 of the smallest unit (0.005 mm), not as 5 mm. The
+    /// FANUC, Haas and Mazak may read `Z-5` as 5 of the smallest unit (0.005 mm), not as 5 mm. The
     /// simulation takes whole units, so its path may not be the path of the machine: an error.
     pub(crate) fn check_whole_numbers(&mut self, b: &Block) {
         if !self.d.whole_number_is_smallest_unit {
@@ -148,10 +148,14 @@ impl Interp<'_> {
     }
 
     /// G4 on a control where its X is the dwell time, not a move: FANUC (ncfacts `fanuc-0id` and
-    /// `fanuc-0if-mc`, G04) and Centroid (ncfacts `centroid-cnc12`, G04).
+    /// `fanuc-0if-mc`, G04), Centroid (ncfacts `centroid-cnc12`, G04) and Mazak (ncfacts
+    /// `mazak-eia-iso`, G04, p.113).
     pub(crate) fn x_is_dwell_time(&self, b: &Block) -> bool {
         b.codes('G').any(|c| c.1 == 40)
-            && matches!(self.d.control, Control::Fanuc | Control::Centroid)
+            && matches!(
+                self.d.control,
+                Control::Fanuc | Control::Centroid | Control::Mazak
+            )
     }
 
     /// Whether a block, by its own words, runs the cycle kept from an earlier block (#63). X, Y or Z
@@ -160,7 +164,8 @@ impl Interp<'_> {
     /// Grbl or grblHAL block whose axes are an offset ([`Self::sets_offset`]). R does too:
     /// FANUC drills on it (B-64694EN-2/01 p.48), and on any control counting it can only report
     /// more. Not the R of FANUC G05.1 (a level, B-64694EN-2/01 p.208) or of PathPilot G64 (a path
-    /// deviation, Tormach KB, G64/M59 Guide p.1).
+    /// deviation, Tormach KB, G64/M59 Guide p.1). A cycle block that the Mazak check holds back
+    /// counts too (#7): it has lost these words, and the machine may drill on it.
     pub(crate) fn runs_kept_cycle(&self, b: &Block) -> bool {
         let code = |n: i64| b.codes('G').any(|c| c.1 == n);
         let moves = if self.x_is_dwell_time(b) {
@@ -173,7 +178,7 @@ impl Interp<'_> {
             Control::Tormach => code(640),
             _ => false,
         };
-        moves || (b.has('R') && !other_r)
+        moves || (b.has('R') && !other_r) || self.seen.held_cycle
     }
 
     /// As [`Self::x_is_dwell_time`], and Y or Z in such a block is an error.
@@ -199,4 +204,34 @@ pub(crate) fn has_axis(b: &Block) -> bool {
 
 pub(crate) fn has_centre(b: &Block) -> bool {
     b.has('I') || b.has('J') || b.has('K')
+}
+
+/// The block has a comma outside a comment. The tokenizer skips it, so `,R5.` would read as a plain
+/// R word.
+pub(crate) fn has_comma(text: &str) -> bool {
+    let mut comment = false;
+    for c in text.chars() {
+        match c {
+            '(' => comment = true,
+            ')' => comment = false,
+            ';' if !comment => return false,
+            ',' if !comment => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::has_comma;
+
+    #[test]
+    fn a_comma_counts_only_outside_comments() {
+        assert!(has_comma("G1 X10.,R5."));
+        assert!(has_comma("(a) G1 X10. ,C2. (b)"));
+        for text in ["G1 X10. (a, b)", "G1 X10. ; a, b", "G1 X10. R5.", "(a, b"] {
+            assert!(!has_comma(text), "{text}");
+        }
+    }
 }

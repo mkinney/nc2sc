@@ -64,7 +64,7 @@ impl Interp<'_> {
         }
         let initial = self.st.cycle.initial.flatten();
         // The repeat count is K on FANUC (0i-F Plus MC manual p.48), L on the others
-        // (LinuxCNC p.966, Haas NGC p.412; no fact yet for Tormach and Centroid); Haas K on G83
+        // (LinuxCNC p.966, Haas NGC p.412, Mazak MATRIX EIA/ISO p.202; no fact yet for Tormach and Centroid); Haas K on G83
         // is a peck depth.
         let rep = if self.d.control == Control::Fanuc {
             word('K').or(word('L'))
@@ -150,6 +150,10 @@ impl Interp<'_> {
             if let Some(z) = self.st.pos[2]
                 && z < r
             {
+                if self.d.control == Control::Mazak {
+                    let text = "the cycle starts below R: no fact says that this control first goes up to R";
+                    self.once(b.line, Severity::Error, "cycle", text.into());
+                }
                 self.emit(
                     b.line,
                     MoveKind::Rapid,
