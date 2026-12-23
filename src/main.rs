@@ -7,25 +7,37 @@ use std::process::ExitCode;
 
 use gcode_sim::deviation::Region;
 use gcode_sim::dexel::Stock;
+use gcode_sim::fixture::Fixture;
 use gcode_sim::issue::Units;
 use gcode_sim::tools::AssumedAngles;
+use gcode_sim::travel::Travel;
 use gcode_sim::{Config, StockSpec, limits, mesh, model, rebuild, tools, write};
 
 const USAGE: &str = "usage:
-  gcode-sim <program.nc> --control <linuxcnc|tormach|fanuc|centroid|haas|grbl|grblhal|mazak>
+  gcode-sim <program.nc> --control <linuxcnc|tormach|fanuc|centroid|haas|grbl|grblhal|mazak|okuma>
             --stock <spec> [--tools <table>] [--model <part.stl|part.step>] [--model-units mm|inch]
             [--model-offset X,Y,Z] [--tol <mm>] [--res <mm>] [--units mm|inch]
             [--facts <ncfacts dir>] [--out <dir>] [--format json|brief] [--chord <mm>]
             [--probe X,Y]... [--other-setup xmin,ymin,xmax,ymax]...
             [--drill-angle <deg>] [--spot-angle <deg>] [--rebuild]
+            [--travel <spec>] [--work-offset G54=X,Y[,Z]]... [--tool-length T1=<mm>]...
+            [--fixture xmin,ymin,zmin,xmax,ymax,zmax]...
 
 --stock: X,Y,Z (a size in mm, centred on X0 Y0, top at Z0), or xmin,ymin,zmin,xmax,ymax,zmax
 (mm), or model[,XY,TOP] (the model's box grown by XY mm on each side and TOP mm on top).
 --tools: one tool per line `<T> <flat|ball|bull|drill|chamfer> <diameter> [r=<corner>]
-[angle=<deg>]`, `units mm|inch` lines; tools not in the table come from CamCraft tool comments.
+[angle=<deg>] [flute=<length>] [shank=<diameter>] [stickout=<length> holder=<diameter>x<length>,...]`,
+`units mm|inch` lines. flute, shank, stickout and holder: report where they go into stock; tools not in the table come from CamCraft tool comments.
 --drill-angle, --spot-angle: the point angle to assume for a drill or a spot drill (its comment
 has the word `spot`) whose comment gives no angle, for example 118 and 90. Off unless given: such
 a tool is then an error. Each tool cut with an assumed angle is a warning.
+--travel: the machine's travel in mm: X,Y,Z (the length of each axis), or the lowest and highest
+machine positions, xmin,ymin,zmin,xmax,ymax,zmax. A program that does not fit is an error.
+--work-offset: the machine position (mm) of the program zero, so that each move is checked against
+the limits; needs --travel with 6 numbers. On Okuma the name is G15 H1 to G15 H200. With a Z,
+also give the --tool-length (the length offset, mm) of each tool; T0 is before the first tool
+change. Without a Z, Z is checked by size.
+--fixture: a box (mm, work coordinates), such as a vise jaw, that no part of a tool may go into.
 --other-setup: a rectangle (mm) whose uncut stock another setup removes; without it, stock over
 the model that the program never cut fails the run.
 A STEP model is meshed to within a tenth of --tol; an STL model is compared as it is.
@@ -45,6 +57,7 @@ struct Args {
     out: PathBuf,
     brief: bool,
     probes: Vec<[f64; 2]>,
+    fixtures: Vec<Fixture>,
     rebuild: bool,
 }
 
@@ -91,6 +104,7 @@ fn stock(s: &str) -> Result<StockSpec, String> {
 fn parse(args: &[String]) -> Result<Args, String> {
     let mut program = None;
     let (mut control, mut stock_spec) = (None, None);
+    let (mut travel, mut offsets, mut lengths) = (None, Vec::new(), Vec::new());
     let mut a = Args {
         program: PathBuf::new(),
         cfg: Config {
@@ -104,6 +118,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             chord: 0.002,
             other_setup: Vec::new(),
             assumed: AssumedAngles::default(),
+            travel: None,
         },
         model: None,
         model_scale: 1.0,
@@ -111,6 +126,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         out: PathBuf::from("."),
         brief: false,
         probes: Vec::new(),
+        fixtures: Vec::new(),
         rebuild: false,
     };
     let mut it = args.iter();
@@ -136,6 +152,9 @@ fn parse(args: &[String]) -> Result<Args, String> {
             },
             "--drill-angle" => a.cfg.assumed.drill = Some(tools::angle(arg, num(val()?)?)?),
             "--spot-angle" => a.cfg.assumed.spot = Some(tools::angle(arg, num(val()?)?)?),
+            "--travel" => travel = Some(val()?),
+            "--work-offset" => offsets.push(val()?),
+            "--tool-length" => lengths.push(val()?),
             "--tol" => a.cfg.tolerance = num(val()?)?,
             "--res" => a.cfg.resolution = num(val()?)?,
             "--chord" => a.cfg.chord = num(val()?)?,
@@ -156,6 +175,13 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 }
                 _ => return Err("--other-setup takes xmin,ymin,xmax,ymax (mm)".into()),
             },
+            "--fixture" => match nums(&val()?)?[..] {
+                [x0, y0, z0, x1, y1, z1] => {
+                    let f = Fixture::new([x0, y0, z0], [x1, y1, z1]);
+                    a.fixtures.push(f.map_err(|e| format!("{arg}: {e}"))?);
+                }
+                _ => return Err("--fixture takes xmin,ymin,zmin,xmax,ymax,zmax (mm)".into()),
+            },
             "--rebuild" => a.rebuild = true,
             "-h" | "--help" => return Err(String::new()),
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
@@ -165,6 +191,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
     a.program = program.ok_or("no program given")?;
     a.cfg.control = control.ok_or("--control is required")?;
     a.cfg.stock = stock_spec.ok_or("--stock is required")?;
+    a.cfg.travel = Travel::parse(travel.as_deref(), &offsets, &lengths)?;
     if !(a.cfg.tolerance > 0.0 && a.cfg.chord > 0.0) {
         return Err("--tol and --chord must be above 0".into());
     }
@@ -241,7 +268,7 @@ fn go(a: &Args) -> Result<bool, String> {
         .unwrap_or("program")
         .to_string();
     let model = load_model(a)?;
-    let mut out = gcode_sim::run(&text, &name, model.as_ref(), &a.cfg)?;
+    let mut out = gcode_sim::run_with_fixtures(&text, &name, model.as_ref(), &a.cfg, &a.fixtures)?;
     std::fs::create_dir_all(&a.out).map_err(|e| format!("{}: {e}", a.out.display()))?;
     let part = mesh::part(&out.dexel, 0.001);
     save(&a.out, format!("{stem}.part.stl"), &write::stl(&part))?;

@@ -174,6 +174,7 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
         tolerance: job.tol.unwrap_or(0.05),
         chord: 0.002,
         other_setup: Vec::new(),
+        travel: None,
         assumed: job.assumed,
     };
     let run = gcode_sim::run(&text, &name, model.as_ref(), &cfg)?;
@@ -207,7 +208,7 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
     let card = Card {
         title: job.title.clone().unwrap_or_else(|| stem.replace('-', " ")),
         guessed_stock: job.stock.is_none(),
-        length_words: passes::length_words(&text),
+        length_words: passes::length_words(&text, Dialect::by_name(&job.control)?.control),
         regions: measure::regions(&d),
         outline: measure::outline(&d),
         part_volume: measure::volume(&d),

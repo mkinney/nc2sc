@@ -40,17 +40,6 @@ pub(crate) fn in_range(v: f64) -> bool {
     v.abs() <= MAX_COORD_MM
 }
 
-/// The number of chords for `sweep` (rad) of an arc of radius `r` (mm), each at most `chord_mm`
-/// from the arc.
-pub(crate) fn chords(sweep: f64, r: f64, chord_mm: f64) -> usize {
-    let step = if r <= chord_mm {
-        TAU / 8.0
-    } else {
-        2.0 * (1.0 - chord_mm / r).acos()
-    };
-    ((sweep / step).ceil() as usize).clamp(1, 100_000)
-}
-
 impl Interp<'_> {
     /// Adds a straight move from the current position to a programmed point, both put in place by
     /// the transform in force; an end that is not known ends unknown. An end out of range is an
@@ -80,6 +69,7 @@ impl Interp<'_> {
         let from = self.st.transform.apply(self.st.pos);
         let to = self.st.transform.apply(end);
         self.st.pos = end;
+        self.reach.see(line, to);
         let [Some(x), Some(y), Some(z)] = to else {
             if let Some(z) = to[2]
                 && (to[0].is_none() || to[1].is_none())
@@ -180,6 +170,9 @@ impl Interp<'_> {
     pub(crate) fn home_or_machine(&mut self, b: &Block, g: i64) {
         self.st.cycle = CycleState::default();
         let all = g != 530 && !has_axis(b);
+        if g == 530 {
+            self.see_g53(b);
+        }
         if g != 530 && !all {
             // G28/G30 first go to the intermediate point, at rapid.
             match self.home_target(b) {
@@ -197,7 +190,7 @@ impl Interp<'_> {
             self.out.low_home.push((b.line, z));
         }
         if all {
-            self.st.pos = [None; 3];
+            (0..3).for_each(|axis| self.forget(axis));
         } else {
             self.unknown_axes(b);
         }
@@ -206,6 +199,11 @@ impl Interp<'_> {
     /// False: Grbl refuses the arc, and with it the whole block (wiki p.25 and p.27).
     pub(crate) fn arc(&mut self, b: &Block, ccw: bool) -> bool {
         self.st.cycle = CycleState::default();
+        if let Err(e) = self.check_arc_start(b) {
+            self.issue(b.line, Severity::Error, "arc", e);
+            self.unknown_axes(b);
+            return true; // the control itself takes it
+        }
         // From a known position, an arc that fails before its first chord is one that cannot be made.
         let known = self.st.pos.iter().all(Option::is_some);
         let moves = self.out.moves.len();
@@ -352,11 +350,12 @@ impl Interp<'_> {
             a0,
             sweep: signed,
         };
+        // Scaling makes the error of the chords larger too: they are counted at the size that is cut.
+        let cut = round.grown(self.st.transform.growth());
+        let count = cut.chords(1.0, self.o.chord_mm)?;
         if self.comp_move(b, MoveKind::Feed, Some(round), end) {
             return Ok(true);
         }
-        let chord_mm = self.o.chord_mm / self.st.transform.growth();
-        let count = chords(sweep, r0.max(r1), chord_mm);
         let first = self.out.moves.len();
         for k in 1..=count {
             let f = k as f64 / count as f64;

@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::body::Body;
 use crate::comments::quote;
 use crate::limits::{MAX_TABLE_BYTES, check_size};
 
@@ -78,6 +79,8 @@ pub struct Tool {
     pub origin: String,
     /// The point angle was assumed (`"drill"` or `"spot drill"`), not given (#54).
     pub assumed: Option<&'static str>,
+    /// The shank and the holder, when the table gives them (#17).
+    pub body: Body,
     /// The radius (mm) that G41/G42 offset by when D names this tool, where the table gives a
     /// `comp=` diameter or a `wear=`; `None` is half the diameter (#1).
     pub comp: Option<f64>,
@@ -134,17 +137,22 @@ fn check(t: &Tool) -> Result<(), String> {
         Shape::Drill(a) | Shape::Chamfer(a) if !(a > 0.0 && a < 180.0) => {
             bad("the included angle must be between 0 and 180 degrees")
         }
-        _ => Ok(()),
+        _ => {
+            let point = t.profile(t.radius()).unwrap_or(0.0);
+            t.body.check(point).or_else(|e| bad(&e))
+        }
     }
 }
 
 /// Reads a tool table. One tool per line: `<T> <kind> <diameter> [r=<corner>] [angle=<deg>]
-/// [comp=<diameter>] [wear=<radius>]`, kinds `flat`, `ball`, `bull`, `drill`, `chamfer`. A line
-/// `units mm` or `units inch` sets the unit of the lines after it (mm by default). `#` starts a
-/// comment. `comp` and `wear` are for G41/G42 with this number as D (#1): `comp` is the diameter in
-/// the D register (Centroid offsets by half the D diameter, CNC12 mill manual p.247), `wear` is
-/// added to half the tool diameter and may be negative. One of them at most; the cut itself
-/// always has the tool diameter. A table over [`MAX_TABLE_BYTES`] is an error (#39).
+/// [comp=<diameter>] [wear=<radius>] [flute=<length>] [shank=<diameter>] [stickout=<length>
+/// holder=<diameter>x<length>[,...]]`, kinds `flat`, `ball`, `bull`, `drill`, `chamfer`; the last
+/// four fields are in [`Body`]. A line `units mm` or `units inch` sets the unit of the lines after
+/// it (mm by default). `#` starts a comment. `comp` and `wear` are for G41/G42 with this number as
+/// D (#1): `comp` is the diameter in the D register (Centroid offsets by half the D diameter, CNC12
+/// mill manual p.247), `wear` is added to half the tool diameter and may be negative. One of them
+/// at most; the cut itself always has the tool diameter. A table over [`MAX_TABLE_BYTES`] is an
+/// error (#39).
 pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
     check_size("the tool table", text.len(), MAX_TABLE_BYTES)?;
     let mut scale = 1.0;
@@ -179,6 +187,7 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
         };
         let diameter = num(f[2])? * scale;
         let (mut corner, mut angle, mut comp) = (None, None, None);
+        let mut body = Body::default();
         for kv in &f[3..] {
             let radius = match kv.split_once('=') {
                 Some(("r", v)) => {
@@ -191,6 +200,7 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
                 }
                 Some(("comp", v)) => num(v)? * scale / 2.0,
                 Some(("wear", v)) => diameter / 2.0 + num(v)? * scale,
+                Some((k, v)) if body.set(k, v, scale).map_err(at)? => continue,
                 _ => return Err(at(format!("unknown field `{}`", quote(kv)))),
             };
             if comp.is_some() {
@@ -224,6 +234,7 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
             diameter,
             origin: format!("tool table line {}", i + 1),
             assumed: None,
+            body,
             comp,
         };
         check(&tool).map_err(at)?;
@@ -294,6 +305,7 @@ impl Said {
             diameter,
             origin,
             assumed,
+            body: Body::default(),
             comp: None,
         };
         check(&tool).ok().map(|()| tool)
@@ -367,6 +379,7 @@ fn said(inner: &str, name: &str, spec: &str, scale: f64) -> Option<Said> {
         diameter: d,
         origin: String::new(),
         assumed: None,
+        body: Body::default(),
         comp: None,
     };
     check(&tool).ok()?;

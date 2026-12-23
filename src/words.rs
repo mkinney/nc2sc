@@ -3,13 +3,13 @@
 //! Provenance: RS-274/NGC distance modes (NIST RS274NGC v3, public) and the ncfacts claims named
 //! below, in our own words.
 
-use nc_lint::token::{Block, Code};
+use nc_lint::token::{Block, Code, Word};
 
 use crate::comments::quote;
 use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::{Severity, Units};
-use crate::transform_codes::takes_axes;
+use crate::transform_codes::{runs, takes_axes};
 
 /// Codes that change nothing that gcode-sim models (dwell, exact stop, path mode, tool length,
 /// feed mode, spindle speed mode, smoothing). Any other code that is not interpreted is an error:
@@ -52,6 +52,86 @@ impl Interp<'_> {
         }
     }
 
+    /// Reports the words that cannot be read, and the axes past Z.
+    pub(crate) fn report_words(&mut self, b: &Block) {
+        for (what, raw) in &b.format_issues {
+            self.issue(
+                b.line,
+                Severity::Error,
+                "word-format",
+                format!("{what:?} in `{}`: not simulated", quote(raw)),
+            );
+        }
+        for w in &b.words {
+            if is_other_axis(w.letter) {
+                self.issue(
+                    b.line,
+                    Severity::Error,
+                    "axis-not-simulated",
+                    format!(
+                        "{} axis word `{}` is not simulated (3 axes only)",
+                        w.letter,
+                        quote(&w.raw)
+                    ),
+                );
+            }
+        }
+    }
+
+    /// G54 to G59.3. G54 with a P is a different offset on Centroid (ncfacts `centroid-cnc12`,
+    /// G54). On FANUC the facts do not say what it does, so it is kept apart there too: at worst
+    /// an error asks for its position. A P that may belong to a dwell, a cycle, a call, a G51 or a G8 in the
+    /// same block, or to a cycle kept from an earlier block that this one runs, is not taken, and is
+    /// an error with a travel to check when it can be the number of an offset. G80 runs no cycle,
+    /// so a P beside it is of G54.
+    pub(crate) fn work_offset(&mut self, b: &Block, g: i64) {
+        let with_p = g == 540 && matches!(self.d.control, Control::Centroid | Control::Fanuc);
+        let cycle = |n: i64| matches!(n, 730..=790 | 810..=890);
+        // G0 to G3 and G80 end the kept cycle, also when they come after G54 in the block.
+        let ends = b.codes('G').any(|c| matches!(c.1, 0 | 10 | 20 | 30 | 800));
+        let kept = !ends && self.st.motion.is_some_and(cycle) && self.runs_kept_cycle(b);
+        // The P of a G51 is its factor, and the P of G8 sets AI contour control (#11).
+        let scaled = b.has_code(('G', 510)) && runs(self.d.control, 510);
+        let other = kept
+            || scaled
+            || b.codes('G').any(|c| matches!(c.1, 40 | 80) || cycle(c.1))
+            || b.codes('M').any(|c| matches!(c.1, 970 | 980 | 1980));
+        let extended = g == 541 || (with_p && !other);
+        let whole = |p: f64| p >= 1.0 && p.fract() == 0.0;
+        let mut ps = b.words.iter().filter(|w| w.letter == 'P');
+        let shared = (with_p && other) || (g == 541 && scaled);
+        if shared && self.reach.is_on() && ps.any(|w| w.value.is_some_and(whole)) {
+            let text = "the P may be of the work offset or of the dwell, cycle, call, scaling (G51) or contour control (G8) in the same block, so the travel is not checked for sure: write the work offset in a block of its own";
+            self.issue(b.line, Severity::Error, "travel-work-offset", text.into());
+        }
+        let p = match b.word('P').and_then(|w| w.value) {
+            Some(p) if extended => format!(" P{p}"),
+            _ => String::new(),
+        };
+        let name = format!("G{}{p}", fmt_code(g));
+        self.reach.select(&name);
+        self.out.work_offsets.insert(name);
+    }
+
+    /// The M codes that may move the tool or change the modes, and that are not run.
+    pub(crate) fn report_not_run(&mut self, b: &Block, ms: &[i64]) {
+        // M97, M98 and M99 are in `subprogram.rs`, but for a control with no rules; M198 calls a file.
+        let no_rules = crate::calls::rules(self.d.control).is_none();
+        if ms.contains(&1980) || no_rules && ms.iter().any(|m| matches!(m, 970 | 980 | 990)) {
+            let text = "subprogram call or return (M97/M98/M99/M198) not simulated".into();
+            self.issue(b.line, Severity::Error, "subprogram", text);
+        }
+        // M72 restores the units and modes that M70 saved (LinuxCNC p.985).
+        if self.d.linuxcnc_codes() && ms.contains(&720) {
+            self.issue(
+                b.line,
+                Severity::Error,
+                "not-simulated",
+                "M72 (restore modal state) not simulated: later moves may be wrong".into(),
+            );
+        }
+    }
+
     /// The end point of a move: the given words in the distance mode, the others unchanged.
     pub(crate) fn target(&mut self, b: &Block) -> Result<[Option<f64>; 3], String> {
         self.end_point(b, false)
@@ -70,6 +150,8 @@ impl Interp<'_> {
         let polar = self.polar_xy(b, scale)?;
         if let Some([x, y]) = polar {
             (t[0], t[1]) = (Some(x), Some(y));
+            // Both are of the work offset in force, also when the block names only one of them.
+            (0..2).for_each(|axis| self.reach.written(axis, self.st.tool));
         }
         for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
             if polar.is_some() && i < 2 {
@@ -79,6 +161,7 @@ impl Interp<'_> {
                 continue;
             };
             t[i] = if self.st.absolute {
+                self.reach.written(i, self.st.tool);
                 Some(v * scale)
             } else {
                 match self.st.pos[i] {
@@ -111,16 +194,50 @@ impl Interp<'_> {
         }
     }
 
+    /// The machine positions of a G53 block, for the travel check. The unit is asked for only when a
+    /// number is checked and is not zero: a program can go to `G53 Z0` before its G20 or G21.
+    pub(crate) fn see_g53(&mut self, b: &Block) {
+        for (axis, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
+            let Some(v) = b.word(l).and_then(|w| w.value) else {
+                continue;
+            };
+            let needs_unit = v != 0.0 && self.reach.has_limits();
+            let scale = if needs_unit { self.scale(b.line) } else { 1.0 };
+            self.reach.see_machine(b.line, axis, v * scale);
+        }
+    }
+
+    /// With a travel to check, an arc cannot start at a number of one work offset and take its end
+    /// or its centre from another: the shape of the arc is not known from the two.
+    pub(crate) fn check_arc_start(&self, b: &Block) -> Result<(), String> {
+        for (axis, (l, centre)) in [('X', 'I'), ('Y', 'J'), ('Z', 'K')].into_iter().enumerate() {
+            let named = (self.st.absolute && b.has(l)) || (self.st.arc_absolute && b.has(centre));
+            let known = self.st.pos[axis].is_some();
+            if named && known && self.reach.of_another(axis, self.st.tool) {
+                return Err(format!(
+                    "the arc starts at a {l} of another work offset, so its path is not known and its travel is not checked: move {l} in the new work offset before the arc"
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn unknown_axes(&mut self, b: &Block) {
         for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
             if b.has(l) {
-                self.st.pos[i] = None;
+                self.forget(i);
             }
         }
     }
 
-    /// FANUC, Haas and Mazak may read `Z-5` as 5 of the smallest unit (0.005 mm), not as 5 mm. The
-    /// simulation takes whole units, so its path may not be the path of the machine: an error.
+    /// The position of the axis is not known from here on.
+    pub(crate) fn forget(&mut self, axis: usize) {
+        self.st.pos[axis] = None;
+        self.reach.left(axis);
+    }
+
+    /// FANUC, Haas, Mazak and Okuma may read `Z-5` as 5 of the smallest unit (0.005 mm), not as 5 mm.
+    /// The simulation takes whole units, so its path may not be the path of the machine: an error.
     pub(crate) fn check_whole_numbers(&mut self, b: &Block) {
         if !self.d.whole_number_is_smallest_unit {
             return;
@@ -171,11 +288,13 @@ impl Interp<'_> {
     pub(crate) fn runs_kept_cycle(&self, b: &Block) -> bool {
         let code = |n: i64| b.codes('G').any(|c| c.1 == n);
         let control = self.d.control;
+        // On Okuma, G53 cancels the length offset (ncfacts `okuma-osp-p300`): its axes still move.
+        let machine = code(280) || code(300) || (code(530) && control != Control::Okuma);
         let moves = if self.x_is_dwell_time(b) {
             b.has('Y') || b.has('Z')
         } else {
             has_axis(b)
-                && ![280, 300, 530].into_iter().any(code)
+                && !machine
                 && !self.sets_offset(b)
                 && !b.codes('G').any(|c| takes_axes(control, c.1))
         };
@@ -198,6 +317,16 @@ impl Interp<'_> {
         }
         dwell
     }
+}
+
+/// The first G or M word that is not a code to one decimal: `G1.01` and `M2.04`, which `Word::code`
+/// rounds to G1 and M2, and a signed one (`G-0`).
+pub(crate) fn inexact_code(b: &Block) -> Option<&Word> {
+    b.words.iter().find(|w| {
+        let past = |(_, digits): (&str, &str)| digits.chars().skip(1).any(|c| c != '0');
+        matches!(w.letter, 'G' | 'M')
+            && (w.raw.contains(['+', '-']) || w.raw.split_once('.').is_some_and(past))
+    })
 }
 
 /// `G43.4` from 434, `G1` from 10.

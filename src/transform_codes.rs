@@ -269,8 +269,7 @@ impl Interp<'_> {
         let scale = self.scale(b.line);
         let at = match b.word(l).and_then(|w| w.value) {
             Some(v) => v * scale,
-            None => self.st.pos[axis]
-                .ok_or(format!("with no {l}, from a position that is not known"))?,
+            None => self.centre_here(axis, l)?,
         };
         // Far from zero, a turn or a scaling loses the digits of the path.
         if !in_range(at) {

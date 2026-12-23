@@ -1,6 +1,8 @@
 //! Helpers for the synthetic-program tests: a config, a tool table and a box model.
 #![allow(dead_code)]
 
+pub mod okuma;
+
 use gcode_sim::dexel::Dexel;
 use gcode_sim::model::{Model, V};
 use gcode_sim::{Config, Outcome, StockSpec, tools};
@@ -19,6 +21,7 @@ pub fn config(control: &str) -> Config {
         tolerance: 0.05,
         chord: 0.002,
         other_setup: Vec::new(),
+        travel: None,
         assumed: Default::default(),
     }
 }

@@ -14,11 +14,13 @@ use crate::dialect::{self, Control, Dialect};
 use crate::grbl_block::Feed;
 use crate::issue::{Issue, Severity, Units};
 use crate::mazak::Seen;
+use crate::reach::{Reach, TravelReport};
 use crate::tools::{AssumedAngles, Tool};
 use crate::transform::Transform;
 use crate::transform_codes;
+use crate::travel::Travel;
 pub(crate) use crate::words::fmt_code;
-use crate::words::{NO_GEOMETRY, has_axis, has_centre, is_other_axis};
+use crate::words::{NO_GEOMETRY, has_axis, has_centre};
 
 pub use crate::motion::{Arc, MoveKind};
 
@@ -71,6 +73,8 @@ pub struct Program {
     /// Moves of X or Y to a machine position (G28, G30, G53) with Z at a known level: line and
     /// that Z (mm).
     pub low_home: Vec<(usize, f64)>,
+    /// The program's extent against the travel, when one is given (#18).
+    pub travel: Option<TravelReport>,
     /// The moves of each call of the main program, and the line of that call (#9).
     pub subs: Vec<(Range<usize>, usize)>,
 }
@@ -113,6 +117,7 @@ pub(crate) struct Interp<'a> {
     /// Most moves to keep, and whether one more was asked for (which ends the run).
     pub max_moves: usize,
     pub full: bool,
+    pub reach: Reach,
 }
 
 pub use crate::limits::MAX_MOVES;
@@ -125,9 +130,40 @@ pub fn interpret(text: &str, d: &Dialect, o: &Options) -> Program {
 /// [`interpret`] with a lower cap on the moves, for a caller with less memory (the web page, #23).
 /// A program over the [`crate::limits`] is not read: one error and no moves (#39).
 pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -> Program {
+    interpret_on(text, d, o, max_moves, None)
+}
+
+/// [`interpret_up_to`] that also checks the moves against the travel of a machine (#18).
+pub fn interpret_on(
+    text: &str,
+    d: &Dialect,
+    o: &Options,
+    max_moves: usize,
+    travel: Option<&Travel>,
+) -> Program {
     if let Some(refused) = crate::limits::refuse_program(text) {
         return refused;
     }
+    // Grbl changes no tool, and names the one in the spindle only at its first T: a first run finds
+    // it, because the travel check needs the length of the moves before that T too.
+    let reach = |t, loaded| Reach::new(t, loaded, crate::travel::start(d.control));
+    let loaded = (travel.is_some() && d.control == Control::Grbl)
+        .then(|| run(text, d, o, max_moves, reach(None, 0)).st.tool)
+        .flatten();
+    let mut it = run(text, d, o, max_moves, reach(travel, loaded.unwrap_or(0)));
+    let (travel, found) = it.reach.finish();
+    it.out.travel = travel;
+    it.out.issues.extend(found);
+    it.out
+}
+
+fn run<'a>(
+    text: &str,
+    d: &'a Dialect,
+    o: &'a Options,
+    max_moves: usize,
+    reach: Reach,
+) -> Interp<'a> {
     let mut it = Interp {
         d,
         o,
@@ -156,6 +192,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         seen: Seen::default(),
         max_moves,
         full: false,
+        reach,
     };
     it.note_once(
         0,
@@ -163,12 +200,16 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         "the tool is taken to be above the stock at the start and after G53, G28, G30 and a tool change"
             .into(),
     );
-    it.run_program(text);
+    if d.control == Control::Okuma {
+        it.run_okuma(text);
+    } else {
+        it.run_program(text);
+    }
     it.settle_grbl_tool();
     it.comp_off(0);
     it.settle_comment_tools();
     it.out.units = it.st.units;
-    it.out
+    it
 }
 
 impl Interp<'_> {
@@ -208,7 +249,7 @@ impl Interp<'_> {
 
     fn run_block(&mut self, b: &Block) -> bool {
         // Grbl runs all of a block or nothing of it, so its check comes before the unit.
-        let before = self.st.clone();
+        let before = (self.st.clone(), self.reach.mark());
         let offsets = (self.d.control == Control::Grbl).then(|| self.out.work_offsets.clone());
         let refused = self.grbl_refuses(b) || self.hal_refuses(b);
         // The unit of a block holds for the whole block, its comments included.
@@ -237,28 +278,7 @@ impl Interp<'_> {
         if b.is_percent || (b.words.is_empty() && !stray) {
             return true;
         }
-        for (what, raw) in &b.format_issues {
-            self.issue(
-                b.line,
-                Severity::Error,
-                "word-format",
-                format!("{what:?} in `{}`: not simulated", quote(raw)),
-            );
-        }
-        for w in &b.words {
-            if is_other_axis(w.letter) {
-                self.issue(
-                    b.line,
-                    Severity::Error,
-                    "axis-not-simulated",
-                    format!(
-                        "{} axis word `{}` is not simulated (3 axes only)",
-                        w.letter,
-                        quote(&w.raw)
-                    ),
-                );
-            }
-        }
+        self.report_words(b);
         self.check_known(b);
         if refused {
             return true;
@@ -273,21 +293,7 @@ impl Interp<'_> {
         if ms.contains(&50) {
             self.st.spindle_on = false;
         }
-        // M97, M98 and M99 are in `subprogram.rs`, but for a control with no rules; M198 calls a file.
-        let no_rules = crate::calls::rules(self.d.control).is_none();
-        if ms.contains(&1980) || no_rules && ms.iter().any(|m| matches!(m, 970 | 980 | 990)) {
-            let text = "subprogram call or return (M97/M98/M99/M198) not simulated".into();
-            self.issue(b.line, Severity::Error, "subprogram", text);
-        }
-        // M72 restores the units and modes that M70 saved (LinuxCNC p.985).
-        if self.d.linuxcnc_codes() && ms.contains(&720) {
-            self.issue(
-                b.line,
-                Severity::Error,
-                "not-simulated",
-                "M72 (restore modal state) not simulated: later moves may be wrong".into(),
-            );
-        }
+        self.report_not_run(b, &ms);
         let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
         let cancel_words = self.transform_off(b, &gs); // reads the plane before the block
         // The plane is set before G40 to G42, in any word order (LinuxCNC p.927).
@@ -309,11 +315,7 @@ impl Interp<'_> {
                 990 => self.st.retract_r = true,
                 400 => self.comp_cancel(b),
                 410 | 420 => self.comp_on(b, g == 410),
-                540..=599 => {
-                    let p = b.word('P').and_then(|w| w.value).filter(|_| g == 541);
-                    let p = p.map(|p| format!(" P{p}")).unwrap_or_default();
-                    self.out.work_offsets.insert(format!("G{}{p}", fmt_code(g)));
-                }
+                540..=599 => self.work_offset(b, g),
                 g if transform_codes::runs(self.d.control, g) => {} // in `transform_on`
                 100 | 160 | 510 | 511 | 520 | 680 | 920 => {
                     self.issue(b.line, Severity::Error, "not-simulated", format!("G{} (offsets, rotation, scaling, mirror or polar) not simulated: later moves may be shifted", fmt_code(g)));
@@ -374,7 +376,8 @@ impl Interp<'_> {
                 Some(m @ (0 | 10)) => self.linear(b, m),
                 Some(m @ (20 | 30)) => {
                     if !self.arc(b, m == 30) {
-                        self.st = before;
+                        self.st = before.0;
+                        self.reach.back_to(before.1);
                         self.out.work_offsets = offsets.unwrap_or_default();
                         return true;
                     }

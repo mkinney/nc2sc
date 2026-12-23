@@ -46,7 +46,7 @@ impl Interp<'_> {
             Ok(xy) => xy,
             Err(e) => {
                 self.issue(b.line, Severity::Error, "cycle", e);
-                self.st.pos = [None; 3];
+                (0..3).for_each(|axis| self.forget(axis));
                 return;
             }
         };
@@ -71,9 +71,7 @@ impl Interp<'_> {
             );
             return;
         };
-        if self.st.cycle.initial.is_none() {
-            self.st.cycle.initial = Some(self.st.pos[2]);
-        }
+        self.start_cycle();
         let initial = self.st.cycle.initial.flatten();
         // The repeat count is K on FANUC (0i-F Plus MC manual p.48), L on the others
         // (LinuxCNC p.966, Haas NGC p.412, Mazak MATRIX EIA/ISO p.202; no fact yet for Tormach and Centroid); Haas K on G83
@@ -173,6 +171,7 @@ impl Interp<'_> {
                     let text = "the cycle starts below R: no fact says that this control first goes up to R";
                     self.once(b.line, Severity::Error, "cycle", text.into());
                 }
+                self.reach_levels(initial);
                 self.emit(
                     b.line,
                     MoveKind::Rapid,
@@ -180,8 +179,17 @@ impl Interp<'_> {
                     true,
                 );
             }
+            if self.st.absolute {
+                for (axis, l) in ['X', 'Y'].into_iter().enumerate() {
+                    // In polar coordinates X or Y gives both.
+                    if polar.is_some() || b.has(l) {
+                        self.reach.written(axis, self.st.tool);
+                    }
+                }
+            }
             let z_now = self.st.pos[2];
             self.emit(b.line, MoveKind::Rapid, [Some(x), Some(y), z_now], true);
+            self.reach_levels(initial);
             self.emit(b.line, MoveKind::Rapid, [Some(x), Some(y), Some(r)], true);
             self.emit(
                 b.line,
@@ -202,9 +210,47 @@ impl Interp<'_> {
                 MoveKind::Rapid
             };
             self.emit(b.line, kind, [Some(x), Some(y), Some(r)], true);
+            if self.st.absolute
+                && !self.st.retract_r
+                && let Some(back) = back
+            {
+                let higher = self.d.g98_higher_of_initial_and_r;
+                let (r, back) = (self.placed_z(r), self.placed_z(back));
+                self.reach.returns(r, back, higher);
+            }
             if back != Some(r) {
                 self.emit(b.line, MoveKind::Rapid, [Some(x), Some(y), back], true);
+            } else {
+                // The same number, but it can be one of another work offset.
+                let at = self.st.transform.apply([Some(x), Some(y), back]);
+                self.reach.see(b.line, at);
             }
+        }
+    }
+
+    /// Keeps the Z that the cycle in force starts from, when none is kept yet.
+    pub(crate) fn start_cycle(&mut self) {
+        if self.st.cycle.initial.is_none() {
+            self.st.cycle.initial = Some(self.st.pos[2]);
+            let placed = self.st.transform.apply(self.st.pos);
+            self.reach.cycle_starts(placed[2]);
+        }
+    }
+
+    /// Where the transform in force puts a programmed Z: the travel check has places only.
+    fn placed_z(&self, z: f64) -> f64 {
+        let at = self.st.transform.apply([None, None, Some(z)]);
+        at[2].unwrap_or(z)
+    }
+
+    /// The travel check takes R and the bottom as levels of the work offset in force, or in G91 as
+    /// distances from the Z that the cycle started from.
+    fn reach_levels(&mut self, initial: Option<f64>) {
+        if self.st.absolute {
+            self.reach.written(2, self.st.tool);
+        } else if let Some(z) = initial {
+            let z = self.placed_z(z);
+            self.reach.count_from_initial(z);
         }
     }
 }
