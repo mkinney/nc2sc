@@ -53,6 +53,7 @@
 | T205 | flat end mill, 0.125 in (3.17 mm) | -0.145 in (-3.68 mm) | 0.36 cm3 | 15990 |
 | T231 | drill, 0.250 in (6.35 mm), 90 degree point (assumed) | -0.118 in (-3.01 mm) | 0.05 cm3 | 16188 |
 | T4 | drill, 0.201 in (5.11 mm), 118 degree point (assumed) | -1.010 in (-25.66 mm) | 0.90 cm3 | 16220 |
+| T51 | tap, 0.250 in (6.35 mm), pitch 0.050 in (1.27 mm) | cuts nothing | 0.00 cm3 | 16251 |
 | T204 | ball end mill, 0.125 in (3.17 mm) | -0.060 in (-1.52 mm) | 0.06 cm3 | 16271 |
 | T16 | chamfer mill, 0.187 in (4.76 mm), 90 degrees | -0.040 in (-1.02 mm) | 0.05 cm3 | 16301 |
 
@@ -60,13 +61,13 @@
 
 | Line | | What |
 |---|---|---|
-| all | error | T51 has no shape (no tool table entry and no usable tool comment): its 7 moves are not simulated |
 | all | warning | 2 tools take an assumed point angle (not one that the program or the tools list states; set the angle in the tools list if it is different). drill 118 degrees: T4; spot drill 90 degrees: T231. |
 | 911 | warning | feed plunge (steeper than 45 degrees) into stock: T31 removes 0.064 mm3, up to 1.270 mm deep at X32.350 Y4.700 Z-1.778 (mm) |
 | 1926 | warning | feed plunge (steeper than 45 degrees) into stock: T31 removes 0.064 mm3, up to 1.270 mm deep at X32.350 Y4.700 Z-3.048 (mm) |
 | 2941 | warning | feed plunge (steeper than 45 degrees) into stock: T31 removes 0.064 mm3, up to 1.270 mm deep at X32.350 Y4.700 Z-4.318 (mm) |
 | 3956 | warning | feed plunge (steeper than 45 degrees) into stock: T31 removes 0.064 mm3, up to 1.270 mm deep at X32.350 Y4.700 Z-5.588 (mm) |
 | 4971, 5986, 7001, 7159, 7174, 7210, 7225, 7261, 7269, 14412, 14869, 15038, 15633, 16131, 16279, 16284, 16303, 16315, 16327, 16340, 16346, 16352, 16357, 16370, 16422, 16513 | warning | 26 more of the same (`feed-plunge`) |
+| all | warning | T51: 1 threads are checked but not shown: the metal keeps the size it had before the thread. |
 | 7190 to 7200 | cuts nothing | 10.386 in (263.80 mm) of feed at Z -0.370 in (-9.40 mm) removes no metal: a wasted pass, or a spring pass |
 | 7241 to 7251 | cuts nothing | 3.310 in (84.08 mm) of feed at Z -0.370 in (-9.40 mm) removes no metal: a wasted pass, or a spring pass |
 | 7278 to 7281 | cuts nothing | 2.788 in (70.81 mm) of feed at Z -0.370 in (-9.40 mm) removes no metal: a wasted pass, or a spring pass |
