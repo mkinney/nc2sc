@@ -2,6 +2,7 @@
 //! the kerf. Reports moves that cut when they must not, and moves that do not cut.
 //! Provenance: our own code.
 
+use gcode_sim::catalog::{t, tr};
 use gcode_sim::issue::{Issue, Severity};
 
 use crate::comp::Path;
@@ -74,9 +75,9 @@ fn error(line: usize, rule: &'static str, text: String) -> Issue {
 /// The lines `first` to `last`, as text.
 fn span(first: usize, last: usize) -> String {
     if first == last {
-        format!("line {first}")
+        tr!("sheet.cuts.line", first = first)
     } else {
-        format!("lines {first} to {last}")
+        tr!("sheet.cuts.lines", first = first, last = last)
     }
 }
 
@@ -90,10 +91,7 @@ pub fn cuts(items: &[Item], paths: &[Option<Path>], issues: &mut Vec<Issue>) -> 
     let mut no_kerf = false;
     let end_dry = |dry: &mut Option<(usize, usize)>, issues: &mut Vec<Issue>| {
         if let Some((a, b)) = dry.take() {
-            let text = format!(
-                "feed moves with the cutting off ({}): nothing is cut",
-                span(a, b)
-            );
+            let text = tr!("sheet.cuts.feed_moves_cutting_off", lines = span(a, b));
             issues.push(error(a, "feed-with-head-off", text));
         }
     };
@@ -113,7 +111,7 @@ pub fn cuts(items: &[Item], paths: &[Option<Path>], issues: &mut Vec<Issue>) -> 
                     continue;
                 };
                 if *rapid {
-                    let text = "a rapid with the cutting on: it cuts at rapid speed".into();
+                    let text = t("sheet.cuts.rapid_cutting_cuts_rapid").into();
                     issues.push(error(*line, "rapid-with-head-on", text));
                 }
                 let by = p.comp.map_or(0.0, |c| c.by);
@@ -139,7 +137,7 @@ pub fn cuts(items: &[Item], paths: &[Option<Path>], issues: &mut Vec<Issue>) -> 
                 end_dry(&mut dry, issues);
                 if kerf.is_none() && !no_kerf {
                     no_kerf = true;
-                    let text = "the kerf width is not known: give --kerf, or a tool comment (T1 ... - KERF 1.5)";
+                    let text = t("sheet.cuts.kerf_width_not_known");
                     issues.push(error(*line, "no-kerf", text.into()));
                 }
                 open = Some(Cut {

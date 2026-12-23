@@ -4,6 +4,7 @@
 
 use std::f64::consts::TAU;
 
+use crate::catalog::{f4, t, tr};
 use nc_lint::token::Block;
 
 use crate::comp::Path;
@@ -59,12 +60,12 @@ impl Interp<'_> {
         let end = self.target(b)?;
         let (Some(sx), Some(sy), Some(sz)) = (self.st.pos[0], self.st.pos[1], self.st.pos[2])
         else {
-            return Err("arc from a position that is not known".into());
+            return Err(t("arc.arc_from_position_not").into());
         };
         let start = [sx, sy, sz];
         let mut e = [0.0; 3];
         for i in 0..3 {
-            e[i] = end[i].ok_or("arc to a position that is not known")?;
+            e[i] = end[i].ok_or(t("arc.arc_position_not_known"))?;
         }
         let word = |l: char| b.word(l).and_then(|w| w.value);
         let offs = [word('I'), word('J'), word('K')];
@@ -76,7 +77,7 @@ impl Interp<'_> {
         // Mazak uses the R (p.52); no fact says what the others do with both.
         let stray = (0..3).any(|i| i != a && i != bb && offs[i].is_some());
         if stray && b.has('R') && self.d.control != Control::Mazak {
-            return Err("R beside a centre word that is not of the plane of the arc".into());
+            return Err(t("arc.r_beside_centre_word").into());
         }
         let mut centre = start;
         for axis in [a, bb] {
@@ -90,7 +91,7 @@ impl Interp<'_> {
             ArcBy::Radius(r * scale)
         } else {
             if !centred {
-                return Err("arc with neither R nor a centre word of the plane".into());
+                return Err(t("arc.arc_neither_nor_centre").into());
             }
             ArcBy::Centre(centre)
         };
@@ -111,7 +112,7 @@ impl Interp<'_> {
                     b.line,
                     Severity::Error,
                     "arc-turns",
-                    "P on an arc not simulated for this control".into(),
+                    t("arc.arc_not_simulated_control").into(),
                 );
             }
         }
@@ -120,7 +121,7 @@ impl Interp<'_> {
                 b.line,
                 Severity::Error,
                 "arc-turns",
-                "L (repeat) on an arc not simulated".into(),
+                t("arc.repeat_arc_not_simulated").into(),
             );
         }
         // Before the compensation holds it: the programmed arc is the one cut when that fails.
@@ -155,19 +156,20 @@ impl Interp<'_> {
                 let (dx, dy) = (e[a] - start[a], e[bb] - start[bb]);
                 let chord = dx.hypot(dy);
                 if chord < 1e-9 {
-                    return Err("an R arc cannot be a full circle (end equals start)".into());
+                    return Err(t("arc.arc_cannot_full_circle").into());
                 }
                 if r.abs() < 1e-9 {
-                    return Err("arc of zero radius".into());
+                    return Err(t("arc.arc_zero_radius").into());
                 }
                 let half = chord / 2.0;
                 let h2 = r * r - half * half;
                 // The allowance holds at the size that is cut: scaling up makes the misfit larger too.
                 let k = self.st.transform.factors()[a].max(1.0);
                 if h2 * k * k < -(1e-4 * r.abs() * k).max(1e-6) {
-                    return Err(format!(
-                        "R{:.4} is smaller than half the chord ({half:.4} mm)",
-                        r.abs()
+                    return Err(tr!(
+                        "arc.smaller_half_chord",
+                        r = f4(r.abs()),
+                        half = f4(half)
                     ));
                 }
                 let h = h2.max(0.0).sqrt();
@@ -185,7 +187,7 @@ impl Interp<'_> {
         let r0 = (start[a] - c[a]).hypot(start[bb] - c[bb]);
         let r1 = (e[a] - c[a]).hypot(e[bb] - c[bb]);
         if r0 < 1e-9 {
-            return Err("arc of zero radius".into());
+            return Err(t("arc.arc_zero_radius").into());
         }
         // The radius check's rounding allowance holds only within the coordinate cap (#51), and
         // a centre past it is a mistake (#35): refused, not passed.
@@ -195,21 +197,20 @@ impl Interp<'_> {
         let placed = self.st.transform.apply(centre.map(Some));
         let placed = [placed[a], placed[bb]].into_iter().flatten();
         if !c.into_iter().chain(e).chain(placed).all(in_range) {
-            return Err(format!(
-                "the arc's centre or end is more than {MAX_COORD_MM} mm from zero: not simulated"
-            ));
+            return Err(tr!("arc.arc_centre_end_more", max_coord_mm = MAX_COORD_MM));
         }
         if let Some(rule) = self.d.arc_radius_rule
             && rule.refuses(r0, r1, self.st.units == Some(Units::Inch))
         {
             let who = match self.d.control {
-                Control::Sinumerik => "over LinuxCNC's limits (this control's own are not known)",
-                _ => "the control refuses the arc",
+                Control::Sinumerik => t("arc.over_linuxcnc_limits_control"),
+                _ => t("arc.control_refuses_arc"),
             };
-            let text = format!(
-                "start and end radii differ by {:.4} mm: {who} ({})",
-                (r0 - r1).abs(),
-                self.d.name
+            let text = tr!(
+                "arc.start_end_radii_differ",
+                by = f4((r0 - r1).abs()),
+                who = who,
+                control = self.d.name
             );
             self.issue(line, Severity::Error, "arc-radius", text);
             if self.d.control == Control::Grbl {
@@ -255,9 +256,7 @@ impl Interp<'_> {
         };
         // Before the first chord is cut: a refused arc makes no move.
         if !(1..=count).all(|k| point(k).into_iter().all(in_range)) {
-            return Err(format!(
-                "the arc goes more than {MAX_COORD_MM} mm from zero: not simulated"
-            ));
+            return Err(tr!("arc.arc_goes_more_from", max_coord_mm = MAX_COORD_MM));
         }
         let first = self.out.moves.len();
         for k in 1..=count {

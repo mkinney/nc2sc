@@ -5,6 +5,7 @@
 
 use nc_lint::token::Block;
 
+use crate::catalog::tr;
 use crate::dialect::Control;
 use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
@@ -27,9 +28,10 @@ impl Interp<'_> {
         };
         if cycle && self.d.linuxcnc_family() {
             // LinuxCNC p.963, PathPilot KB 1100MX p.16.
-            let text = format!(
-                "G{} in G93: {name} runs no canned cycle in inverse time",
-                fmt_code(m)
+            let text = tr!(
+                "inverse_time.runs_no_canned_cycle",
+                code = fmt_code(m),
+                name = name
             );
             self.issue(b.line, Severity::Error, "inverse-time", text);
             return;
@@ -42,14 +44,12 @@ impl Interp<'_> {
             Control::Tormach => "KB 1100MX p.15",
             Control::Haas => "96-8210 p.420",
             _ => {
-                let text = format!(
-                    "a feed move without F in G93: no fact says if {name} keeps the last F, so the feed is not known; write F in each one"
-                );
+                let text = tr!("inverse_time.feed_not_known", name = name);
                 self.once(b.line, Severity::Warning, "inverse-time", text);
                 return;
             }
         };
-        let text = format!("a feed move without F in G93: {name} needs it in each one ({page})");
+        let text = tr!("inverse_time.needs_f_each_one", name = name, page = page);
         self.issue(b.line, Severity::Error, "inverse-time", text);
     }
 

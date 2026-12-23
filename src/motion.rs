@@ -2,6 +2,7 @@
 //! moves, and the arcs that are kept whole. The arcs are cut in `arc.rs`.
 //! Provenance: RS-274/NGC home semantics (NIST RS274NGC v3, public) and the dialect facts.
 
+use crate::catalog::tr;
 use nc_lint::token::Block;
 
 use crate::comp::Path;
@@ -58,8 +59,10 @@ impl Interp<'_> {
                     line,
                     Severity::Error,
                     "out-of-range",
-                    format!(
-                        "{axis} is more than {MAX_COORD_MM} mm from zero: the move is not simulated"
+                    tr!(
+                        "motion.more_from_zero_move",
+                        axis = axis,
+                        max_coord_mm = MAX_COORD_MM
                     ),
                 );
             }
@@ -108,9 +111,7 @@ impl Interp<'_> {
                     line,
                     Severity::Error,
                     "too-many-moves",
-                    format!(
-                        "more than {max} moves (an arc is many): the program is not simulated from here on"
-                    ),
+                    tr!("motion.more_moves_arc_many", max = max),
                 );
             }
             return;

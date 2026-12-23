@@ -3,6 +3,7 @@
 //! Provenance: what the controls do, from ncfacts in our own words (the manual page is beside each
 //! rule; the manuals are named in `dialect.rs`); the geometry is `comp.rs`. Our own code (#1).
 
+use crate::catalog::{t, tr};
 use nc_lint::token::Block;
 
 use crate::comp::{Joint, P2, Path, Side, dist, joint};
@@ -76,10 +77,10 @@ impl Interp<'_> {
     /// G41 (`left`) or G42.
     pub(crate) fn comp_on(&mut self, b: &Block, left: bool) {
         let never = match self.d.control {
-            Control::GrblHal => Some("it needs a plugin on grblHAL"), // p.9
+            Control::GrblHal => Some(t("comp_run.needs_plugin_grblhal")), // p.9
             Control::Mach3 | Control::Mach4 => return self.mach_no_comp(b),
             // No one checked the rules here against the facts of this control (#7).
-            Control::Mazak => Some("gcode-sim does not follow it on this control (mazak)"),
+            Control::Mazak => Some(t("comp_run.does_not_follow_control")),
             _ => None,
         };
         if let Some(why) = never {
@@ -88,7 +89,7 @@ impl Interp<'_> {
         // An alarm on LinuxCNC (p.951) and PathPilot (KB 1100MX p.12). FANUC moves the tool
         // (B-64694EN-2/01 p.138) and Centroid changes side (p.247): not followed.
         if self.comp.engaged() {
-            let why = "G41 or G42 while compensation is on, or before the move after G40";
+            let why = t("comp_run.g41_g42_while_compensation");
             return self.comp_fail(b.line, why.into());
         }
         let side = if left { Side::Left } else { Side::Right };
@@ -96,7 +97,7 @@ impl Interp<'_> {
             // D0 only. A tool whose compensation radius is zero does start an offset (FANUC
             // p.129) and keeps every rule: engaging on an arc is PS0034 (B-64697EN/01 p.411).
             Ok(None) => (self.comp.d, self.comp.mode) = (0, Mode::Zero),
-            Ok(_) if self.comp_lacks_move(b) => self.comp_fail(b.line, NO_MOVE.into()),
+            Ok(_) if self.comp_lacks_move(b) => self.comp_fail(b.line, t(NO_MOVE).into()),
             Ok(Some((d, r))) => {
                 self.comp.d = d;
                 let (tool, held) = ([None; 3], None);
@@ -113,9 +114,7 @@ impl Interp<'_> {
 
     /// The error `cutter-comp`. What waits is moved as programmed, and so is the path until G40.
     pub(crate) fn comp_fail(&mut self, line: usize, why: String) {
-        let text = format!(
-            "cutter compensation (G41/G42) is not applied: {why}; the path is simulated as programmed"
-        );
+        let text = tr!("comp_run.cutter_compensation_g41_g42", why = why);
         self.issue(line, Severity::Error, "cutter-comp", text);
         match std::mem::take(&mut self.comp.mode) {
             Mode::Off => {}
@@ -165,7 +164,7 @@ impl Interp<'_> {
             off => {
                 let why = match off {
                     Some(_) => short(act.r),
-                    None => "G40 or the program end right after the lead-in move".into(),
+                    None => t("comp_run.g40_program_end_right").into(),
                 };
                 self.comp.mode = Mode::On(act);
                 self.comp_fail(line, why);
@@ -177,7 +176,7 @@ impl Interp<'_> {
     /// A call or a return: no fact says how a control looks ahead through it (#9).
     pub(crate) fn comp_at_call(&mut self, line: usize, what: &str) {
         if matches!(self.comp.mode, Mode::On(_)) {
-            self.comp_fail(line, format!("{what} while compensation is on"));
+            self.comp_fail(line, tr!("comp_run.while_compensation", what = what));
         }
     }
 
@@ -191,7 +190,7 @@ impl Interp<'_> {
         if (on || matches!(self.comp.mode, Mode::Zero))
             && b.words.iter().any(|w| w.letter == 'D' && !same(w.value))
         {
-            return self.comp_fail(b.line, "another D word while compensation is on".into());
+            return self.comp_fail(b.line, t("comp_run.another_word_while_compensation").into());
         }
         if !on && self.comp.leaving.is_none() {
             return;
@@ -200,7 +199,7 @@ impl Interp<'_> {
             .comp_block_fault(b, ms, gs, home, axes)
             .or_else(|| self.comp_mode_fault(ms, gs).filter(|_| on));
         if let Some(what) = what {
-            let why = format!("{what} while compensation is on, or as the move after G40");
+            let why = tr!("comp_run.while_compensation_move_after", what = what);
             self.comp_fail(b.line, why);
         }
     }
@@ -224,11 +223,11 @@ impl Interp<'_> {
             let length = travel.map_or(0.0, |(p, q)| dist(p, q));
             // LinuxCNC p.950, PathPilot KB 1100MX p.12, FANUC p.129: an arc there is an alarm.
             let why = if arc.is_some() {
-                "the move after G40 is an arc"
+                t("comp_run.move_after_g40_arc")
             } else if has_centre(b) {
-                VECTOR
+                t(VECTOR)
             } else if length < 1e-9 {
-                "the move after G40 has no travel in X or Y"
+                t("comp_run.move_after_g40_no")
             } else if let Some(why) = self.comp_lead_out_fault(length, r) {
                 why
             } else {
@@ -244,19 +243,16 @@ impl Interp<'_> {
             return false;
         };
         let Some((p, q)) = travel else {
-            self.comp_fail(
-                b.line,
-                "a move from or to an X or Y that is not known".into(),
-            );
+            self.comp_fail(b.line, t("comp_run.move_from_not_known").into());
             return false;
         };
         let path = arc.unwrap_or(Path::Line { a: p, b: q });
         if act.held.is_none() && path.length() < 1e-9 {
             // A move in Z only before the lead-in: the same error as one between two moves.
             let why = if self.d.control == Control::Fanuc {
-                NO_MOVE
+                t(NO_MOVE)
             } else {
-                "a move in Z only while compensation is on, before the lead-in"
+                t("comp_run.move_only_while_compensation")
             };
             self.comp_fail(b.line, why.into());
             return false;
@@ -289,7 +285,7 @@ impl Interp<'_> {
         z: Option<f64>,
     ) -> Result<(), String> {
         if self.st.plane != 17 {
-            return Err("compensation is followed in G17 only, not in G18 or G19".into());
+            return Err(t("comp_run.compensation_followed_g17_only").into());
         }
         let (side, r) = (act.side, act.r);
         let own = self.own();
@@ -312,7 +308,7 @@ impl Interp<'_> {
         // LinuxCNC p.902: of rapids in a row after G41, only the last is compensated. Not followed
         // (PathPilot is built on it).
         if self.d.linuxcnc_family() && (h.kind, kind) == (MoveKind::Rapid, MoveKind::Rapid) {
-            return Err("G0 after G0 while compensation is on".into());
+            return Err(t("comp_run.g0_after_g0_while").into());
         }
         self.comp_crosses(&h.own.frame, h.z.is_some())?;
         act.held = Some(h.clone());
@@ -321,8 +317,9 @@ impl Interp<'_> {
         if let Path::Arc { c, r0, r1, .. } = off
             && c.iter().any(|v| v.abs() + r0.max(r1) > MAX_COORD_MM)
         {
-            return Err(format!(
-                "the offset arc goes more than {MAX_COORD_MM} mm from zero"
+            return Err(tr!(
+                "comp_run.offset_arc_goes_more",
+                max_coord_mm = MAX_COORD_MM
             ));
         }
         let t0 = match h.off {

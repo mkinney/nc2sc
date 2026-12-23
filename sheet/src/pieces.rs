@@ -3,6 +3,7 @@
 //! piece in an opening of a part is scrap, one in an opening of scrap is a part again.
 //! Provenance: our own code.
 
+use gcode_sim::catalog::t;
 use serde::Serialize;
 
 use crate::field::Field;
@@ -114,9 +115,9 @@ pub fn pieces(f: &Field, join: &mut Join, dust: f64) -> (Vec<Piece>, usize) {
     let mut count = [0; 3];
     for p in &mut out {
         let (k, word) = match p.kind {
-            Kind::Part => (0, "Part"),
-            Kind::Scrap => (1, "Scrap"),
-            Kind::Sheet => (2, "Sheet"),
+            Kind::Part => (0, t("sheet.pieces.part")),
+            Kind::Scrap => (1, t("sheet.pieces.scrap")),
+            Kind::Sheet => (2, t("sheet.pieces.sheet")),
         };
         count[k] += 1;
         p.name = format!("{word} {}", count[k]);

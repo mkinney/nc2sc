@@ -6,6 +6,7 @@
 
 use nc_lint::token::Block;
 
+use crate::catalog::{t, tr};
 use crate::dialect::Control;
 use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
@@ -23,7 +24,7 @@ impl Interp<'_> {
             (Control::Mach3 | Control::Mach4 | Control::Mazak, _) => return,
             (Control::Grbl | Control::GrblHal, _) => return,
             (Control::Fanuc, 540) if own_p && b.has('P') => {
-                let text = "G54 with a P: no fact says what it selects on fanuc (G54.1 P is the additional work offset); gcode-sim took it as an offset of its own";
+                let text = t("offsets.g54_with_p");
                 self.once(b.line, Severity::Warning, "work-offset", text.into());
                 return;
             }
@@ -36,10 +37,10 @@ impl Interp<'_> {
             (Control::Tormach, 541) => 500.0,
             (Control::Fanuc, 541) => FANUC_SETS[1],
             _ => {
-                let text = format!(
-                    "G{} is not a work offset in the facts of {}",
-                    fmt_code(g),
-                    self.d.name
+                let text = tr!(
+                    "offsets.not_work_offset",
+                    code = fmt_code(g),
+                    name = self.d.name
                 );
                 self.issue(b.line, Severity::Error, "work-offset", text);
                 return;
@@ -47,16 +48,17 @@ impl Interp<'_> {
         };
         let p = b.word('P').filter(|w| whole(&w.raw)).and_then(|w| w.value);
         let Some(p) = p.filter(|p| (1.0..=high).contains(p)) else {
-            let text = format!(
-                "G{} needs a whole P from 1 to {high} on {}",
-                fmt_code(g),
-                self.d.name
+            let text = tr!(
+                "offsets.needs_whole_p",
+                code = fmt_code(g),
+                high = high,
+                name = self.d.name
             );
             self.issue(b.line, Severity::Error, "work-offset", text);
             return;
         };
         if control == Control::Fanuc && p > FANUC_SETS[0] {
-            let text = "G54.1 with a P over 48: only a control with the option of 300 work offsets has it (D74F-0210 p.106)";
+            let text = t("offsets.p_over_48");
             self.once(b.line, Severity::Warning, "work-offset", text.into());
         }
     }

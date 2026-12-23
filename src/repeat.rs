@@ -5,6 +5,7 @@
 
 use nc_lint::token::Block;
 
+use crate::catalog::{t, tr};
 use crate::dialect::Control;
 use crate::interp::{Interp, MoveKind, fmt_code};
 use crate::issue::Severity;
@@ -27,21 +28,17 @@ impl Interp<'_> {
         // M66 has an L (wait mode) and a Q (time) of its own: LinuxCNC p.982, PathPilot KB 1100MX p.21.
         let peck = matches!(m, 730 | 830) && b.has('Q');
         if (family || control == Control::Fanuc) && b.has_code(('M', 660)) && (b.has('L') || peck) {
-            return Err(format!(
-                "M66 with L or Q in a block of {cycle}: they can be those of M66 or of the cycle"
-            ));
+            return Err(tr!("repeat.m66_with_l_q", cycle = cycle));
         }
         let letter = match control {
             // The L of G83 is a dwell (p.267).
             Control::Centroid if b.has('L') && m != 830 => {
-                return Err(format!(
-                    "L in a block of {cycle}: centroid repeats a cycle with K (p.259), and no fact gives a meaning to this L"
-                ));
+                return Err(tr!("repeat.l_on_centroid", cycle = cycle));
             }
             Control::Centroid => 'K',
             // L is the word of the Series 15 program format (0i-F Plus MC manual p.207).
             Control::Fanuc if !b.has('K') && b.has('L') => {
-                let text = "L taken as the repeat count of a cycle: fanuc counts with K, and with L only in the Series 15 program format (p.207)";
+                let text = t("repeat.l_on_fanuc");
                 self.once(b.line, Severity::Warning, "cycle", text.into());
                 'L'
             }
@@ -60,8 +57,11 @@ impl Interp<'_> {
         };
         match word.value {
             Some(n) if whole(&word.raw) && n >= from => Ok(n as usize),
-            _ => Err(format!(
-                "the repeat count {letter} of {cycle} is not a whole number from {from} up"
+            _ => Err(tr!(
+                "repeat.count_not_whole",
+                letter = letter,
+                cycle = cycle,
+                from = from
             )),
         }
     }

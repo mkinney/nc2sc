@@ -9,6 +9,7 @@ use std::f64::consts::TAU;
 
 use nc_lint::token::Block;
 
+use crate::catalog::{f4, t, tr};
 use crate::comp::Path;
 use crate::dialect::{Control, LCNC_RADIUS};
 use crate::interp::{Interp, fmt_code};
@@ -59,9 +60,9 @@ impl Interp<'_> {
         if whole(&word.raw) && (0.0..=f64::from(u32::MAX)).contains(&t) {
             return Ok(Some(t as u32));
         }
-        let text = format!(
-            "`{}` is not a tool number, a whole number from zero up: the tool is not known",
-            crate::comments::quote(&word.raw)
+        let text = tr!(
+            "own_words.not_tool_number",
+            word = crate::comments::quote(&word.raw)
         );
         self.issue(b.line, Severity::Error, "tool-word", text);
         Err(())
@@ -73,7 +74,7 @@ impl Interp<'_> {
         if self.d.linuxcnc_family() && ms.contains(&610) {
             let q = b.word('Q').filter(|w| whole(&w.raw)).and_then(|w| w.value);
             if !q.is_some_and(|q| (0.0..=f64::from(u32::MAX)).contains(&q)) {
-                let text = "M61 needs a tool number, a whole Q from zero up: the tool in the spindle is not known";
+                let text = t("own_words.m61_needs_tool_number");
                 self.issue(b.line, Severity::Error, "tool-word", text.into());
                 self.st.tool = None;
             }
@@ -87,17 +88,11 @@ impl Interp<'_> {
         }
         let name = self.d.name;
         for m in ms.iter().filter(|m| matches!(m, 610 | 720)) {
-            let text = format!(
-                "M{} is not in the facts of {name}: it may change the tool or the modes, and gcode-sim does not run it",
-                fmt_code(*m)
-            );
+            let text = tr!("own_words.m_not_in_facts", code = fmt_code(*m), name = name);
             self.once(b.line, Severity::Error, "code-not-interpreted", text);
         }
         for g in gs.iter().filter(|g| matches!(g, 80 | 611 | 1030 | 1870)) {
-            let text = format!(
-                "G{} is not in the facts of {name}: gcode-sim takes it to move nothing",
-                fmt_code(*g)
-            );
+            let text = tr!("own_words.g_not_in_facts", code = fmt_code(*g), name = name);
             self.once(b.line, Severity::Warning, "code-not-in-facts", text);
         }
         // Beside an arc or a cycle in its own block it is reported in `mach_lost_motion`.
@@ -106,10 +101,10 @@ impl Interp<'_> {
             && !gs.iter().any(|g| *g != 530 && moves(*g))
         {
             if self.d.control == Control::Mach3 {
-                let text = "G53 with no G0 or G1 in force: mach3 needs one of them (p.128)";
+                let text = t("own_words.g53_needs_g0_g1");
                 self.issue(b.line, Severity::Error, "no-motion-mode", text.into());
             } else {
-                let text = "G53 with no G0 or G1 in force: no fact says if mach4 moves; gcode-sim took the move";
+                let text = t("own_words.g53_no_fact_mach4");
                 self.issue(b.line, Severity::Warning, "no-motion-mode", text.into());
             }
         }
@@ -128,7 +123,7 @@ impl Interp<'_> {
         let named = gs.iter().any(|g| matches!(g, 20 | 30));
         let p = named && b.has('P') && ms.is_empty() && gs.iter().all(|g| !Self::takes_p(*g));
         if p || (b.has('R') && !self.r_of_another(ms, gs)) {
-            let text = "an arc with R or P and no end or centre word: not simulated";
+            let text = t("own_words.arc_no_end");
             self.issue(b.line, Severity::Error, "arc", text.into());
         }
     }
@@ -172,10 +167,10 @@ impl Interp<'_> {
             self.length_offset(b, gs);
             return true;
         }
-        let text = format!(
-            "X, Y or Z beside G{}: no fact says that it is a move on {}, and gcode-sim runs none",
-            fmt_code(g),
-            self.d.name
+        let text = tr!(
+            "own_words.axis_words_beside",
+            code = fmt_code(g),
+            name = self.d.name
         );
         self.issue(b.line, Severity::Error, "not-simulated", text);
         self.unknown_axes(b);
@@ -187,14 +182,14 @@ impl Interp<'_> {
     fn length_offset(&mut self, b: &Block, gs: &[i64]) {
         let value = |l: char| b.word(l).and_then(|w| w.value).unwrap_or(0.0);
         if gs.iter().any(|g| moves(*g)) {
-            let text = "G43.1 with a motion code in its block: the control refuses it (LinuxCNC p.952), and gcode-sim runs no move of it";
+            let text = t("own_words.g43_1_with_motion");
             self.issue(b.line, Severity::Error, "not-simulated", text.into());
             self.unknown_axes(b);
         } else if value('X') != 0.0 || value('Y') != 0.0 {
-            let text = "G43.1 with an X or Y offset is not simulated: later moves may be shifted";
+            let text = t("own_words.g43_1_xy_offset");
             self.issue(b.line, Severity::Error, "not-simulated", text.into());
         } else {
-            let text = "G43.1 sets the tool length offset in the program: gcode-sim takes it to be right for the tool, as the H of a G43";
+            let text = t("own_words.g43_1_length_offset");
             self.once(b.line, Severity::Warning, "length-offset", text.into());
         }
     }
@@ -229,9 +224,9 @@ impl Interp<'_> {
             .filter(|w| (r && w.letter == 'R') || (centre && matches!(w.letter, 'I'..='K')))
             .map(|w| w.raw.as_str())
             .collect();
-        let text = format!(
-            "{} on a straight move (G0, G1, G53, G28 or G30): a corner word, or a word of a G2 or G3, and gcode-sim ran the plain straight move",
-            crate::comments::quote(&words.join(" "))
+        let text = tr!(
+            "own_words.on_straight_move",
+            words = crate::comments::quote(&words.join(" "))
         );
         self.issue(b.line, Severity::Error, "not-simulated", text);
     }
@@ -257,15 +252,13 @@ impl Interp<'_> {
         let by_r = round.point(0.5);
         let gap = (at[0] - by_r[0]).hypot(at[1] - by_r[1]).max(misfit);
         if LCNC_RADIUS.refuses(r0, r0 + gap, false) {
-            return Err(format!(
-                "R and I, J or K in one arc give two different arcs, {gap:.4} mm apart: no fact says that {} uses the R",
-                self.d.name
+            return Err(tr!(
+                "own_words.two_different_arcs",
+                gap = f4(gap),
+                name = self.d.name
             ));
         }
-        let text = format!(
-            "R and I, J or K in one arc: they agree, but {} may refuse both",
-            self.d.name
-        );
+        let text = tr!("own_words.arcs_agree", name = self.d.name);
         self.once(line, Severity::Warning, "arc", text);
         Ok(())
     }

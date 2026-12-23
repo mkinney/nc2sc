@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use crate::cuts::Cut;
 use crate::geom::{P, seg_dist};
+use gcode_sim::catalog::{f3, t, tr};
 
 /// The sheet (mm): its lower left and upper right corners.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
@@ -49,14 +50,16 @@ impl Field {
     pub fn new(sheet: Sheet, cell: f64) -> Result<Field, String> {
         let size = [0, 1].map(|k| sheet.max[k] - sheet.min[k]);
         if !size.iter().all(|s| s.is_finite() && *s > 0.0) {
-            return Err("the sheet has no size".into());
+            return Err(t("sheet.field.sheet_no_size").into());
         }
         let last = size.map(|s| (s / cell).ceil().max(1.0));
         let tiles = last.map(|n| ((n + 1.0) / T as f64).ceil());
         if tiles[0] * tiles[1] > MAX_SHEET_TILES as f64 {
-            return Err(format!(
-                "a sheet of {:.0} by {:.0} mm at a resolution of {cell:.3} mm is too large: use a larger --res",
-                size[0], size[1]
+            return Err(tr!(
+                "sheet.field.sheet_resolution_too_large",
+                x = format_args!("{:.0}", size[0]),
+                y = format_args!("{:.0}", size[1]),
+                cell = f3(cell)
             ));
         }
         Ok(Field {
@@ -170,9 +173,9 @@ impl Field {
         let slot = match self.kept.get(&t) {
             Some(s) => *s,
             None if slots >= MAX_TILES => {
-                return Err(format!(
-                    "the cuts need more points than fit at a resolution of {:.3} mm: use a larger --res",
-                    self.cell()
+                return Err(tr!(
+                    "sheet.field.cuts_need_more_points",
+                    cell = f3(self.cell())
                 ));
             }
             None => {
