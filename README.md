@@ -62,6 +62,8 @@ cargo build --release --features step
 
 Plasma, laser (Grbl) and waterjet cutting programs: `sheet-sim` gives the cut parts and the skeleton as a SolidCraft design, and checks the cuts ([docs/sheet.md](docs/sheet.md)).
 
+On Windows: install Git, and Rust with [rustup](https://rustup.rs) (the MSVC toolchain, with the C++ build tools that it asks for). Then use the same `cargo` commands; the program is `.\target\release\gcode-sim.exe`. Put a path with a space in quotes. In PowerShell, write each command on one line, without the `\` at the line ends. If you cloned before `.gitattributes` was there and the build says `carriage return`, clone again.
+
 All options, the exit status and how the deviation is measured: [docs/usage.md](docs/usage.md).
 
 `--facts data/ncfacts` points at the control facts copied from CamCraftLabs ([data/ncfacts/README.md](data/ncfacts/README.md)); with it, a G or M code that the control's facts do not name is reported.
@@ -107,6 +109,7 @@ These are known limits of this version.
 - **Range:** a move or an arc that goes more than 1 km (1,000,000 mm) from zero is an error, and nothing of it is simulated.
 - **Resolution:** walls are placed to within half a grid cell (`--res`, 0.1 mm unless you change it), and smaller features may be lost.
 - **File sizes:** a program over 64 MiB, a program line over 64 KiB, a tool table over 1 MiB and a model file over 256 MiB are refused.
+- **Line ends:** LF, CR LF as on Windows, or LF CR CR. A program or a tool table with a carriage return in the middle of a line (also one with the CR line ends of old Macs) is refused.
 - **Size:** a program of more than 4,000,000 moves is an error and is not simulated from there. An arc is many moves.
 - **Models:** a STEP model (builds with `--features step`) is meshed to within a tenth of `--tol`, but a very large freeform, cone, sphere or torus face can be further off (the number of mesh steps each way is limited). An STL model is compared as it is: export it with a chord error well below `--tol`, or its facets show as a false deviation on round walls and can hide a real one. A model with a corner more than 1 km (1,000,000 mm) from zero, or with more than 2,000,000 triangles, is refused.
 - **Comparison:** the stock bottom, and the sides below the cut, are not compared with the model.
