@@ -92,8 +92,11 @@ def facts(design):
     p = design["metadata"][KEY]
     size = [b - a for a, b in zip(p["stock_mm"]["min"], p["stock_mm"]["max"])]
     stock = " x ".join(f"{v:g}" for v in (round(s, 3) for s in size))
-    return (f"{p['program']}, read for {p['control']}: {len(p['operations'])} operations, stock {stock} mm, "
-            f"{p['errors']} errors, {p['warnings']} warnings")
+    def count(n, word):
+        return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+    return (f"{p['program']}, read for {p['control']}: {count(len(p['operations']), 'operation')}, "
+            f"stock {stock} mm, {count(p['errors'], 'error')}, {count(p['warnings'], 'warning')}")
 
 
 def legend(design):
@@ -102,11 +105,11 @@ def legend(design):
     names = {f"T{t['number']}": t["name"] for t in p["tools"]}
     colours = {}
     for f in sketches(design):
-        wires = f["sketch"]["wires"]
-        if " - feed" in f["name"] and wires:
+        if " - feed" in f["name"]:
             tool = f["name"].rsplit(" ", 1)[-1].strip("()")
             if tool in names and tool not in colours:
-                colours[tool] = "#%02x%02x%02x" % tuple(wires[0]["ink_color"])
+                # The colour that SolidCraft draws the sketch in, as it saved it.
+                colours[tool] = "#%02x%02x%02x" % tuple(f["sketch"]["view"]["color"])
                 seen.append((colours[tool], names[tool]))
     return seen
 
@@ -136,7 +139,7 @@ def main():
     png = snapshot(o, "example-bracket", bracket, view, 760, every)
     picture(o, "images/01-program-as-part.png", png, 760, [
         text(50, 822, 36, INK, "The program, opened as a part", bold=True),
-        text(50, 868, 21, GREY, facts(bracket))])
+        text(50, 868, 17, GREY, facts(bracket) + ". The loose corners are left of the stock.")])
 
     view = {"target": [0, 0, -6], "yaw": -0.35, "pitch": 1.0, "distance": 122, "fov": 0}
     png = snapshot(o, "example-part4", part4, view, 660, rapids)
@@ -145,7 +148,7 @@ def main():
         x, y = 50 + 380 * (k % 3), 750 + 36 * (k // 3)
         rows.append(f'<rect x="{x}" y="{y - 15}" width="26" height="16" fill="{colour}"/>')
         rows.append(text(x + 36, y, 19, INK, name))
-    rows.append(text(50, 872, 19, GREY, facts(part4) + ". Rapids are hidden here."))
+    rows.append(text(50, 872, 17, GREY, facts(part4) + ". Rapids are hidden here."))
     picture(o, "images/02-toolpath-by-tool.png", png, 660, rows)
 
     planted = read_design(o.solidcraft, os.path.join(o.designs, "example-planted-inch.sc"))
@@ -156,7 +159,7 @@ def main():
     rows = [text(50, 692, 32, INK, "What is wrong in the program is said, with its line", bold=True),
             text(50, 738, 24, RED, f"{fault['title']}: {fault['subject']}", bold=True)]
     rows += [text(50, 774 + 32 * k, 23, INK, line) for k, line in enumerate(textwrap.wrap(fault["message"], 82))]
-    rows.append(text(50, 872, 19, GREY, facts(planted) + ". Red lines: rapid moves."))
+    rows.append(text(50, 872, 17, GREY, facts(planted) + ". Red lines: rapid moves."))
     picture(o, "images/03-fault-and-message.png", png, 640, rows)
 
 

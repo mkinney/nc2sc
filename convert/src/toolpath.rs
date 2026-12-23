@@ -17,15 +17,20 @@ use crate::limits::MAX_OPERATIONS;
 const WIRE_MAX_PTS: usize = 100_000;
 const SKETCH_MAX_WIRES: usize = 20_000;
 const SKETCH_MAX_PTS: usize = 1_000_000;
-/// Rapids are red; feeds take a colour per tool, in the order the tools first cut.
+/// Rapids are red; feeds take a colour per tool, in the order the tools first cut. The colour is the
+/// sketch's own: SolidCraft reads the one of a wire for brush strokes only.
 const RAPID_RGB: [u8; 3] = [214, 48, 39];
-const FEED_RGB: [[u8; 3]; 6] = [
+const FEED_RGB: [[u8; 3]; 10] = [
     [31, 119, 180],
     [44, 160, 44],
     [148, 103, 189],
     [255, 127, 14],
     [23, 190, 207],
     [140, 86, 75],
+    [227, 119, 194],
+    [188, 189, 34],
+    [23, 55, 94],
+    [0, 110, 90],
 ];
 
 /// A run of moves with one tool, from a tool change or an operation comment to the next.
@@ -160,10 +165,14 @@ impl Sketches<'_, '_> {
             self.w.int(id)?;
             self.w.raw(",\"name\":")?;
             self.w.string(&name)?;
+            let [r, g, b] = self.rgb;
             self.w.raw(
                 ",\"suppressed\":false,\"type\":\"sketch\",\"plane\":{\"type\":\"origin\",\"name\":\"XY\"},\
-                 \"sketch\":{\"points\":[],\"curves\":[],\"constraints\":[],\"view\":{\"three_d\":true},\"wires\":[",
+                 \"sketch\":{\"points\":[],\"curves\":[],\"constraints\":[],",
             )?;
+            self.w.raw(&format!(
+                "\"view\":{{\"three_d\":true,\"color\":[{r},{g},{b}]}},\"wires\":["
+            ))?;
             self.made.push(id);
             self.open = Some((0, 0));
         }
@@ -184,8 +193,7 @@ impl Sketches<'_, '_> {
             self.w.num(q[2])?;
             self.w.raw("]")?;
         }
-        let [r, g, b] = self.rgb;
-        self.w.raw(&format!("],\"ink_color\":[{r},{g},{b}]}}"))?;
+        self.w.raw("]}")?;
         self.open = Some((n + 1, p + pts.len()));
         Ok(())
     }
