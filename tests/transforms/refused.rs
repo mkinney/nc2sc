@@ -153,3 +153,46 @@ fn what_is_not_simulated_is_an_error() {
         assert!(p.issues.iter().all(|i| i.severity == Severity::Note));
     }
 }
+
+/// A cycle in force drills on the X, Y or R of a block (FANUC B-64694EN-2/01 p.48), and the transform
+/// code takes the same words: an error, or a hole would be missing with nothing said.
+#[test]
+fn a_transform_code_under_a_canned_cycle_is_an_error() {
+    let drill = "G0 X1. Y1. Z5.\nG99 G81 X1. Y1. Z-2. R1. F100\n";
+    for (control, start, code) in [
+        ("fanuc", "", "G68 X5. Y5. R0."),
+        ("haas", "", "G68 X5. Y5. R0."),
+        ("fanuc", "", "G51.1 X0. R3."),
+        ("haas", "", "G101 X0."),
+        ("fanuc", "", "G51 X0. Y0. Z0. P2."),
+        ("haas", "", "G51 X0. Y0. Z0. P2."),
+        ("centroid", "", "G51 X0 Y0 I2 J2"),
+        ("fanuc", "G51.1 X0.\n", "G50.1 X0."),
+        ("haas", "G101 X0.\n", "G100 X0."),
+        // With no mirror in force too: its words are still those of a hole.
+        ("fanuc", "", "G50.1 X0."),
+        ("haas", "", "G100 X0."),
+    ] {
+        let name = code.split(' ').next().unwrap();
+        let part = format!("{name} with a canned cycle in force");
+        refused(control, &format!("{start}{drill}{code}\nX2. Y2."), &part);
+        // After the G80 the words are its own.
+        let p = read(
+            control,
+            &format!("{start}{drill}G80\n{code}\nG0 X2. Y2. Z5."),
+        );
+        assert!(of(&p, Severity::Error).is_empty(), "{code}: {:?}", p.issues);
+    }
+    // The codes of the same block count: one that ends the cycle, and one that starts it.
+    for code in ["G51.1 X0.", "G50.1 X0."] {
+        for end in ["G80", "G0"] {
+            let p = read("fanuc", &format!("{drill}{end} {code}\nG0 X2. Y2. Z5."));
+            assert!(of(&p, Severity::Error).is_empty(), "{code}: {:?}", p.issues);
+        }
+        let body = format!("G0 X1. Y1. Z5.\nG81 {code} Y1. Z-2. R1. F100");
+        refused("fanuc", &body, "with a canned cycle in force");
+    }
+    // G16 takes no words, so the cycle goes on at the polar points.
+    let p = read("fanuc", &format!("{drill}G16\nX2. Y90."));
+    assert!(of(&p, Severity::Error).is_empty(), "{:?}", p.issues);
+}

@@ -66,6 +66,12 @@ impl Interp<'_> {
     /// Runs before the other codes of the block. True: the axis words belong to a cancel code.
     pub(crate) fn transform_off(&mut self, b: &Block, gs: &[i64]) -> bool {
         let mut words_used = false;
+        // A cycle takes the X and Y of a mirror cancel too. The motion codes of the block count, and
+        // they are not run yet.
+        let motion = gs
+            .iter()
+            .rfind(|g| matches!(g, 0 | 10 | 20 | 30 | 800) || is_cycle(**g));
+        let cycle = motion.map_or(self.in_cycle(), |g| is_cycle(*g));
         for &g in gs {
             match (g, self.st.transform.kind) {
                 (690, Kind::Rotate { .. }) | (150, Kind::Polar { .. }) => {
@@ -89,11 +95,17 @@ impl Interp<'_> {
                             format!("G{} with G{} in its block", fmt_code(g), fmt_code(other));
                         self.no_transform(b, text);
                     }
+                    if cycle {
+                        self.no_transform(b, format!("G{} {IN_CYCLE}", fmt_code(g)));
+                    }
                     self.mirror_off(b, g);
                 }
                 (1000, _) if self.d.control == Control::Haas => {
                     words_used = true;
                     self.alone(b, gs, g);
+                    if cycle {
+                        self.no_transform(b, format!("G{} {IN_CYCLE}", fmt_code(g)));
+                    }
                     self.mirror_off(b, g);
                 }
                 _ => {}
@@ -224,7 +236,8 @@ impl Interp<'_> {
         if let Some(other) = takes_words(gs) {
             return Err(format!("with G{} in its block", fmt_code(other)));
         }
-        if g == 510 && self.in_cycle() {
+        // The cycle drills on the same words. G16 takes none, so the cycle goes on under it.
+        if g != 160 && self.in_cycle() {
             return Err(IN_CYCLE.into());
         }
         if g == 160 && self.st.transform.ai_contour {
