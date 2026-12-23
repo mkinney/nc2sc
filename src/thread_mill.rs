@@ -136,14 +136,15 @@ impl Checks<'_> {
         let mut free = |a, b| meets(dex, tool, tool.radius(), [a, b]).depth <= TOUCH_MM;
         for k in 0..n {
             let way = self.mill.pass.as_mut().and_then(|p| p.way.as_mut());
-            let back = !threads && way.is_some_and(|w| w.turns_back(i, at(k + 1)));
+            let back = !threads
+                && way.is_some_and(|w| w.turns_back(i, [at(k), at(k + 1)], helix.is_none()));
             // Standing at the start of the piece, the tool can be free though the piece is not.
             if back || !threads && free(at(k), at(k)) {
                 self.end_pass();
             }
             if self.mill.pass.is_none() && (threads || !free(at(k), at(k + 1))) {
                 let coming = self.mill.coming.helix(prog, i, tool.number);
-                let way = coming.map(|h| Way::In(WayIn::new(h, i, [at(k), at(k + 1)])));
+                let way = coming.map(|h| Way::In(WayIn::new(h, i, [at(k), at(k + 1)], back)));
                 self.mill.pass = Some(Pass {
                     line,
                     tool: tool.number,

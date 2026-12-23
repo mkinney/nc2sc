@@ -19,9 +19,15 @@ use crate::issue::Severity;
 #[derive(Debug, Default)]
 pub(crate) struct LengthOffsets(BTreeMap<u32, (u32, usize, bool)>);
 
-/// Codes that give an H of their block no other meaning than a length offset.
+/// Codes that give an H of their block no other meaning than a length offset. The facts of FANUC,
+/// Haas and Centroid name no H for them, also not for G4, G9 and G60 to G64 (dwell and stops), G50
+/// to G52, G68 and G69. Not here: G10, G37 and G65 have an H of their own, and G28, G30 and G53 go to
+/// places of the machine.
 fn plain(b: &Block) -> bool {
-    let plain_g = |g| matches!(g, 0..=30 | 170..=210 | 400..=440 | 540..=599 | 730..=990);
+    let plain_g = |g| {
+        matches!(g, 0..=30 | 40 | 90 | 170..=210 | 400..=440 | 500..=520 | 540..=640 | 680..=690)
+            || matches!(g, 730..=990)
+    };
     b.codes('G').all(|c| plain_g(c.1)) && !b.codes('M').any(|c| matches!(c.1, 970..=990))
 }
 

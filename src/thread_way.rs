@@ -19,13 +19,34 @@ pub(crate) enum Way {
 }
 
 impl Way {
-    /// Move `i` goes to `to`. True when it goes to another wall than the one it was at.
-    pub(crate) fn turns_back(&mut self, i: usize, to: [f64; 3]) -> bool {
-        match self {
-            Way::In(w) => w.turns_back(i, to),
-            Way::Out(w) => w.turns_back(to),
-        }
+    /// A piece of move `i` goes from the first point of `piece` to the second. True when it goes to
+    /// another wall than the one it was at. A `straight` move is nearest to the axis at one point,
+    /// mostly not at the end of a piece. The chords of an arc are looked at only at their ends: between
+    /// them they are nearer to the axis than the arc.
+    pub(crate) fn turns_back(&mut self, i: usize, piece: [[f64; 3]; 2], straight: bool) -> bool {
+        let centre = match self {
+            Way::In(w) => w.centre,
+            Way::Out(w) => w.centre,
+        };
+        let mut back = |at| match self {
+            Way::In(w) => w.turns_back(i, at),
+            Way::Out(w) => w.turns_back(at),
+        };
+        straight && back(nearest(centre, piece)) || back(piece[1])
     }
+}
+
+/// The point of a straight piece that is nearest to the axis in X and Y.
+fn nearest(centre: [f64; 2], [from, to]: [[f64; 3]; 2]) -> [f64; 3] {
+    let d = [0, 1, 2].map(|a| to[a] - from[a]);
+    let along = (centre[0] - from[0]) * d[0] + (centre[1] - from[1]) * d[1];
+    let long = d[0] * d[0] + d[1] * d[1];
+    let s = if long > 0.0 {
+        (along / long).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    [0, 1, 2].map(|a| from[a] + d[a] * s)
 }
 
 #[derive(Debug)]
@@ -40,8 +61,14 @@ pub(crate) struct WayIn {
 }
 
 impl WayIn {
-    /// The way to the helix `h`, from a piece of move `i`.
-    pub(crate) fn new(h: &Helix, i: usize, [from, to]: [[f64; 3]; 2]) -> WayIn {
+    /// The way to the helix `h`, from a piece of move `i`. When the cut before ended in this piece
+    /// (`back`), the way starts where the piece is nearest to the axis.
+    pub(crate) fn new(h: &Helix, i: usize, [from, to]: [[f64; 3]; 2], back: bool) -> WayIn {
+        let from = if back {
+            nearest(h.centre, [from, to])
+        } else {
+            from
+        };
         let mut way = WayIn {
             centre: h.centre,
             radius: h.radius,

@@ -75,6 +75,16 @@ impl Interp<'_> {
         (pitch.is_finite() && pitch > 0.0).then_some(pitch)
     }
 
+    /// Notes the H of each block of a tapping cycle, also of one that taps no hole: with L0 it stores
+    /// the words of the cycle, for the holes of the blocks after it.
+    pub(crate) fn note_tap_h(&mut self, b: &Block) {
+        let taps = matches!(self.st.motion, Some(740 | 840));
+        let own = b.codes('G').any(|c| matches!(c.1, 740 | 840));
+        if self.d.control == Control::Mazak && taps && (own || b.has('H')) {
+            self.mazak_tap_feed(b);
+        }
+    }
+
     /// What the user says of F for the tap in the spindle. H has a part in it too, so nothing is
     /// known from the block on whose H is not the one of the tap's first cycle. A block with no G74
     /// or G84 of its own keeps the H of its cycle.

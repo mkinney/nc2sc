@@ -350,6 +350,7 @@ impl Interp<'_> {
             }
         }
         self.note_cycle(b, &gs);
+        self.note_tap_h(b);
         self.mach_lost_motion(b, &gs);
         let axes = !self.dwell_with_x(b);
         if axes {

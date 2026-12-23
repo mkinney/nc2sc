@@ -109,6 +109,26 @@ fn a_mazak_tap_with_two_h_words_is_not_read_in_one_way() {
 }
 
 #[test]
+fn a_mazak_cycle_block_that_taps_no_hole_still_gives_its_h() {
+    // L0 stores the words of the cycle; the hole is in the block after it.
+    let table = format!("{TAP} f=feed");
+    let stored = |h: &str| {
+        let more = format!("{G84} H1\nG80\nG84 Z-6. R1. F500. {h} L0\nX0. Y0.");
+        errors(&run("mazak", &table, &tapped("S500 M3", &more)))
+    };
+    assert_eq!(stored("H1"), []);
+    assert_eq!(stored("H0"), [("thread-pitch", 13)]);
+    assert_eq!(stored(""), [("thread-pitch", 13)]);
+    // The first cycle of the tap may be the stored one.
+    let first = |h: &str| {
+        let more = format!("G84 Z-6. R1. F500. H1 L0\nX0. Y0.\nG80\n{G84} {h}");
+        errors(&run("mazak", &table, &tapped("S500 M3", &more)))
+    };
+    assert_eq!(first("H1"), []);
+    assert_eq!(first("H0"), [("thread-pitch", 13)]);
+}
+
+#[test]
 fn the_f_field_is_for_taps_only() {
     for bad in [
         "8 tap 6 pitch=1 f=other",
@@ -144,6 +164,19 @@ fn a_close_fitting_mill_that_cuts_the_wrong_wall_first_is_an_error() {
         assert_eq!(errors(&o), [("thread-pitch", 14)], "{wrong}");
         assert_eq!(o.report.run.threads_count, 1);
     }
+}
+
+#[test]
+fn a_straight_way_from_wall_to_wall_is_seen_at_its_nearest_point() {
+    // Both ends of the short move are at the wall; its middle is 0.0107 mm nearer to the axis.
+    for way in ["G1 X0.975 Y0", "G1 X0.9534 Y0.1435\nG1 X0.975 Y0"] {
+        let o = milled(&format!("G1 Z-6 F300\nG1 X0.9318 Y0.287\n{way}\n{TURN}"));
+        assert_eq!(errors(&o), [("thread-pitch", 14)], "{way}");
+    }
+    // Nearer by less than 0.01 mm is no other wall.
+    let near = "G1 Z-6 F300\nG1 X0.9428 Y0.2486\nG1 X0.975 Y0";
+    let o = milled(&format!("{near}\n{TURN}"));
+    assert!(o.report.pass, "{:?}", o.report.issues);
 }
 
 #[test]

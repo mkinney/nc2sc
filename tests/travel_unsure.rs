@@ -65,6 +65,21 @@ fn a_tool_with_two_length_offsets_is_an_error() {
 }
 
 #[test]
+fn an_h_beside_a_stop_or_a_transform_code_is_a_length_offset_too() {
+    for code in ["G61", "G64", "G9", "G69"] {
+        for control in ["fanuc", "haas", "centroid"] {
+            let two = |h: &str| {
+                let o = lengths(control, &format!("G43 H1 G0 Z50.\n{code} G0 {h} Z90.\n"));
+                errors(&o, RULE)
+            };
+            assert_eq!(two("H2"), [6], "{control} {code}");
+            assert_eq!(two("H1"), NONE, "{control} {code}");
+            assert_eq!(two(""), NONE, "{control} {code}");
+        }
+    }
+}
+
+#[test]
 fn one_length_offset_for_each_tool_passes() {
     for body in [
         // The H need not be the T, and may come again; H0 and G49 cancel.
