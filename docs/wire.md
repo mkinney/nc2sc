@@ -26,27 +26,34 @@ cargo run --release -p nc2sc-sheet -- die.nc --control sodick-ln2w --thickness 2
 
 The start hole is never in the part. So a loose piece with the start hole in it is a slug (`Scrap` in the report), and the workpiece round it is what you keep. Any other loose piece is a part (a punch). A small piece between a lead-in and a lead-out is waste.
 
+At a stop (M00, or M01 when it is on) a loose slug or a piece of waste is taken to be out: later passes and rapids go through air there. A loose part is taken to be still there, since the operator can fix it. A stop counts from its place in the program, also inside a pass: what drops after it is not out.
+
 ## Checks
 
 | Rule | Level | What it finds |
 |---|---|---|
 | `taper` | error | The wire leans. Said once; the pieces shown are wrong |
-| `cut-after-drop` | error | A pass along a part that already dropped, such as a skim after the full contour of a punch. A warning when M00 or M01 is between them |
-| `slug-drop` | warning | A piece drops, and the wire cuts on with no M00 or M01 to take it out |
+| `cut-after-drop` | error | A pass along a part that already dropped, such as a skim after the full contour of a punch. A warning when M00 or M01 is between the drop and the pass. Also a pass that cuts into a loose slug, or starts in one, with no stop before it. In one pass: more than a quarter of the part's outline after it came free (a second lap) |
+| `slug-drop` | warning | A piece drops, and the wire cuts on with no M00 or M01 to take it out, in the next pass or in the same one. A lead-out is no such cut |
+| `overlap` | note | A pass goes on along a piece for a short way after it came free |
+| `optional-stop` | warning | Only an M01 stops for a loose piece, and no `FLAG2D1` says that M01 is on |
 | `kerf-wrong-side` | error | The start hole is on one side of the path, and G41 or G42 puts the wire on the other |
 | `not-closed` | error | The path comes back near itself, but nothing comes free, and no later pass cuts the rest |
 | `open-cut` | warning | A pass that lets nothing go |
 | `tab` | note | A pass leaves a piece on a tab that a later pass cuts |
 | `cut-in-two` | warning | Both pieces reach the edge of the workpiece: which one is clamped is not known |
-| `rapid-with-wire` | error | G00 through solid material with the wire threaded. A warning without `--sheet` |
+| `rapid-with-wire` | error | G00 through solid material with the wire threaded. A warning without `--sheet`. With no T91, the wire is in the work before the first rapid, unless an M00 comes after the rapid (after an M01: a warning) |
 | `no-wire` | error | A cut after T90 with no T91 |
 | `start-hole` | note | The places where the workpiece needs a start hole |
 | `start-on-edge`, `lead-out-in-part` | error | The start hole is on the contour, or the last move goes into the part |
 | `skim-order` | warning | A skim with a larger offset than the pass before it |
-| `kerf-width` | warning or note | The kerf is wider than the offset allows, two conditions have one width, or the width comes from the offset |
+| `kerf-width` | warning or note | The kerf is wider than the offset allows (with `--offset-path`, an offset under a quarter of the kerf is taken as wear), two conditions have one width, or the width comes from the offset |
 | `no-kerf-offset` | warning | No G41 or G42, and no `--offset-path` |
 | `wire-offset` | error | A register with no value, or an offset switched in a way that no fact covers |
-| `no-kerf`, `no-units`, `position` | error | The width, the unit or the place of the wire is not known |
+| `no-kerf`, `no-units`, `position` | error | The width, the unit or the place of the wire is not known, also G00 after a T91 at a place that is not known |
+| `no-decimal-point` | error | X, Y, I or J with no decimal point: the control can read it in its smallest unit |
+| `no-condition` | note | A cut before the first C word: the control uses the condition from before |
+| `no-end` | warning | No M02: the program can be cut short |
 | `off-sheet`, `cuts-nothing` | error, warning | The contour leaves the workpiece, or the pass takes nothing |
 | `other-control` | warning | A code that only the manual of the other Sodick control names. It moves nothing |
 | `not-interpreted`, `bad-word`, `modal-group`, `order-not-known` | error | A code or a word that is not read. It is never skipped silently |

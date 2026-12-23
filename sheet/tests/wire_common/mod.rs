@@ -71,7 +71,7 @@ pub fn size(p: &Piece) -> [f64; 2] {
 pub fn opening(x: f64, side: &str) -> String {
     let (l, r) = (x - 5.0, x + 5.0);
     format!(
-        "G00 X{x} Y0.\nT91\nC001\n{side} H001\nG01 X{r} Y0.\nY5.\nX{l}\nY-5.\nX{r}\nY0.\nG40 X{x}\n"
+        "G00 X{x}. Y0.\nT91\nC001\n{side} H001\nG01 X{r}. Y0.\nY5.\nX{l}.\nY-5.\nX{r}.\nY0.\nG40 X{x}.\n"
     )
 }
 

@@ -24,7 +24,8 @@ impl Reader<'_> {
     /// G92: the wire stays where it is, and that place gets the coordinates of the block.
     pub(super) fn place(&mut self, b: &Block) {
         let scale = self.scale(b.line);
-        if !self.wired.passes.is_empty() || !self.wired.rapids.is_empty() {
+        let moved = !self.wired.rapids.is_empty() || !self.by_hand.is_empty();
+        if moved || !self.wired.passes.is_empty() {
             self.error(
                 b.line,
                 "work-offsets",
@@ -83,8 +84,11 @@ impl Reader<'_> {
             if let Some(to) = self.here() {
                 self.out.items.push(Item::Jump { to });
             }
-            // A rapid can go to X first and to Y in the next block.
-            if m != 0 || !absolute {
+            // A rapid can go to X first and to Y in the next block, with no wire in the work.
+            if m == 0 && self.wire == Some(true) {
+                let text = t("sheet.wire.moves.threaded_nowhere").into();
+                self.once(b.line, Severity::Error, "position", text);
+            } else if m != 0 || !absolute {
                 self.error(b.line, "position", t("sheet.wire.moves.start_not_known"));
             }
             return;
@@ -126,16 +130,25 @@ impl Reader<'_> {
             self.error(line, "wire-offset", t("sheet.wire.moves.rapid_with_offset"));
         }
         self.new_chain(line);
-        if self.wire == Some(true) {
-            self.start.get_or_insert(from);
-            self.wired.rapids.push(Rapid {
-                line,
-                after: self.wired.passes.len(),
-                from,
-                to,
-            });
-        } else {
-            self.start = None;
+        let rapid = Rapid {
+            line,
+            after: self.wired.passes.len(),
+            stops: self.wired.stops.len(),
+            perhaps: false,
+            from,
+            to,
+        };
+        match self.wire {
+            Some(true) => {
+                self.start.get_or_insert(from);
+                self.wired.rapids.push(rapid);
+            }
+            // Threaded by hand: before this rapid, or at a stop after it.
+            None => {
+                self.start = None;
+                self.by_hand.push(rapid);
+            }
+            Some(false) => self.start = None,
         }
         // Not a move of `cuts`: the wire's place is the start of the next pass.
         self.out.items.push(Item::Jump { to });

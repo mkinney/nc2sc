@@ -47,6 +47,8 @@ impl Ring {
 pub struct Seen {
     /// The way along each piece (mm).
     pub beside: BTreeMap<usize, f64>,
+    /// The same as stretches of the path: from and to, along the path (mm).
+    pub runs: BTreeMap<usize, Vec<[f64; 2]>>,
     /// Places where the offset puts the wire on the side that falls away, and on the side that
     /// stays.
     pub right: usize,
@@ -103,10 +105,12 @@ pub(super) fn along(a: P, b: P, longest: f64) -> (impl Iterator<Item = P>, f64) 
     ((0..n).map(at), dist(a, b) / n as f64)
 }
 
-/// The point is on the workpiece, and none of the first `passes` passes has taken it away.
-pub fn solid(f: &Field, p: P, passes: usize) -> bool {
+/// The point is on the workpiece, none of the first `passes` passes has taken it away, and it was
+/// in no slug that is out after the first `stops` stops.
+pub fn solid(f: &Field, p: P, passes: usize, stops: usize) -> bool {
     let n = f.nearest(p);
     f.on_sheet(n)
+        && !f.is_out(n, stops)
         && f.index(n)
             .is_none_or(|i| f.first[i] == NEVER || f.steps[f.first[i] as usize] as usize >= passes)
 }
@@ -114,7 +118,7 @@ pub fn solid(f: &Field, p: P, passes: usize) -> bool {
 /// How far a rapid goes through solid material (mm).
 pub fn blocked(f: &Field, r: &Rapid) -> f64 {
     let (points, step) = along(r.from, r.to, 2.0 * f.cell());
-    step * points.filter(|p| solid(f, *p, r.after)).count() as f64
+    step * points.filter(|p| solid(f, *p, r.after, r.stops)).count() as f64
 }
 
 /// Looks at the workpiece beside each pass, in its last state.
@@ -133,19 +137,27 @@ pub fn look(f: &Field, join: &mut Join, pieces: &[Piece], cuts: &[Cut], w: &Wire
             taken: taken[k] as f64 * f.step[0] * f.step[1],
             ..Seen::default()
         };
-        if solid(f, p.start, first_of(p).unwrap_or(k)) {
+        let first = first_of(p).unwrap_or(k);
+        if solid(f, p.start, first, w.passes[first].stops) {
             s.start = Some(l.ring(p.start, half + gap));
         }
         if let Some(end) = c.pts.last() {
             s.end = l.ring(*end, half + gap);
         }
+        let mut at = 0.0;
         for (seg, by) in c.pts.windows(2).zip(&c.by) {
             let n = mul(left(unit(seg[0], seg[1])), half + gap);
             let (points, step) = along(seg[0], seg[1], half.max(f.cell()));
             for q in points {
+                at += step;
                 let sides = [l.at(add(q, n)), l.at(add(q, mul(n, -1.0)))];
                 for piece in sides.iter().flatten() {
                     *s.beside.entry(*piece).or_default() += step;
+                    let runs = s.runs.entry(*piece).or_default();
+                    match runs.last_mut() {
+                        Some(r) if at - step <= r[1] + 1e-6 => r[1] = at,
+                        _ => runs.push([at - step, at]),
+                    }
                 }
                 if *by == 0.0 {
                     continue;
@@ -163,6 +175,23 @@ pub fn look(f: &Field, join: &mut Join, pieces: &[Piece], cuts: &[Cut], w: &Wire
             }
         }
         out.push(s);
+    }
+    out
+}
+
+/// For each piece, the first stop at which it was loose.
+pub fn loose_at(f: &Field, join: &mut Join, pieces: &[Piece]) -> Vec<Option<usize>> {
+    let near = [(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1)];
+    let mut out = Vec::with_capacity(pieces.len());
+    for p in pieces {
+        let at = p.outer.iter().find_map(|at| {
+            let n = f.nearest(*at);
+            near.iter().find_map(|d| {
+                let m = (n.0 + d.0, n.1 + d.1);
+                (join.piece(f, m) == Some(p.root)).then(|| f.mark(m))?
+            })
+        });
+        out.push(at.map(|m| m.stop));
     }
     out
 }

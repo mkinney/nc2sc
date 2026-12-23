@@ -12,7 +12,8 @@ use nc_lint::token::{Block, tokenize};
 
 use super::codes::Codes;
 use super::plain::{Plain, plain};
-use super::{Options, Pass, Wired};
+use super::stops::Stop;
+use super::{Options, Pass, Rapid, Wired};
 use crate::geom::P;
 use crate::read::{Comp, Item, Read, Values};
 
@@ -41,8 +42,10 @@ pub(super) struct Reader<'a> {
     chains: usize,
     /// The item that opened the pass that is not at its end yet.
     open: Option<usize>,
-    stops: usize,
-    m01_stops: bool,
+    /// The rapids since the start, while nothing says when the wire was threaded.
+    pub(super) by_hand: Vec<Rapid>,
+    /// FLAG2D1 and FLAG2D0 switch M01 on and off; else a setting of the control does.
+    m01_stops: Option<bool>,
     said: BTreeSet<String>,
 }
 
@@ -73,22 +76,21 @@ pub fn read(
         threads: 0,
         chains: 0,
         open: None,
-        stops: 0,
-        m01_stops: true,
+        by_hand: Vec::new(),
+        m01_stops: None,
         said: BTreeSet::new(),
     };
-    let mut last = 0;
+    let (mut last, mut ended) = (0, false);
     for (i, line) in text.lines().enumerate() {
         last = i + 1;
         match plain(line) {
-            Some(Plain::OptionalStop(on)) => r.m01_stops = on,
+            Some(Plain::OptionalStop(on)) => r.m01_stops = Some(on),
             Some(Plain::Nothing | Plain::Register(_)) => {}
             None => {
-                let mut done = false;
                 for b in tokenize(line) {
-                    done |= r.block(&Block { line: last, ..b });
+                    ended |= r.block(&Block { line: last, ..b });
                 }
-                if done {
+                if ended {
                     break;
                 }
             }
@@ -96,6 +98,10 @@ pub fn read(
     }
     r.off(last);
     r.end_width();
+    if !ended {
+        let text = t("sheet.wire.read.no_end").into();
+        r.issue(last, Severity::Warning, "no-end", text);
+    }
     (r.out, r.wired)
 }
 
@@ -142,6 +148,21 @@ impl Reader<'_> {
         }
     }
 
+    /// M00 or M01; `sure` when no setting of the control can switch it off.
+    fn stop(&mut self, line: usize, sure: bool) {
+        let inside = self.open.map(|_| self.wired.passes.len() - 1);
+        if inside.is_some() {
+            self.out.items.push(Item::Stop);
+        }
+        self.wired.stops.push(Stop { line, sure, inside });
+        // The operator can thread the wire at the stop.
+        if sure {
+            self.by_hand.clear();
+        } else {
+            self.by_hand.iter_mut().for_each(|r| r.perhaps = true);
+        }
+    }
+
     /// The next pass does not follow the one before it.
     pub(super) fn new_chain(&mut self, line: usize) {
         self.off(line);
@@ -173,9 +194,15 @@ impl Reader<'_> {
             None => {
                 let text = t("sheet.wire.read.threaded_by_hand").into();
                 self.issue(line, Severity::Note, "threaded-by-hand", text);
+                // No stop to thread it at: it was in the work before the first rapid.
+                self.wired.rapids.append(&mut self.by_hand);
             }
         }
         self.wire = Some(true);
+        if self.condition.is_none() {
+            let text = t("sheet.wire.read.no_condition").into();
+            self.once(line, Severity::Note, "no-condition", text);
+        }
         let (kerf, derived) = self.width();
         self.open = Some(self.out.items.len());
         self.wired.passes.push(Pass {
@@ -184,7 +211,7 @@ impl Reader<'_> {
             chain: self.chains,
             fresh: std::mem::take(&mut self.fresh),
             start: *self.start.get_or_insert(at),
-            stops: self.stops,
+            stops: self.wired.stops.len(),
             condition: self.condition,
             register: self.comp.and(self.register),
             offset: self.comp.map_or(0.0, |c| c.by.abs()),
@@ -269,11 +296,11 @@ impl Reader<'_> {
     fn offset_off(&mut self, b: &Block) {
         let line = self.motion == Some(1) && (b.has('X') || b.has('Y'));
         if self.comp.take().is_some() && !line {
-            self.error(
-                b.line,
-                "wire-offset",
-                t("sheet.wire.read.offset_off_needs_line"),
+            let text = tr!(
+                "sheet.wire.read.offset_off_needs_line",
+                rule = self.w.offset_off()
             );
+            self.error(b.line, "wire-offset", text);
         }
     }
 }

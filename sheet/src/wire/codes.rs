@@ -1,9 +1,9 @@
 //! What the codes of the Sodick wire EDM controls do: a closed table for each. A code that is not
 //! here is an error.
 //! Provenance: ncfacts claims (`data/ncfacts/sodick-edm.jsonl`, page-checked), in our own words;
-//! `sheet/tests/wire_facts.rs` compares each table with them.
+//! `sheet/tests/wire_words.rs` compares each table with them.
 
-use gcode_sim::catalog::tr;
+use gcode_sim::catalog::{t, tr};
 use gcode_sim::issue::Units;
 use nc_lint::token::Code;
 
@@ -176,6 +176,15 @@ impl Codes {
         [&MARK25, &LN2W]
             .into_iter()
             .any(|o| o.name != self.name && o.act(c) == Some(Act::Nothing))
+    }
+
+    /// What the manual says about the block of G40.
+    pub fn offset_off(&self) -> &'static str {
+        if self.name == MARK25.name {
+            t("sheet.wire.codes.old_offset_off")
+        } else {
+            t("sheet.wire.codes.new_offset_off")
+        }
     }
 
     /// Where the rules come from, for the report (pages of the PDF).

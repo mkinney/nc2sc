@@ -143,11 +143,21 @@ fn sheet_round(cuts: &[Cut]) -> Option<Sheet> {
 }
 
 /// The grid with the cuts in it: at the given resolution, else at the finest of three that fits.
-fn grid(sheet: Sheet, cuts: &[Cut], thin: f64, res: Option<f64>) -> Result<Field, String> {
+fn grid(
+    sheet: Sheet,
+    cuts: &[Cut],
+    thin: f64,
+    res: Option<f64>,
+    wired: Option<&wire::Wired>,
+) -> Result<Field, String> {
     let tries = res.map_or(vec![thin / 10.0, thin / 6.0, thin / 4.0], |r| vec![r]);
     let mut why = String::new();
     for cell in tries {
         let made = Field::new(sheet, cell).and_then(|mut f| {
+            if let Some(w) = wired {
+                wire::stops::cut(&mut f, cuts, w, thin * thin)?;
+                return Ok(f);
+            }
             for (k, c) in cuts.iter().enumerate() {
                 f.cut(k as u32, c)?;
             }
@@ -275,7 +285,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
             thin = f3(thin / 3.0)
         ));
     }
-    let field = grid(sheet, &cuts, thin, cfg.resolution)?;
+    let field = grid(sheet, &cuts, thin, cfg.resolution, wired.as_ref())?;
     let mut join = Join::new(&field);
     // Smaller than a square of one kerf: dust between cuts, not a piece.
     let dust = thin * thin;
@@ -294,7 +304,9 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
     }
     let seen = wired.as_ref().map(|w| {
         wire::sort::sort(&field, &mut join, &mut pieces, &cuts, w);
-        wire::look::look(&field, &mut join, &pieces, &cuts, w)
+        let loose = wire::look::loose_at(&field, &mut join, &pieces);
+        let seen = wire::look::look(&field, &mut join, &pieces, &cuts, w);
+        (seen, loose)
     });
     let beside = checks::look(&field, &mut join, &pieces, &cuts);
     let points = (dust / (field.step[0] * field.step[1])).max(1.0) as u32;
@@ -313,13 +325,15 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         }
     }
     issues.extend(match (&wired, &seen) {
-        (Some(wired), Some(seen)) => {
+        (Some(wired), Some((seen, loose_at))) => {
             let case = wire::check::Case {
                 cuts: &cuts,
                 wired,
                 seen,
                 effects: &effects,
                 pieces: &pieces,
+                loose_at,
+                fresh: &field.marks.fresh,
                 sheet: &sheet,
                 sheet_given: cfg.sheet.is_some(),
                 offset_path: cfg.offset_path,

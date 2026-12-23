@@ -258,7 +258,7 @@ fn start_holes_are_listed_and_one_on_the_contour_is_an_error() {
     );
     assert_eq!(errors(&r), ["start-on-edge"], "{:?}", r.issues);
     // The lead-out goes on into the part.
-    let r = go(&opening(0.0, "G41").replace("G40 X0", "G40 X12."));
+    let r = go(&opening(0.0, "G41").replace("G40 X0.", "G40 X12."));
     assert_eq!(errors(&r), ["lead-out-in-part"], "{:?}", r.issues);
 }
 

@@ -4,7 +4,7 @@
 
 use gcode_sim::catalog::{t, tr};
 use gcode_sim::issue::Severity;
-use nc_lint::token::{Block, Code};
+use nc_lint::token::{Block, Code, Word};
 
 use super::super::codes::{Act, group, work_offset};
 use super::Reader;
@@ -174,7 +174,8 @@ impl Reader<'_> {
                 _ => {}
             }
         }
-        self.unread(b, acts, dwell || places);
+        self.unread(b, acts, dwell, places);
+        self.points(b, dwell);
         for l in ['U', 'V'] {
             if b.word(l).is_some_and(|w| w.value != Some(0.0)) {
                 self.leans(b.line, &l.to_string());
@@ -191,12 +192,15 @@ impl Reader<'_> {
                 Act::Thread | Act::CutWire => {
                     self.new_chain(b.line);
                     self.wire = Some(*a == Act::Thread);
+                    self.by_hand.clear();
                     self.threads += 1;
                     self.fresh = true;
                     self.start = self.here();
                 }
-                Act::Stop => self.stops += 1,
-                Act::OptionalStop if self.m01_stops => self.stops += 1,
+                Act::Stop => self.stop(b.line, true),
+                Act::OptionalStop if self.m01_stops != Some(false) => {
+                    self.stop(b.line, self.m01_stops.is_some());
+                }
                 Act::End => done = true,
                 _ => {}
             }
@@ -207,13 +211,37 @@ impl Reader<'_> {
         done
     }
 
+    /// A length with no decimal point. The Mark 25 takes it, and `Z35000` is 3.5 in its smallest
+    /// unit (facts `decimal-point`, p.65, and `Z`, p.59); no fact gives the rule of the LN2W. Whole
+    /// units are taken here, so the path may not be the one of the machine: an error.
+    fn points(&mut self, b: &Block, dwell: bool) {
+        let bare = |w: &&Word| {
+            matches!(w.letter, 'X' | 'Y' | 'I' | 'J')
+                && !w.has_decimal
+                && w.value.is_some_and(|v| v != 0.0)
+        };
+        let bad: Vec<&str> = b
+            .words
+            .iter()
+            .filter(bare)
+            .map(|w| w.raw.as_str())
+            .collect();
+        if !dwell && !bad.is_empty() {
+            let words: String = bad.join(" ").chars().take(40).collect();
+            let text = tr!("sheet.wire.read.block.no_decimal_point", words = words);
+            self.error(b.line, "no-decimal-point", text);
+        }
+    }
+
     /// Each word that no code of the block takes is an error.
-    fn unread(&mut self, b: &Block, acts: &[(Code, Act)], no_move: bool) {
-        let arc = self.motion.is_some_and(|m| m >= 2) && !no_move;
+    fn unread(&mut self, b: &Block, acts: &[(Code, Act)], dwell: bool, places: bool) {
+        let arc = self.motion.is_some_and(|m| m >= 2) && !dwell && !places;
         let has = |f: fn(&Act) -> bool| acts.iter().any(|(_, a)| f(a));
         for w in &b.words {
             let read = match w.letter {
-                'G' | 'M' | 'T' | 'N' | 'O' | 'X' | 'Y' | 'U' | 'V' | 'Z' | 'C' => true,
+                'G' | 'M' | 'T' | 'N' | 'O' | 'X' | 'C' => true,
+                // A dwell takes the time in X and no word of another axis.
+                'Y' | 'U' | 'V' | 'Z' => !dwell,
                 'I' | 'J' => arc,
                 'H' => has(|a| matches!(a, Act::Offset(_))),
                 'A' => has(|a| *a == Act::Lean),

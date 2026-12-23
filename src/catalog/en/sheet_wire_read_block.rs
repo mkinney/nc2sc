@@ -13,5 +13,6 @@ pub const ENTRIES: Entries = &[
     ("sheet.wire.read.block.wire_beside_move", "T90 or T91 in a block with X or Y: which comes first is not known"),
     ("sheet.wire.read.block.wire_leans", "{what}: the wire leans here (taper or four-axis cutting). Only two-axis cutting with an upright wire is read, so the top and the bottom of the part are not checked and the pieces shown are wrong"),
     ("sheet.wire.read.block.condition_number", "the C word is not the number of a condition"),
+    ("sheet.wire.read.block.no_decimal_point", "no decimal point in {words}: the control can read it in its smallest unit, and whole units are taken here; write the decimal point"),
     ("sheet.wire.read.block.corner_rounding", "R (automatic rounding of the corner) is not read yet: the corner stays sharp here"),
 ];

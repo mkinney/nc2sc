@@ -113,9 +113,7 @@ fn what_is_not_read_is_an_error() {
         ("G40 X0", "G00 X0", "wire-offset"),
         ("\nX5.\nY0.", "\nX5.\nG92 X0. Y0.\nY0.", "work-offsets"),
     ] {
-        let program = opening(0.0, "G41")
-            .replace("X5\n", "X5.\n")
-            .replace("X5 ", "X5. ");
+        let program = opening(0.0, "G41");
         assert!(program.contains(from), "{from:?}: {program}");
         let r = go(&program.replacen(from, to, 1));
         assert!(errors(&r).contains(&rule), "{to:?}: {:?}", r.issues);

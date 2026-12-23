@@ -58,6 +58,8 @@ pub enum Item {
     Off {
         line: usize,
     },
+    /// The program stops with the cutting on (a wire that stays in the work).
+    Stop,
 }
 
 #[derive(Debug, Default)]

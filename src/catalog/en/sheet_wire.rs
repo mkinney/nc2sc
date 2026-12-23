@@ -10,7 +10,7 @@ pub const ENTRIES: Entries = &[
     ("sheet.wire.option_names", "--offset, --units and --kerf with C numbers"),
     ("sheet.wire.limit_upright", "the wire stands upright and the kerf has one width in each pass: no taper, no lag or bow of the wire, no wider start hole"),
     ("sheet.wire.limit_approach", "how the wire comes to the first point with G41 or G42 on is a setting of the control (Approach Pattern): within one offset of that point the edge can differ from the one here"),
-    ("sheet.wire.limit_slug", "a loose piece with a start hole in it is a slug, any other loose piece is a part; a piece that reaches the edge of the workpiece is never loose here, so a part that is cut off at the edge is not checked for a drop"),
+    ("sheet.wire.limit_slug", "a loose piece with a start hole in it is a slug, any other loose piece is a part; at a stop a loose slug is taken to be out, and a loose part to be still there; a piece that reaches the edge of the workpiece is never loose here, so a part that is cut off at the edge is not checked for a drop"),
     ("sheet.wire.limit_hole", "the program does not say where the start holes are or how wide: they are listed, not checked"),
     ("sheet.wire.limit_values", "cutting conditions, flushing, the tank and the height of the upper head (Z) are not checked"),
 ];

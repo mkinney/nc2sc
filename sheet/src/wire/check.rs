@@ -4,9 +4,12 @@
 //! docs/decisions/28-wire-edm.md.
 //! Provenance: our own rules, from what the pieces show; no control's rule is among them.
 
+use std::collections::BTreeSet;
+
 use gcode_sim::catalog::{f2, f3, t, tr};
 use gcode_sim::issue::{Issue, Severity};
 
+use super::drops;
 use super::look::{Seen, blocked};
 use super::{Pass, Wired};
 use crate::cuts::Cut;
@@ -23,6 +26,10 @@ pub struct Case<'a> {
     pub seen: &'a [Seen],
     pub effects: &'a [Effect],
     pub pieces: &'a [Piece],
+    /// For each piece, the first stop at which it was loose.
+    pub loose_at: &'a [Option<usize>],
+    /// The stops at which a piece was loose for the first time.
+    pub fresh: &'a BTreeSet<usize>,
     pub sheet: &'a Sheet,
     /// The user gave the size of the workpiece.
     pub sheet_given: bool,
@@ -30,10 +37,16 @@ pub struct Case<'a> {
 }
 
 /// The issues of the checks, in no order.
-struct Say(Vec<Issue>);
+pub(super) struct Say(Vec<Issue>);
 
 impl Say {
-    fn say(&mut self, severity: Severity, line: usize, rule: &'static str, text: String) {
+    pub(super) fn say(
+        &mut self,
+        severity: Severity,
+        line: usize,
+        rule: &'static str,
+        text: String,
+    ) {
         self.0.push(Issue {
             line,
             severity,
@@ -43,7 +56,7 @@ impl Say {
     }
 }
 
-fn list(of: &[usize]) -> String {
+pub(super) fn list(of: &[usize]) -> String {
     let some: Vec<String> = of.iter().take(20).map(|k| (k + 1).to_string()).collect();
     let more = if of.len() > 20 { ", ..." } else { "" };
     format!("{}{more}", some.join(", "))
@@ -61,7 +74,7 @@ pub fn check(f: &Field, c: &Case) -> Vec<Issue> {
             closed(c, from..from + chain.len(), &mut out);
         }
     }
-    dropped(c, &mut out);
+    drops::dropped(c, &mut out);
     sides(c, &mut out);
     order(c, &mut out);
     widths(c, &mut out);
@@ -75,7 +88,12 @@ fn rapids(f: &Field, c: &Case, out: &mut Say) {
             continue;
         }
         // Without the size of the workpiece, the wire may be past its edge.
-        let (severity, text) = if c.sheet_given {
+        let (severity, text) = if r.perhaps {
+            (
+                Severity::Warning,
+                tr!("sheet.wire.check.rapid_by_hand", way = f2(way)),
+            )
+        } else if c.sheet_given {
             (
                 Severity::Error,
                 tr!("sheet.wire.check.rapid_in_work", way = f2(way)),
@@ -206,83 +224,6 @@ fn closed(c: &Case, of: std::ops::Range<usize>, out: &mut Say) {
     }
 }
 
-/// The pass `k` cuts along the piece, and nearly all it passes was cut before: a skim of it.
-fn skims(c: &Case, k: usize, piece: usize) -> bool {
-    let (cut, s) = (&c.cuts[k], &c.seen[k]);
-    let way = s.beside.get(&piece).copied().unwrap_or(0.0);
-    way > 4.0 * cut.kerf && s.taken < 0.3 * cut.length() * cut.kerf
-}
-
-/// What fell out, and the passes after it.
-fn dropped(c: &Case, out: &mut Say) {
-    let passes = &c.wired.passes;
-    let mut loose: Vec<usize> = Vec::new();
-    for (k, e) in c.effects.iter().enumerate() {
-        let line = c.cuts[k].lines[0];
-        let freed = |kind: Kind| {
-            let mut all = c.pieces.iter().enumerate();
-            all.find(move |(_, p)| p.kind == kind && p.freed_by_cut == Some(k + 1))
-                .map(|(n, _)| n)
-        };
-        let by: Vec<Kind> = c.seen[k].beside.keys().map(|p| c.pieces[*p].kind).collect();
-        if e.parts && by.len() > 1 && by.iter().all(|k| *k == Kind::Sheet) {
-            let text = tr!("sheet.wire.check.cut_in_two", n = k + 1);
-            out.say(Severity::Warning, line, "cut-in-two", text);
-        }
-        if e.in_own {
-            let text = tr!("sheet.wire.check.goes_on_in_part", n = k + 1);
-            out.say(Severity::Error, line, "cut-after-drop", text);
-        }
-        // A part that an earlier pass let go, and that this one goes along or into.
-        let gone = c.pieces.iter().enumerate().find_map(|(n, p)| {
-            let by = p.freed_by_cut.filter(|by| *by <= k)?;
-            let into = e.in_loose && c.seen[k].beside.contains_key(&n);
-            (p.kind == Kind::Part && (into || skims(c, k, n))).then_some((by, p))
-        });
-        if let Some((by, p)) = gone {
-            // At a stop the operator can have fixed the part in its place.
-            let held = passes[k].stops > passes[by - 1].stops;
-            let (severity, text) = if held {
-                (
-                    Severity::Warning,
-                    tr!(
-                        "sheet.wire.check.after_drop_and_stop",
-                        n = k + 1,
-                        piece = p.name,
-                        by = by
-                    ),
-                )
-            } else {
-                (
-                    Severity::Error,
-                    tr!(
-                        "sheet.wire.check.after_drop",
-                        n = k + 1,
-                        piece = p.name,
-                        by = by
-                    ),
-                )
-            };
-            out.say(severity, line, "cut-after-drop", text);
-        } else if e.in_loose && !e.in_own && passes[k].fresh {
-            let text = tr!("sheet.wire.check.starts_in_loose", n = k + 1);
-            out.say(Severity::Error, line, "cut-after-drop", text);
-        }
-        let falls = freed(Kind::Scrap).or(freed(Kind::Part));
-        if falls.is_some()
-            && passes
-                .get(k + 1)
-                .is_some_and(|p| p.stops == passes[k].stops)
-        {
-            loose.push(k);
-        }
-    }
-    if let Some(k) = loose.first() {
-        let text = tr!("sheet.wire.check.no_stop", passes = list(&loose));
-        out.say(Severity::Warning, c.cuts[*k].lines[1], "slug-drop", text);
-    }
-}
-
 /// The side of the offset, and a path that ends in what stays.
 fn sides(c: &Case, out: &mut Say) {
     let mut plain = Vec::new();
@@ -354,10 +295,10 @@ fn widths(c: &Case, out: &mut Say) {
         let text = t("sheet.wire.check.width_from_offset").into();
         out.say(Severity::Note, p.line, "kerf-width", text);
     }
-    // An offset under a quarter of the kerf is one for the wear, on a path that the CAM moved.
+    // On a path that the CAM moved, an offset under a quarter of the kerf is one for the wear.
     let into = (0..passes.len()).find(|k| {
         let (by, half) = (passes[*k].offset, c.cuts[*k].kerf / 2.0);
-        by > half / 2.0 && by < half - 0.001
+        by > 0.0 && by < half - 0.001 && (by > half / 2.0 || !c.offset_path)
     });
     if let Some(k) = into {
         let text = tr!(

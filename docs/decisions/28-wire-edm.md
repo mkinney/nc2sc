@@ -8,10 +8,16 @@
 4. What the program does not say is an option, and a missing one is an error: `--offset H001=0.165` for each offset register, `--units` when no G20 or G21 is there. The head of a Sodick program can hold the registers, but how many of their digits are decimals is a setting of the control (`DIGIT`, PDF p.71), so they are not taken from there. On the LN2W the unit is a setting (PDF p.105), so G20 and G21 are errors on it.
 5. The kerf width of a pass is `--kerf` (one width, or one for each condition, `C001=0.33`), else twice the offset, with a note.
 6. **Slug or part.** A start hole is never made in the part. So a loose piece with the start hole in it is a slug, and any other loose piece is a part (a punch). A smaller loose piece can be waste between two leads; the side of the offset says so, or the leads when there is no offset. When the start hole says one side and G41 or G42 the other, it is an error.
-7. **What drops.** A pass along a part that an earlier pass let go is an error (`cut-after-drop`): a full contour of a punch and then its skims. With an M00 or M01 between them it is a warning, since the operator can fix the part there. A slug that drops while the wire cuts on with no stop is a warning (`slug-drop`).
-8. A rapid with the wire threaded through solid material is an error when the size of the workpiece is given (`--sheet`), else a warning.
+7. **What drops.** A pass along a part that an earlier pass let go is an error (`cut-after-drop`): a full contour of a punch and then its skims. With an M00 or M01 between the drop and the pass it is a warning, since the operator can fix the part there. A slug that drops while the wire cuts on with no stop is a warning (`slug-drop`); a pass that then cuts into it, or starts in it, is an error.
+   - **At a stop a loose slug is taken to be out**, and the grid has no material there for later passes and rapids. So a die that is skimmed after the stop is right, in either direction and with any lead. The program cannot say that the operator took it out: the report's limits do.
+   - A stop counts from its place, also inside a pass: only what is loose at that moment is out or fixed.
+   - **Inside one pass** the place where a piece comes free is known too. From there on, more than a quarter of the outline of a part is a second lap, an error (after a stop: a warning); less is an overlap, a note, since a path often goes a little past its start. A cut in solid material after that place is a `slug-drop` warning, but not the lead-out: what comes after the last two corners of the path. The quarter and the two corners are our own limits, from no manual.
+   - M01 counts as a stop. When a loose piece needs it and no `FLAG2D1` is in the program, there is a warning (`optional-stop`), since a setting of the control can switch it off (PDF p.64).
+8. A rapid with the wire threaded through solid material is an error when the size of the workpiece is given (`--sheet`), else a warning. With no T91 the wire is threaded by hand: at an M00 after the rapid, else it was in the work before it, and the rapid is checked too. G00 after a T91 at a place that is not known is an error.
 9. Where no fact settles what the control does, it is an error or a warning: G00 with the offset on, G41 while G42 is on, and G40 with no straight cut in its block are errors; an arc that ends where it starts is a warning. The limit for the radii of an arc is LinuxCNC's, as for Mazak ([7-mazak-eia.md](7-mazak-eia.md)), because it is a setting of this control and no fact gives its value.
-10. The JSON report keeps its form. `cuts` are the passes; `values` has the number of the `condition`.
+10. **A length with no decimal point is an error** (`no-decimal-point`), as for FANUC, Haas, Mazak and Okuma. The Mark 25 takes such a number (PDF p.65), and its `Z35000` is `Z3.5` (PDF p.59), so `X5` can be 5 of the smallest unit. No fact gives the rule of the LN2W.
+11. A program with no M02 is a warning, and a cut with no C word before it is a note.
+12. The JSON report keeps its form. `cuts` are the passes; `values` has the number of the `condition`.
 
 **Why.**
 
@@ -23,6 +29,8 @@
 
 - A table beside plasma's in `codes.rs`, on the plasma reader: G01 cuts here without a torch code, C and H words have meanings of their own, and `G04 X` is a time.
 - Part or slug from how the pieces lie in each other, as for plasma: the slug of an opening would be called the part.
+- Taking a loose part out at a stop too: a punch that is fixed and skimmed would keep the size of the rough pass.
+- A pass that ends at each stop: the order of the skims and the leads are checked on whole passes.
 - An option that says punch or die: one program can have both.
 - A limit for the taper from the machine files of CamCraftLabs (`machines/wire-edm/`): with taper refused, there is no angle to compare. They are for level 2.
 

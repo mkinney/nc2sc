@@ -21,11 +21,19 @@ pub struct Cut {
     /// For each segment of the path, the offset in force (0 without G41 or G42).
     pub by: Vec<f64>,
     pub values: Values,
+    /// For each stop of the program in the cut, the number of points before it.
+    pub stops: Vec<usize>,
 }
 
 impl Cut {
     pub fn length(&self) -> f64 {
         self.pts.windows(2).map(|w| dist(w[0], w[1])).sum()
+    }
+
+    /// The way along the path to its point number `n` (mm).
+    pub fn way(&self, n: usize) -> f64 {
+        let pts = &self.pts[..n.min(self.pts.len())];
+        pts.windows(2).map(|w| dist(w[0], w[1])).sum()
     }
 
     /// The path goes round an area, not out and back on itself.
@@ -147,11 +155,17 @@ pub fn cuts(items: &[Item], paths: &[Option<Path>], issues: &mut Vec<Issue>) -> 
                     pts: known.map(|k| at.unwrap_or(k)).into_iter().collect(),
                     by: Vec::new(),
                     values: values.clone(),
+                    stops: Vec::new(),
                 });
             }
             (Item::Jump { to }, _) => {
                 end_dry(&mut dry, issues);
                 at = Some(*to);
+            }
+            (Item::Stop, _) => {
+                if let Some(c) = &mut open {
+                    c.stops.push(c.pts.len());
+                }
             }
             (Item::Off { line }, _) => {
                 if let Some(mut c) = open.take() {
@@ -174,6 +188,6 @@ pub fn cuts(items: &[Item], paths: &[Option<Path>], issues: &mut Vec<Issue>) -> 
 fn line_of(i: &Item) -> usize {
     match i {
         Item::Move { line, .. } | Item::On { line, .. } | Item::Off { line } => *line,
-        Item::Jump { .. } => 0,
+        Item::Jump { .. } | Item::Stop => 0,
     }
 }

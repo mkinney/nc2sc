@@ -6,11 +6,15 @@
 
 pub mod check;
 pub mod codes;
+mod drops;
+mod laps;
 pub mod look;
+pub mod marks;
 mod moves;
 mod plain;
 pub mod read;
 pub mod sort;
+pub mod stops;
 
 use std::collections::BTreeMap;
 
@@ -86,7 +90,7 @@ pub struct Pass {
     pub fresh: bool,
     /// Where the wire was threaded.
     pub start: P,
-    /// The stops (M00, M01) before it.
+    /// The number of stops (M00, M01) before it.
     pub stops: usize,
     pub condition: Option<u32>,
     pub register: Option<u32>,
@@ -100,8 +104,11 @@ pub struct Pass {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rapid {
     pub line: usize,
-    /// The number of passes before it.
+    /// The number of passes and of stops before it.
     pub after: usize,
+    pub stops: usize,
+    /// The operator can have threaded the wire after it, at an M01 that a setting switches.
+    pub perhaps: bool,
     pub from: P,
     pub to: P,
 }
@@ -111,6 +118,7 @@ pub struct Rapid {
 pub struct Wired {
     pub passes: Vec<Pass>,
     pub rapids: Vec<Rapid>,
+    pub stops: Vec<stops::Stop>,
 }
 
 /// What the run does not model for a wire.
