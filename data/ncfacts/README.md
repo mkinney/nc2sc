@@ -1,6 +1,6 @@
 # data/ncfacts: the control facts that gcode-sim reads
 
-The first seven files are copied unchanged from [CamCraftLabs](https://github.com/mkinney/CamCraftLabs) `data/ncfacts/` at commit `290a96c359582db597227cd9b3f6ef08a7147450` (Apache-2.0). Each line is one claim about a control, in our own words, with the manual and page it comes from; the format is ncfacts v0 (CamCraftLabs `docs/ncfacts.md`).
+The first nine files are copied unchanged from [CamCraftLabs](https://github.com/mkinney/CamCraftLabs) `data/ncfacts/` at commit `290a96c359582db597227cd9b3f6ef08a7147450` (Apache-2.0). Each line is one claim about a control, in our own words, with the manual and page it comes from; the format is ncfacts v0 (CamCraftLabs `docs/ncfacts.md`).
 
 | File | `--control` |
 |---|---|
@@ -11,6 +11,8 @@ The first seven files are copied unchanged from [CamCraftLabs](https://github.co
 | `haas-ngc-mill.jsonl` | `haas` |
 | `grbl.jsonl` | `grbl` |
 | `grblhal.jsonl` | `grblhal` |
+| `mach3.jsonl` | `mach3` |
+| `mach4.jsonl` | `mach4` |
 | `mazak-eia-iso.jsonl`, `mazak-eia-iso-640m.jsonl` | `mazak` |
 | `okuma-osp-p300.jsonl` (a selection) | `okuma` |
 | `okuma-osp-p200m.jsonl` (a selection) | `okuma`: the rules of arcs, G4, G15, G16 and the power-on modes |

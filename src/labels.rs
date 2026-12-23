@@ -36,7 +36,7 @@ pub(crate) fn faults(text: &str, d: &Dialect) -> Vec<(usize, String)> {
             };
             continue;
         }
-        let Some((b, next)) = read(text, at) else {
+        let Some((b, next)) = read(text, at, d) else {
             break;
         };
         if b.is_percent && started {

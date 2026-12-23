@@ -37,6 +37,9 @@ impl Interp<'_> {
             );
             return;
         }
+        if self.mach_refuses_cycle(b, m) {
+            return;
+        }
         let scale = self.scale(b.line);
         let before = self.st.transform;
         let polar = match self
@@ -74,7 +77,7 @@ impl Interp<'_> {
         self.start_cycle();
         let initial = self.st.cycle.initial.flatten();
         // The repeat count is K on FANUC (0i-F Plus MC manual p.48), L on the others
-        // (LinuxCNC p.966, Haas NGC p.412, Mazak MATRIX EIA/ISO p.202; no fact yet for Tormach and Centroid); Haas K on G83
+        // (LinuxCNC p.966, Haas NGC p.412, Mazak MATRIX EIA/ISO p.202, Mach3 p.130, Mach4 p.59; no fact yet for Tormach and Centroid); Haas K on G83
         // is a peck depth.
         let rep = if self.d.control == Control::Fanuc {
             word('K').or(word('L'))
@@ -140,7 +143,8 @@ impl Interp<'_> {
             self.st.transform = before;
             return;
         }
-        let feed_out = matches!(m, 740 | 840 | 850 | 890);
+        // Rigid tapping (G84.2, G84.3) gears Z to the spindle (Mach4 p.67), so it feeds out too.
+        let feed_out = matches!(m, 740 | 840 | 842 | 843 | 850 | 890);
         for _ in 0..repeats {
             let mut xy = [self.st.pos[0], self.st.pos[1]];
             for (i, l) in ['X', 'Y'].into_iter().enumerate() {

@@ -27,6 +27,8 @@ pub mod interp;
 pub mod issue;
 mod labels;
 pub mod limits;
+mod mach;
+mod mach_modes;
 mod main_tapping;
 mod mazak;
 mod mazak_words;

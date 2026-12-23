@@ -17,6 +17,8 @@ const NAMES = {
   centroid: "Centroid CNC12",
   grbl: "Grbl 1.1",
   grblhal: "grblHAL",
+  mach3: "Mach3",
+  mach4: "Mach4",
   mazak: "Mazak EIA/ISO",
   okuma: "Okuma OSP",
   sinumerik: "Siemens SINUMERIK 828D",

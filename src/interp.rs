@@ -82,6 +82,7 @@ pub(crate) struct State {
     pub cycle: CycleState,
     /// Kept for Grbl and grblHAL only.
     pub feed: Feed,
+    pub said: crate::mach::Said, // kept for Mach3 and Mach4 only
 }
 
 pub(crate) struct Interp<'a> {
@@ -179,6 +180,7 @@ fn run<'a>(
             retract_r: false,
             cycle: CycleState::default(),
             feed: Feed::default(),
+            said: crate::mach::Said::default(),
         },
         out: Program::default(),
         said: BTreeSet::new(),
@@ -250,11 +252,8 @@ impl Interp<'_> {
         let offsets = (self.d.control == Control::Grbl).then(|| self.out.work_offsets.clone());
         let refused = self.grbl_refuses(b) || self.hal_refuses(b);
         // The unit of a block holds for the whole block, its comments included.
-        match b.codes('G').filter(|c| matches!(c.1, 200 | 210)).last() {
-            _ if refused => {}
-            Some((_, 200)) => self.set_units(Units::Inch),
-            Some(_) => self.set_units(Units::Mm),
-            None => {}
+        if let Some(u) = self.block_unit(b).filter(|_| !refused) {
+            self.set_units(u);
         }
         if b.is_macro {
             self.issue(
@@ -277,6 +276,7 @@ impl Interp<'_> {
         }
         self.report_words(b);
         self.check_known(b);
+        self.mach_checks(b);
         if refused {
             return true;
         }
@@ -304,6 +304,7 @@ impl Interp<'_> {
             match g {
                 400 | 410 | 420 if clash => {}
                 170 | 180 | 190 | 200 | 210 => {} // set above
+                700 | 710 if self.d.control == Control::Mach3 => {} // units too
                 900 => self.st.absolute = true,
                 910 => self.st.absolute = false,
                 901 | 911 if self.d.arc_centre_modes => self.st.arc_absolute = g == 901,
@@ -340,11 +341,12 @@ impl Interp<'_> {
                 }
                 921 => {} // cancels a G92 offset; the G92 itself is already an error
                 // Smoothing on FANUC; a spline move on LinuxCNC (p.938), PathPilot and grblHAL.
-                51 if !self.d.linuxcnc_codes() => {}
+                // No Mach fact names it, or G43.1.
+                51 if !self.d.linuxcnc_codes() && !self.mach() => {}
                 g if dialect::tapping_codes(self.d.control).contains(&g) => {
                     self.tapping_not_run(b.line, g)
                 }
-                g if NO_GEOMETRY.contains(&g) => {}
+                g if NO_GEOMETRY.contains(&g) && !(g == 431 && self.mach()) => {}
                 g => self.once(
                     b.line,
                     Severity::Error,
@@ -357,18 +359,20 @@ impl Interp<'_> {
             }
         }
         self.note_cycle(b, &gs);
+        self.mach_lost_motion(b, &gs);
         let axes = !self.dwell_with_x(b);
         if axes {
             self.check_whole_numbers(b);
         }
         // The axis words of an offset are no move, nor are those of a transform code.
-        let axes = axes && !self.only_sets_offset(b, &gs);
+        let axes = axes && !self.only_sets_offset(b, &gs) && !self.mach_no_move(b, &gs);
         let axes = !self.transform_on(b, &gs) && !cancel_words && axes;
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
         let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
         if let Some(g) = non_modal.filter(|_| axes) {
             self.home_or_machine(b, g);
         } else if axes && (has_axis(b) || arc) {
+            self.mach_feed(b);
             match self.st.motion {
                 Some(m @ (0 | 10)) => self.linear(b, m),
                 Some(m @ (20 | 30)) => {

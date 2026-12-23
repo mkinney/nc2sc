@@ -52,6 +52,7 @@ impl Interp<'_> {
 
     /// False: the radius check refuses the arc on Grbl, and nothing is cut.
     fn arc_inner(&mut self, b: &Block, ccw: bool) -> Result<bool, String> {
+        self.mach_arc(b)?;
         let scale = self.scale(b.line);
         let (a, bb, _) = plane_axes(self.st.plane);
         self.arc_allowed(b, a, bb)?;
@@ -93,7 +94,7 @@ impl Interp<'_> {
         };
         if let Some(p) = word('P') {
             // On grblHAL P is a count of full turns (p.4), and no fact says if the arc itself is
-            // one of them: an error.
+            // one of them: an error. No Mach fact names P on an arc.
             if self.d.linuxcnc_family() && p >= 1.0 {
                 more_turns(&mut round, p.round() - 1.0);
             } else {

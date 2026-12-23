@@ -184,7 +184,7 @@ impl Interp<'_> {
     pub(crate) fn run_okuma(&mut self, text: &str) {
         let mut modes = Modes::default();
         let mut at = Cursor::START;
-        while let Some((b, next)) = read(text, at) {
+        while let Some((b, next)) = read(text, at, self.d) {
             at = next;
             if !self.okuma_block(&b, &mut modes) || self.full {
                 break;

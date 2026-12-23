@@ -77,6 +77,7 @@ impl Interp<'_> {
     pub(crate) fn comp_on(&mut self, b: &Block, left: bool) {
         let never = match self.d.control {
             Control::GrblHal => Some("it needs a plugin on grblHAL"), // p.9
+            Control::Mach3 | Control::Mach4 => return self.mach_no_comp(b),
             // No one checked the rules here against the facts of this control (#7).
             Control::Mazak => Some("gcode-sim does not follow it on this control (mazak)"),
             _ => None,

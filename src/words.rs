@@ -56,7 +56,7 @@ impl Interp<'_> {
         }
     }
 
-    /// Reports the words that cannot be read, and the axes past Z.
+    /// Reports the words that cannot be read, and the axes past Z. The U of a Mach4 dwell is a time.
     pub(crate) fn report_words(&mut self, b: &Block) {
         for (what, raw) in &b.format_issues {
             self.issue(
@@ -67,7 +67,8 @@ impl Interp<'_> {
             );
         }
         for w in &b.words {
-            if is_other_axis(w.letter) {
+            let time = w.letter == 'U' && self.mach4_dwell(b);
+            if is_other_axis(w.letter) && !time {
                 self.issue(
                     b.line,
                     Severity::Error,
@@ -100,7 +101,8 @@ impl Interp<'_> {
             || scaled
             || b.codes('G').any(|c| matches!(c.1, 40 | 80) || cycle(c.1))
             || b.codes('M').any(|c| matches!(c.1, 970 | 980 | 1980));
-        let extended = g == 541 || (with_p && !other);
+        // G59 P on Mach3 and Mach4 (ncfacts `mach3` and `mach4`, G59).
+        let extended = g == 541 || (g == 590 && self.mach()) || (with_p && !other);
         let whole = |p: f64| p >= 1.0 && p.fract() == 0.0;
         let mut ps = b.words.iter().filter(|w| w.letter == 'P');
         let shared = (with_p && other) || (g == 541 && scaled);
@@ -269,13 +271,13 @@ impl Interp<'_> {
     }
 
     /// G4 on a control where its X is the dwell time, not a move: FANUC (ncfacts `fanuc-0id` and
-    /// `fanuc-0if-mc`, G04), Centroid (ncfacts `centroid-cnc12`, G04) and Mazak (ncfacts
-    /// `mazak-eia-iso`, G04, p.113).
+    /// `fanuc-0if-mc`, G04), Centroid (ncfacts `centroid-cnc12`, G04), Mazak (ncfacts
+    /// `mazak-eia-iso`, G04, p.113) and Mach4 (ncfacts `mach4`, G04).
     pub(crate) fn x_is_dwell_time(&self, b: &Block) -> bool {
         b.codes('G').any(|c| c.1 == 40)
             && matches!(
                 self.d.control,
-                Control::Fanuc | Control::Centroid | Control::Mazak
+                Control::Fanuc | Control::Centroid | Control::Mazak | Control::Mach4
             )
     }
 
@@ -317,6 +319,10 @@ impl Interp<'_> {
         if dwell && (b.has('Y') || b.has('Z')) {
             let text = "Y or Z in a dwell block (G4): not simulated, it may move the tool".into();
             self.issue(b.line, Severity::Error, "not-simulated", text);
+            self.unknown_axes(b);
+        } else if self.mach4_dwell(b) && b.codes('G').count() > 1 {
+            let text = "G4 with another G code in its block: mach4 does not allow it (p.17), and gcode-sim runs no move of it";
+            self.issue(b.line, Severity::Error, "not-simulated", text.into());
             self.unknown_axes(b);
         }
         dwell
