@@ -153,3 +153,58 @@ fn a_shank_a_few_micrometres_wider_than_its_cutter_is_tested_with_its_own_radius
     });
     assert_eq!(all, [false, false, true, true, true]);
 }
+
+/// T1 (4 mm of flute) grazes the X- side at Z-8 up to Y`y`, and then does `after`.
+fn after_graze(y: f64, after: &str) -> Vec<(&'static str, usize)> {
+    let program =
+        format!("G21 G90 G17\nT1 M6\nS8000 M3\nG0 X-7.895 Y-9 Z30\nG0 Z-8\nG1 Y{y} F100\n{after}");
+    let stock = StockSpec::Size([10.0; 3]);
+    errors(&go(stock, "1 flat 6 flute=4\n", &program))
+}
+
+#[test]
+fn a_rapid_whose_flutes_take_a_part_of_what_a_grazing_pass_left_is_an_error() {
+    let rapid = "rapid-into-stock";
+    // The pass leaves Z-4 to Z0. At Z-5 the flutes take Z-4 to Z-1 of it, at Z-4 all of it.
+    for z in [-7.9, -5.0, -4.0, -0.5] {
+        let found = after_graze(9.0, &format!("G0 Z{z}\nG0 Y-9\n"));
+        assert_eq!(found, [(rapid, 8)], "Z{z}");
+    }
+    // At the same height the flutes took all that they reach, and above the stock there is none.
+    for z in [-8.0, 0.0] {
+        let found = after_graze(9.0, &format!("G0 Z{z}\nG0 Y-9\n"));
+        assert_eq!(found, [], "Z{z}");
+    }
+    // What was taken is gone, and what stands above it is still there.
+    let twice = "G0 Z-5\nG1 Y-9\nG0 Y9\nG0 Z-4.5\nG0 Y-9\n";
+    assert_eq!(after_graze(9.0, twice), [(rapid, 11)]);
+    // Deeper, the flutes cut fresh stock under it and leave the rest of it standing.
+    let deeper = "G0 Z-9.5\nG1 Y-9\nG0 Y9\nG0 Z-6\nG0 Y-9\n";
+    assert_eq!(after_graze(9.0, deeper), [(rapid, 11)]);
+}
+
+#[test]
+fn a_rapid_straight_up_from_a_grazing_pass_is_touching() {
+    // The tool stays where it is in X and Y, so it goes no further into the wall. A rapid along the
+    // wall from there does.
+    assert_eq!(after_graze(0.0, "G0 Z30\n"), []);
+    let along = after_graze(0.0, "G0 Z-5\nG0 Y-9\n");
+    assert_eq!(along, [("rapid-into-stock", 8)]);
+}
+
+#[test]
+fn a_grazing_pass_over_an_empty_column_leaves_nothing_there() {
+    // T1 cuts the columns away to below the stock; T2 then grazes them and goes further in.
+    let run = |clear: &str| {
+        let program = format!(
+            "G21 G90 G17\n{clear}T2 M6\nS8000 M3\nG0 X-7.895 Y-9 Z30\nG0 Z-16\nG1 Y9 F100\n\
+             G1 X-7.8\nG1 Y-9\n"
+        );
+        let table = "1 flat 6 flute=20\n2 flat 6 flute=4\n";
+        errors(&go(StockSpec::Size([10.0; 3]), table, &program))
+    };
+    let clear = "T1 M6\nS8000 M3\nG0 X-7 Y-9 Z30\nG0 Z-11\nG1 Y9 F100\nG0 Z30\n";
+    assert_eq!(run(clear), []);
+    // Without T1's pass the material is there.
+    assert_eq!(run(""), [("shank-into-stock", 8)]);
+}

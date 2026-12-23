@@ -48,10 +48,10 @@ pub struct Checker<'a> {
     /// By line, tool, part and fixture (0: the stock).
     hits: BTreeMap<(usize, u32, &'static str, usize), Hit>,
     /// Columns that a cutter took with its outer [`SIDE_MM`] only, while they stood higher than its
-    /// flutes, and that height: the stock shows them as cut, but the material is still there. When
-    /// a tool goes further in, also in many small moves, or a wider part of a tool goes there, it
-    /// is a hit.
-    missed: BTreeMap<usize, f64>,
+    /// flutes, and what still stands there, as [from, to] heights from low to high: the stock shows
+    /// it as cut. When a tool goes further in, also in many small moves, or a wider part of a tool
+    /// goes there, it is a hit.
+    missed: BTreeMap<usize, Vec<[f64; 2]>>,
 }
 
 impl<'a> Checker<'a> {
@@ -131,41 +131,62 @@ impl<'a> Checker<'a> {
     /// (the full radius).
     fn graze(&mut self, dex: &Dexel, tool: &Tool, up: f64, [q0, q1]: [[f64; 3]; 2]) -> Cut {
         let mut cut = Cut::default();
-        let floor = q0[2].min(q1[2]) + up + TOUCH_MM;
+        // A column that is cut down to the stock bottom has no material left.
+        let floor = (q0[2].min(q1[2]) + up).max(dex.bottom) + TOUCH_MM;
         if self.missed.is_empty() && floor >= dex.top {
             return cut;
         }
         let r = tool.radius();
+        // A tool that goes straight up goes no further into a wall: that is touching.
+        let lift = q1[2] > q0[2] && (q1[0] - q0[0]).hypot(q1[1] - q0[1]) < 1e-9;
         let along = |k: usize| dex.span(q0[k].min(q1[k]) - r, q0[k].max(q1[k]) + r, k);
         let (columns, rows) = (along(0), along(1));
         for j in rows {
             for i in columns.clone() {
                 let k = j * dex.nx + i;
-                let kept = self.missed.get(&k).copied();
-                let old = kept.unwrap_or(dex.h[k]);
-                if kept.is_none() && old <= floor {
+                let kept = self.missed.contains_key(&k);
+                if !kept && dex.h[k] <= floor {
                     continue;
                 }
                 let (x, y) = dex.centre(i, j);
-                let Some((c, _)) = within(q0, q1, [x, y], r) else {
+                let reach = within(q0, q1, [x, y], r);
+                let (Some((c, d)), Some(low)) = (reach, lowest(tool, q0, q1, x, y)) else {
                     continue;
                 };
-                let first = q0[2] + (q1[2] - q0[2]) * c + up;
-                if within(q0, q1, [x, y], side(r)).is_none() && old - first > TOUCH_MM {
-                    self.missed.insert(k, old);
-                } else if kept.is_some() {
-                    let new = lowest(tool, q0, q1, x, y).map_or(old, |z| z.min(old));
-                    let new = new.max(dex.bottom);
-                    // What the stock still shows is for its own sweep to count.
-                    cut.volume += (old - new.max(dex.h[k])) * dex.cell * dex.cell;
-                    if old - new > cut.depth {
-                        (cut.depth, cut.at) = (old - new, [x, y, new]);
+                // The flutes take what is between `low` and `high`. A tool that goes further in than
+                // a graze takes all: what is above its flutes is a hit of its own.
+                let low = low.max(dex.bottom);
+                let high = if within(q0, q1, [x, y], side(r)).is_some() {
+                    f64::INFINITY
+                } else {
+                    let tip = |s: f64| q0[2] + (q1[2] - q0[2]) * s;
+                    let highest = if lift { tip(c) } else { tip(c).max(tip(d)) };
+                    (highest + up).max(low)
+                };
+                let old = self.missed.remove(&k).unwrap_or_default();
+                let mut left = Vec::new();
+                let mut keep = |from: f64, to: f64| {
+                    if to - from > TOUCH_MM {
+                        left.push([from, to]);
                     }
-                    if new > dex.h[k] + TOUCH_MM {
-                        self.missed.insert(k, new);
-                    } else {
-                        self.missed.remove(&k);
+                };
+                // The stock's own sweep counts this as cut.
+                keep(high, dex.h[k]);
+                for [from, to] in old {
+                    let taken = to.min(high) - from.max(low);
+                    if taken <= TOUCH_MM {
+                        keep(from, to);
+                        continue;
                     }
+                    cut.volume += taken * dex.cell * dex.cell;
+                    if to.min(high) - low > cut.depth {
+                        (cut.depth, cut.at) = (to.min(high) - low, [x, y, low]);
+                    }
+                    keep(from, low);
+                    keep(high, to);
+                }
+                if !left.is_empty() {
+                    self.missed.insert(k, left);
                 }
             }
         }
@@ -217,8 +238,11 @@ impl<'a> Checker<'a> {
             if (before || wide) && !self.missed.is_empty() {
                 for j in rows.clone() {
                     let row = j * dex.nx;
-                    for (&k, &h) in (self.missed).range(row + columns.start..row + columns.end) {
-                        look(k - row, j, h);
+                    for (&k, stands) in (self.missed).range(row + columns.start..row + columns.end)
+                    {
+                        if let Some(&[_, h]) = stands.last() {
+                            look(k - row, j, h);
+                        }
                     }
                 }
             }
