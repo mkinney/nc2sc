@@ -6,11 +6,13 @@
 
 use nc_lint::token::Block;
 
+use crate::calls::{Cursor, read};
 use crate::comments::quote;
+use crate::cycles::CycleState;
 use crate::dialect::tapping_codes;
-use crate::interp::{CycleState, Interp, fmt_code};
+use crate::interp::{Interp, fmt_code};
 use crate::issue::{Severity, Units};
-use crate::words::{blocks, has_axis, has_centre, inexact_code};
+use crate::words::{has_axis, has_centre, inexact_code};
 
 /// The G codes that are run, by modal group (tenths, as `Code`); two of one group in a block are
 /// refused.
@@ -181,7 +183,9 @@ impl Interp<'_> {
     /// Reads the whole program.
     pub(crate) fn run_okuma(&mut self, text: &str) {
         let mut modes = Modes::default();
-        for b in blocks(text) {
+        let mut at = Cursor::START;
+        while let Some((b, next)) = read(text, at) {
+            at = next;
             if !self.okuma_block(&b, &mut modes) || self.full {
                 break;
             }

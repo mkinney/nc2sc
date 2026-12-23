@@ -21,7 +21,7 @@
 **Dropped.**
 
 - *Fixed cycles* (G73 to G89, G71 and M53/M54 return levels, tapping): their R, Q and return rules need facts of their own. Each is an error now. A tool in a tapping or thread cycle still takes no assumed angle (#54).
-- *`CALL`, `MODIN`, variables, `HA`/`HB`/`HC` and `$` lines*: errors, as macros and subprograms are on the other controls.
+- *`CALL`, `MODIN`, variables, `HA`/`HB`/`HC` and `$` lines*: errors, as macros are on the other controls, and as subprogram calls are on Grbl, grblHAL and Mazak.
 - *The whole fact files* (548 KB and more): most lines are about lathe cycles, parameters and variables that nothing here reads.
 - *`code-not-in-facts` for this control*: a code that is not run is already an error.
 

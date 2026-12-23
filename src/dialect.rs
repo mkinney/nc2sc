@@ -7,6 +7,8 @@ use std::path::Path;
 
 use nc_lint::token::{Code, parse_code};
 
+use crate::{grbl, mazak};
+
 /// A control that gcode-sim reads programs for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Control {
@@ -15,6 +17,9 @@ pub enum Control {
     Fanuc,
     Centroid,
     Haas,
+    Grbl,
+    GrblHal,
+    Mazak,
     /// Okuma OSP for machining centers, read by its own closed reader (`okuma.rs`, #8).
     Okuma,
 }
@@ -49,6 +54,14 @@ pub struct RadiusRule {
     pub rel: f64,
     pub inch_mm: Option<f64>,
 }
+
+/// The limits of LinuxCNC, also taken for a control whose facts give no number.
+pub(crate) const LCNC_RADIUS: RadiusRule = RadiusRule {
+    max_mm: 0.5,
+    abs_mm: 0.005,
+    rel: 0.001,
+    inch_mm: None,
+};
 
 /// The float rounding allowance of the arc radius check, as a part of the limit (#51).
 const ALLOW_PER_LIMIT: f64 = 1e-6;
@@ -89,7 +102,7 @@ const FANUC_0IF: &str =
     "FANUC Series 0i-MODEL F Plus For Machining Center System Operator's Manual, B-64694EN-2/01";
 
 /// The names that `--control` accepts.
-pub const NAMES: &str = "linuxcnc, tormach, fanuc, centroid, haas, okuma";
+pub const NAMES: &str = "linuxcnc, tormach, fanuc, centroid, haas, grbl, grblhal, mazak, okuma";
 
 impl Dialect {
     /// LinuxCNC, and PathPilot, which is built on it.
@@ -97,22 +110,36 @@ impl Dialect {
         matches!(self.control, Control::LinuxCnc | Control::Tormach)
     }
 
+    /// G5.1 is a spline and M72 restores the modes, as on LinuxCNC (grblHAL documentation p.5 and
+    /// p.21).
+    pub fn linuxcnc_codes(&self) -> bool {
+        self.linuxcnc_family() || self.control == Control::GrblHal
+    }
+
+    /// The canned cycle (times ten) is one that gcode-sim runs for this control. On grblHAL those
+    /// whose words the facts give (p.12): G76 is a lathe thread there, and G74, G84, G87 and G88
+    /// have no fact that says what they do. Grbl has no cycle, and the Okuma reader runs none. On
+    /// Mazak not the synchronous tapping codes G84.2 and G84.3 (H740PB0041E p.222-223): they are not
+    /// in what #7 reads.
+    pub fn runs_cycle(&self, g: i64) -> bool {
+        match self.control {
+            Control::Grbl | Control::Okuma => false,
+            Control::GrblHal => matches!(g, 730 | 810 | 820 | 830 | 850 | 860 | 890),
+            Control::Mazak => !matches!(g, 842 | 843),
+            _ => true,
+        }
+    }
+
     /// The dialect of a control by its command-line name.
     pub fn by_name(name: &str) -> Result<Dialect, String> {
-        let lcnc_radius = RadiusRule {
-            max_mm: 0.5,
-            abs_mm: 0.005,
-            rel: 0.001,
-            inch_mm: None,
-        };
-        let d = match name.to_ascii_lowercase().as_str() {
+        let mut d = match name.to_ascii_lowercase().as_str() {
             "linuxcnc" => Dialect {
                 control: Control::LinuxCnc,
                 name: "linuxcnc",
                 facts_id: "linuxcnc",
                 arc_centre_modes: true,
                 g98_higher_of_initial_and_r: true,
-                arc_radius_rule: Some(lcnc_radius),
+                arc_radius_rule: Some(LCNC_RADIUS),
                 whole_number_is_smallest_unit: false,
                 sources: vec![
                     format!(
@@ -123,6 +150,9 @@ impl Dialect {
                     ),
                     format!("{LCNC_DOC} p.976: G98 returns to the higher of the start level and R"),
                     format!("{LCNC_DOC} p.937: an R arc cannot be a full circle"),
+                    format!(
+                        "{LCNC_DOC} p.950-951: G41/G42 without D take the loaded tool; D is a tool of the tool table; not while compensation is on; the lead-in is at least the tool radius long, and the straight move after G40 at least the tool diameter"
+                    ),
                 ],
             },
             "tormach" | "pathpilot" => Dialect {
@@ -149,6 +179,9 @@ impl Dialect {
                     format!(
                         "{TORMACH_24R} p.183: G98 returns to the start level if it is above R, else to R"
                     ),
+                    format!(
+                        "{TORMACH_KB} p.12: G41/G42 without D take the loaded tool; D0, or G41/G42 while compensation is on, is an alarm; the move after G40 is straight and at least twice the tool radius long"
+                    ),
                 ],
             },
             "fanuc" => Dialect {
@@ -167,6 +200,9 @@ impl Dialect {
                         "{FANUC_0IF} p.42: in a canned cycle, R is measured from the initial level in G91"
                     ),
                     format!("{FANUC_0IF} p.40: G98 returns to the initial level after the hole"),
+                    format!(
+                        "{FANUC_0IF} p.128-129: G41/G42 start and G40 ends on a straight move; only a D that is not zero starts the offset"
+                    ),
                     format!(
                         "{FANUC_HANDBOOK} p.256: parameter 3401 bit 0 sets if a number without a decimal point is in mm or in the least input increment"
                     ),
@@ -188,6 +224,9 @@ impl Dialect {
                         "{CENTROID_DOC} p.274: G98 returns to the initial level, G99 to R; G98 is the power-on default"
                     ),
                     format!("{CENTROID_DOC} p.246: G28 raises Z before it moves X and Y"),
+                    format!(
+                        "{CENTROID_DOC} p.247: G41/G42 offset by half the diameter of the D number"
+                    ),
                 ],
             },
             "haas" => Dialect {
@@ -204,11 +243,15 @@ impl Dialect {
                     ),
                     format!("{HAAS_DOC} p.259: G98 returns Z to the level before the cycle"),
                     format!("{HAAS_DOC} p.371: G28 with no axis word moves all axes together"),
+                    format!("{HAAS_DOC} p.249-252: G41/G42 need D; D0 is no offset"),
                     format!(
                         "{HAAS_WORKBOOK} p.34: the last digit of X, Y or Z without a decimal point is 0.001 mm or 0.0001 inch (gcode-sim takes I, J, K and R the same way; no fact confirms that yet)"
                     ),
                 ],
             },
+            "grbl" => grbl::grbl(),
+            "grblhal" => grbl::grblhal(),
+            "mazak" => mazak::dialect(),
             "okuma" | "osp" => Dialect {
                 control: Control::Okuma,
                 name: "okuma",
@@ -221,13 +264,15 @@ impl Dialect {
             },
             other => return Err(format!("unknown control `{other}`; use one of: {NAMES}")),
         };
+        let calls = crate::calls::rules(d.control);
+        d.sources.extend(calls.map(|r| r.source.to_string()));
         Ok(d)
     }
 }
 
 /// The tapping cycles of a control, in tenths (G84.2 is 842), from `data/ncfacts` (#54): a tool
-/// used in one of them takes no assumed angle. G74 and G84 are in every list: the interpreter
-/// runs them as cycles on every control. The facts:
+/// used in one of them takes no assumed angle. G74 and G84 are in every list but Grbl's, which has
+/// no cycle: the interpreter runs them as cycles on the other controls but grblHAL. The facts:
 /// - LinuxCNC (LinuxCNC Documentation 2.9.7): G84 floating-chuck tapping p.972, G33.1 rigid
 ///   tapping p.948, G74 p.958-959 (a floating-chuck cycle that feeds to Z, stops the spindle,
 ///   starts it clockwise and feeds out; its P is the dwell of the tapping cycle).
@@ -238,14 +283,20 @@ impl Dialect {
 /// - Centroid CNC12 mill (V5.42+): G74 p.262, G84 p.268 (rigid with Q, p.259).
 /// - Haas NGC mill (96-8210 Rev V): G84 p.258, G74 p.259, G174 and G184 rigid tapping p.447;
 ///   G155 and G164 (Haas Mill Programming Workbook 2015 p.23).
+/// - grblHAL: G33.1 and G84 are motion modes (documentation p.2); no fact says what they do, and
+///   none names G74. All three are listed anyway, they can only refuse more.
+/// - Mazak EIA/ISO (H740PB0041E): G74 p.33, G84 p.34, the tapping mode G63 p.107, synchronous
+///   tapping G84.2 p.222 and G84.3 p.223.
 /// - Okuma OSP-P300M (Pocketbook ME30-004-R1): G74 and G84 p.33, G272 to G274 and G282 to G284
 ///   (deep-hole and synchronized tapping) p.36; and thread cutting, G33 p.31, G178 and G179 p.35.
 pub fn tapping_codes(c: Control) -> &'static [i64] {
     match c {
-        Control::LinuxCnc | Control::Tormach => &[740, 840, 331],
+        Control::LinuxCnc | Control::Tormach | Control::GrblHal => &[740, 840, 331],
+        Control::Grbl => &[],
         Control::Fanuc => &[740, 840, 842, 843],
         Control::Centroid => &[740, 840],
         Control::Haas => &[740, 840, 1740, 1840, 1550, 1640],
+        Control::Mazak => &[740, 840, 842, 843, 630],
         Control::Okuma => &[
             740, 840, 330, 1780, 1790, 2720, 2730, 2740, 2820, 2830, 2840,
         ],
@@ -265,18 +316,22 @@ pub fn one_block_tapping(c: Control) -> &'static [i64] {
     }
 }
 
-/// The G and M codes that the control's facts name, read from `<dir>/<facts_id>.jsonl`.
+/// The G and M codes that the control's facts name, read from `<dir>/<facts_id>.jsonl`, for Mazak
+/// also from the facts of the 640M.
 pub fn known_codes(dir: &Path, dialect: &Dialect) -> Result<BTreeSet<Code>, String> {
-    let path = dir.join(format!("{}.jsonl", dialect.facts_id));
-    let facts = ncfacts::load_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let more = (dialect.control == Control::Mazak).then_some(mazak::FACTS_640M);
     let mut codes = BTreeSet::new();
-    for f in &facts {
-        let s = f.subject.trim();
-        let first = s.chars().next().map(|c| c.to_ascii_uppercase());
-        if matches!(first, Some('G' | 'M'))
-            && let Ok(code) = parse_code(s)
-        {
-            codes.insert(code);
+    for id in std::iter::once(dialect.facts_id).chain(more) {
+        let path = dir.join(format!("{id}.jsonl"));
+        let facts = ncfacts::load_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        for f in &facts {
+            let s = f.subject.trim();
+            let first = s.chars().next().map(|c| c.to_ascii_uppercase());
+            if matches!(first, Some('G' | 'M'))
+                && let Ok(code) = parse_code(s)
+            {
+                codes.insert(code);
+            }
         }
     }
     Ok(codes)
@@ -288,9 +343,11 @@ mod tests {
 
     #[test]
     fn names_resolve() {
-        for n in NAMES.split(", ").chain(["Haas", "OSP"]) {
-            assert!(Dialect::by_name(n).is_ok(), "{n}");
+        for n in NAMES.split(", ") {
+            assert_eq!(Dialect::by_name(n).unwrap().name, n);
         }
+        assert!(Dialect::by_name("Haas").is_ok());
+        assert!(Dialect::by_name("OSP").is_ok());
         assert!(Dialect::by_name("sinumerik").is_err());
     }
 

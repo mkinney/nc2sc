@@ -106,10 +106,11 @@ impl Interp<'_> {
             let text = "no G17, G18 or G19 before the first arc: a parameter decides, G17 taken";
             self.once(b.line, Severity::Error, "plane-unset", text.into());
         }
-        match self.okuma_arc_words(b) {
-            Ok(()) => self.arc(b, motion == 30),
-            Err(text) => return refusal("arc", text),
+        if let Err(text) = self.okuma_arc_words(b) {
+            return refusal("arc", text);
         }
+        // False is for Grbl only: here an arc that is refused is an error already.
+        self.arc(b, motion == 30);
         Ok(())
     }
 

@@ -69,7 +69,7 @@ try {
   });
   await send("Page.navigate", { url: site.url });
   await statusHas("Ready.");
-  assert.equal(await run(`${id("control")}.options.length`), 7);
+  assert.equal(await run(`${id("control")}.options.length`), 10);
   assert.ok((await run(`${id("limits")}.children.length`)) >= 8, "the limits are listed");
   assert.match(await run(`${id("version")}.textContent`), /commit [0-9a-f]{12}$/);
   assert.ok(await run(`!!document.querySelector('a[href$="docs/REPORTING.md"]')`));

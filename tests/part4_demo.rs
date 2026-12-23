@@ -73,6 +73,7 @@ fn card(assumed: AssumedAngles) -> card::Card {
         chord_mm: 0.002,
         known_codes: None,
         assumed,
+        tools: cfg.tools.clone(),
     };
     let prog = interpret(&program, &Dialect::by_name("tormach").unwrap(), &opts);
     let tools = passes::tools(&prog, &cfg.tools);

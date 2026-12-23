@@ -28,7 +28,7 @@ cargo run --release --example job-card -- examples/lost-model/bracket.nc \
     --control fanuc --tools examples/lost-model/tools.txt --out bracket-out
 ```
 
-Use the control that the program was made for: `fanuc`, `haas`, `tormach`, `linuxcnc`, `centroid` or `okuma`. Open `bracket-out/bracket.md`. The stock on that page is a guess from the tool paths: 131 x 84 x 12.5 mm. It is too large here, because the tool starts outside the part and cuts 0.5 mm below it.
+Use the control that the program was made for: `fanuc`, `haas`, `tormach`, `linuxcnc`, `centroid`, `mazak` or `okuma`. Open `bracket-out/bracket.md`. The stock on that page is a guess from the tool paths: 131 x 84 x 12.5 mm. It is too large here, because the tool starts outside the part and cuts 0.5 mm below it.
 
 **3. Run it again with the real stock.** The comment on line 3 of the program gives it: 120 x 84 x 12, X0 Y0 in the centre, Z0 on top. Without such a comment, take the next standard size under the guess.
 
@@ -56,6 +56,6 @@ Sizes measured on the part are good to about one grid cell, 0.1 mm (`--res` chan
 
 - Tolerances, threads, finish and material. A 6 mm hole may be a tap drill: look for a tap in the tool list.
 - What other setups cut: the back, the sides, and everything before this program.
-- The size that was measured on the machine, if wear offsets or cutter compensation changed it. A program with G41 or G42 gives an error.
+- The size that was measured on the machine, if wear offsets or cutter compensation changed it. A program with G41 or G42 is cut with the radius from the tool table, not with the value in the control.
 
 The program is ours, written by hand for this demo ([where the files come from](../README.md#where-the-files-come-from)). Do not cut metal with it.

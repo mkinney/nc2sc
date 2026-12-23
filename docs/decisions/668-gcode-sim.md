@@ -63,7 +63,7 @@ Two conventions too: the tool is taken to be above the stock at the start and af
 
 **Can pass a bad program.** These are not checked, and each is in the report's `limits`:
 - cutter compensation (G41/G42 is an error that says the path was taken as programmed);
-- G10, G52, G68, G92, scaling, polar coordinates, subprograms, macros and probing (each is an error where it appears, so the run does not pass);
+- G10, G52, G92, subprograms, macros and probing (each is an error where it appears, so the run does not pass; G68, scaling, mirror and polar coordinates: [11-transforms.md](11-transforms.md));
 - stock in an `--other-setup` rectangle that no other setup removes;
 - different work offsets (all are taken as one zero);
 - holder, shank and flute length;

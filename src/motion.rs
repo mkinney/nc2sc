@@ -6,8 +6,10 @@ use std::f64::consts::TAU;
 
 use nc_lint::token::Block;
 
+use crate::comp::Path;
+use crate::cycles::CycleState;
 use crate::dialect::Control;
-use crate::interp::{CycleState, Interp, Move};
+use crate::interp::{Interp, Move};
 use crate::issue::Severity;
 use crate::words::has_axis;
 
@@ -34,23 +36,37 @@ pub struct Arc {
 pub const MAX_COORD_MM: f64 = 1e6;
 
 /// The coordinate is a number, and within [`MAX_COORD_MM`].
-fn in_range(v: f64) -> bool {
+pub(crate) fn in_range(v: f64) -> bool {
     v.abs() <= MAX_COORD_MM
 }
 
+/// The number of chords for `sweep` (rad) of an arc of radius `r` (mm), each at most `chord_mm`
+/// from the arc.
+pub(crate) fn chords(sweep: f64, r: f64, chord_mm: f64) -> usize {
+    let step = if r <= chord_mm {
+        TAU / 8.0
+    } else {
+        2.0 * (1.0 - chord_mm / r).acos()
+    };
+    ((sweep / step).ceil() as usize).clamp(1, 100_000)
+}
+
 impl Interp<'_> {
-    /// Adds a straight move from the current position; an end that is not known ends unknown. An
-    /// end out of range is an error, and that axis is not known afterwards.
+    /// Adds a straight move from the current position to a programmed point, both put in place by
+    /// the transform in force; an end that is not known ends unknown. An end out of range is an
+    /// error, and that axis is not known afterwards.
     pub(crate) fn emit(
         &mut self,
         line: usize,
         kind: MoveKind,
-        mut to: [Option<f64>; 3],
+        mut end: [Option<f64>; 3],
         cycle: bool,
     ) {
-        for (axis, v) in ['X', 'Y', 'Z'].into_iter().zip(&mut to) {
-            if v.is_some_and(|v| !in_range(v)) {
-                *v = None;
+        let placed = self.st.transform.apply(end);
+        for (i, axis) in ['X', 'Y', 'Z'].into_iter().enumerate() {
+            let far = |v: Option<f64>| v.is_some_and(|v| !in_range(v));
+            if far(placed[i]) || far(end[i]) {
+                end[i] = None;
                 self.issue(
                     line,
                     Severity::Error,
@@ -61,8 +77,9 @@ impl Interp<'_> {
                 );
             }
         }
-        let from = self.st.pos;
-        self.st.pos = to;
+        let from = self.st.transform.apply(self.st.pos);
+        let to = self.st.transform.apply(end);
+        self.st.pos = end;
         let [Some(x), Some(y), Some(z)] = to else {
             if let Some(z) = to[2]
                 && (to[0].is_none() || to[1].is_none())
@@ -115,6 +132,28 @@ impl Interp<'_> {
         });
     }
 
+    /// Keeps an arc of the XY plane whole, from the parameter `span.0` to `span.1` of `path`; its
+    /// chords are the moves from `first` on. It is put in place like them. A line is no arc.
+    pub(crate) fn keep_arc(&mut self, first: usize, path: &Path, span: (f64, f64)) {
+        if let Path::Arc {
+            c: centre,
+            r0,
+            r1,
+            a0,
+            sweep,
+        } = *path
+        {
+            let programmed = Arc {
+                moves: first..self.out.moves.len(),
+                centre,
+                radius: (r0 + r1) / 2.0,
+                start: a0 + sweep * span.0,
+                sweep: sweep * (span.1 - span.0),
+            };
+            self.out.arcs.push(self.st.transform.arc(programmed));
+        }
+    }
+
     pub(crate) fn linear(&mut self, b: &Block, m: i64) {
         self.st.cycle = CycleState::default();
         match self.target(b) {
@@ -124,7 +163,9 @@ impl Interp<'_> {
                 } else {
                     MoveKind::Feed
                 };
-                self.emit(b.line, kind, t, false);
+                if !self.comp_move(b, kind, None, t) {
+                    self.emit(b.line, kind, t, false);
+                }
             }
             Err(e) => {
                 self.issue(b.line, Severity::Error, "position", e);
@@ -151,7 +192,7 @@ impl Interp<'_> {
         let z_first = self.d.control == Control::Centroid && g == 280 && (all || b.has('Z'));
         if (all || b.has('X') || b.has('Y'))
             && !z_first
-            && let Some(z) = self.st.pos[2]
+            && let Some(z) = self.st.transform.apply(self.st.pos)[2]
         {
             self.out.low_home.push((b.line, z));
         }
@@ -162,16 +203,32 @@ impl Interp<'_> {
         }
     }
 
-    pub(crate) fn arc(&mut self, b: &Block, ccw: bool) {
+    /// False: Grbl refuses the arc, and with it the whole block (wiki p.25 and p.27).
+    pub(crate) fn arc(&mut self, b: &Block, ccw: bool) -> bool {
         self.st.cycle = CycleState::default();
-        if let Err(e) = self.arc_inner(b, ccw) {
-            self.issue(b.line, Severity::Error, "arc", e);
-            self.unknown_axes(b);
+        // From a known position, an arc that fails before its first chord is one that cannot be made.
+        let known = self.st.pos.iter().all(Option::is_some);
+        let moves = self.out.moves.len();
+        match self.arc_inner(b, ccw) {
+            Ok(cut) => cut,
+            Err(e) => {
+                self.issue(b.line, Severity::Error, "arc", e);
+                self.unknown_axes(b);
+                self.d.control != Control::Grbl || !known || self.out.moves.len() > moves
+            }
         }
     }
 
-    fn arc_inner(&mut self, b: &Block, ccw: bool) -> Result<(), String> {
+    /// False: the radius check refuses the arc on Grbl, and nothing is cut.
+    fn arc_inner(&mut self, b: &Block, ccw: bool) -> Result<bool, String> {
         let scale = self.scale(b.line);
+        // In-plane axes (a, b) and the normal axis n, right-handed.
+        let (a, bb, n) = match self.st.plane {
+            17 => (0, 1, 2),
+            18 => (2, 0, 1),
+            _ => (1, 2, 0),
+        };
+        self.arc_allowed(b, a, bb)?;
         let end = self.target(b)?;
         let (Some(sx), Some(sy), Some(sz)) = (self.st.pos[0], self.st.pos[1], self.st.pos[2])
         else {
@@ -182,17 +239,16 @@ impl Interp<'_> {
         for i in 0..3 {
             e[i] = end[i].ok_or("arc to a position that is not known")?;
         }
-        // In-plane axes (a, b) and the normal axis n, right-handed.
-        let (a, bb, n) = match self.st.plane {
-            17 => (0, 1, 2),
-            18 => (2, 0, 1),
-            _ => (1, 2, 0),
-        };
         let word = |l: char| b.word(l).and_then(|w| w.value);
         let offs = [word('I'), word('J'), word('K')];
         let mut c = [0.0; 3];
         let full;
-        if let Some(r) = word('R') {
+        // Mazak: a block that ends at its start, with a centre, is a full circle, and its R is
+        // ignored (ncfacts `mazak-eia-iso`, G02, p.52).
+        let closed = (0..3).all(|i| (e[i] - start[i]).abs() < 1e-9);
+        let centred = offs[a].is_some() || offs[bb].is_some();
+        let no_r = self.d.control == Control::Mazak && closed && centred;
+        if let Some(r) = word('R').filter(|_| !no_r) {
             let r = r * scale;
             let (dx, dy) = (e[a] - start[a], e[bb] - start[bb]);
             let chord = dx.hypot(dy);
@@ -201,7 +257,9 @@ impl Interp<'_> {
             }
             let half = chord / 2.0;
             let h2 = r * r - half * half;
-            if h2 < -(1e-4 * r.abs()).max(1e-6) {
+            // The allowance holds at the size that is cut: scaling up makes the misfit larger too.
+            let k = self.st.transform.factors()[a].max(1.0);
+            if h2 * k * k < -(1e-4 * r.abs() * k).max(1e-6) {
                 return Err(format!(
                     "R{:.4} is smaller than half the chord ({half:.4} mm)",
                     r.abs()
@@ -234,7 +292,12 @@ impl Interp<'_> {
         }
         // The radius check's rounding allowance holds only within the coordinate cap (#51), and
         // a centre past it is a mistake (#35): refused, not passed.
-        if !c.into_iter().chain(e).all(in_range) {
+        // Both where it is programmed and where the transform puts it. The normal axis has no centre.
+        let mut centre = start;
+        (centre[a], centre[bb]) = (c[a], c[bb]);
+        let placed = self.st.transform.apply(centre.map(Some));
+        let placed = [placed[a], placed[bb]].into_iter().flatten();
+        if !c.into_iter().chain(e).chain(placed).all(in_range) {
             return Err(format!(
                 "the arc's centre or end is more than {MAX_COORD_MM} mm from zero: not simulated"
             ));
@@ -248,6 +311,9 @@ impl Interp<'_> {
                 self.d.name
             );
             self.issue(b.line, Severity::Error, "arc-radius", text);
+            if self.d.control == Control::Grbl {
+                return Ok(false);
+            }
         }
         let a0 = (start[bb] - c[bb]).atan2(start[a] - c[a]);
         let a1 = (e[bb] - c[bb]).atan2(e[a] - c[a]);
@@ -257,7 +323,9 @@ impl Interp<'_> {
             sweep = TAU;
         }
         if let Some(p) = word('P') {
-            if self.d.arc_centre_modes && p >= 1.0 {
+            // On grblHAL P is a count of full turns (p.4), and no fact says if the arc itself is
+            // one of them: an error.
+            if self.d.linuxcnc_family() && p >= 1.0 {
                 sweep += TAU * (p.round() - 1.0);
             } else {
                 self.issue(
@@ -277,13 +345,18 @@ impl Interp<'_> {
             );
         }
         let signed = if ccw { sweep } else { -sweep };
-        let rmax = r0.max(r1);
-        let step = if rmax <= self.o.chord_mm {
-            TAU / 8.0
-        } else {
-            2.0 * (1.0 - self.o.chord_mm / rmax).acos()
+        let round = Path::Arc {
+            c: [c[0], c[1]],
+            r0,
+            r1,
+            a0,
+            sweep: signed,
         };
-        let count = ((sweep / step).ceil() as usize).clamp(1, 100_000);
+        if self.comp_move(b, MoveKind::Feed, Some(round), end) {
+            return Ok(true);
+        }
+        let chord_mm = self.o.chord_mm / self.st.transform.growth();
+        let count = chords(sweep, r0.max(r1), chord_mm);
         let first = self.out.moves.len();
         for k in 1..=count {
             let f = k as f64 / count as f64;
@@ -304,43 +377,12 @@ impl Interp<'_> {
             self.emit(b.line, MoveKind::Feed, p.map(Some), false);
         }
         if n == 2 {
-            self.out.arcs.push(Arc {
-                moves: first..self.out.moves.len(),
-                centre: [c[0], c[1]],
-                radius: (r0 + r1) / 2.0,
-                start: a0,
-                sweep: signed,
-            });
+            self.keep_arc(first, &round, (0.0, 1.0));
         }
-        Ok(())
+        Ok(true)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::dialect::Dialect;
-    use crate::interp::{Options, interpret, interpret_up_to};
-    use crate::issue::Severity;
-
-    #[test]
-    fn too_many_moves_is_one_error_and_ends_the_run() {
-        let d = Dialect::by_name("linuxcnc").unwrap();
-        let o = Options {
-            chord_mm: 0.002,
-            ..Options::default()
-        };
-        let text = "G21 G90 G17\nG0 X10 Y0 Z5\nG2 I-10 J0 F100\nG2 I-10 J0\nG1 X0\nM30\n";
-        let whole = interpret(text, &d, &o);
-        assert!(whole.issues.iter().all(|i| i.severity != Severity::Error));
-        let n = whole.moves.len();
-        assert_eq!(interpret_up_to(text, &d, &o, n).issues, whole.issues);
-        // One less than the program needs: the last move is missing, and the run says so.
-        for (max, line) in [(n - 1, 5), (10, 3)] {
-            let cut = interpret_up_to(text, &d, &o, max);
-            assert_eq!(cut.moves.len(), max);
-            let found = cut.issues.iter().filter(|i| i.rule == "too-many-moves");
-            let found: Vec<_> = found.map(|i| (i.severity, i.line)).collect();
-            assert_eq!(found, [(Severity::Error, line)]);
-        }
-    }
-}
+#[path = "motion_tests.rs"]
+mod tests;
