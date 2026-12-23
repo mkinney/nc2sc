@@ -39,6 +39,8 @@ pub(crate) struct Said {
     peck: Option<f64>,
     /// G93 is in force.
     pub(crate) inverse_time: bool,
+    /// The motion code in the last block with a G80 (`block_codes.rs`).
+    pub(crate) ended: Option<i64>,
 }
 
 /// Mach3Mill.

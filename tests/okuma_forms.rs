@@ -31,6 +31,36 @@ fn a_full_circle_with_a_third_axis_that_stays_is_cut() {
     refused("G18 G2 X0. Y0.001 Z5. I5. F100\n", "arc");
 }
 
+/// The number of the third axis is the same, but it is one of another zero, so the axis may move.
+#[test]
+fn a_full_circle_with_a_third_axis_of_another_offset_may_be_a_helix() {
+    for (before, circle) in [
+        ("G15 H2\nG0 X0. Y0.\n", "G2 Z5. I5. F100"),
+        ("G15 H2\nG0 X0. Y0.\n", "G2 X0. Y0. Z5. I5. F100"),
+        ("G15 H2\nG0 X0. Z5.\n", "G18 G2 Y0. I5. F100"),
+        // Another tool length offset moves Z too.
+        ("G56 H2\n", "G2 Z5. I5. F100"),
+        ("G56 H2\n", "G91 G2 Z0. I5. F100"),
+    ] {
+        let o = after_head(&format!("{before}{circle}\n"));
+        let line = HEAD_LINES + before.lines().count() + 1;
+        assert_eq!(errors(&o), [("arc", line)], "{before}{circle}");
+        assert!(!o.report.pass);
+    }
+    for body in [
+        // Z has moved in the new offset, or its word is an incremental zero, or it has no word.
+        "G15 H2\nG0 X0. Y0. Z5.\nG2 Z5. I5. F100",
+        "G15 H2\nG0 X0. Y0.\nG91 G2 Z0. I5. F100",
+        "G15 H2\nG0 X0. Y0.\nG2 I5. F100",
+        "G56 Z5. H2\nG2 Z5. I5. F100",
+        "G15 H1\nG56 H1\nG0 X0. Y0.\nG2 Z5. I5. F100",
+        "G91 G1 Z-6. F100\nG90 G2 Z-1. I5.",
+    ] {
+        let o = after_head(&format!("{body}\n"));
+        assert_eq!(errors(&o), [], "{body}: {:?}", o.report.issues);
+    }
+}
+
 #[test]
 fn a_helix_a_hair_from_a_full_turn_is_not_one() {
     // The end is 2e-7 mm off the line from the centre through the start: 4e-8 radians.

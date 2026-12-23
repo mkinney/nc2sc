@@ -186,7 +186,7 @@ fn a_motion_code_that_cannot_be_beside_g80_is_an_error_in_either_order() {
 /// Centroid CNC12 mill manual p.253, Haas 96-8210 p.441, FANUC D74F-0210-PB11/02.1 p.106 and Mazak
 /// H740PB0041E p.316 give the numbers.
 #[test]
-fn a_p_that_is_no_number_of_a_work_offset_does_not_hide_the_arc_error() {
+fn a_p_that_is_no_number_of_a_work_offset_is_an_error() {
     let arc = "G3 X-10. Y0. I-10. F100.";
     for (control, code, last) in [
         ("centroid", "G54", 12),
@@ -197,20 +197,69 @@ fn a_p_that_is_no_number_of_a_work_offset_does_not_hide_the_arc_error() {
     ] {
         same(control, &format!("{code} P{last} {arc}"), arc);
         same(control, &format!("{code} P1 {arc}"), arc);
-        for p in [format!("{}", last + 1), "1.5".into(), "-1".into()] {
-            let found = read(control, &format!("{code} P{p} {arc}"));
-            // The Mazak check of G54.1 has its own error.
-            let rule = if control == "mazak" {
-                "work-offset"
-            } else {
-                "arc-turns"
-            };
-            assert_eq!(errors(&found)[0].0, rule, "{control} {code} P{p}");
+        // The last ones are the number itself as a floating-point number.
+        let (over, near) = (format!("{}", last + 1), format!("{last}.00000000000000001"));
+        for p in [
+            over.as_str(),
+            near.as_str(),
+            "1.5",
+            "-1",
+            "1.00000000000000001",
+        ] {
+            // One error, beside an arc, another move or nothing.
+            for move_ in [arc, "G0 X0. Y0.", ""] {
+                let found = read(control, &format!("{code} P{p} {move_}"));
+                let rules: Vec<_> = errors(&found).iter().map(|e| e.0).collect();
+                assert_eq!(rules, ["work-offset"], "{control} {code} P{p} {move_}");
+            }
         }
     }
     for control in ["centroid", "fanuc", "haas"] {
         let p = read(control, &format!("G54.1 P0 {arc}"));
-        assert_eq!(errors(&p)[0].0, "arc-turns", "{control}");
+        assert_eq!(errors(&p)[0].0, "work-offset", "{control}");
+    }
+    // Haas G154 is not run, so its number is looked at beside an arc only.
+    let p = read("haas", &format!("G154 P100 {arc}"));
+    assert!(errors(&p).iter().any(|e| e.0 == "arc-turns"));
+    // The P of a dwell or a scaling is not the number.
+    for body in ["G54 G4 P500", "G54 P12"] {
+        assert_eq!(errors(&read("centroid", body)), [], "{body}");
+    }
+}
+
+/// Haas 96-8210 p.409 and LinuxCNC p.965: G0 or G1 ends the cycle, so the next one keeps nothing.
+#[test]
+fn a_g0_with_no_axis_word_ends_the_cycle() {
+    let hole = "G99 G81 Y5. Z-2. R1. F100.";
+    for control in ["fanuc", "mach3", "mach4"] {
+        let count = if control == "fanuc" { "K0" } else { "L0" };
+        let store = format!("G98 G81 X20. Y0. Z-2. R1. {count} F100.");
+        for end in ["G0", "G1", "G80"] {
+            same(
+                control,
+                &format!("{store}\n{end}\n{hole}"),
+                &format!("G80\n{hole}"),
+            );
+        }
+        let p = read(control, &format!("{store}\n{hole}"));
+        assert!(errors(&p)[0].1.contains("repeat count of 0"), "{control}");
+    }
+    // Before, the second cycle took the Z and R of the first.
+    for control in ["fanuc", "haas", "linuxcnc", "centroid"] {
+        let p = read(control, "G98 G81 X12. Y0. Z-2. R1. F100.\nG0\nG98 G81 X5.");
+        assert!(errors(&p)[0].1.contains("without Z or R"), "{control}");
+    }
+}
+
+/// The axis words can come in the block after `G0 G80`.
+#[test]
+fn a_later_block_names_the_code_that_the_g80_ended() {
+    for control in ["linuxcnc", "tormach", "mach3", "mach4"] {
+        let p = read(control, "G0 G80\nX0. Y0.");
+        let last = errors(&p).last().unwrap().1;
+        assert!(last.starts_with("G0 and G80 in one block"), "{last}");
+        let p = read(control, "G80\nX0. Y0.");
+        assert!(errors(&p)[0].1.starts_with("axis words with no motion"));
     }
 }
 

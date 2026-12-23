@@ -110,6 +110,9 @@ impl Interp<'_> {
             let text = "the P may be of the work offset or of the dwell, cycle, call, scaling (G51) or contour control (G8) in the same block, so the travel is not checked for sure: write the work offset in a block of its own";
             self.issue(b.line, Severity::Error, "travel-work-offset", text.into());
         }
+        if extended {
+            self.check_offset_number(b);
+        }
         let p = match b.word('P').and_then(|w| w.value) {
             Some(p) if extended => format!(" P{p}"),
             _ => String::new(),

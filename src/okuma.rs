@@ -52,8 +52,10 @@ pub(crate) struct Modes {
     pub machine: bool,
     /// G15 was given and no axis has moved since.
     pub after_offset: bool,
-    /// G56 with an H above 0 is in force, given after the last tool change.
-    pub length: bool,
+    /// The H of the G56 in force, above 0 and given after the last tool change.
+    pub length: Option<u32>,
+    /// `length` as it was at the last block with a Z word.
+    pub z_length: Option<u32>,
 }
 
 /// The rule and the text of an error that stops a block.
@@ -288,7 +290,7 @@ impl Interp<'_> {
         if ms.contains(&60) {
             self.st.tool = self.st.tool_sel;
             self.forget(2);
-            modes.length = false;
+            modes.length = None;
         }
         !ms.iter().any(|m| matches!(m, 20 | 300))
     }
@@ -343,8 +345,8 @@ impl Interp<'_> {
                         self.st.motion = None;
                     }
                 }
-                530 => modes.length = false,
-                560 => modes.length = whole(b, 'H', 1, 300).is_some(),
+                530 => modes.length = None,
+                560 => modes.length = whole(b, 'H', 1, 300),
                 150 | 160 => {
                     let h = whole(b, 'H', 0, 200).unwrap_or(0);
                     self.out.work_offsets.insert(format!("G{} H{h}", g / 10));

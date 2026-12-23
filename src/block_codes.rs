@@ -9,6 +9,7 @@ use crate::cycles::CycleState;
 use crate::dialect::{self, Control, Dialect};
 use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
+use crate::mazak_words::whole;
 
 /// G0 to G3.
 fn is_path(g: i64) -> bool {
@@ -85,12 +86,13 @@ pub(crate) fn offset_takes_p(d: &Dialect, b: &Block) -> Result<bool, String> {
     let (Some(p), None) = (ps.next(), ps.next()) else {
         return Ok(false);
     };
-    let good = |v: f64| v.fract() == 0.0 && (1.0..=last).contains(&v);
+    // The text is read too: P12.00000000000000001 is 12 as a floating-point number.
+    let good = |v: f64| whole(&p.raw) && (1.0..=last).contains(&v);
     if p.value.is_some_and(good) {
         return Ok(true);
     }
     Err(format!(
-        "the P beside G{} and an arc is not the number of a work offset of this control: a whole number from 1 to {last}",
+        "the P beside G{} is not the number of a work offset of this control: a whole number from 1 to {last}",
         fmt_code(g)
     ))
 }
@@ -129,6 +131,16 @@ pub(crate) fn start_fault(c: Control, b: &Block, g: i64, gs: &[i64]) -> Result<(
 }
 
 impl Interp<'_> {
+    /// G0 to G3 end the cycle in force with no axis word too (Haas 96-8210 p.409, LinuxCNC p.965), so
+    /// the next cycle keeps nothing of it. A move in them does so already, on every control. Not when
+    /// the block has a cycle code too: the Mazak check has read its words before.
+    pub(crate) fn path_code(&mut self, g: i64, gs: &[i64]) {
+        (self.st.motion, self.st.path) = (Some(g), Some(g));
+        if !gs.iter().copied().any(is_other_motion) {
+            self.st.cycle = CycleState::default();
+        }
+    }
+
     /// G80 and motion codes in one block that the control refuses, or that no fact puts in order,
     /// whatever their order: an error, and true. The block is not run, and no motion is in force.
     /// - LinuxCNC (p.920) and PathPilot (KB 1100MX p.4): one code of a modal group in a block, and G80
@@ -148,6 +160,7 @@ impl Interp<'_> {
             return false;
         }
         let own: Vec<i64> = gs.iter().copied().filter(|&g| is_motion(g)).collect();
+        self.st.said.ended = own.first().copied();
         let Some(&first) = own.first() else {
             return false;
         };
@@ -183,12 +196,23 @@ impl Interp<'_> {
         true
     }
 
-    /// Axis words that no motion takes. A G80 after the motion code of the block is named, where the
-    /// facts do not say that the motion stays (Mach4 p.58: G80 on its own line; a cycle code before
-    /// the G80 on FANUC and Centroid).
+    /// P13 beside G54 on Centroid, or P301 beside G54.1 on FANUC: no such work offset, so where the
+    /// moves after it go is not known. A G54.1 with no P is read as before.
+    pub(crate) fn check_offset_number(&mut self, b: &Block) {
+        if b.has('P')
+            && let Err(text) = offset_takes_p(self.d, b)
+        {
+            self.issue(b.line, Severity::Error, "work-offset", text);
+        }
+    }
+
+    /// Axis words that no motion takes. A G80 after the motion code of this block, or of the last
+    /// block with a G80, is named, where the facts do not say that the motion stays (Mach4 p.58: G80
+    /// on its own line; a cycle code before the G80 on FANUC and Centroid).
     pub(crate) fn no_motion(&mut self, b: &Block, gs: &[i64]) {
         let own = gs.iter().copied().find(|&g| is_motion(g));
-        let why = match own.filter(|_| gs.contains(&800)) {
+        let before = self.st.said.ended;
+        let why = match own.filter(|_| gs.contains(&800)).or(before) {
             Some(g) => format!(
                 "G{} and G80 in one block leave no motion mode in force on this control: the move is not simulated; write G80 in a block of its own before it",
                 fmt_code(g)

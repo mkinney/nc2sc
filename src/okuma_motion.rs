@@ -90,7 +90,7 @@ impl Interp<'_> {
         }
         // An arc in G18 or G19 moves Z with no Z word too (a full circle).
         let moves_z = b.has('Z') || (motion >= 20 && self.st.plane != 17);
-        if moves_z && !modes.length {
+        if moves_z && modes.length.is_none() {
             let tool = self.st.tool.map_or("the tool".into(), |t| format!("T{t}"));
             let text = format!(
                 "{tool} moves in Z with no tool length offset (G56 H1 or higher) since the start, G53 or its tool change"
@@ -104,6 +104,9 @@ impl Interp<'_> {
         }
         let moved = self.okuma_path(b, motion, modes);
         self.reach.now = before;
+        if b.has('Z') {
+            modes.z_length = modes.length;
+        }
         moved
     }
 
@@ -121,7 +124,7 @@ impl Interp<'_> {
         if let Err(text) = self.check_arc_start(b) {
             return refusal("arc", text);
         }
-        if let Err(text) = self.okuma_arc_words(b) {
+        if let Err(text) = self.okuma_arc_words(b, modes) {
             return refusal("arc", text);
         }
         // False is for Grbl only: here an arc that is refused is an error already.
@@ -130,7 +133,7 @@ impl Interp<'_> {
     }
 
     /// The words of an arc are ones whose meaning does not depend on a parameter.
-    fn okuma_arc_words(&mut self, b: &Block) -> Result<(), String> {
+    fn okuma_arc_words(&mut self, b: &Block, modes: &Modes) -> Result<(), String> {
         // The two axes of the plane, the axis across it, and its centre word.
         let (u, v, across, across_centre) = match self.st.plane {
             17 => (0, 1, 'Z', 'K'),
@@ -150,6 +153,11 @@ impl Interp<'_> {
                 axes[u], axes[v]
             ));
         }
+        let n = 3 - u - v;
+        // The same number is another place in another work offset, and for Z also with another tool
+        // length offset. `target` takes the end as one of the offset in force, so this comes first.
+        let shifted = (self.st.absolute && self.reach.in_other_offset(n))
+            || (n == 2 && modes.length != modes.z_length);
         let scale = self.scale(b.line);
         let end = self.target(b)?;
         let (Some(u0), Some(v0), Some(u1), Some(v1)) =
@@ -165,8 +173,8 @@ impl Interp<'_> {
             .into_iter()
             .fold(0.0, |m: f64, c| c.abs().max(m));
         // A word that leaves the third axis where it is makes no helix (#114).
-        let n = 3 - u - v;
-        let still = matches!((self.st.pos[n], end[n]), (Some(p), Some(q)) if (p - q).abs() < 1e-9);
+        let same = matches!((self.st.pos[n], end[n]), (Some(p), Some(q)) if (p - q).abs() < 1e-9);
+        let still = same && !shifted;
         if has_centre(b) && b.has(across) && !still {
             // The start and the end from the centre; I, J and K are incremental, 0 when left out.
             let centre = [u, v].map(|i| {
@@ -176,6 +184,11 @@ impl Interp<'_> {
             let start = [-centre[0], -centre[1]];
             let end = [u1 - u0 - centre[0], v1 - v0 - centre[1]];
             if same_direction(start, end, size) {
+                if same {
+                    return Err(format!(
+                        "a full turn with {across}, whose number was written with another work offset or tool length offset: it may be a helix, which must be less than one turn; move {across} in a block before the arc"
+                    ));
+                }
                 return Err(format!(
                     "a full turn with {across}: a helix must be less than one turn"
                 ));

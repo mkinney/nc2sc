@@ -11,7 +11,7 @@ use crate::comp::Path;
 use crate::cycles::CycleState;
 use crate::dialect::{Control, LCNC_RADIUS};
 use crate::interp::{Interp, MoveKind};
-use crate::issue::{Severity, Units};
+use crate::issue::{Issue, Severity, Units};
 use crate::motion::{MAX_COORD_MM, in_range};
 
 /// What gives the circle of an arc: its signed radius, or its centre (mm).
@@ -95,7 +95,11 @@ impl Interp<'_> {
         };
         let of_offset = offset_takes_p(self.d, b);
         if let Err(e) = of_offset {
-            self.issue(b.line, Severity::Error, "arc-turns", e);
+            // The check of the work offset has said so already (`check_offset_number`); not for G154.
+            let said = |i: &Issue| i.line == b.line && i.rule == "work-offset";
+            if !self.out.issues.iter().rev().take(32).any(said) {
+                self.issue(b.line, Severity::Error, "arc-turns", e);
+            }
         } else if let Some(p) = word('P').filter(|_| of_offset == Ok(false)) {
             // On grblHAL P is a count of full turns (p.4), and no fact says if the arc itself is
             // one of them: an error. No Mach fact names P on an arc.

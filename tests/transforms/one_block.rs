@@ -201,6 +201,16 @@ fn a_repeat_count_that_the_control_does_not_take() {
         ("haas", "X20. L0.4", "not a whole number"),
         ("centroid", "X20. K0", "no fact says"),
         ("centroid", "X20. L2", "L in G81"),
+        // FANUC has the L in its Series 15 format only (B-64694EN-2/01 p.207).
+        ("fanuc", "X20. L0", "L in G81"),
+        ("fanuc", "G91 X5. Z-3. R0. L3", "L in G81"),
+        ("fanuc", "X20. K2 L2", "L in G81"),
+        ("fanuc", "G84.2 X20. K2", "K in G84.2"),
+        // The number is 1 or 0 as a floating-point number only.
+        ("haas", "X20. L1.00000000000000001", "not a whole number"),
+        ("fanuc", "X20. K1.00000000000000001", "not a whole number"),
+        ("centroid", "X20. L1.00000000000000001", "L in G81"),
+        ("grblhal", "X20. L1.00000000000000001", "L (repeat)"),
     ] {
         refused(control, &format!("{drill}{block}"), part);
     }
@@ -212,4 +222,21 @@ fn a_repeat_count_that_the_control_does_not_take() {
     assert_eq!(holes("centroid", "G91 X2. Z-3. R-4. K3"), 4);
     assert_eq!(holes("centroid", "G83 X20. Q1. L2"), 2);
     assert_eq!(holes("linuxcnc", "X20. L1"), 2);
+    assert_eq!(holes("fanuc", "X20. L1"), 2);
+    assert_eq!(holes("fanuc", "X20. K1. L1"), 2);
+}
+
+/// Nothing is drilled, so an R or a Z that is kept from the other of G90 and G91 is not used yet.
+#[test]
+fn a_block_that_drills_nothing_does_not_check_the_levels() {
+    let start = "G0 X0. Y0. Z5.\nG91 G99 G81 X5. Y0. Z-3. R-4. F100\n";
+    clean("haas", &format!("{start}G90 X10. L0"));
+    let p = read("haas", &format!("{start}G90 X10. L0"));
+    let last = p.moves.last().unwrap();
+    assert_eq!((last.kind, last.to), (MoveKind::Rapid, [10.0, 0.0, 1.0]));
+    clean("haas", &format!("{start}G90 X10. L0\nX12. Z-2. R1."));
+    clean("fanuc", &format!("{start}G90 X10. K0\nX12. Y0. Z-2. R1."));
+    // A hole with these levels is refused.
+    refused("haas", &format!("{start}G90 X10. L0\nX12."), "above R");
+    refused("fanuc", &format!("{start}G90 X10. K0\nX12."), "above R");
 }

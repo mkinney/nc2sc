@@ -87,6 +87,16 @@ impl Interp<'_> {
                 return;
             }
         };
+        // Nothing is drilled, so the levels are not checked: the next hole can give others.
+        if repeats == 0 {
+            if self.l0_move(b, polar, scale) {
+                return;
+            }
+            self.hold_xy(b, scale, before.kind);
+            // Nothing moves, so the next move is still the first one after a transform.
+            self.st.transform = before;
+            return;
+        }
         if repeats > MAX_REPEATS {
             self.issue(
                 b.line,
@@ -126,15 +136,6 @@ impl Interp<'_> {
                 "cycle",
                 format!("the bottom ({bottom:.4} mm) is above R ({r:.4} mm)"),
             );
-            return;
-        }
-        if repeats == 0 {
-            if self.l0_move(b, polar, scale) {
-                return;
-            }
-            self.hold_xy(b, scale, before.kind);
-            // Nothing moves, so the next move is still the first one after a transform.
-            self.st.transform = before;
             return;
         }
         if self.held_xy_fault(b) {

@@ -2,44 +2,52 @@
 //! because its count is 0 (#117).
 //! Provenance: ncfacts claims, in our own words, with their pages at each function; our own code.
 
-use nc_lint::token::Block;
+use nc_lint::token::{Block, Word};
 
 use crate::dialect::Control;
 use crate::interp::{Interp, MoveKind, fmt_code};
 use crate::issue::Severity;
+use crate::mazak_words::whole;
 use crate::transform::Kind;
 
 const AXES: [char; 2] = ['X', 'Y'];
 
 impl Interp<'_> {
     /// How many times the block runs the cycle `m`; `Err` when the control refuses the count, or no
-    /// fact explains it. The word is K on FANUC (0i-F Plus MC manual p.48) and Centroid (CNC12 mill
-    /// manual p.259), and L on the others (LinuxCNC p.966, PathPilot KB 1100MX p.17, Haas NGC p.412,
-    /// Mazak MATRIX EIA/ISO p.202, Mach3 p.130, Mach4 p.59). Haas K on G83 is a peck depth, and
+    /// fact explains it. The word is K on FANUC (0i-F Plus MC manual p.48 and p.207) and Centroid
+    /// (CNC12 mill manual p.259), and L on the others (LinuxCNC p.966, PathPilot KB 1100MX p.17, Haas
+    /// NGC p.412, Mazak MATRIX EIA/ISO p.202, Mach3 p.130, Mach4 p.59). FANUC has L in its Series 15
+    /// format only (p.207), which G84.2 and G84.3 are of (p.77). Haas K on G83 is a peck depth, and
     /// Centroid L on G83 a dwell (p.267). LinuxCNC (p.963) and PathPilot (KB 1100MX p.16) refuse 0.
     pub(crate) fn repeat_count(&self, b: &Block, m: i64) -> Result<usize, String> {
-        let word = |l: char| b.word(l).and_then(|w| w.value);
         let c = self.d.control;
-        let (l, count) = match c {
-            Control::Fanuc if b.has('K') => ('K', word('K')),
-            Control::Centroid => ('K', word('K')),
-            _ => ('L', word('L')),
+        // The word of the count, and one that is no count on this control.
+        let (l, other) = match c {
+            Control::Fanuc if matches!(m, 842 | 843) => ('L', Some('K')),
+            Control::Fanuc => ('K', Some('L')),
+            Control::Centroid => ('K', (m != 830).then_some('L')),
+            _ => ('L', None),
         };
+        let is_one = |w: &Word| w.value == Some(1.0) && whole(&w.raw);
         // grblHAL's own document marks its L as uncertain (p.12).
-        if c == Control::GrblHal && count.is_some_and(|n| n != 1.0) {
+        if c == Control::GrblHal && b.word(l).is_some_and(|w| !is_one(w)) {
             return Err(
                 "L (repeat) in a cycle not simulated: the grblHAL document is not sure of it"
                     .into(),
             );
         }
-        if c == Control::Centroid && m != 830 && word('L').is_some_and(|n| n != 1.0) {
+        if let Some(o) = other
+            && b.word(o).is_some_and(|w| !is_one(w))
+        {
             return Err(format!(
-                "L in G{}: no fact says what it does on this control, whose repeat count is K",
+                "{o} in G{}: no fact says what it does on this control, whose repeat count is {l}",
                 fmt_code(m)
             ));
         }
-        let count = count.unwrap_or(1.0);
-        if count < 0.0 || count.fract() != 0.0 {
+        // The text is read too: L1.00000000000000001 is 1 as a floating-point number.
+        let written = b.word(l);
+        let count = written.and_then(|w| w.value).unwrap_or(1.0);
+        if count < 0.0 || count.fract() != 0.0 || written.is_some_and(|w| !whole(&w.raw)) {
             return Err(format!(
                 "the repeat count {l} is not a whole number from zero up"
             ));
