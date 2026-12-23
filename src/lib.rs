@@ -1,13 +1,21 @@
 //! gcode-sim: reads a 3-axis milling G-code program for a named control, removes material from a
 //! stock block with the program's tools (Z-dexel), reports rapids and plunges into stock, writes the
-//! machined part as a mesh and compares it with the model (CamCraftLabs#668, level 1).
+//! machined part as a mesh and compares it with the model (CamCraftLabs#668, level 1), and rebuilds
+//! a 2.5D part as an editable SolidCraft model (level 2, `rebuild`).
 //! Provenance: our own code; control facts from ncfacts (manual and page in dialect.rs).
 
 pub mod comments;
+pub mod comp;
+mod comp_run;
+mod comp_words;
 pub mod cycles;
 pub mod deviation;
 pub mod dexel;
 pub mod dialect;
+mod grbl;
+mod grbl_block;
+mod grblhal;
+mod grblhal_block;
 pub mod grid;
 pub mod guess;
 pub mod interp;
@@ -18,7 +26,9 @@ pub mod mesh;
 pub mod model;
 pub mod motion;
 pub mod plain_drill;
+pub mod rebuild;
 pub mod sim;
+pub mod surface;
 pub mod tool_names;
 pub mod tools;
 pub mod words;
@@ -33,7 +43,7 @@ use serde::Serialize;
 use crate::deviation::{Deviation, Region};
 use crate::dexel::{Dexel, Stock};
 use crate::dialect::Dialect;
-use crate::interp::Options;
+use crate::interp::{Options, Program};
 use crate::issue::{Issue, Severity, Units};
 use crate::model::Model;
 use crate::sim::RunSummary;
@@ -74,6 +84,8 @@ pub struct Outcome {
     pub report: Report,
     pub dexel: Dexel,
     pub deviation: Option<Deviation>,
+    /// The interpreted program (its issues are in the report).
+    pub program: Program,
 }
 
 /// The JSON report.
@@ -98,6 +110,9 @@ pub struct Report {
     pub deviation: Option<Deviation>,
     /// No error, and the deviation (when a model was given) within tolerance.
     pub pass: bool,
+    /// The rebuilt model (`--rebuild`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rebuild: Option<rebuild::Rebuilt>,
     pub limits: Vec<&'static str>,
 }
 
@@ -105,7 +120,8 @@ pub struct Report {
 pub const LIMITS: &[&str] = &[
     "3 axes with a vertical tool; one material column per XY cell (Z-dexel): no undercut, T-slot or side cutter",
     "walls are placed to within half a cell: use a resolution at most the tolerance",
-    "cutter compensation (G41/G42), G10, G52, G68, G92, scaling, polar, macros, probing and subprograms are not applied; each is an error",
+    "cutter compensation (G41/G42) is applied in G17 with the radius of tool D of the tools list; each case that is not followed is an error, and a wall that is too close on the other side of the tool is not found",
+    "G10, G52, G68, G92, scaling, polar, macros, probing and subprograms are not applied; each is an error",
     "all work offsets are taken as one zero (the program's work coordinates)",
     "the tool is taken to be above the stock after G53, G28, G30 and a tool change; a move of X or Y to a machine position with Z below the stock top is an error",
     "FANUC and Haas may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",
@@ -192,8 +208,9 @@ pub fn run(
         chord_mm: cfg.chord,
         known_codes,
         assumed: cfg.assumed,
+        tools: cfg.tools.clone(),
     };
-    let prog = interp::interpret(program, &dialect, &opts);
+    let mut prog = interp::interpret(program, &dialect, &opts);
     let stock = match &cfg.stock {
         StockSpec::Box(s) => *s,
         StockSpec::Size(s) => Stock {
@@ -210,7 +227,7 @@ pub fn run(
     };
     let mut dexel = Dexel::new(&stock, cfg.resolution)?;
     let (summary, sim_issues) = sim::run(&prog, &cfg.tools, &mut dexel);
-    let mut issues = prog.issues;
+    let mut issues = std::mem::take(&mut prog.issues);
     issues.extend(sim_issues);
     if let Some(text) = model.and_then(|m| outside_stock(m, &stock, cfg.tolerance)) {
         issues.push(Issue {
@@ -243,7 +260,7 @@ pub fn run(
         units: prog.units,
         stock_mm: stock,
         resolution_mm: cfg.resolution,
-        work_offsets: prog.work_offsets.into_iter().collect(),
+        work_offsets: prog.work_offsets.iter().cloned().collect(),
         run: summary,
         errors,
         warnings,
@@ -251,11 +268,13 @@ pub fn run(
         model_box_mm: model.map(|m| [m.min, m.max]),
         deviation: deviation.clone(),
         pass,
+        rebuild: None,
         limits: LIMITS.to_vec(),
     };
     Ok(Outcome {
         report,
         dexel,
         deviation,
+        program: prog,
     })
 }

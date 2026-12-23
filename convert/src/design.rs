@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use gcode_sim::dexel::Dexel;
 use gcode_sim::interp::Program;
-use gcode_sim::mesh;
+use gcode_sim::surface::Surface;
 use serde_json::Value;
 
 use crate::Refusal;
@@ -30,7 +30,7 @@ pub struct Written {
     pub features: usize,
     pub groups: usize,
     pub sketches: usize,
-    pub quads: u64,
+    pub triangles: u64,
     pub bytes: u64,
 }
 
@@ -52,7 +52,21 @@ fn cancelled(w: &mut Writer<'_>) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// The cut result: one mesh, its quads streamed from the dexel grid.
+/// Hands `each` to `run`, which calls it for every item; after an error the rest is skipped.
+fn stream<T>(
+    run: impl FnOnce(&mut dyn FnMut(T)),
+    mut each: impl FnMut(T) -> Result<(), Refusal>,
+) -> Result<(), Refusal> {
+    let mut done = Ok(());
+    run(&mut |item| {
+        if done.is_ok() {
+            done = each(item);
+        }
+    });
+    done
+}
+
+/// The cut result: one closed mesh, its points and triangles streamed from the dexel grid.
 fn write_mesh(w: &mut Writer<'_>, p: &Parts<'_>) -> Result<u64, Refusal> {
     w.raw("{\"id\":1,\"name\":")?;
     w.string(BODY)?;
@@ -63,47 +77,38 @@ fn write_mesh(w: &mut Writer<'_>, p: &Parts<'_>) -> Result<u64, Refusal> {
     w.raw(",\"meshes\":[{\"name\":")?;
     w.string(BODY)?;
     w.raw(",\"positions\":[")?;
-    let mut quads = 0u64;
-    let mut failed = None;
-    mesh::part_quads(p.dexel, QUANT_MM, |q| {
-        if failed.is_some() {
-            return;
-        }
-        let mut put = || -> Result<(), Refusal> {
-            for (k, v) in q.iter().enumerate() {
-                let lead = if quads == 0 && k == 0 { "" } else { "," };
+    let surface = Surface::new(p.dexel, QUANT_MM);
+    let mut lead = "";
+    stream(
+        |out| surface.each_point(out),
+        |v: [f64; 3]| {
+            for c in v {
                 w.raw(lead)?;
-                w.num(v[0])?;
-                w.raw(",")?;
-                w.num(v[1])?;
-                w.raw(",")?;
-                w.num(v[2])?;
+                w.num(c)?;
+                lead = ",";
             }
             Ok(())
-        };
-        match put() {
-            Ok(()) => quads += 1,
-            Err(e) => failed = Some(e),
-        }
-    });
-    if let Some(e) = failed {
-        return Err(e);
-    }
+        },
+    )?;
     cancelled(w)?;
     w.raw("],\"triangles\":[")?;
-    for q in 0..quads {
-        let b = q * 4;
-        w.raw(if q == 0 { "" } else { "," })?;
-        for (k, i) in [b, b + 1, b + 2, b, b + 2, b + 3].into_iter().enumerate() {
-            if k > 0 {
-                w.raw(",")?;
+    let mut triangles = 0u64;
+    let mut lead = "";
+    stream(
+        |out| surface.each_triangle(out),
+        |t: [u32; 3]| {
+            for i in t {
+                w.raw(lead)?;
+                w.int(i.into())?;
+                lead = ",";
             }
-            w.int(i)?;
-        }
-    }
+            triangles += 1;
+            Ok(())
+        },
+    )?;
     let [r, g, b] = STOCK_RGB;
     w.raw(&format!("],\"color\":[{r},{g},{b}]}}]}}"))?;
-    Ok(quads)
+    Ok(triangles)
 }
 
 /// The group of operation `op` (number `index`): its name, with the tool.
@@ -123,7 +128,7 @@ pub fn write(mut w: Writer<'_>, p: &Parts<'_>) -> Result<Written, Refusal> {
     w.string(FORMAT)?;
     w.raw(",\"name\":\"\",\"units\":\"mm\",\"params\":[],\"features\":[")?;
     w.progress(0.6, "Writing the cut result");
-    let quads = write_mesh(&mut w, p)?;
+    let triangles = write_mesh(&mut w, p)?;
     cancelled(&mut w)?;
     w.progress(0.8, "Writing the toolpath");
     let mut ids = Ids { next: 2 };
@@ -164,7 +169,7 @@ pub fn write(mut w: Writer<'_>, p: &Parts<'_>) -> Result<Written, Refusal> {
         features,
         groups: groups.len(),
         sketches,
-        quads,
+        triangles,
         bytes,
     })
 }

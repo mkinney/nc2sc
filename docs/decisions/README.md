@@ -30,8 +30,10 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | CamCraftLabs#668 | A STEP model is meshed to a tenth of the tolerance, so facets neither fail a correct round wall nor hide a gouge; the pages and plugins of CamCraftLabs keep their mesh | [668-step-mesh.md](668-step-mesh.md) |
 | CamCraftLabs#668 | Clean-room problem reports: the reporting page, the issue form with a required clean-room box, the fixture rule | [668-nc2sc-reporting.md](668-nc2sc-reporting.md) |
 | CamCraftLabs#668 | The move to this repository: history kept, Apache-2.0, CamCraftLabs crates as pinned git dependencies, data copied with provenance | [668-nc2sc-move.md](668-nc2sc-move.md) |
+| #3 | The Grbl v1.1 and grblHAL dialects: which codes each accepts; on Grbl every canned cycle and M6 is an error, and the first T names the one tool | [3-grbl-dialects.md](3-grbl-dialects.md) |
 | #71 | The `nc2sc` label is dropped; the problem form adds only `bug` | [71-drop-nc2sc-label.md](71-drop-nc2sc-label.md) |
 | #69 | Each new issue gets exactly one kind label; the problem form adds `bug` next to `nc2sc` | [69-kind-labels.md](69-kind-labels.md) |
+| #63 | A tool with no shape in a cycle or tapping code (also on a block with only R, or with no tool loaded) is `tool-unknown` even when it makes no move (a `G84` alone), once per tool; a bare cycle block stays no move, with what each control's facts say | [63-cycle-no-move.md](63-cycle-no-move.md) |
 | #23 | The web page: GitHub Pages, conversion in the browser with nothing uploaded, what is published, one converter for the page and the plugin, its limits | [23-web-page.md](23-web-page.md) |
 | #24 | 2D cutting programs: a crate of their own, one code table for each control, pieces from a grid, part or scrap by nesting, unread codes are errors, no kerf offset is a warning | [24-sheet-cutting.md](24-sheet-cutting.md) |
 | #32 | Public clean-room statements, the per-file fixture list and its test, how to report wrongly used material | [32-clean-room-statements.md](32-clean-room-statements.md) |
@@ -41,5 +43,7 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | #45 | Tormach: an arc's start and end radii may differ by 0.0002 in in an inch program, 0.002 mm in a metric one | [45-tormach-inch-arc.md](45-tormach-inch-arc.md) |
 | #51 | An arc whose radii differ by exactly the limit passes, except where long G91 chains far from zero carry more float rounding than the fixed allowance: the allowance is far below the limit, the limits unchanged | [51-arc-radius-rounding.md](51-arc-radius-rounding.md) |
 | #54 | Drill and spot drill angles assumed only when asked (the page asks for 118 and 90), only for a comment that matches the grammar of a plain drill in full, never for a tool that taps, and only when every comment of the tool agrees; one warning and a list that is never cut name every such tool | [54-drill-angles.md](54-drill-angles.md) |
+| #1 | Cutter compensation (G41/G42) in G17: the radius of tool D of the tool table, an arc around an outside corner, the crossing of the offsets at an inside corner, a straight lead-in and lead-out, and an error for each case that is not followed | [1-cutter-comp.md](1-cutter-comp.md) |
+| #75 | `--rebuild` and the later converter fixes ported from CamCraftLabs commit by commit; the pin moves to `083ca6a5` (since #47 it is `c581e596`); a rebuilt model that differs fails the verdict | [75-rebuild-port.md](75-rebuild-port.md) |
 | none | The demos in `examples/`: what is published and where it comes from, no private test part | [demos-gallery.md](demos-gallery.md) |
 | none | Test part 4's program and model as a public demo, unchanged, with the owner's permission | [part4-demo.md](part4-demo.md) |

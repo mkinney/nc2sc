@@ -10,13 +10,13 @@ repository.workspace = true
 # No new dependency: the tokenizer and the JSON crates are the ones of gcode-sim.
 [dependencies]
 gcode-sim = { path = ".." }
-nc-lint = { git = "https://github.com/mkinney/CamCraftLabs", rev = "d026dabd6b08cdb663280bbdb535befd0ff83b30" }
+nc-lint = { git = "https://github.com/mkinney/CamCraftLabs", rev = "c581e596bba5b3c8b48d28e7e5398ffcfcb73726" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
 # The control facts behind the code tables are checked against data/ncfacts.
 [dev-dependencies]
-ncfacts = { git = "https://github.com/mkinney/CamCraftLabs", rev = "d026dabd6b08cdb663280bbdb535befd0ff83b30" }
+ncfacts = { git = "https://github.com/mkinney/CamCraftLabs", rev = "c581e596bba5b3c8b48d28e7e5398ffcfcb73726" }
 
 [[bin]]
 name = "sheet-sim"
