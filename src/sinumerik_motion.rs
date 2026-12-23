@@ -9,7 +9,7 @@ use crate::arc::{ArcBy, more_turns};
 use crate::interp::{Interp, MoveKind};
 use crate::issue::{Severity, Units};
 use crate::sinumerik::{Does, Modes, whole};
-use crate::sinumerik_lex::{Line, Value, read};
+use crate::sinumerik_lex::{Line, Value, header, read};
 
 const AXES: [&str; 3] = ["X", "Y", "Z"];
 const CENTRES: [&str; 3] = ["I", "J", "K"];
@@ -98,8 +98,7 @@ impl Interp<'_> {
     pub(crate) fn sinumerik_after_end(&mut self, text: &str, end: usize) {
         for (i, line) in text.lines().enumerate().skip(end) {
             let b = read(line);
-            let header = line.trim_start().starts_with('%');
-            if !header && (!b.words.is_empty() || b.refused.is_some()) {
+            if !header(line) && (!b.words.is_empty() || b.refused.is_some()) {
                 let text = "program text after M2, M17 or M30: not run";
                 return self.error(i + 1, "after-end", text.into());
             }

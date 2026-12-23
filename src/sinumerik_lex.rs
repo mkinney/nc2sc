@@ -50,6 +50,13 @@ fn split_comment(line: &str) -> (&str, &str) {
     (line, "")
 }
 
+/// The line is only `%` or `%` and one name, such as `%_N_PART_MPF`, and a comment. With more text
+/// it is not a header: that text may be a move.
+pub(crate) fn header(line: &str) -> bool {
+    let name = split_comment(line).0.trim().strip_prefix('%');
+    name.is_some_and(|n| n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+}
+
 /// The length of the start of `s` whose characters all satisfy `f`.
 fn run(s: &str, f: impl Fn(char) -> bool) -> usize {
     s.find(|c| !f(c)).unwrap_or(s.len())

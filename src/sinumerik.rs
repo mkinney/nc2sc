@@ -11,7 +11,7 @@ use crate::comments::quote;
 use crate::dialect::{Control, Dialect, LCNC_RADIUS};
 use crate::interp::{Interp, State};
 use crate::issue::{Severity, Units};
-use crate::sinumerik_lex::{Line, Value, read, tool_use};
+use crate::sinumerik_lex::{Line, Value, header, read, tool_use};
 
 const DOC: &str = "SINUMERIK 828D NC programming, Programming Manual, A5E48764001B AH (07/2024)";
 const ROMI: &str = "ROMI Programming and Operation Manual, ROMI D Line, CNC Siemens 828D (T45698A)";
@@ -152,7 +152,7 @@ impl Interp<'_> {
         self.st.plane = 18;
         for (i, line) in text.lines().enumerate() {
             // The name of the program in a file, such as `%_N_PART_MPF`.
-            if !modes.begun && line.trim_start().starts_with('%') {
+            if !modes.begun && header(line) {
                 continue;
             }
             let b = read(line);

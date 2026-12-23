@@ -60,3 +60,27 @@ fn blank_lines_comments_and_percent_after_the_end_are_clean() {
         assert_eq!(errors(&format!("{CUT}M30\n{more}")).0, [], "{more:?}");
     }
 }
+
+/// A `%` line is a header only with a name and nothing more: text after the name may be a move.
+#[test]
+fn a_percent_line_with_more_than_a_name_is_not_skipped() {
+    for first in ["% G0 X50.", "%_N_A_MPF G17 G70"] {
+        let (found, _) = errors(&format!("{first}\n{CUT}X10.\nM30\n"));
+        assert_eq!(found, [("macro", 1)], "{first}");
+    }
+    let (found, _) = errors(&format!("{CUT}M30\n% G1 X10.\n"));
+    assert_eq!(found, [("after-end", 7)]);
+    for first in [
+        "%",
+        "%100",
+        "%_N_A_MPF",
+        "%_N_A_MPF ; text",
+        "%_N_A_MPF\n%100",
+    ] {
+        assert_eq!(
+            errors(&format!("{first}\n{CUT}X10.\nM30\n")).0,
+            [],
+            "{first}"
+        );
+    }
+}
