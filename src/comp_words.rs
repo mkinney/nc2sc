@@ -9,6 +9,8 @@ use nc_lint::token::Block;
 use crate::comp::Path;
 use crate::dialect::Control;
 use crate::interp::{Interp, MoveKind};
+use crate::transform::Kind;
+use crate::transform_codes::takes_axes;
 use crate::words::{has_axis, has_centre};
 
 /// FANUC p.128: the blocks of G41, G42 and G40 each need an axis move.
@@ -23,6 +25,12 @@ pub(crate) const VECTOR: &str = "I, J or K with G40, or on the move after it, is
 pub(crate) const GROUP: &str = "G40, G41 or G42 more than once in one block: they are one modal group, and the control \
      refuses the block or keeps only the last of them";
 
+pub(crate) fn short(r: f64) -> String {
+    format!(
+        "a move is too short for the compensation radius {r:.4} mm at an inside corner: the tool would gouge"
+    )
+}
+
 impl Interp<'_> {
     /// Two or more of G40, G41 and G42 in one block: the error, and none of them is run.
     pub(crate) fn comp_group_clash(&mut self, b: &Block, gs: &[i64]) -> bool {
@@ -34,10 +42,11 @@ impl Interp<'_> {
     }
 
     /// The block has no axis move, and the control needs one with G41, G42 and G40. The X of a FANUC
-    /// dwell is a time.
+    /// dwell is a time, and the axes of a transform code are no move (#11).
     pub(crate) fn comp_lacks_move(&self, b: &Block) -> bool {
-        let moves = has_axis(b) && !b.has_code(('G', 40));
-        self.d.control == Control::Fanuc && !moves
+        let control = self.d.control;
+        let taken = b.codes('G').any(|c| c.1 == 40 || takes_axes(control, c.1));
+        control == Control::Fanuc && (taken || !has_axis(b))
     }
 
     /// Why a G40 that ends an offset is not followed; `None` when it is.
@@ -141,6 +150,13 @@ impl Interp<'_> {
     /// The number of the D word of the block, and the radius of that tool of the tool table;
     /// `None` for a `D0` that starts no offset.
     pub(crate) fn comp_radius(&self, b: &Block) -> Result<Option<(u32, f64)>, String> {
+        // The offset path is made from programmed points, not from where they are put (#11).
+        if self.st.transform.kind != Kind::Off {
+            let name = self.st.transform.name();
+            return Err(format!(
+                "{name} is in force, and no transform is followed with it"
+            ));
+        }
         // LinuxCNC refuses G19 (p.951) and Haas takes arcs in G17 only (p.371); G18 is not
         // followed here.
         if self.st.plane != 17 {

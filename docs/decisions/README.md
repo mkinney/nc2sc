@@ -34,6 +34,7 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | #3 | The Grbl v1.1 and grblHAL dialects: which codes each accepts; on Grbl every canned cycle and M6 is an error, and the first T names the one tool | [3-grbl-dialects.md](3-grbl-dialects.md) |
 | #71 | The `nc2sc` label is dropped; the problem form adds only `bug` | [71-drop-nc2sc-label.md](71-drop-nc2sc-label.md) |
 | #69 | Each new issue gets exactly one kind label; the problem form adds `bug` next to `nc2sc` | [69-kind-labels.md](69-kind-labels.md) |
+| #11 | Rotation, mirror, polar coordinates and scaling are applied one at a time in the XY plane; what the facts leave open is an error or a warning | [11-transforms.md](11-transforms.md) |
 | #63 | A tool with no shape in a cycle or tapping code (also on a block with only R, or with no tool loaded) is `tool-unknown` even when it makes no move (a `G84` alone), once per tool; a bare cycle block stays no move, with what each control's facts say | [63-cycle-no-move.md](63-cycle-no-move.md) |
 | #23 | The web page: GitHub Pages, conversion in the browser with nothing uploaded, what is published, one converter for the page and the plugin, its limits | [23-web-page.md](23-web-page.md) |
 | #24 | 2D cutting programs: a crate of their own, one code table for each control, pieces from a grid, part or scrap by nesting, unread codes are errors, no kerf offset is a warning | [24-sheet-cutting.md](24-sheet-cutting.md) |
@@ -41,6 +42,7 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | #35 | A coordinate more than 1 km from zero is an error; the sweep cuts only the part of a move over the stock | [35-coordinate-range.md](35-coordinate-range.md) |
 | #38 | A program has at most 4,000,000 moves; one more is an error | [38-move-cap.md](38-move-cap.md) |
 | #39 | A program over 64 MiB, a line over 64 KiB, a tool table over 1 MiB and a model file over 256 MiB are refused; program text in an issue is cut to 80 characters | [39-size-limits.md](39-size-limits.md) |
+| #9 | Subprograms in the same program are run, by the rules of each control; a call that no fact covers is an error; a Haas M98 is a warning | [9-subprograms.md](9-subprograms.md) |
 | #45 | Tormach: an arc's start and end radii may differ by 0.0002 in in an inch program, 0.002 mm in a metric one | [45-tormach-inch-arc.md](45-tormach-inch-arc.md) |
 | #51 | An arc whose radii differ by exactly the limit passes, except where long G91 chains far from zero carry more float rounding than the fixed allowance: the allowance is far below the limit, the limits unchanged | [51-arc-radius-rounding.md](51-arc-radius-rounding.md) |
 | #54 | Drill and spot drill angles assumed only when asked (the page asks for 118 and 90), only for a comment that matches the grammar of a plain drill in full, never for a tool that taps, and only when every comment of the tool agrees; one warning and a list that is never cut name every such tool | [54-drill-angles.md](54-drill-angles.md) |

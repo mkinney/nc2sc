@@ -309,6 +309,18 @@ fn a_ball_tool_is_reported_and_not_rebuilt() {
 }
 
 #[test]
+fn a_subprogram_line_that_two_tools_ran_names_both() {
+    // The ball (T2) and then the flat tool (T1) run the slot of O9. Only the ball's cut is left
+    // out, but a column knows its line alone, so neither tool may be named as the one that cut it.
+    let p = "O1\nG21 G90 G17\nT2 M6\nS8000 M3\nG0 X-5. Y-10. Z5.\nM98 P9\nT1 M6\nM3\nG0 X-5. Y10.\nM98 P9\nM30\nO9\nG1 Z-2. F100\nX5.\nG0 Z5.\nM99\n";
+    let (r, _) = go(p, &config("fanuc"));
+    let said = &r.check.not_rebuilt;
+    assert!(!r.matches && said.len() == 1, "{said:?}");
+    let both = "T1 Flat D6.000 or T2 Ball D6.000, lines ";
+    assert!(said[0].starts_with(both), "{said:?}");
+}
+
+#[test]
 fn a_program_with_errors_says_so_in_the_script() {
     let p = format!("{HEAD}G0 X0 Y0\nG0 Z-2\nG0 Z5\nM30\n");
     let (_, s) = go(&p, &config("linuxcnc"));

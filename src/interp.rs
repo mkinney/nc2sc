@@ -4,6 +4,7 @@
 //! control facts of `dialect.rs`; our own code.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use nc_lint::token::{Block, Code};
 
@@ -14,7 +15,10 @@ use crate::grbl_block::Feed;
 use crate::issue::{Issue, Severity, Units};
 use crate::mazak::Seen;
 use crate::tools::{AssumedAngles, Tool};
-use crate::words::{NO_GEOMETRY, blocks, has_axis, has_centre, is_other_axis};
+use crate::transform::Transform;
+use crate::transform_codes;
+pub(crate) use crate::words::fmt_code;
+use crate::words::{NO_GEOMETRY, has_axis, has_centre, is_other_axis};
 
 pub use crate::motion::{Arc, MoveKind};
 
@@ -67,6 +71,8 @@ pub struct Program {
     /// Moves of X or Y to a machine position (G28, G30, G53) with Z at a known level: line and
     /// that Z (mm).
     pub low_home: Vec<(usize, f64)>,
+    /// The moves of each call of the main program, and the line of that call (#9).
+    pub subs: Vec<(Range<usize>, usize)>,
 }
 
 #[derive(Debug, Clone)]
@@ -76,7 +82,9 @@ pub(crate) struct State {
     pub arc_absolute: bool,
     pub plane: u8,
     pub motion: Option<i64>,
+    /// Programmed coordinates; `transform` gives the place of the tool.
     pub pos: [Option<f64>; 3],
+    pub transform: Transform,
     pub spindle_on: bool,
     pub tool_sel: Option<u32>,
     pub tool: Option<u32>,
@@ -131,6 +139,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
             // Grbl starts in G0 (wiki p.2).
             motion: (d.control == Control::Grbl).then_some(0),
             pos: [None; 3],
+            transform: Transform::default(),
             spindle_on: false,
             tool_sel: None,
             tool: None,
@@ -154,11 +163,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         "the tool is taken to be above the stock at the start and after G53, G28, G30 and a tool change"
             .into(),
     );
-    for b in blocks(text) {
-        if !it.block(&b) || it.full {
-            break;
-        }
-    }
+    it.run_program(text);
     it.settle_grbl_tool();
     it.comp_off(0);
     it.settle_comment_tools();
@@ -194,7 +199,7 @@ impl Interp<'_> {
     }
 
     /// One block; false ends the run (M2, M30).
-    fn block(&mut self, b: &Block) -> bool {
+    pub(crate) fn block(&mut self, b: &Block) -> bool {
         let go_on = self.run_block(b);
         // After the run: an arc that Grbl refuses gives the unit of its block back.
         self.read_comments(b);
@@ -268,14 +273,11 @@ impl Interp<'_> {
         if ms.contains(&50) {
             self.st.spindle_on = false;
         }
-        // M97 is the local subprogram call of Haas, M198 an external one.
-        if ms.iter().any(|m| matches!(m, 970 | 980 | 990 | 1980)) {
-            self.issue(
-                b.line,
-                Severity::Error,
-                "subprogram",
-                "subprogram call or return (M97/M98/M99/M198) not simulated".into(),
-            );
+        // M97, M98 and M99 are in `subprogram.rs`, but for a control with no rules; M198 calls a file.
+        let no_rules = crate::calls::rules(self.d.control).is_none();
+        if ms.contains(&1980) || no_rules && ms.iter().any(|m| matches!(m, 970 | 980 | 990)) {
+            let text = "subprogram call or return (M97/M98/M99/M198) not simulated".into();
+            self.issue(b.line, Severity::Error, "subprogram", text);
         }
         // M72 restores the units and modes that M70 saved (LinuxCNC p.985).
         if self.d.linuxcnc_codes() && ms.contains(&720) {
@@ -287,6 +289,7 @@ impl Interp<'_> {
             );
         }
         let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
+        let cancel_words = self.transform_off(b, &gs); // reads the plane before the block
         // The plane is set before G40 to G42, in any word order (LinuxCNC p.927).
         if let Some(g) = gs.iter().rfind(|g| matches!(g, 170 | 180 | 190)) {
             self.st.plane = (g / 10) as u8;
@@ -311,6 +314,7 @@ impl Interp<'_> {
                     let p = p.map(|p| format!(" P{p}")).unwrap_or_default();
                     self.out.work_offsets.insert(format!("G{}{p}", fmt_code(g)));
                 }
+                g if transform_codes::runs(self.d.control, g) => {} // in `transform_on`
                 100 | 160 | 510 | 511 | 520 | 680 | 920 => {
                     self.issue(b.line, Severity::Error, "not-simulated", format!("G{} (offsets, rotation, scaling, mirror or polar) not simulated: later moves may be shifted", fmt_code(g)));
                 }
@@ -358,8 +362,9 @@ impl Interp<'_> {
         if axes {
             self.check_whole_numbers(b);
         }
-        // The axis words of an offset are no move.
+        // The axis words of an offset are no move, nor are those of a transform code.
         let axes = axes && !self.only_sets_offset(b, &gs);
+        let axes = !self.transform_on(b, &gs) && !cancel_words && axes;
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
         let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
         if let Some(g) = non_modal.filter(|_| axes) {
@@ -386,14 +391,5 @@ impl Interp<'_> {
             }
         }
         !ms.iter().any(|m| matches!(m, 20 | 300))
-    }
-}
-
-/// `G43.4` from 434, `G1` from 10.
-pub(crate) fn fmt_code(n: i64) -> String {
-    if n % 10 == 0 {
-        format!("{}", n / 10)
-    } else {
-        format!("{}.{}", n / 10, n % 10)
     }
 }
