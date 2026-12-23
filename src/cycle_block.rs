@@ -18,7 +18,56 @@ use crate::words::has_axis;
 /// drill (B-64694EN-2/01 p.43 to p.66). So a block with R alone does.
 const FANUC_R_DRILLS: &[i64] = &[730, 740, 760, 810, 820, 830, 860, 870, 890];
 
+/// The page of B-64694EN-2/01 that says that G0 to G3 in the block of this FANUC cycle cancel it. No
+/// fact says it for G81, G82 and G83.
+fn cancel_page(cycle: i64) -> Option<u16> {
+    Some(match cycle {
+        730 => 43,
+        740 => 45,
+        760 => 47,
+        840 => 58,
+        850 => 60,
+        860 => 61,
+        870 => 63,
+        880 => 65,
+        890 => 67,
+        _ => return None,
+    })
+}
+
 impl Interp<'_> {
+    /// G0 to G3 or a cycle comes in force. G0 to G3 end a cycle, also in a block with no axis word,
+    /// so its Z, its R and the level that it started from do not stay for a later one.
+    pub(crate) fn motion_code(&mut self, g: i64) {
+        self.st.motion = Some(g);
+        if !is_cycle(g) {
+            self.st.cycle = CycleState::default();
+        }
+    }
+
+    /// FANUC: G0 to G3 beside a cycle code, in any order. True: it is an error, and no motion of the
+    /// block is run. G28, G30 or G53 (`home`) in the block is the error of [`Self::cycle_beside`].
+    pub(crate) fn cycle_cancelled(&mut self, b: &Block, gs: &[i64], home: Option<i64>) -> bool {
+        let last = gs.iter().rfind(|g| matches!(g, 0 | 10 | 20 | 30));
+        let cycle = gs.iter().find(|g| is_cycle(**g));
+        let (Some(&motion), Some(&cycle)) = (last, cycle) else {
+            return false;
+        };
+        if self.d.control != Control::Fanuc || home.is_some() {
+            return false;
+        }
+        let (m, c) = (fmt_code(motion), fmt_code(cycle));
+        let why = match cancel_page(cycle) {
+            Some(page) => format!("G{m} cancels the cycle on FANUC (B-64694EN-2/01 p.{page})"),
+            None => format!("no fact says if G{m} cancels the cycle"),
+        };
+        let text = format!("G{m} beside G{c}: {why}; the motion of the block is not run");
+        self.issue(b.line, Severity::Error, "modal-group", text);
+        self.motion_code(motion);
+        self.unknown_axes(b);
+        true
+    }
+
     /// The controls whose cycle blocks are checked here.
     fn checks_cycle_blocks(&self) -> bool {
         matches!(
@@ -97,8 +146,14 @@ impl Interp<'_> {
         } else if let Some(m) = cycle {
             let (g, m) = (fmt_code(home), fmt_code(m));
             if self.d.control == Control::Fanuc && home != 530 {
+                // The fact of the parameter is of G28 only.
+                let set = if home == 280 {
+                    ", if parameter 5162 bit 0 is set (p.296)"
+                } else {
+                    ""
+                };
                 let text = format!(
-                    "G{g} with G{m} in force: alarm PS0044 on FANUC (B-64697EN/01 p.412), if parameter 5162 bit 0 is set (p.296); write G80 first"
+                    "G{g} with G{m} in force: alarm PS0044 on FANUC (B-64697EN/01 p.412){set}; write G80 first"
                 );
                 self.issue(b.line, Severity::Error, "machine-move", text);
             } else {

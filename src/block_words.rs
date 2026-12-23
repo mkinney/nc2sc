@@ -26,6 +26,24 @@ fn twice_fact(c: Control) -> &'static str {
     }
 }
 
+/// The block has this letter after a comma, outside a comment: `,R2.`. The tokenizer skips the
+/// comma, so the word reads as a second R.
+fn corner_word(text: &str, letter: char) -> bool {
+    let mut comment = false;
+    let mut comma = false;
+    for c in text.chars() {
+        match c {
+            '(' => comment = true,
+            ')' => comment = false,
+            _ if comment || c.is_whitespace() => {}
+            ';' => return false,
+            _ if comma && c.eq_ignore_ascii_case(&letter) => return true,
+            _ => comma = c == ',',
+        }
+    }
+    false
+}
+
 impl Interp<'_> {
     /// An error for each block that gives a word twice (G and M may be given more than once). With
     /// such a word of the path, nothing of the path is run, and the axes that it names are not known
@@ -58,12 +76,22 @@ impl Interp<'_> {
         } else {
             "gcode-sim used the first one"
         };
-        let text = format!(
-            "the word {} is in the block twice: {}; {run}",
-            names.join(", "),
-            twice_fact(self.d.control)
-        );
-        self.issue(b.line, Severity::Error, "word-twice", text);
+        // The R of an arc and a `,R` are two different words.
+        let corner =
+            |l: &char| matches!(l, 'R' | 'C') && count(*l) == 2 && corner_word(&b.text, *l);
+        if twice.iter().all(corner) {
+            let text = format!(
+                "a comma word (corner rounding ,R or chamfer ,C) is not simulated: the corner has another shape; {run}"
+            );
+            self.issue(b.line, Severity::Error, "not-simulated", text);
+        } else {
+            let text = format!(
+                "the word {} is in the block twice: {}; {run}",
+                names.join(", "),
+                twice_fact(self.d.control)
+            );
+            self.issue(b.line, Severity::Error, "word-twice", text);
+        }
         let mut out = b.clone();
         if path {
             let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
@@ -79,11 +107,18 @@ impl Interp<'_> {
         Cow::Owned(out)
     }
 
-    /// One P beside G54.1 and a G4 or G30, which take a P too (a time, a reference point): no fact
-    /// says whose it is, so it is an error, and the report names no number for the work offset.
+    /// One P beside G54.1 and a G4, a G30 or a cycle that dwells, which take a P too (a time, a
+    /// reference point): no fact says whose it is, so it is an error, and the report names no number
+    /// for the work offset. The P of G76, G82, G88 and G89 is their dwell (FANUC B-64694EN-2/01
+    /// p.46, p.49, p.64, p.66). A dwell with its time in X leaves the P to G54.1.
     pub(crate) fn check_shared_p(&mut self, b: &Block) {
         let ps = b.words.iter().filter(|w| w.letter == 'P').count();
-        let other = b.codes('G').find(|c| matches!(c.1, 40 | 300));
+        let timed = self.x_is_dwell_time(b) && b.has('X');
+        let takes_p = |g: i64| match g {
+            40 => !timed,
+            _ => matches!(g, 300 | 760 | 820 | 880 | 890),
+        };
+        let other = b.codes('G').find(|c| takes_p(c.1));
         self.seen.shared_p = false;
         // Grbl and grblHAL have no G54.1, and Mach4 refuses any code beside G4: reported elsewhere.
         if self.d.is_grbl_family() || self.mach4_dwell(b) || ps != 1 || !b.has_code(('G', 541)) {

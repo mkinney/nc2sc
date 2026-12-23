@@ -310,7 +310,7 @@ impl Interp<'_> {
                 730 | 740 | 760 | 810..=890 if !self.d.runs_cycle(g) => {
                     self.tapping_not_run(b.line, g)
                 }
-                0 | 10 | 20 | 30 | 730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
+                0 | 10 | 20 | 30 | 730 | 740 | 760 | 810..=890 => self.motion_code(g),
                 800 => {
                     // Back to G1 on grblHAL (p.13).
                     self.st.motion = (self.d.control == Control::GrblHal).then_some(10);
@@ -359,8 +359,9 @@ impl Interp<'_> {
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
         let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
         let tap = self.st.motion == Some(331) && gs.contains(&331);
+        let cancelled = self.cycle_cancelled(b, &gs, non_modal);
         let here = self.cycle_without_axes(b, &gs);
-        if self.rigid_tap_clash(b, &gs) || self.cycle_beside(b, &gs, non_modal) {
+        if cancelled || self.rigid_tap_clash(b, &gs) || self.cycle_beside(b, &gs, non_modal) {
             // An error: no motion of the block is run.
         } else if let Some(g) = non_modal.filter(|_| axes) {
             self.home_or_machine(b, g);
