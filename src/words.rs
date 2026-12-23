@@ -116,7 +116,7 @@ impl Interp<'_> {
             self.issue(b.line, Severity::Error, "travel-work-offset", text.into());
         }
         let p = match b.word('P').and_then(|w| w.value) {
-            Some(p) if extended => format!(" P{p}"),
+            Some(p) if extended && !self.seen.shared_p => format!(" P{p}"),
             _ => String::new(),
         };
         let name = format!("G{}{p}", fmt_code(g));
@@ -304,13 +304,7 @@ impl Interp<'_> {
                 && !self.sets_offset(b)
                 && !b.codes('G').any(|c| takes_axes(control, c.1))
         };
-        let other_r = match control {
-            Control::Fanuc => code(51) || code(680),
-            Control::Haas => code(680),
-            Control::Tormach => code(640),
-            _ => false,
-        };
-        moves || (b.has('R') && !other_r) || self.seen.held_cycle
+        moves || (b.has('R') && !self.other_r(b)) || self.seen.held_cycle
     }
 
     /// As [`Self::x_is_dwell_time`], and Y or Z in such a block is an error.

@@ -84,16 +84,17 @@ fn a_shapeless_tool_is_reported_once_however_many_cycle_blocks() {
 
 #[test]
 fn a_tool_with_a_shape_in_a_cycle_that_moves_nothing_still_passes() {
-    // From the tools list, and from a comment that states the whole drill.
+    // From the tools list, and from a comment that states the whole drill. On FANUC, where the
+    // facts say that such a block drills nothing (#98).
     let listed = Config {
         tools: gcode_sim::tools::parse_table("units mm\n8 drill 6 angle=118\n").unwrap(),
-        ..config("linuxcnc")
+        ..config("fanuc")
     };
     let program = "G21 G90 G17\nT8 M6\nG81\nG80\nM30\n";
     let o = gcode_sim::run(program, "cycle_no_move.nc", None, &listed).unwrap();
     assert_eq!(o.report.errors, 0, "{:?}", o.report.issues);
     let commented = format!("(T8 118deg drill - DRILL D6)\n{program}");
-    let o = run(&commented, "linuxcnc");
+    let o = run(&commented, "fanuc");
     assert_eq!(o.report.errors, 0, "{:?}", o.report.issues);
 }
 
@@ -109,13 +110,12 @@ fn a_block_with_only_r_in_a_cycle_reports_a_shapeless_tool() {
             ..config(control)
         };
         let o = gcode_sim::run(program, "cycle_no_move.nc", None, &cfg).unwrap();
-        assert_eq!(
-            unknown(&o),
-            [
-                "T8 has no shape (no tool table entry and no usable tool comment): its 0 moves are not simulated"
-            ],
-            "{control}"
+        // The hole is run on FANUC only (#98).
+        let moves = if *control == "fanuc" { 4 } else { 0 };
+        let text = format!(
+            "T8 has no shape (no tool table entry and no usable tool comment): its {moves} moves are not simulated"
         );
+        assert_eq!(unknown(&o), [text], "{control}");
     }
 }
 
@@ -150,7 +150,13 @@ fn a_home_or_machine_block_under_a_kept_cycle_does_not_run_the_cycle() {
     for control in CONTROLS {
         for block in ["G91 G28 Z0.", "G91 G30 Z0.", "G28", "G30", "G53 Z0."] {
             // On Mazak, G28 or G30 with no axis word is an error of its own (#7).
-            let own = usize::from(*control == "mazak" && matches!(block, "G28" | "G30"));
+            // FANUC refuses G28 and G30 there, LinuxCNC and PathPilot G53 (#99).
+            let own = usize::from(match *control {
+                "mazak" => matches!(block, "G28" | "G30"),
+                "fanuc" => !block.starts_with("G53"),
+                "linuxcnc" | "tormach" => block.starts_with("G53"),
+                _ => false,
+            });
             assert_eq!(
                 under_a_kept_g81(block, control),
                 (own, 0),
