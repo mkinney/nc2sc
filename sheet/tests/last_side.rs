@@ -113,6 +113,89 @@ fn a_last_side_that_slants_back_to_the_first_one_cuts_a_loose_part() {
     assert_eq!(rules(&r), ["cut-after-drop"], "{:?}", r.issues);
 }
 
+/// A circle of chords from X0 Y`r`, clockwise, whose last chords have the radius `last`: they go on
+/// past the start to `over` chords after it.
+fn round(r: f64, last: f64, chords: usize, over: usize) -> String {
+    let at = |i: usize, r: f64| {
+        let a = std::f64::consts::TAU * i as f64 / chords as f64;
+        format!("X{:.3} Y{:.3}\n", r * a.sin(), r * a.cos())
+    };
+    let first = (0..=chords - 4).map(|i| at(i, r));
+    first
+        .chain((chords - 4..=chords + over).map(|i| at(i, last)))
+        .collect()
+}
+
+#[test]
+fn a_low_last_side_that_never_meets_the_first_one_cuts_a_loose_part() {
+    // It rises slowly and ends between half a kerf and a kerf from the first side. The lead-out
+    // then crosses that side.
+    for last in [
+        "Y58.9\nX75. Y59.2\n",
+        "Y58.6\nX75. Y59.2\n",
+        "Y58.7\nX75. Y59.\n",
+        "Y58.6\nX78. Y59.2\n",
+        "Y58.9\nX75. Y59.3\n",
+        "Y58.9\nX85. Y59.2\n",
+    ] {
+        for (at, sides) in [("X50. Y66.", SIDES), ("X47. Y63.", ARC)] {
+            let r = plasma(at, &format!("{sides}{last}Y66.\n"));
+            assert_eq!(rules(&r), ["cut-after-drop"], "{at} {last}: {:?}", r.issues);
+        }
+    }
+    for (control, kerf, last) in [
+        ("waterjet-iso", 1.0, "Y14.2\nX18. Y14.4\nY20.\n"),
+        ("grbl-laser", 0.2, "Y14.8\nX13. Y14.88\nY20.\n"),
+    ] {
+        let path = format!("Y15.\nX20.\nY0.\nX0.\n{last}");
+        let r = read(control, kerf, "X10. Y20.", &path);
+        assert_eq!(rules(&r), ["cut-after-drop"], "{control}: {:?}", r.issues);
+    }
+    // A circle whose last chords have a radius that is too small, behind a steep lead-in and
+    // behind an arc that turns into the circle with no corner. The lead-out is steep or flat.
+    let arc = "G3 X0. Y10. I3. J0.\nG1\n";
+    for low in [0.06, 0.12, 0.14, 0.17] {
+        for (at, lead) in [("X0. Y12.", ""), ("X-3. Y13.", arc)] {
+            for out in ["X5. Y13.\n", "X9. Y11.\n"] {
+                let path = format!("{lead}{}{out}", round(10.0, 10.0 - low, 60, 3));
+                let r = read("grbl-laser", 0.2, at, &path);
+                assert_eq!(rules(&r), ["cut-after-drop"], "{low} {at} {out}");
+            }
+        }
+    }
+}
+
+#[test]
+fn right_contours_with_flat_leads_give_no_message() {
+    // A circle that is smaller than its leads.
+    let path = format!("G3 X0. Y10. I20. J0.\nG1\n{}G3 X20. Y30. I0. J20.\nG1\n", {
+        round(10.0, 10.0, 60, 0)
+    });
+    let r = read("grbl-laser", 0.2, "X-20. Y30.", &path);
+    assert_eq!(rules(&r), NONE, "{:?}", r.issues);
+    // An arc as chords of 0.02 mm, with the points rounded to 0.001 mm.
+    let mut chords = String::new();
+    for i in 1..=150 {
+        let a = std::f64::consts::FRAC_PI_2 * (1.0 - f64::from(i) / 150.0);
+        let (x, y) = (50.0 - 1.9 * a.sin(), 60.0 + 1.9 * (1.0 - a.cos()));
+        chords += &format!("X{x:.3} Y{y:.3}\n");
+    }
+    let path = format!("{chords}X100.\nY0.\nX0.\nY60.\nX50.\nY66.\n");
+    let r = read("grbl-laser", 0.1, "X48.1 Y61.9", &path);
+    assert_eq!(rules(&r), NONE, "{:?}", r.issues);
+    // A sharp tip shortly before the start.
+    let path =
+        "X27.404 Y1.49\nX50.383 Y2.739\nX48.516 Y-8.245\nX0. Y0.\nX27.404 Y1.49\nX30. Y12.\n";
+    let r = plasma("X8.187 Y5.186", path);
+    assert_eq!(rules(&r), NONE, "{:?}", r.issues);
+    // The control moves the path: a lead-in of 16 degrees, a lead-out of 30.
+    let mut cfg = on("tormach-plasma", 1.5);
+    cfg.offset_path = false;
+    let text = "G21 G90 G17 G40\nG0 X-17.224 Y23.36\nG15\nG16\nG1 F2000.\nG41.1 D1.5\nX0. Y18.421\nX59.147\nY-18.421\nX-59.147\nY18.421\nX0.\nG40\nX10.282 Y24.357\nM205\nG30\nM30\n";
+    let r = run(text, "offset.nc", &cfg).unwrap().report;
+    assert_eq!(rules(&r), NONE, "{:?}", r.issues);
+}
+
 #[test]
 fn a_last_side_beside_its_lead_in_is_right() {
     // Arcs, also as chords, and a straight lead of 10 degrees; and a last side that goes on 5 mm.
