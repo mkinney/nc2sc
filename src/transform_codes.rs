@@ -20,7 +20,7 @@ pub(crate) fn runs(c: Control, g: i64) -> bool {
     match c {
         Control::Fanuc => matches!(g, 160 | 510 | 511 | 680),
         Control::Haas => matches!(g, 510 | 680 | 1000 | 1010),
-        Control::Centroid => g == 510,
+        Control::Centroid => matches!(g, 510 | 680),
         _ => false,
     }
 }
@@ -310,7 +310,7 @@ impl Interp<'_> {
         let Some(deg) = b.word('R').and_then(|w| w.value) else {
             return Err(catalog::t("transform_codes.no_angle_setting_control").into());
         };
-        let most = if self.d.control == Control::Haas {
+        let most = if matches!(self.d.control, Control::Haas | Control::Centroid) {
             360.0
         } else {
             360_000.0
@@ -318,6 +318,7 @@ impl Interp<'_> {
         if deg.abs() > most {
             return Err(tr!("transform_codes.angle_over_degrees", most = most));
         }
+        self.needs_centre(b)?;
         let centre = [self.centre(b, 0)?, self.centre(b, 1)?];
         let (sin, cos) = sin_cos(deg);
         Ok(Kind::Rotate { centre, sin, cos })
