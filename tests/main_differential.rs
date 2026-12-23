@@ -170,10 +170,11 @@ fn run(comments: &[String], control: &str, before: &str, cycle: &str, a: Assumed
 }
 
 /// `P`: no error; `U`: the only errors are `tool-unknown`; `T`: an error is
-/// `assumed-angle-tapping`; `E`: another error.
+/// `assumed-angle-tapping`; `E`: another error. The error of the bare `G84` itself (#98) is left
+/// out: main has none, and it says nothing about the tool, which this test is about.
 fn outcome(o: &Outcome) -> char {
     let errors: Vec<_> = (o.report.issues.iter())
-        .filter(|i| i.severity == gcode_sim::issue::Severity::Error)
+        .filter(|i| i.severity == gcode_sim::issue::Severity::Error && i.rule != "cycle-no-axis")
         .collect();
     if errors.is_empty() {
         'P'

@@ -251,6 +251,7 @@ impl Interp<'_> {
             );
             return true;
         }
+        self.check_shared_p(b);
         let checked = self.mazak_checked(b);
         let b = checked.as_ref();
         // A block with no word but with other text (`123`) is reported on Grbl and grblHAL only.
@@ -264,6 +265,8 @@ impl Interp<'_> {
         if refused {
             return true;
         }
+        let checked = self.words_checked(b);
+        let b = checked.as_ref();
         self.note_rates(b);
         self.check_hal_codes(b);
         let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
@@ -356,11 +359,12 @@ impl Interp<'_> {
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
         let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
         let tap = self.st.motion == Some(331) && gs.contains(&331);
-        if self.rigid_tap_clash(b, &gs) {
+        let here = self.cycle_without_axes(b, &gs);
+        if self.rigid_tap_clash(b, &gs) || self.cycle_beside(b, &gs, non_modal) {
             // An error: no motion of the block is run.
         } else if let Some(g) = non_modal.filter(|_| axes) {
             self.home_or_machine(b, g);
-        } else if axes && (has_axis(b) || arc || tap) {
+        } else if axes && (has_axis(b) || arc || tap || here) {
             self.mach_feed(b);
             match self.st.motion {
                 Some(331) => self.rigid_tap(b),
