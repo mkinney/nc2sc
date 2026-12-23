@@ -2,7 +2,7 @@
 //! then cut as chords.
 //! Provenance: RS-274/NGC arc semantics (NIST RS274NGC v3, public) and the dialect facts.
 
-use std::f64::consts::TAU;
+use std::f64::consts::{FRAC_PI_2, TAU};
 
 use nc_lint::token::Block;
 
@@ -11,7 +11,7 @@ use crate::cycles::CycleState;
 use crate::dialect::Control;
 use crate::interp::{Interp, MoveKind};
 use crate::issue::{Severity, Units};
-use crate::motion::{MAX_COORD_MM, in_range};
+use crate::motion::{Arc, MAX_COORD_MM, in_range};
 
 /// What gives the circle of an arc: its signed radius, or its centre (mm).
 pub(crate) enum ArcBy {
@@ -32,6 +32,7 @@ impl Interp<'_> {
     /// False: Grbl refuses the arc, and with it the whole block (wiki p.25 and p.27).
     pub(crate) fn arc(&mut self, b: &Block, ccw: bool) -> bool {
         self.st.cycle = CycleState::default();
+        self.unused_centre(b);
         if let Err(e) = self.check_arc_start(b) {
             self.issue(b.line, Severity::Error, "arc", e);
             self.unknown_axes(b);
@@ -223,6 +224,29 @@ impl Interp<'_> {
         }))
     }
 
+    /// Where on the arc (0 to 1) it is farthest along the axes of its plane, and in XY also along
+    /// the axes after the transform.
+    fn farthest(&self, round: &Path, xy: bool) -> Vec<f64> {
+        let Path::Arc {
+            c, r0, a0, sweep, ..
+        } = *round
+        else {
+            return Vec::new();
+        };
+        let mut found = quarters(a0, sweep);
+        if xy {
+            let placed = self.st.transform.arc(Arc {
+                moves: 0..0,
+                centre: c,
+                radius: r0,
+                start: a0,
+                sweep,
+            });
+            found.extend(quarters(placed.start, placed.sweep));
+        }
+        found
+    }
+
     /// Cuts an arc of [`Self::arc_path`] as chords. One that is refused makes no move.
     pub(crate) fn arc_cut(
         &mut self,
@@ -245,7 +269,19 @@ impl Interp<'_> {
             p
         };
         // Before the first chord is cut: a refused arc makes no move.
-        if !(1..=count).all(|k| point(k).into_iter().all(in_range)) {
+        // Its farthest points lie between two chord ends (#111).
+        let far = |f: f64| {
+            let at = round.point(f);
+            let mut p: [f64; 3] = std::array::from_fn(|i| start[i] + (e[i] - start[i]) * f);
+            (p[a], p[bb]) = (at[0], at[1]);
+            let placed = self.st.transform.apply(p.map(Some));
+            !p.into_iter()
+                .chain(placed.into_iter().flatten())
+                .all(in_range)
+        };
+        if self.farthest(round, n == 2).into_iter().any(far)
+            || !(1..=count).all(|k| point(k).into_iter().all(in_range))
+        {
             return Err(format!(
                 "the arc goes more than {MAX_COORD_MM} mm from zero: not simulated"
             ));
@@ -259,6 +295,18 @@ impl Interp<'_> {
         }
         Ok(())
     }
+}
+
+/// Where a sweep from the angle `a0` passes 0, 90, 180 and 270 degrees, as parts of it. Of many
+/// turns only the first and the last count: a helix goes no farther between them.
+fn quarters(a0: f64, sweep: f64) -> Vec<f64> {
+    let first = (a0.min(a0 + sweep) / FRAC_PI_2).ceil();
+    let count = (sweep.abs() / FRAC_PI_2) as usize + 1;
+    (0..=count)
+        .filter(|k| *k < 5 || k + 5 >= count)
+        .map(|k| ((first + k as f64) * FRAC_PI_2 - a0) / sweep)
+        .filter(|f| (0.0..=1.0).contains(f))
+        .collect()
 }
 
 /// Adds `turns` full circles to an arc, in its own direction.

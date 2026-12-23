@@ -272,7 +272,8 @@ impl Interp<'_> {
         if ms.iter().any(|m| matches!(m, 30 | 40)) {
             self.st.spindle_on = true;
         }
-        if ms.contains(&50) {
+        // M19 stops the spindle at an angle (LinuxCNC p.980, Haas 96-8210 p.473).
+        if ms.iter().any(|m| matches!(m, 50 | 190)) {
             self.st.spindle_on = false;
         }
         self.report_not_run(b, &ms);
@@ -307,7 +308,12 @@ impl Interp<'_> {
                 730 | 740 | 760 | 810..=890 if !self.d.runs_cycle(g) => {
                     self.tapping_not_run(b.line, g)
                 }
-                0 | 10 | 20 | 30 | 730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
+                0 | 10 | 20 | 30 => {
+                    // Ends a cycle, also with no axis word (LinuxCNC p.965, Haas p.409, grblHAL p.13).
+                    self.st.motion = Some(g);
+                    self.st.cycle = CycleState::default();
+                }
+                730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
                 800 => {
                     // Back to G1 on grblHAL (p.13).
                     self.st.motion = (self.d.control == Control::GrblHal).then_some(10);
@@ -353,6 +359,7 @@ impl Interp<'_> {
         // The axis words of an offset are no move, nor are those of a transform code.
         let axes = axes && !self.only_sets_offset(b, &gs) && !self.mach_no_move(b, &gs);
         let axes = !self.transform_on(b, &gs) && !cancel_words && axes;
+        let axes = !self.unused_words(b, &gs) && axes;
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
         let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
         let tap = self.st.motion == Some(331) && gs.contains(&331);

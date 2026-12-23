@@ -157,6 +157,9 @@ impl Interp<'_> {
             }
             let b = read(line);
             modes.begun |= !b.words.is_empty() || b.refused.is_some();
+            if line.trim_start().starts_with('/') && !b.words.is_empty() {
+                self.skip_warning(i + 1);
+            }
             let goes_on = self.sinumerik_block(&mut modes, i + 1, &b);
             if !goes_on && !self.full {
                 self.sinumerik_after_end(text, i + 1);

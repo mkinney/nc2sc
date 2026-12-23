@@ -8,6 +8,7 @@ use nc_lint::token::{Block, tokenize};
 use crate::arc::{ArcBy, more_turns};
 use crate::interp::{Interp, MoveKind};
 use crate::issue::{Severity, Units};
+use crate::motion::{MAX_COORD_MM, in_range};
 use crate::sinumerik::{Does, Modes, whole};
 use crate::sinumerik_lex::{Line, Value, header, read};
 
@@ -73,14 +74,20 @@ impl Interp<'_> {
             Some(m @ (20 | 30)) => self.sinumerik_arc(line, b, m == 30).map_err(|e| ("arc", e)),
             m => self
                 .sinumerik_target(line, b)
-                .map(|to| {
+                .map_err(|e| ("position", e))
+                .and_then(|to| {
+                    // Before the move, so that the block is refused like the others (#111).
+                    if !to.into_iter().flatten().all(in_range) {
+                        let text = format!("the end is more than {MAX_COORD_MM} mm from zero: the block is not simulated");
+                        return Err(("out-of-range", text));
+                    }
                     let kind = match m {
                         Some(0) => MoveKind::Rapid,
                         _ => MoveKind::Feed,
                     };
                     self.emit(line, kind, to, false);
-                })
-                .map_err(|e| ("position", e)),
+                    Ok(())
+                }),
         };
         if let Err((rule, text)) = done {
             self.error(line, rule, text);

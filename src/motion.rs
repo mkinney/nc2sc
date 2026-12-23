@@ -149,6 +149,7 @@ impl Interp<'_> {
     }
 
     pub(crate) fn linear(&mut self, b: &Block, m: i64) {
+        self.unused_repeat(b);
         self.st.cycle = CycleState::default();
         match self.target(b) {
             Ok(t) => {

@@ -219,13 +219,15 @@ fn read_call(b: &Block, d: &Dialect, local: bool) -> Result<Call, String> {
     if local && d.control != Control::Haas {
         return Err("M97 is a call on Haas only".into());
     }
-    if b.bracketed.contains(&('M', 980)) {
+    // With the number to call in the block, the text in brackets is a comment (LinuxCNC p.925).
+    let tormach = d.control == Control::Tormach;
+    let numbered = b.has('P') || (tormach && b.has('O'));
+    if b.bracketed.contains(&('M', 980)) && !numbered {
         return Err("a call to a file is not simulated".into());
     }
     if b.codes('M').count() != 1 {
         return Err("another M code in the block of a call: the order is not known".into());
     }
-    let tormach = d.control == Control::Tormach;
     let fits = |w: &Word| match w.letter {
         'N' | 'P' | 'L' | 'M' => true,
         'O' | 'Q' => tormach,
@@ -260,7 +262,8 @@ fn read_call(b: &Block, d: &Dialect, local: bool) -> Result<Call, String> {
         (l, n) = (Some(n / 10_000), n % 10_000);
     }
     let repeats = l.unwrap_or(1);
-    if n == 0 {
+    // A PathPilot label is 0 to 99999 (CNC Programming Subroutines Reference p.1).
+    if n == 0 && !tormach {
         return Err("the number to call is 0".into());
     }
     if d.control == Control::Haas && n > HAAS_MAX_NUMBER {

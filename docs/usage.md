@@ -97,7 +97,25 @@ Two things are warnings: a Haas `M98` (`subprogram-file`: the control runs a pro
 
 On Grbl, grblHAL, Mazak, Okuma and SINUMERIK no call is run: each is an error. A call or a return while cutter compensation (G41/G42) is on is a `cutter-comp` error, because no fact says how the control looks ahead through it; G41 to G40 inside one subprogram is run.
 
-On the five controls of the table the closing `%` ends the program. Program text after it is an error (`after-end`), and it is not run. On Grbl, grblHAL, Mazak and Okuma no fact says that, so what follows a `%` is run. SINUMERIK has its own rule ([SINUMERIK](#sinumerik)).
+On the five controls of the table the closing `%` ends the program. Program text after it is an error (`after-end`), and it is not run. On Grbl, grblHAL, Mach4, Mazak and Okuma no fact says that, so what follows a `%` is run, with a warning (`after-end`). On Mach3 a line that starts with `%` is a comment. SINUMERIK has its own rule ([SINUMERIK](#sinumerik)).
+
+On every control M2 or M30 ends the run. Program text after it is an error (`after-end`) at its first line, also when it is on a `%` line or after one: the program may end too early, or the file has a second program. A subprogram there that was called gives no message, and one that no call runs is a warning. Blank lines, comments, `%`, and blocks with only M2, M30, M99, M5 or M9 are no program text.
+
+A comment between `M98` and `P` is a comment (`M98 (drill) P9`). `M98 (name)` with no number is an error.
+
+## Blocks with a slash
+
+A block that starts with `/` is run, as with the block delete switch off. The report has one warning for each program (`block-skip`), at the first such block: with the switch on, the part can be another one. When the `/` stands before the end of the program or of a subprogram (`/M30`, `/M99`, `/o9 return`), and other blocks follow before the next end, it is an error: with the switch on, the control runs into blocks that were not checked.
+
+## Words that nothing uses
+
+A word that no code in its block uses is an error (`word-not-read`), because the program asks for something that the part does not show:
+
+- I, J or K beside G4, G28, G30, G53 or G50.1. No arc is cut.
+- L beside these codes, or on a G0 or G1 move. On Centroid the L of G28, G30 and G53 is a feed, and is no error.
+- the centre word across the plane of an arc (K in G17). A zero is only a warning. Centroid and grblHAL ignore the word: a note.
+
+Okuma and SINUMERIK refuse each word that they do not read. After M19 the spindle counts as stopped until the next M3 or M4. The reasons are in the [decision](decisions/113-silent-words.md).
 
 ## Mazak EIA/ISO
 
@@ -133,7 +151,7 @@ Errors, for example: X, Y, Z, I, J, K, R or L twice in one block (`word-twice`: 
 | M3, M4, M5, M19 | The spindle |
 | M2, M17, M30 | The end of the run. Program text after it is not run, and is an error (`after-end`): a file with a subprogram first (it ends with M17) does not run its main program. Blank lines, comments and a line with only `%` and a name are no error |
 
-Errors, for example: `T="NAME"`, G41 and G42, G58 and G59 (their meaning differs between SINUMERIK controls), G74, G75, thread codes (G33, G63, G331, G332), CYCLE and MCALL, TRANS, ROT and the other frames, R parameters and expressions, subprogram calls, a comment in brackets. No fact gives the limit of this control's arc radius check, so LinuxCNC's is used. A block that starts with `/` is run. The reasons are in the [decision](decisions/5-sinumerik.md).
+Errors, for example: `T="NAME"`, G41 and G42, G58 and G59 (their meaning differs between SINUMERIK controls), G74, G75, thread codes (G33, G63, G331, G332), CYCLE and MCALL, TRANS, ROT and the other frames, R parameters and expressions, subprogram calls, a comment in brackets. No fact gives the limit of this control's arc radius check, so LinuxCNC's is used. A block that starts with `/` is run, with a warning ([Blocks with a slash](#blocks-with-a-slash)). The reasons are in the [decision](decisions/5-sinumerik.md).
 
 ## Okuma OSP
 
