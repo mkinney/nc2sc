@@ -44,10 +44,12 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 | `no-kerf-offset` | warning | No G41 or G42, and no `--offset-path` |
 | `kerf-width` | warning | D of G41.1 or G42.1 is not the kerf width |
 | `kerf-offset` | error | An offset that the control refuses, or whose width is not known |
-| `feed-with-head-off`, `rapid-with-head-on` | error | A cutting move with the torch off, a rapid with it on |
+| `feed-with-head-off`, `rapid-with-head-on` | error | A cutting move with the torch off, a rapid with it on (also one in Z only) |
 | `head-in-sheet`, `head-on-at-end`, `head-on-twice` | error | Z below the sheet with the torch on; no torch-off code |
 | `off-sheet` | error | A closed path leaves the sheet |
 | `no-kerf`, `no-units`, `no-cut` | error | The kerf width or the unit is not known; nothing is cut |
+| `modal-group` | error | Two codes of one modal group in a block (`G0 G1`, `G20 G21`), or a motion code with G28 or G30. The block is not read |
+| `order-not-known` | error | A block that turns the torch on or off and also moves in X or Y, or that has two of the codes for probe, torch on and torch off |
 | `not-interpreted`, `bad-word` | error | A code or a word that is not read. It is never skipped silently |
 
 ## Limits

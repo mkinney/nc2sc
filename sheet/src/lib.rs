@@ -124,9 +124,9 @@ fn sheet_round(cuts: &[Cut]) -> Option<Sheet> {
     for c in cuts {
         wide = wide.max(c.kerf);
         for p in &c.pts {
-            for k in 0..2 {
-                s.min[k] = s.min[k].min(p[k]);
-                s.max[k] = s.max[k].max(p[k]);
+            for (k, v) in p.iter().enumerate() {
+                s.min[k] = s.min[k].min(*v);
+                s.max[k] = s.max[k].max(*v);
             }
         }
     }

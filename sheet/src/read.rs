@@ -10,6 +10,7 @@ use nc_lint::token::{Block, Code, tokenize};
 use crate::codes::{Act, Table};
 use crate::geom::{Elem, P};
 
+mod groups;
 mod head;
 mod moves;
 
@@ -211,6 +212,12 @@ impl Reader<'_> {
             self.error(b.line, "bad-word", text);
         }
         let codes: Vec<Code> = b.codes('G').chain(b.codes('M')).collect();
+        if let Some((rule, text)) = groups::conflict(self.t, &codes) {
+            self.error(b.line, rule, text);
+            self.pos = [None; 2];
+            self.z = None;
+            return false;
+        }
         // Units first: the other words of the block are in them.
         for (_, n) in codes.iter().filter(|c| c.0 == 'G') {
             match n {

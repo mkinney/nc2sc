@@ -35,12 +35,15 @@ impl Reader<'_> {
             self.pos = [None; 2];
             return;
         };
+        let mut z_moves = false;
         if let Some(z) = self.word(b, 'Z') {
+            let old = self.z;
             self.z = if self.absolute {
                 Some(z * scale)
             } else {
-                self.z.map(|old| old + z * scale)
+                old.map(|old| old + z * scale)
             };
+            z_moves = old.is_none() || self.z != old;
             if self.lit && self.z_on_sheet && self.z.is_some_and(|z| z < 0.0) {
                 let text =
                     "Z is below the top of the sheet with the cutting on: the head hits the sheet";
@@ -49,6 +52,7 @@ impl Reader<'_> {
         }
         let arc_move = m >= 20;
         if !(b.has('X') || b.has('Y') || arc_move) {
+            self.z_only(b.line, z_moves);
             return;
         }
         let from = self.pos;
@@ -92,6 +96,7 @@ impl Reader<'_> {
             Elem::Line { a: s, b: e }
         };
         if !arc_move && dist(s, e) < 1e-9 {
+            self.z_only(b.line, z_moves);
             return;
         }
         self.out.items.push(Item::Move {
@@ -100,6 +105,15 @@ impl Reader<'_> {
             elem,
             comp: self.comp,
         });
+    }
+
+    /// A move in Z only is not in the path of the cuts, so its rapid is checked here (`cuts` checks
+    /// the others).
+    fn z_only(&mut self, line: usize, z_moves: bool) {
+        if z_moves && self.lit && self.motion == Some(0) {
+            let text = "a rapid in Z with the cutting on: the head leaves its cut height";
+            self.error(line, "rapid-with-head-on", text);
+        }
     }
 
     fn arc(&mut self, b: &Block, s: P, e: P, ccw: bool, scale: f64) -> Result<Elem, String> {

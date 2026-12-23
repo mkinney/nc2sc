@@ -4,7 +4,7 @@
 
 1. A crate of its own, `sheet/` (`nc2sc-sheet`, binary `sheet-sim`). It uses gcode-sim's issue type, units, size limits and arc-radius rule, and nc-lint's tokenizer. No new outside dependency.
 2. A control is one table (`sheet/src/codes.rs`): its codes for cutting on and off and for the pierce and height values, each with the manual page. The reader, the kerf offset, the pieces and the checks are shared. The first table is `tormach-plasma`. A test compares it with `data/ncfacts`.
-3. A code or a word that is not read is an error. M3 and M4 are errors on `tormach-plasma`: no fact says that they fire the torch.
+3. A code or a word that is not read is an error. M3 and M4 are errors on `tormach-plasma`: no fact says that they fire the torch. A block with two codes of one modal group is an error and is not read: the control's manual puts them in groups of which one is active (UM10770 p.117-118), and to choose one would be a guess.
 4. The pieces come from a grid of distances to the kerf, joined piece by piece. The cuts are undone in reverse to find which cut lets which piece go.
 5. Part or scrap comes from how the pieces lie in each other, not from the program.
 6. The result for SolidCraft is a command script with one sketch and one extrude for each part and for the skeleton. CI runs it in SolidCraft and compares the volume.
