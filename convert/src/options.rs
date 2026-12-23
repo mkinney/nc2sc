@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::Refusal;
 
 /// The controls, first the default. FANUC's dialect is the common ISO one.
-pub const CONTROLS: [&str; 9] = [
+pub const CONTROLS: [&str; 10] = [
     "fanuc",
     "haas",
     "linuxcnc",
@@ -20,6 +20,7 @@ pub const CONTROLS: [&str; 9] = [
     "grbl",
     "grblhal",
     "mazak",
+    "okuma",
     "sinumerik",
 ];
 /// The grid cell asked for by default (mm), the command line's default.

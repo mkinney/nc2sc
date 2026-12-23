@@ -123,14 +123,14 @@ impl Dexel {
 
     /// The cells that a tool from `lo` to `hi` along one axis can reach. The cell at `hi` is one of
     /// them, because its centre can be on the limit; `lowest` decides for each column.
-    fn span(&self, lo: f64, hi: f64, axis: usize) -> std::ops::Range<usize> {
+    pub(crate) fn span(&self, lo: f64, hi: f64, axis: usize) -> std::ops::Range<usize> {
         let n = if axis == 0 { self.nx } else { self.ny };
         self.first_at(lo, axis)..(self.first_at(hi, axis) + 1).min(n)
     }
 
     /// The part of the move from `p0` to `p1`, as fractions of it, where a tool of radius `r` can
     /// reach the stock in X and Y.
-    fn over_stock(&self, p0: [f64; 3], p1: [f64; 3], r: f64) -> Option<(f64, f64)> {
+    pub(crate) fn over_stock(&self, p0: [f64; 3], p1: [f64; 3], r: f64) -> Option<(f64, f64)> {
         let (mut s0, mut s1) = (0.0_f64, 1.0_f64);
         for (k, (origin, n)) in [(self.x0, self.nx), (self.y0, self.ny)]
             .into_iter()

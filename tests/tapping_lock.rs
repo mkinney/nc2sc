@@ -16,8 +16,8 @@ const USUAL: AssumedAngles = AssumedAngles {
 };
 
 /// Every control but Grbl, which has no cycle and no tool change.
-const CONTROLS: [&str; 7] = [
-    "linuxcnc", "tormach", "fanuc", "centroid", "haas", "grblhal", "mazak",
+const CONTROLS: [&str; 8] = [
+    "linuxcnc", "tormach", "fanuc", "centroid", "haas", "grblhal", "mazak", "okuma",
 ];
 
 fn cfg(control: &str, table: &str) -> Config {
@@ -97,8 +97,8 @@ fn every_tapping_code_of_every_control_locks_at_each_position() {
             tested += 1;
         }
     }
-    // LinuxCNC 3, PathPilot 3, FANUC 4, Centroid 2, Haas 6, grblHAL 3, Mazak 5.
-    assert_eq!(tested, 26);
+    // LinuxCNC 3, PathPilot 3, FANUC 4, Centroid 2, Haas 6, grblHAL 3, Mazak 5, Okuma 11.
+    assert_eq!(tested, 37);
 }
 
 fn count(o: &Outcome, rule: &str) -> usize {

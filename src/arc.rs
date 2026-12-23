@@ -13,9 +13,6 @@ use crate::interp::{Interp, MoveKind};
 use crate::issue::{Severity, Units};
 use crate::motion::{MAX_COORD_MM, in_range};
 
-/// Most chords of one arc, its full turns included. More is an error, not a coarser arc.
-pub(crate) const MAX_CHORDS: usize = 100_000;
-
 /// What gives the circle of an arc: its signed radius, or its centre (mm).
 pub(crate) enum ArcBy {
     Radius(f64),
@@ -31,43 +28,24 @@ fn plane_axes(plane: u8) -> (usize, usize, usize) {
     }
 }
 
-/// The number of chords for the part `span` of a path, each at most `chord_mm` from it. An error
-/// when an arc needs more than [`MAX_CHORDS`].
-pub(crate) fn chords(path: &Path, span: f64, chord_mm: f64) -> Result<usize, String> {
-    let Path::Arc { r0, r1, sweep, .. } = *path else {
-        return Ok(1);
-    };
-    let above_zero = chord_mm > 0.0; // false for a NaN too
-    if !above_zero {
-        return Err("the chord tolerance is not above zero: the arc is not simulated".into());
-    }
-    let r = r0.max(r1);
-    let step = if r <= chord_mm {
-        TAU / 8.0
-    } else {
-        2.0 * (1.0 - chord_mm / r).acos()
-    };
-    let count = (sweep.abs() * span / step).ceil().max(1.0);
-    if count > MAX_CHORDS as f64 {
-        return Err(format!(
-            "the arc needs more than {MAX_CHORDS} chords for the tolerance of {chord_mm} mm: not simulated"
-        ));
-    }
-    Ok(count as usize)
-}
-
 impl Interp<'_> {
     /// False: Grbl refuses the arc, and with it the whole block (wiki p.25 and p.27).
     pub(crate) fn arc(&mut self, b: &Block, ccw: bool) -> bool {
         self.st.cycle = CycleState::default();
+        if let Err(e) = self.check_arc_start(b) {
+            self.issue(b.line, Severity::Error, "arc", e);
+            self.unknown_axes(b);
+            return true; // the control itself takes it
+        }
         // From a known position, an arc that fails is one that cannot be made: no chord is cut.
         let known = self.st.pos.iter().all(Option::is_some);
+        let moves = self.out.moves.len();
         match self.arc_inner(b, ccw) {
             Ok(cut) => cut,
             Err(e) => {
                 self.issue(b.line, Severity::Error, "arc", e);
                 self.unknown_axes(b);
-                self.d.control != Control::Grbl || !known
+                self.d.control != Control::Grbl || !known || self.out.moves.len() > moves
             }
         }
     }
@@ -75,6 +53,8 @@ impl Interp<'_> {
     /// False: the radius check refuses the arc on Grbl, and nothing is cut.
     fn arc_inner(&mut self, b: &Block, ccw: bool) -> Result<bool, String> {
         let scale = self.scale(b.line);
+        let (a, bb, _) = plane_axes(self.st.plane);
+        self.arc_allowed(b, a, bb)?;
         let end = self.target(b)?;
         let (Some(sx), Some(sy), Some(sz)) = (self.st.pos[0], self.st.pos[1], self.st.pos[2])
         else {
@@ -85,7 +65,6 @@ impl Interp<'_> {
         for i in 0..3 {
             e[i] = end[i].ok_or("arc to a position that is not known")?;
         }
-        let (a, bb, _) = plane_axes(self.st.plane);
         let word = |l: char| b.word(l).and_then(|w| w.value);
         let offs = [word('I'), word('J'), word('K')];
         // Mazak: a block that ends at its start, with a centre, is a full circle, and its R is
@@ -135,11 +114,18 @@ impl Interp<'_> {
             );
         }
         // Before the compensation holds it: the programmed arc is the one cut when that fails.
-        chords(&round, 1.0, self.o.chord_mm)?;
+        self.chords(&round)?;
         if !self.comp_move(b, MoveKind::Feed, Some(round), end) {
             self.arc_cut(b.line, start, e, &round)?;
         }
         Ok(true)
+    }
+
+    /// The chords of a whole arc, counted at the size that is cut: scaling makes their error larger
+    /// too.
+    fn chords(&self, round: &Path) -> Result<usize, String> {
+        let cut = round.grown(self.st.transform.growth());
+        cut.chords(1.0, self.o.chord_mm)
     }
 
     /// The arc from the position `start` to `e` (mm), as a [`Path::Arc`] in the axes of the plane.
@@ -166,7 +152,9 @@ impl Interp<'_> {
                 }
                 let half = chord / 2.0;
                 let h2 = r * r - half * half;
-                if h2 < -(1e-4 * r.abs()).max(1e-6) {
+                // The allowance holds at the size that is cut: scaling up makes the misfit larger too.
+                let k = self.st.transform.factors()[a].max(1.0);
+                if h2 * k * k < -(1e-4 * r.abs() * k).max(1e-6) {
                     return Err(format!(
                         "R{:.4} is smaller than half the chord ({half:.4} mm)",
                         r.abs()
@@ -191,7 +179,12 @@ impl Interp<'_> {
         }
         // The radius check's rounding allowance holds only within the coordinate cap (#51), and
         // a centre past it is a mistake (#35): refused, not passed.
-        if !c.into_iter().chain(e).all(in_range) {
+        // Both where it is programmed and where the transform puts it. The normal axis has no centre.
+        let mut centre = start;
+        (centre[a], centre[bb]) = (c[a], c[bb]);
+        let placed = self.st.transform.apply(centre.map(Some));
+        let placed = [placed[a], placed[bb]].into_iter().flatten();
+        if !c.into_iter().chain(e).chain(placed).all(in_range) {
             return Err(format!(
                 "the arc's centre or end is more than {MAX_COORD_MM} mm from zero: not simulated"
             ));
@@ -238,7 +231,7 @@ impl Interp<'_> {
         round: &Path,
     ) -> Result<(), String> {
         let (a, bb, n) = plane_axes(self.st.plane);
-        let count = chords(round, 1.0, self.o.chord_mm)?;
+        let count = self.chords(round)?;
         let point = |k: usize| {
             if k == count {
                 return e;

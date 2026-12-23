@@ -175,6 +175,7 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
         tolerance: job.tol.unwrap_or(0.05),
         chord: 0.002,
         other_setup: Vec::new(),
+        travel: None,
         assumed: job.assumed,
     };
     let run = gcode_sim::run(&text, &name, model.as_ref(), &cfg)?;
@@ -211,7 +212,7 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
         // SINUMERIK has no G43 and H: T and D give the length.
         length_words: match dialect.control {
             Control::Sinumerik => Vec::new(),
-            _ => passes::length_words(&text),
+            c => passes::length_words(&text, c),
         },
         regions: measure::regions(&d),
         outline: measure::outline(&d),

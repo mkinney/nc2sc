@@ -39,18 +39,21 @@ pub(crate) fn in_range(v: f64) -> bool {
 }
 
 impl Interp<'_> {
-    /// Adds a straight move from the current position; an end that is not known ends unknown. An
-    /// end out of range is an error, and that axis is not known afterwards.
+    /// Adds a straight move from the current position to a programmed point, both put in place by
+    /// the transform in force; an end that is not known ends unknown. An end out of range is an
+    /// error, and that axis is not known afterwards.
     pub(crate) fn emit(
         &mut self,
         line: usize,
         kind: MoveKind,
-        mut to: [Option<f64>; 3],
+        mut end: [Option<f64>; 3],
         cycle: bool,
     ) {
-        for (axis, v) in ['X', 'Y', 'Z'].into_iter().zip(&mut to) {
-            if v.is_some_and(|v| !in_range(v)) {
-                *v = None;
+        let placed = self.st.transform.apply(end);
+        for (i, axis) in ['X', 'Y', 'Z'].into_iter().enumerate() {
+            let far = |v: Option<f64>| v.is_some_and(|v| !in_range(v));
+            if far(placed[i]) || far(end[i]) {
+                end[i] = None;
                 self.issue(
                     line,
                     Severity::Error,
@@ -61,8 +64,10 @@ impl Interp<'_> {
                 );
             }
         }
-        let from = self.st.pos;
-        self.st.pos = to;
+        let from = self.st.transform.apply(self.st.pos);
+        let to = self.st.transform.apply(end);
+        self.st.pos = end;
+        self.reach.see(line, to);
         let [Some(x), Some(y), Some(z)] = to else {
             if let Some(z) = to[2]
                 && (to[0].is_none() || to[1].is_none())
@@ -116,7 +121,7 @@ impl Interp<'_> {
     }
 
     /// Keeps an arc of the XY plane whole, from the parameter `span.0` to `span.1` of `path`; its
-    /// chords are the moves from `first` on. A line is no arc.
+    /// chords are the moves from `first` on. It is put in place like them. A line is no arc.
     pub(crate) fn keep_arc(&mut self, first: usize, path: &Path, span: (f64, f64)) {
         if let Path::Arc {
             c: centre,
@@ -126,13 +131,14 @@ impl Interp<'_> {
             sweep,
         } = *path
         {
-            self.out.arcs.push(Arc {
+            let programmed = Arc {
                 moves: first..self.out.moves.len(),
                 centre,
                 radius: (r0 + r1) / 2.0,
                 start: a0 + sweep * span.0,
                 sweep: sweep * (span.1 - span.0),
-            });
+            };
+            self.out.arcs.push(self.st.transform.arc(programmed));
         }
     }
 
@@ -162,6 +168,9 @@ impl Interp<'_> {
     pub(crate) fn home_or_machine(&mut self, b: &Block, g: i64) {
         self.st.cycle = CycleState::default();
         let all = g != 530 && !has_axis(b);
+        if g == 530 {
+            self.see_g53(b);
+        }
         if g != 530 && !all {
             // G28/G30 first go to the intermediate point, at rapid.
             match self.home_target(b) {
@@ -174,12 +183,12 @@ impl Interp<'_> {
         let z_first = self.d.control == Control::Centroid && g == 280 && (all || b.has('Z'));
         if (all || b.has('X') || b.has('Y'))
             && !z_first
-            && let Some(z) = self.st.pos[2]
+            && let Some(z) = self.st.transform.apply(self.st.pos)[2]
         {
             self.out.low_home.push((b.line, z));
         }
         if all {
-            self.st.pos = [None; 3];
+            (0..3).for_each(|axis| self.forget(axis));
         } else {
             self.unknown_axes(b);
         }
@@ -187,30 +196,5 @@ impl Interp<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::dialect::Dialect;
-    use crate::interp::{Options, interpret, interpret_up_to};
-    use crate::issue::Severity;
-
-    #[test]
-    fn too_many_moves_is_one_error_and_ends_the_run() {
-        let d = Dialect::by_name("linuxcnc").unwrap();
-        let o = Options {
-            chord_mm: 0.002,
-            ..Options::default()
-        };
-        let text = "G21 G90 G17\nG0 X10 Y0 Z5\nG2 I-10 J0 F100\nG2 I-10 J0\nG1 X0\nM30\n";
-        let whole = interpret(text, &d, &o);
-        assert!(whole.issues.iter().all(|i| i.severity != Severity::Error));
-        let n = whole.moves.len();
-        assert_eq!(interpret_up_to(text, &d, &o, n).issues, whole.issues);
-        // One less than the program needs: the last move is missing, and the run says so.
-        for (max, line) in [(n - 1, 5), (10, 3)] {
-            let cut = interpret_up_to(text, &d, &o, max);
-            assert_eq!(cut.moves.len(), max);
-            let found = cut.issues.iter().filter(|i| i.rule == "too-many-moves");
-            let found: Vec<_> = found.map(|i| (i.severity, i.line)).collect();
-            assert_eq!(found, [(Severity::Error, line)]);
-        }
-    }
-}
+#[path = "motion_tests.rs"]
+mod tests;

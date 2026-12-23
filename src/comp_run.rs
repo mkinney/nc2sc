@@ -5,13 +5,13 @@
 
 use nc_lint::token::Block;
 
-use crate::arc::{MAX_CHORDS, chords};
 use crate::comp::{Joint, P2, Path, Side, dist, joint};
-use crate::comp_words::{NO_MOVE, VECTOR};
+use crate::comp_words::{NO_MOVE, Own, VECTOR, short};
 use crate::dialect::Control;
 use crate::interp::{Interp, MoveKind};
 use crate::issue::Severity;
 use crate::motion::MAX_COORD_MM;
+use crate::reach::Frame;
 use crate::words::has_centre;
 
 type Pos = [Option<f64>; 3];
@@ -23,8 +23,15 @@ pub(crate) struct CompState {
     /// The number that the D word of G41/G42 named (or the loaded tool).
     d: u32,
     /// After G40: where the tool centre is, and the radius it was offset by, until the next move
-    /// (the lead-out) starts there.
-    leaving: Option<(Pos, f64)>,
+    /// (the lead-out) starts there. With what the programmed end was written with.
+    leaving: Option<(Pos, f64, Frame)>,
+}
+
+impl CompState {
+    /// On or refused, or before the move after G40.
+    pub fn engaged(&self) -> bool {
+        !matches!(self.mode, Mode::Off) || self.leaving.is_some()
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -59,9 +66,7 @@ struct Held {
     off: Option<(Path, f64)>,
     /// The programmed Z at its end.
     z: Option<f64>,
-    /// The spindle state and the tool of its own block: it is cut after later blocks are read.
-    spindle_on: bool,
-    tool: Option<u32>,
+    own: Own,
 }
 
 /// The smallest part of an offset element (as its parameter) that the tool must still travel.
@@ -81,7 +86,7 @@ impl Interp<'_> {
         }
         // An alarm on LinuxCNC (p.951) and PathPilot (KB 1100MX p.12). FANUC moves the tool
         // (B-64694EN-2/01 p.138) and Centroid changes side (p.247): not followed.
-        if !matches!(self.comp.mode, Mode::Off) || self.comp.leaving.is_some() {
+        if self.comp.engaged() {
             let why = "G41 or G42 while compensation is on, or before the move after G40";
             return self.comp_fail(b.line, why.into());
         }
@@ -121,10 +126,12 @@ impl Interp<'_> {
             }
             _ => self.comp.mode = Mode::Failed,
         }
-        if let Some((at, _)) = self.comp.leaving.take() {
+        if let Some((at, _, frame)) = self.comp.leaving.take() {
             // From the tool centre to the programmed point.
             let to = std::mem::replace(&mut self.st.pos, at);
+            let now = std::mem::replace(&mut self.reach.at, frame);
             self.emit(line, MoveKind::Feed, to, false);
+            self.reach.at = now;
         }
     }
 
@@ -152,7 +159,7 @@ impl Interp<'_> {
             Some((off, t0)) if t0 < 1.0 - LEFT => {
                 act.held = None;
                 self.comp_go(&mut act, &h, &off, (t0, 1.0), off.end());
-                self.comp.leaving = Some((act.tool, act.r));
+                self.comp.leaving = Some((act.tool, act.r, h.own.frame));
             }
             off => {
                 let why = match off {
@@ -212,7 +219,7 @@ impl Interp<'_> {
             ([Some(x0), Some(y0), _], [Some(x1), Some(y1), _]) => Some(([x0, y0], [x1, y1])),
             _ => None,
         };
-        if let Some((at, r)) = self.comp.leaving {
+        if let Some((at, r, _)) = self.comp.leaving {
             let length = travel.map_or(0.0, |(p, q)| dist(p, q));
             // LinuxCNC p.950, PathPilot KB 1100MX p.12, FANUC p.129: an arc there is an alarm.
             let why = if arc.is_some() {
@@ -288,7 +295,7 @@ impl Interp<'_> {
             return Err("compensation is followed in G17 only, not in G18 or G19".into());
         }
         let (side, r) = (act.side, act.r);
-        let (spindle_on, tool) = (self.st.spindle_on, self.st.tool);
+        let own = self.own();
         let Some(h) = act.held.take() else {
             if let Some(why) = self.comp_lead_in_fault(&path, kind, r) {
                 return Err(why.into());
@@ -301,8 +308,7 @@ impl Interp<'_> {
                 path,
                 off,
                 z,
-                spindle_on,
-                tool,
+                own,
             });
             return Ok(());
         };
@@ -311,8 +317,10 @@ impl Interp<'_> {
         if self.d.linuxcnc_family() && (h.kind, kind) == (MoveKind::Rapid, MoveKind::Rapid) {
             return Err("G0 after G0 while compensation is on".into());
         }
+        self.comp_crosses(&h.own.frame, h.z.is_some())?;
         act.held = Some(h.clone());
         let off = path.offset(side, r)?;
+        off.chords(1.0, self.o.chord_mm)?;
         if let Path::Arc { c, r0, r1, .. } = off
             && c.iter().any(|v| v.abs() + r0.max(r1) > MAX_COORD_MM)
         {
@@ -320,7 +328,6 @@ impl Interp<'_> {
                 "the offset arc goes more than {MAX_COORD_MM} mm from zero"
             ));
         }
-        chords(&off, 1.0, self.o.chord_mm)?;
         let t0 = match h.off {
             None => {
                 // The lead-in ends beside the start of this element, at a right angle to it.
@@ -341,7 +348,7 @@ impl Interp<'_> {
                 }
                 Joint::Round(_) if h0 >= 1.0 - LEFT => return Err(short(r)),
                 Joint::Round(corner) => {
-                    chords(&corner, 1.0, self.o.chord_mm)?;
+                    corner.chords(1.0, self.o.chord_mm)?;
                     self.comp_go(act, &h, &ho, (h0, 1.0), ho.end());
                     self.comp_go(act, &h, &corner, (0.0, 1.0), off.start());
                     0.0
@@ -355,8 +362,7 @@ impl Interp<'_> {
             path,
             off,
             z,
-            spindle_on,
-            tool,
+            own,
         });
         Ok(())
     }
@@ -364,12 +370,15 @@ impl Interp<'_> {
     /// Moves the tool centre along `path` from the parameter `span.0` to `span.1`, to end at
     /// `end` and at the Z of `h`. An arc goes as chords, like a programmed arc.
     fn comp_go(&mut self, act: &mut Active, h: &Held, path: &Path, span: (f64, f64), end: P2) {
-        // Each arc here has passed `chords` whole, so a part of it does too.
-        let count = chords(path, span.1 - span.0, self.o.chord_mm).unwrap_or(MAX_CHORDS);
+        let count = match path.chords(span.1 - span.0, self.o.chord_mm) {
+            Ok(n) => n,
+            // Not reached: the whole path is counted before it is held.
+            Err(e) => return self.issue(h.line, Severity::Error, "arc", e),
+        };
         let z0 = act.tool[2];
         let programmed = std::mem::replace(&mut self.st.pos, act.tool);
-        let now = (self.st.spindle_on, self.st.tool);
-        (self.st.spindle_on, self.st.tool) = (h.spindle_on, h.tool);
+        let now = self.own();
+        self.set_own(h.own);
         let first = self.out.moves.len();
         for k in 1..=count {
             let f = k as f64 / count as f64;
@@ -383,13 +392,7 @@ impl Interp<'_> {
             self.emit(h.line, h.kind, [Some(p[0]), Some(p[1]), z], false);
         }
         self.keep_arc(first, path, span);
-        (self.st.spindle_on, self.st.tool) = now;
+        self.set_own(now);
         act.tool = std::mem::replace(&mut self.st.pos, programmed);
     }
-}
-
-fn short(r: f64) -> String {
-    format!(
-        "a move is too short for the compensation radius {r:.4} mm at an inside corner: the tool would gouge"
-    )
 }

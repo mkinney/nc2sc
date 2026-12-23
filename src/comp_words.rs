@@ -9,6 +9,9 @@ use nc_lint::token::Block;
 use crate::comp::Path;
 use crate::dialect::Control;
 use crate::interp::{Interp, MoveKind};
+use crate::reach::Frame;
+use crate::transform::Kind;
+use crate::transform_codes::takes_axes;
 use crate::words::{has_axis, has_centre};
 
 /// FANUC p.128: the blocks of G41, G42 and G40 each need an axis move.
@@ -17,13 +20,53 @@ pub(crate) const NO_MOVE: &str =
 /// FANUC p.176: with I, J or K the control ends the last move at another point.
 pub(crate) const VECTOR: &str = "I, J or K with G40, or on the move after it, is not followed";
 
+/// Two positions with different zeros do not give the direction of a move, so not its offset (#18).
+const CROSSES: &str = "with a travel to check, a move after the lead-in starts at a position of another work offset \
+     or tool: move X, Y and Z in the work offset in force before G41 or G42";
+
 /// LinuxCNC p.920, PathPilot (KB Post Processor Guidelines p.1), Haas p.20 and Centroid p.240: one
 /// G word of a modal group per block, and G40, G41 and G42 are one group. FANUC runs the last of
 /// them (FANUC America training p.115), so the path depends on the control: an error here.
 pub(crate) const GROUP: &str = "G40, G41 or G42 more than once in one block: they are one modal group, and the control \
      refuses the block or keeps only the last of them";
 
+pub(crate) fn short(r: f64) -> String {
+    format!(
+        "a move is too short for the compensation radius {r:.4} mm at an inside corner: the tool would gouge"
+    )
+}
+
+/// The spindle state, the tool and the work offsets (for the travel, #18) of a move's own block: it
+/// is cut after later blocks are read.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Own {
+    pub spindle_on: bool,
+    pub tool: Option<u32>,
+    pub frame: Frame,
+}
+
 impl Interp<'_> {
+    pub(crate) fn own(&self) -> Own {
+        Own {
+            spindle_on: self.st.spindle_on,
+            tool: self.st.tool,
+            frame: self.reach.at,
+        }
+    }
+
+    pub(crate) fn set_own(&mut self, o: Own) {
+        (self.st.spindle_on, self.st.tool, self.reach.at) = (o.spindle_on, o.tool, o.frame);
+    }
+
+    /// The error [`CROSSES`] for a move that starts at a position written with `from`; `z` is false
+    /// when its Z is not known.
+    pub(crate) fn comp_crosses(&self, from: &Frame, z: bool) -> Result<(), String> {
+        if self.reach.crosses(from, z) {
+            return Err(CROSSES.into());
+        }
+        Ok(())
+    }
+
     /// Two or more of G40, G41 and G42 in one block: the error, and none of them is run.
     pub(crate) fn comp_group_clash(&mut self, b: &Block, gs: &[i64]) -> bool {
         let clash = gs.iter().filter(|g| matches!(g, 400 | 410 | 420)).count() > 1;
@@ -34,10 +77,11 @@ impl Interp<'_> {
     }
 
     /// The block has no axis move, and the control needs one with G41, G42 and G40. The X of a FANUC
-    /// dwell is a time.
+    /// dwell is a time, and the axes of a transform code are no move (#11).
     pub(crate) fn comp_lacks_move(&self, b: &Block) -> bool {
-        let moves = has_axis(b) && !b.has_code(('G', 40));
-        self.d.control == Control::Fanuc && !moves
+        let control = self.d.control;
+        let taken = b.codes('G').any(|c| c.1 == 40 || takes_axes(control, c.1));
+        control == Control::Fanuc && (taken || !has_axis(b))
     }
 
     /// Why a G40 that ends an offset is not followed; `None` when it is.
@@ -141,6 +185,13 @@ impl Interp<'_> {
     /// The number of the D word of the block, and the radius of that tool of the tool table;
     /// `None` for a `D0` that starts no offset.
     pub(crate) fn comp_radius(&self, b: &Block) -> Result<Option<(u32, f64)>, String> {
+        // The offset path is made from programmed points, not from where they are put (#11).
+        if self.st.transform.kind != Kind::Off {
+            let name = self.st.transform.name();
+            return Err(format!(
+                "{name} is in force, and no transform is followed with it"
+            ));
+        }
         // LinuxCNC refuses G19 (p.951) and Haas takes arcs in G17 only (p.371); G18 is not
         // followed here.
         if self.st.plane != 17 {

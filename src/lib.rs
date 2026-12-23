@@ -5,7 +5,9 @@
 //! Provenance: our own code; control facts from ncfacts (manual and page in dialect.rs).
 
 mod arc;
+pub mod body;
 mod calls;
+pub mod collision;
 pub mod comments;
 pub mod comp;
 mod comp_run;
@@ -14,6 +16,7 @@ pub mod cycles;
 pub mod deviation;
 pub mod dexel;
 pub mod dialect;
+pub mod fixture;
 mod grbl;
 mod grbl_block;
 mod grblhal;
@@ -30,9 +33,13 @@ mod mazak_words;
 pub mod mesh;
 pub mod model;
 pub mod motion;
+mod okuma;
+mod okuma_motion;
+mod okuma_sources;
 mod options;
 mod oword;
 pub mod plain_drill;
+pub mod reach;
 pub mod rebuild;
 pub mod sim;
 mod sinumerik;
@@ -42,6 +49,9 @@ mod subprogram;
 pub mod surface;
 pub mod tool_names;
 pub mod tools;
+mod transform;
+mod transform_codes;
+pub mod travel;
 pub mod words;
 pub mod write;
 pub mod zip;
@@ -54,11 +64,14 @@ use serde::Serialize;
 use crate::deviation::{Deviation, Region};
 use crate::dexel::{Dexel, Stock};
 use crate::dialect::Dialect;
+use crate::fixture::Fixture;
 use crate::interp::{Options, Program};
 use crate::issue::{Issue, Severity, Units};
 use crate::model::Model;
+use crate::reach::TravelReport;
 use crate::sim::RunSummary;
 use crate::tools::{AssumedAngles, Tool};
+use crate::travel::Travel;
 
 /// How the stock is given.
 #[derive(Debug, Clone, PartialEq)]
@@ -88,6 +101,8 @@ pub struct Config {
     /// Point angles for drills and spot drills that the program names without one (#54). The
     /// command line assumes none unless it is asked to.
     pub assumed: AssumedAngles,
+    /// The travel of the machine; `None` does not check it (#18).
+    pub travel: Option<Travel>,
 }
 
 /// What the run gives back.
@@ -112,6 +127,9 @@ pub struct Report {
     pub stock_mm: Stock,
     pub resolution_mm: f64,
     pub work_offsets: Vec<String>,
+    /// The program's extent and the check of the travel, when one is given (#18).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub travel: Option<TravelReport>,
     pub run: RunSummary,
     pub errors: usize,
     pub warnings: usize,
@@ -132,12 +150,15 @@ pub const LIMITS: &[&str] = &[
     "3 axes with a vertical tool; one material column per XY cell (Z-dexel): no undercut, T-slot or side cutter",
     "walls are placed to within half a cell: use a resolution at most the tolerance",
     "cutter compensation (G41/G42) is applied in G17 with the radius of tool D of the tools list; each case that is not followed is an error, and a wall that is too close on the other side of the tool is not found",
-    "G10, G52, G68, G92, scaling, polar, macros, probing and calls to a program in another file are not applied; each is an error",
+    "G10, G52, G92, macros, probing and calls to a program in another file are not applied; each is an error",
     "a subprogram in the same program is run (M98, Haas M97, O-word sub); a finding or a move in it has the line of the subprogram",
+    "rotation (G68), mirror (G51.1, G101), polar (G16) and scaling (G51) are applied one at a time in the XY plane, on the controls whose facts give them; any other use, also together with cutter compensation, is an error",
     "all work offsets are taken as one zero (the program's work coordinates)",
     "the tool is taken to be above the stock after G53, G28, G30 and a tool change; a move of X or Y to a machine position with Z below the stock top is an error",
-    "FANUC, Haas and Mazak may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",
-    "tool holder, shank and flute length are not checked; feeds, speeds and machine limits are not checked",
+    "FANUC, Haas, Mazak and Okuma may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",
+    "the shank, the flute length and the holder are checked only for a tool whose line in the tools list gives them, and fixtures only as the boxes given; a holder has no upper end",
+    "feeds and speeds are not checked",
+    "machine travel is checked only when it is given (--travel); rotary axes, the tool changer and what is on the table are not part of it",
     "the stock bottom and the sides below the cut are not compared with the model",
 ];
 
@@ -207,6 +228,17 @@ pub fn run(
     model: Option<&Model>,
     cfg: &Config,
 ) -> Result<Outcome, String> {
+    run_with_fixtures(program, name, model, cfg, &[])
+}
+
+/// [`run`], with boxes that no part of a tool may go into (#17).
+pub fn run_with_fixtures(
+    program: &str,
+    name: &str,
+    model: Option<&Model>,
+    cfg: &Config,
+    fixtures: &[Fixture],
+) -> Result<Outcome, String> {
     limits::check_program(program)?;
     cfg.assumed.check()?;
     check_tool_keys(&cfg.tools)?;
@@ -222,7 +254,8 @@ pub fn run(
         assumed: cfg.assumed,
         tools: cfg.tools.clone(),
     };
-    let mut prog = interp::interpret(program, &dialect, &opts);
+    let travel = cfg.travel.as_ref();
+    let mut prog = interp::interpret_on(program, &dialect, &opts, limits::MAX_MOVES, travel);
     let stock = match &cfg.stock {
         StockSpec::Box(s) => *s,
         StockSpec::Size(s) => Stock {
@@ -238,7 +271,7 @@ pub fn run(
         }
     };
     let mut dexel = Dexel::new(&stock, cfg.resolution)?;
-    let (summary, sim_issues) = sim::run(&prog, &cfg.tools, &mut dexel);
+    let (summary, sim_issues) = sim::run_with_fixtures(&prog, &cfg.tools, fixtures, &mut dexel);
     let mut issues = std::mem::take(&mut prog.issues);
     issues.extend(sim_issues);
     if let Some(text) = model.and_then(|m| outside_stock(m, &stock, cfg.tolerance)) {
@@ -273,6 +306,7 @@ pub fn run(
         stock_mm: stock,
         resolution_mm: cfg.resolution,
         work_offsets: prog.work_offsets.iter().cloned().collect(),
+        travel: prog.travel.clone(),
         run: summary,
         errors,
         warnings,
