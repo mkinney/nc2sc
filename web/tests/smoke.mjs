@@ -152,6 +152,8 @@ try {
   await run(`${id("time")}.scrollIntoView()`);
   await sleep(200);
   await picture("phone-time");
+  const first = await run(`${id("time")}.querySelector("td").offsetWidth`);
+  assert.ok(first >= 120, `the names in the time table have ${first} px: too narrow to read`);
 
   // Nothing was blocked so far, every request was a GET of the page's own files with no body, and
   // the policy stops a request to another site.
