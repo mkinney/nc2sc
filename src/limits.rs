@@ -28,8 +28,14 @@ pub fn check_size(what: &str, len: usize, max: usize) -> Result<(), String> {
     ))
 }
 
-/// Each line of a program is within [`MAX_LINE_BYTES`].
+/// Each line of a program is within [`MAX_LINE_BYTES`], and has no carriage return inside
+/// it (#131). That is checked first: a program with CR line ends only is one long line.
 pub fn check_lines(text: &str) -> Result<(), String> {
+    crate::line_ends::check("the program", text)?;
+    check_lengths(text)
+}
+
+fn check_lengths(text: &str) -> Result<(), String> {
     match text.lines().position(|l| l.len() > MAX_LINE_BYTES) {
         Some(i) => Err(format!(
             "line {} of the program is longer than {MAX_LINE_BYTES} bytes, the most that is read",
@@ -49,14 +55,20 @@ pub fn check_program(text: &str) -> Result<(), String> {
 }
 
 /// For a program over the limits, what the interpreter gives instead of reading it: one error,
-/// `too-large`, and no moves.
+/// `too-large` (or `line-ends`, #131), and no moves.
 pub(crate) fn refuse_program(text: &str) -> Option<Program> {
-    let text = check_program(text).err()?;
+    let (rule, text) = if let Err(e) = check_size("the program", text.len(), MAX_PROGRAM_BYTES) {
+        ("too-large", e)
+    } else if let Err(e) = crate::line_ends::check("the program", text) {
+        ("line-ends", e)
+    } else {
+        ("too-large", check_lengths(text).err()?)
+    };
     let mut out = Program::default();
     out.issues.push(Issue {
         line: 0,
         severity: Severity::Error,
-        rule: "too-large",
+        rule,
         text,
     });
     Some(out)

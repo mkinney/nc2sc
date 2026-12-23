@@ -55,5 +55,6 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | #17 | The shank, the holder and fixture boxes: checked only when the user describes them, each hit an error, a note names what was not checked | [17-holder-fixture.md](17-holder-fixture.md) |
 | #75 | `--rebuild` and the later converter fixes ported from CamCraftLabs commit by commit; the pin moves to `083ca6a5` (since #47 it is `c581e596`); a rebuilt model that differs fails the verdict | [75-rebuild-port.md](75-rebuild-port.md) |
 | #30 | `--rebuild` writes equal holes as one hole and a SolidCraft pattern: only where the program drills, at most 0.005 mm off, checked where the pattern puts them; the report gets `rebuild.patterns` | [30-hole-patterns.md](30-hole-patterns.md) |
+| #131 | A program line ends with LF, also with carriage returns directly beside it (CR LF, LF CR CR); a carriage return inside a line of a program or a tool table is refused; LF in every clone, and a Windows job in CI | [131-line-ends.md](131-line-ends.md) |
 | none | The demos in `examples/`: what is published and where it comes from, no private test part | [demos-gallery.md](demos-gallery.md) |
 | none | Test part 4's program and model as a public demo, unchanged, with the owner's permission | [part4-demo.md](part4-demo.md) |
