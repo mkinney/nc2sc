@@ -4,7 +4,8 @@
 //! unless main's only error is the missing angle of the drill (`tool-unknown`) and every comment
 //! that holds the tool's number is on the allow list (`gcode_sim::plain_drill`). Main's
 //! `assumed-angle-tapping` is reported here too. A pass of main for a shapeless tool in a G84
-//! that moves nothing is `tool-unknown` here (#63). Provenance: our own programs; main's outcomes from
+//! that moves nothing is `tool-unknown` here (#63), and a tap read from its comment passes there
+//! (#59). Provenance: our own programs; main's outcomes from
 //! `print_outcomes` run on a build of 12c97b0.
 
 mod common;
@@ -242,7 +243,11 @@ fn an_error_on_main_is_an_error_here_unless_only_the_angle_was_missing() {
                     );
                     // The one change allowed: the missing angle of an allowed drill, assumed.
                     let assumed = m == 'U' && allowed && *angles == "on";
-                    if m != 'P' && h == 'P' && !assumed {
+                    // A tap whose comment gives its thread has a shape now (#59), so a G84 alone,
+                    // which moves nothing, passes as with that tap in the tools list. A G84 that
+                    // goes into the uncut stock stays an error.
+                    let tap = *comments == ["(T8 M6x1 tap - TAP D6)"] && *cycle == "G84";
+                    if m != 'P' && h == 'P' && !assumed && !tap {
                         wrong.push(at.clone());
                     }
                     // Main's tapping refusal stays, whatever the reader of #62 makes of it.
