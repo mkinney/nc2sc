@@ -53,7 +53,7 @@ Each name has the program lines that cut the feature. Curves that differ by less
 
 The features are then compared with the simulation, column by column, with each copied hole where its pattern puts it. A column may differ by the width of one cell at a wall and by `--tol` in Z. What does not fit in these features is listed with its tool and lines ("not rebuilt"), in the output, in the report (`rebuild`) and in the script's note; the verdict is then FAIL and the exit status 1. Ball-nose surfaces, chamfers along an edge, the corner radius of a bull-nose tool and ramps that stay in the part are in this group. So is a floor smaller than four cells: it gets no feature, but its columns still count, so the run fails, unless it is within one cell of a deeper feature; use a finer `--res` to rebuild it. When the stock is less than one full cell wide in X or Y, it cannot be compared: the run stops with an error (exit status 2) that asks for a finer `--res`. A program with errors is rebuilt too, with a warning in the script's note.
 
-A CI lane runs the scripts of four programs in SolidCraft and compares the STEP files with the programs (`tools/gcode-rebuild/check.sh`). The decisions are in [docs/decisions/75-rebuild-port.md](decisions/75-rebuild-port.md) and, for the patterns, [docs/decisions/30-hole-patterns.md](decisions/30-hole-patterns.md).
+A CI lane runs the scripts of four programs in SolidCraft and compares the STEP files (for one of them the STL file, see [#140](https://github.com/mkinney/nc2sc/issues/140)) with the programs (`tools/gcode-rebuild/check.sh`). The decisions are in [docs/decisions/75-rebuild-port.md](decisions/75-rebuild-port.md) and, for the patterns, [docs/decisions/30-hole-patterns.md](decisions/30-hole-patterns.md).
 
 ## Threads
 
