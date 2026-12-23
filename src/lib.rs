@@ -29,6 +29,7 @@ pub mod interp;
 pub mod issue;
 mod labels;
 pub mod limits;
+mod line_ends;
 mod mach;
 mod mach_modes;
 mod main_tapping;
