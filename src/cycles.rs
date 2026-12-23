@@ -12,6 +12,15 @@ use crate::issue::Severity;
 /// Most holes one cycle block may repeat (a bound on the run time, not a control limit).
 const MAX_REPEATS: usize = 10_000;
 
+/// The words of the cycle in force.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CycleState {
+    /// Z before the first hole of the cycle (`Some(None)`: above the stock, not known).
+    pub initial: Option<Option<f64>>,
+    pub z: Option<f64>,
+    pub r: Option<f64>,
+}
+
 impl Interp<'_> {
     pub(crate) fn cycle(&mut self, b: &Block, m: i64) {
         if self.st.plane != 17 {

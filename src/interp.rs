@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use nc_lint::token::{Block, Code};
 
 use crate::comments::{Reading, Refused, quote};
+use crate::cycles::CycleState;
 use crate::dialect::{self, Dialect};
 use crate::issue::{Issue, Severity, Units};
 use crate::tools::{AssumedAngles, Tool};
@@ -41,6 +42,8 @@ pub struct Options {
     pub known_codes: Option<BTreeSet<Code>>,
     /// The point angles of drills and spot drills whose comments give none (#54).
     pub assumed: AssumedAngles,
+    /// The tool table: G41/G42 with D<n> offset by the radius of its tool n (#1).
+    pub tools: BTreeMap<u32, Tool>,
 }
 
 /// The program, interpreted.
@@ -62,14 +65,6 @@ pub struct Program {
     /// Moves of X or Y to a machine position (G28, G30, G53) with Z at a known level: line and
     /// that Z (mm).
     pub low_home: Vec<(usize, f64)>,
-}
-
-#[derive(Debug, Clone, Default)]
-pub(crate) struct CycleState {
-    /// Z before the first hole of the cycle (`Some(None)`: above the stock, not known).
-    pub initial: Option<Option<f64>>,
-    pub z: Option<f64>,
-    pub r: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -99,6 +94,8 @@ pub(crate) struct Interp<'a> {
     pub comments: Reading,
     /// The tools in a tapping cycle, with its first line and code (#54); any cycle: `cycled_tools`.
     pub tapping: BTreeMap<u32, (usize, String)>,
+    /// Cutter compensation (G40, G41, G42): `comp_run.rs` (#1).
+    pub comp: crate::comp_run::CompState,
     /// Most moves to keep, and whether one more was asked for (which ends the run).
     pub max_moves: usize,
     pub full: bool,
@@ -147,6 +144,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         waiting: Vec::new(),
         comments: Reading::default(),
         tapping: BTreeMap::new(),
+        comp: Default::default(),
         max_moves,
         full: false,
     };
@@ -161,6 +159,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
             break;
         }
     }
+    it.comp_off(0);
     it.settle_comment_tools();
     it.out.units = it.st.units;
     it.out
@@ -270,6 +269,12 @@ impl Interp<'_> {
             self.st.tool = self.st.tool_sel;
             self.st.pos[2] = None;
         }
+        // M61 names the tool in the spindle; nothing moves (LinuxCNC p.982, PathPilot KB 1100MX p.21).
+        if self.d.linuxcnc_family() && ms.contains(&610) {
+            let q = b.word('Q').and_then(|w| w.value);
+            let q = q.filter(|q| *q >= 0.0 && q.fract() == 0.0);
+            self.st.tool = q.map(|q| q as u32);
+        }
         if ms.iter().any(|m| matches!(m, 30 | 40)) {
             self.st.spindle_on = true;
         }
@@ -295,25 +300,27 @@ impl Interp<'_> {
             );
         }
         let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
+        // The plane is set before G40 to G42, in any word order (LinuxCNC p.927).
+        if let Some(g) = gs.iter().rfind(|g| matches!(g, 170 | 180 | 190)) {
+            self.st.plane = (g / 10) as u8;
+        }
         let mut non_modal = None;
+        // G40, G41 and G42 are one modal group: two of them in a block run none of them.
+        let clash = self.comp_group_clash(b, &gs);
         for &g in &gs {
             match g {
-                170 => self.st.plane = 17,
-                180 => self.st.plane = 18,
-                190 => self.st.plane = 19,
-                200 | 210 => {} // set at the start of the block
+                400 | 410 | 420 if clash => {}
+                170 | 180 | 190 | 200 | 210 => {} // set above
                 900 => self.st.absolute = true,
                 910 => self.st.absolute = false,
                 901 | 911 if self.d.arc_centre_modes => self.st.arc_absolute = g == 901,
                 980 => self.st.retract_r = false,
                 990 => self.st.retract_r = true,
-                410 | 420 => self.issue(b.line, Severity::Error, "cutter-comp", "cutter compensation (G41/G42) is not applied: the path is simulated as programmed".into()),
+                400 => self.comp_cancel(b),
+                410 | 420 => self.comp_on(b, g == 410),
                 540..=599 => {
-                    let p = if g == 541 {
-                        b.word('P').and_then(|w| w.value).map(|p| format!(" P{p}")).unwrap_or_default()
-                    } else {
-                        String::new()
-                    };
+                    let p = b.word('P').and_then(|w| w.value).filter(|_| g == 541);
+                    let p = p.map(|p| format!(" P{p}")).unwrap_or_default();
                     self.out.work_offsets.insert(format!("G{}{p}", fmt_code(g)));
                 }
                 100 | 160 | 510 | 511 | 520 | 680 | 920 => {
@@ -326,29 +333,44 @@ impl Interp<'_> {
                     self.st.cycle = CycleState::default();
                 }
                 382..=385 => {
-                    self.issue(b.line, Severity::Error, "probe", "probing move not simulated: the axes it names are unknown afterwards".into());
+                    self.issue(
+                        b.line,
+                        Severity::Error,
+                        "probe",
+                        "probing move not simulated: the axes it names are unknown afterwards"
+                            .into(),
+                    );
                     self.unknown_axes(b);
                     return true;
                 }
-                // Cancels a G92 offset; the G92 itself is already an error.
-                921 => {}
+                921 => {} // cancels a G92 offset; the G92 itself is already an error
                 // Smoothing on FANUC; a spline move on LinuxCNC (p.938) and PathPilot.
                 51 if !self.d.linuxcnc_family() => {}
-                g if dialect::tapping_codes(self.d.control).contains(&g) => self.tapping_not_run(b.line, g),
+                g if dialect::tapping_codes(self.d.control).contains(&g) => {
+                    self.tapping_not_run(b.line, g)
+                }
                 g if NO_GEOMETRY.contains(&g) => {}
-                g => self.once(b.line, Severity::Error, "code-not-interpreted", format!("G{} is not interpreted by gcode-sim: it may move the tool", fmt_code(g))),
+                g => self.once(
+                    b.line,
+                    Severity::Error,
+                    "code-not-interpreted",
+                    format!(
+                        "G{} is not interpreted by gcode-sim: it may move the tool",
+                        fmt_code(g)
+                    ),
+                ),
             }
         }
         self.note_cycle(b, &gs);
-        let dwell = self.dwell_with_x(b);
-        if !dwell {
+        let axes = !self.dwell_with_x(b);
+        if axes {
             self.check_whole_numbers(b);
         }
-        if dwell {
-            // Its X is a time, not a move.
-        } else if let Some(g) = non_modal {
+        self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
+        let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
+        if let Some(g) = non_modal.filter(|_| axes) {
             self.home_or_machine(b, g);
-        } else if has_axis(b) || (matches!(self.st.motion, Some(20 | 30)) && has_centre(b)) {
+        } else if axes && (has_axis(b) || arc) {
             match self.st.motion {
                 Some(m @ (0 | 10)) => self.linear(b, m),
                 Some(m @ (20 | 30)) => self.arc(b, m == 30),
@@ -364,25 +386,6 @@ impl Interp<'_> {
             }
         }
         !ms.iter().any(|m| matches!(m, 20 | 300))
-    }
-
-    fn check_known(&mut self, b: &Block) {
-        let Some(known) = &self.o.known_codes else {
-            return;
-        };
-        let missing: Vec<Code> = b
-            .codes('G')
-            .chain(b.codes('M'))
-            .filter(|c| !known.contains(c))
-            .collect();
-        for (l, n) in missing {
-            let text = format!(
-                "{l}{} is not in the ncfacts of {}",
-                fmt_code(n),
-                self.d.facts_id
-            );
-            self.once(b.line, Severity::Warning, "code-not-in-facts", text);
-        }
     }
 }
 
