@@ -31,6 +31,8 @@ pub(crate) struct Seen {
     /// This block is a cycle block that is not run, and it may drill on the machine: its tool is in
     /// the cycle (`Interp::runs_kept_cycle`), although the block has lost its words.
     pub held_cycle: bool,
+    /// The one P of this block can be of G54.1 or of another code (`block_words.rs`, #104).
+    pub shared_p: bool,
 }
 
 pub(crate) fn dialect() -> Dialect {
