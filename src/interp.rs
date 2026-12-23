@@ -12,6 +12,7 @@ use crate::cycles::CycleState;
 use crate::dialect::{self, Control, Dialect};
 use crate::grbl_block::Feed;
 use crate::issue::{Issue, Severity, Units};
+use crate::mazak::Seen;
 use crate::tools::{AssumedAngles, Tool};
 use crate::words::{NO_GEOMETRY, blocks, has_axis, has_centre, is_other_axis};
 
@@ -99,6 +100,8 @@ pub(crate) struct Interp<'a> {
     pub tapping: BTreeMap<u32, (usize, String)>,
     /// Cutter compensation (G40, G41, G42): `comp_run.rs` (#1).
     pub comp: crate::comp_run::CompState,
+    /// The modes that a Mazak program has set (#7).
+    pub seen: Seen,
     /// Most moves to keep, and whether one more was asked for (which ends the run).
     pub max_moves: usize,
     pub full: bool,
@@ -141,6 +144,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
         comments: Reading::default(),
         tapping: BTreeMap::new(),
         comp: Default::default(),
+        seen: Seen::default(),
         max_moves,
         full: false,
     };
@@ -221,6 +225,8 @@ impl Interp<'_> {
             );
             return true;
         }
+        let checked = self.mazak_checked(b);
+        let b = checked.as_ref();
         // A block with no word but with other text (`123`) is reported on Grbl and grblHAL only.
         let stray = self.d.is_grbl_family() && !b.format_issues.is_empty();
         if b.is_percent || (b.words.is_empty() && !stray) {
@@ -299,9 +305,6 @@ impl Interp<'_> {
                 980 => self.st.retract_r = false,
                 990 => self.st.retract_r = true,
                 400 => self.comp_cancel(b),
-                410 | 420 if self.d.control == Control::GrblHal => {
-                    self.comp_fail(b.line, "it needs a plugin on grblHAL".into()) // p.9
-                }
                 410 | 420 => self.comp_on(b, g == 410),
                 540..=599 => {
                     let p = b.word('P').and_then(|w| w.value).filter(|_| g == 541);

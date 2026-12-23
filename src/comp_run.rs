@@ -69,6 +69,15 @@ const LEFT: f64 = 1e-9;
 impl Interp<'_> {
     /// G41 (`left`) or G42.
     pub(crate) fn comp_on(&mut self, b: &Block, left: bool) {
+        let never = match self.d.control {
+            Control::GrblHal => Some("it needs a plugin on grblHAL"), // p.9
+            // No one checked the rules here against the facts of this control (#7).
+            Control::Mazak => Some("gcode-sim does not follow it on this control (mazak)"),
+            _ => None,
+        };
+        if let Some(why) = never {
+            return self.comp_fail(b.line, why.into());
+        }
         // An alarm on LinuxCNC (p.951) and PathPilot (KB 1100MX p.12). FANUC moves the tool
         // (B-64694EN-2/01 p.138) and Centroid changes side (p.247): not followed.
         if !matches!(self.comp.mode, Mode::Off) || self.comp.leaving.is_some() {

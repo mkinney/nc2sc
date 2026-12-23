@@ -17,6 +17,7 @@ const NAMES = {
   centroid: "Centroid CNC12",
   grbl: "Grbl 1.1",
   grblhal: "grblHAL",
+  mazak: "Mazak EIA/ISO",
 };
 // Test part 4 as its README runs it (examples/part4/README.md): 4 x 2.5 x 0.75 in of stock, with
 // G54 at the centre of its top, and the usual drill angles (#54).
