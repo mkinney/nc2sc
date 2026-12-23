@@ -32,7 +32,7 @@ impl Interp<'_> {
     /// False: Grbl refuses the arc, and with it the whole block (wiki p.25 and p.27).
     pub(crate) fn arc(&mut self, b: &Block, ccw: bool) -> bool {
         self.st.cycle = CycleState::default();
-        self.unused_centre(b);
+        self.unused_centre(b, b.has('R'));
         if let Err(e) = self.check_arc_start(b) {
             self.issue(b.line, Severity::Error, "arc", e);
             self.unknown_axes(b);
@@ -74,6 +74,9 @@ impl Interp<'_> {
         let closed = (0..3).all(|i| (e[i] - start[i]).abs() < 1e-9);
         let centred = offs[a].is_some() || offs[bb].is_some();
         let no_r = self.d.control == Control::Mazak && closed && centred;
+        if no_r && b.has('R') {
+            self.unused_centre(b, false);
+        }
         let by = if let Some(r) = word('R').filter(|_| !no_r) {
             ArcBy::Radius(r * scale)
         } else {

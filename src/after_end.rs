@@ -10,10 +10,10 @@ use nc_lint::token::Block;
 use crate::block_skip::{does_nothing, is_return, slashed};
 use crate::calls::{Cursor, label, read, rules};
 use crate::comments::quote;
-use crate::dialect::Control;
+use crate::dialect::{Control, Dialect};
 use crate::interp::Interp;
 use crate::issue::Severity;
-use crate::oword::{Keyword, oword};
+use crate::oword::{Keyword, OWord, oword};
 
 /// What the run has passed, for the lines that come next.
 #[derive(Debug, Default)]
@@ -53,8 +53,39 @@ enum Part {
     None,
     /// A subprogram that a call has run.
     Run,
-    /// A part that no call has run: its first line, and its name.
-    NotRun(usize, String),
+    /// The same, after its return.
+    RunDone,
+    NotRun(Spare),
+}
+
+/// A subprogram that no call has run.
+struct Spare {
+    line: usize,
+    name: String,
+    /// The name of an `o<name> sub`, which goes on to its `endsub`.
+    sub: Option<String>,
+    /// The first line that no return has closed yet. A subprogram may have more than one return.
+    open: Option<usize>,
+}
+
+/// The first line of a part that no call has run and no return has closed.
+fn open_line(part: &Part) -> Option<usize> {
+    match part {
+        Part::NotRun(s) => s.open,
+        _ => None,
+    }
+}
+
+/// M2 or M30.
+fn ends(b: &Block) -> bool {
+    b.codes('M').any(|c| matches!(c.1, 20 | 300))
+}
+
+/// The block ends the subprogram: an M99, or for an `o<name> sub` its `endsub`. A `return` in it is
+/// not its end.
+fn closes(b: &Block, s: &Spare, d: &Dialect) -> bool {
+    let end = |w: OWord| w.keyword == Keyword::EndSub && Some(&w.name) == s.sub.as_ref();
+    is_return(b, d) && (!b.is_macro || oword(&b.text).is_some_and(end))
 }
 
 impl Interp<'_> {
@@ -67,56 +98,118 @@ impl Interp<'_> {
             return;
         }
         let (mut part, mut closed) = (Part::None, false);
+        // On Haas `N100 M9` may start a part: only the lines below it show that.
+        let mut first: Option<(usize, String)> = None;
         while let Some((b, next)) = read(text, at, self.d) {
             at = next;
             let mach3 = self.d.control == Control::Mach3; // `%` is a comment (p.116)
             if let Some(more) = beside_percent(&b.text).filter(|_| !mach3) {
-                if let Part::NotRun(line, _) = part {
+                if let Some(line) = open_line(&part) {
                     return self.dropped(line);
                 }
                 if !more.is_empty() {
                     return self.dropped(b.line);
                 }
-                (part, closed) = (Part::None, true);
+                (part, closed, first) = (Part::None, true, None);
                 continue;
             }
-            if !is_text(&b) || (matches!(part, Part::None) && does_nothing(&b)) {
+            if !is_text(&b) {
+                continue;
+            }
+            let run = called.contains(&b.line);
+            let between = !matches!(part, Part::Run) && open_line(&part).is_none();
+            if between && !run && does_nothing(&b) {
+                if ends(&b) || is_return(&b, self.d) {
+                    first = None;
+                } else if first.is_none() {
+                    first = self.part_name(&b).map(|name| (b.line, name));
+                }
                 continue;
             }
             // Grbl has no subprograms, and after the `%` no call reads one.
             if closed || self.d.control == Control::Grbl {
                 return self.dropped(b.line);
             }
-            let run = called.contains(&b.line);
-            if run || matches!(part, Part::None) || label(&b).is_some() {
-                if let Part::NotRun(line, _) = part {
+            if run || between || label(&b).is_some() {
+                // On Haas a part with no return may run on into one that an M97 calls.
+                let runs_on = run && self.d.control == Control::Haas && label(&b).is_none();
+                match &part {
+                    Part::NotRun(s) if runs_on && s.open.is_some() => self.spare(s),
+                    _ => {
+                        if let Some(line) = open_line(&part) {
+                            return self.dropped(line);
+                        }
+                    }
+                }
+                let start = first.take().filter(|_| label(&b).is_none());
+                let Some(next) = self.next_part(&b, run, start, part) else {
+                    return self.dropped(b.line);
+                };
+                part = next;
+            }
+            match &mut part {
+                // A return with `/` may be skipped: the subprogram goes on to the next one (#116).
+                Part::NotRun(s) if !slashed(&b) && closes(&b, s, self.d) => {
+                    s.open = None;
+                    self.spare(s);
+                }
+                Part::Run if is_return(&b, self.d) && !slashed(&b) => part = Part::RunDone,
+                // A program, not a subprogram.
+                Part::NotRun(s) if ends(&b) => {
+                    let line = s.open.unwrap_or(b.line);
                     return self.dropped(line);
                 }
-                part = match self.part_name(&b) {
-                    _ if run => Part::Run,
-                    Some(name) => Part::NotRun(b.line, name),
-                    // The `endsub` after an M99.
-                    None if b.is_macro && is_return(&b, self.d) => continue,
-                    None => return self.dropped(b.line),
-                };
-            }
-            // A return with `/` may be skipped: the subprogram goes on to the next one (#116).
-            if is_return(&b, self.d) && !slashed(&b) {
-                if let Part::NotRun(line, name) = part {
-                    let text = format!(
-                        "{name} is after the end of the program, and no call runs it: it is not in the part"
-                    );
-                    self.issue(line, Severity::Warning, "after-end", text);
-                }
-                part = Part::None;
-            } else if let Part::NotRun(line, _) = part
-                && b.codes('M').any(|c| matches!(c.1, 20 | 300))
-            {
-                return self.dropped(line); // a program, not a subprogram
+                _ => {}
             }
         }
-        if let Part::NotRun(line, _) = part {
+        if let Some(line) = open_line(&part) {
             self.dropped(line);
+        }
+    }
+
+    /// The part that the line is in, when the part above it (`old`) has ended; `None`: it is in no
+    /// subprogram. `start`: a line above that may have started the part.
+    fn next_part(
+        &self,
+        b: &Block,
+        run: bool,
+        start: Option<(usize, String)>,
+        old: Part,
+    ) -> Option<Part> {
+        if run {
+            return Some(Part::Run);
+        }
+        let word = b.is_macro.then(|| oword(&b.text)).flatten();
+        let named = start.or_else(|| self.part_name(b).map(|name| (b.line, name)));
+        if let Some((line, name)) = named {
+            return Some(Part::NotRun(Spare {
+                line,
+                name,
+                sub: word.map(|w| w.name),
+                open: Some(line),
+            }));
+        }
+        let endsub = word.is_some_and(|w| w.keyword == Keyword::EndSub);
+        match old {
+            // The `endsub` after an M99.
+            Part::RunDone | Part::NotRun(_) if endsub => Some(old),
+            // Below its return: a jump (GOTO) may come here.
+            Part::NotRun(s) => Some(Part::NotRun(Spare {
+                open: Some(b.line),
+                ..s
+            })),
+            _ => None,
+        }
+    }
+
+    /// The warning for a subprogram that no call runs, once for each.
+    fn spare(&mut self, s: &Spare) {
+        let text = format!(
+            "{} is after the end of the program, and no call runs it: it is not in the part",
+            s.name
+        );
+        if self.said.insert(format!("after-end:{}", s.line)) {
+            self.issue(s.line, Severity::Warning, "after-end", text);
         }
     }
 

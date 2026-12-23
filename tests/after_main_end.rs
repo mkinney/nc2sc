@@ -164,13 +164,27 @@ fn an_arc_is_over_the_limit_between_two_chord_ends() {
         assert_eq!(arc("999999.001"), 1, "{control}");
         assert_eq!(arc("999998.999"), 0, "{control}");
     }
-    // A clockwise arc, a scaled one, and one that stays on this side of the limit.
+    // A clockwise arc, and one that stays on this side of the limit.
     let over = |lines: &str| {
         let o = run("haas", &format!("G17 G90 G21\n{lines}M30\n"), None);
         errors(&o).iter().filter(|e| e.0 == "arc").count()
     };
     assert_eq!(over("G0 X0. Y-999999.001 Z0.\nG2 X-2. I-1. F100.\n"), 1);
     assert_eq!(over("G0 X0. Y-999999.001 Z0.\nG3 X-2. I-1. F100.\n"), 0);
+}
+
+/// Turned by 45 degrees, the circle of 1 mm reaches farthest along X at a programmed 45 degrees.
+#[test]
+fn a_rotated_arc_is_over_the_limit_where_it_is_cut() {
+    let arcs = |x: &str| {
+        let text = format!(
+            "G17 G90 G21\nG0 X0. Y0. Z0.\nG68 X0. Y0. R45.\nG0 X{x} Y-707106.\nG3 I-1. F100.\nG69\nM30\n"
+        );
+        let o = run("fanuc", &text, None);
+        errors(&o).iter().filter(|e| e.0 == "arc").count()
+    };
+    assert_eq!(arcs("707107.3"), 1);
+    assert_eq!(arcs("707107.0"), 0);
 }
 
 /// The radius goes from that of the start to that of the end, so the farthest point is not at 0

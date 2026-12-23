@@ -1,6 +1,7 @@
 //! Words that nothing in their block uses (#113): I, J, K or L beside a code that takes only axis
-//! words or a time, L on a straight move, and the centre word of an arc across its plane. A lost
-//! word is an error, because the program asks for something that the part does not show.
+//! words or a time, or in a canned cycle that does not read it, L on a straight move, and the centre
+//! word of an arc across its plane. A lost word is an error, because the program asks for something
+//! that the part does not show.
 //! Provenance: the ncfacts claims named below (page-checked), in our own words; our own code.
 
 use nc_lint::token::Block;
@@ -20,11 +21,34 @@ fn takes_no_centre(g: i64) -> bool {
     matches!(g, 40 | 280 | 300 | 530 | 501)
 }
 
+fn is_cycle(g: i64) -> bool {
+    matches!(g, 730 | 740 | 760 | 810..=890)
+}
+
 /// The block has a code that takes an L, or may: G10, G41.1 and G42.1 (LinuxCNC p.951), G65, G66,
-/// a canned cycle, M66 (LinuxCNC p.982), or a call (M97, M98, M198).
-fn takes_l(b: &Block) -> bool {
-    let g = |c: i64| matches!(c, 100 | 411 | 421 | 650..=661 | 730 | 740 | 760 | 810..=890);
-    b.codes('G').any(|c| g(c.1)) || b.codes('M').any(|c| matches!(c.1, 660 | 970 | 980 | 1980))
+/// a canned cycle, M66 (LinuxCNC p.982), a call (M97, M98, M198), or on PathPilot M59, whose L
+/// selects a profile (G64/M59 Guide p.2).
+fn takes_l(b: &Block, c: Control) -> bool {
+    let g = |g: i64| matches!(g, 100 | 411 | 421 | 650..=661) || is_cycle(g);
+    let m = |m: i64| matches!(m, 660 | 970 | 980 | 1980) || (m == 590 && c == Control::Tormach);
+    b.codes('G').any(|c| g(c.1)) || b.codes('M').any(|c| m(c.1))
+}
+
+/// The cycle reads the I, J or K: the repeat count K of FANUC (B-64694EN-2/01 p.42) and Centroid
+/// (CNC12 mill manual p.259), a speed on FANUC (p.53, p.89) and Mach4 (p.67), the pecks, shifts and
+/// retract speed of Haas (96-8210 p.403, p.405, p.412, p.415), the thread of LinuxCNC G76 (p.960).
+fn cycle_reads(c: Control, g: i64, letter: char) -> bool {
+    match c {
+        Control::Fanuc => matches!((g, letter), (_, 'K') | (830, 'I') | (840, 'J')),
+        Control::Centroid => letter == 'K',
+        Control::Mach4 => matches!((g, letter), (842 | 843, 'J')),
+        Control::Haas => matches!(
+            (g, letter),
+            (730 | 830, _) | (740 | 840, 'J') | (760, 'I' | 'J')
+        ),
+        Control::LinuxCnc => g == 760,
+        _ => false,
+    }
 }
 
 impl Interp<'_> {
@@ -48,12 +72,14 @@ impl Interp<'_> {
         let place = format!("beside G{}", fmt_code(g));
         // On Centroid it is a feed for this block only (CNC12 mill manual p.226). On Mazak an L
         // while a cycle is in force is an error of its own (`mazak_moves`).
+        let cycle = self.st.motion.is_some_and(is_cycle);
         let l_is_read = match self.d.control {
             Control::Centroid => matches!(g, 280 | 300 | 530),
-            Control::Mazak => matches!(self.st.motion, Some(730 | 740 | 760 | 810..=890)),
-            _ => false,
+            Control::Mazak => cycle,
+            // A G4 beside a hole of the cycle in force: the L is of the cycle.
+            _ => g == 40 && cycle && has_axis(b) && !self.x_is_dwell_time(b),
         };
-        if b.has('L') && !l_is_read && !takes_l(b) {
+        if b.has('L') && !l_is_read && !takes_l(b, self.d.control) {
             self.not_read(b, 'L', &place);
         }
         // K and I are words of G33.1, which reports the other code itself (`rigid_tap_clash`), as
@@ -94,8 +120,26 @@ impl Interp<'_> {
 
     /// L on a G0 or G1 move: no fact gives it a meaning there.
     pub(crate) fn unused_repeat(&mut self, b: &Block) {
-        if b.has('L') && !takes_l(b) && !b.codes('G').any(|c| takes_no_centre(c.1)) {
+        if b.has('L') && !takes_l(b, self.d.control) && !b.codes('G').any(|c| takes_no_centre(c.1))
+        {
             self.not_read(b, 'L', "on a straight move");
+        }
+    }
+
+    /// I, J or K in a block that runs a canned cycle, where the cycle does not read it. A zero is
+    /// only a warning, as on an arc.
+    pub(crate) fn unused_in_cycle(&mut self, b: &Block, g: i64) {
+        let lost = |l: &char| b.has(*l) && !cycle_reads(self.d.control, g, *l);
+        let lost: Vec<char> = ['I', 'J', 'K'].into_iter().filter(lost).collect();
+        let zero = |l: &&char| b.word(**l).and_then(|w| w.value) == Some(0.0);
+        let name = fmt_code(g);
+        if let Some(l) = lost.iter().find(|l| !zero(l)) {
+            self.not_read(b, *l, &format!("in the cycle G{name}"));
+        } else if let Some(l) = lost.first() {
+            let text = format!(
+                "{l}0 in the cycle G{name}: the cycle does not use it, and the control may refuse it"
+            );
+            self.once(b.line, Severity::Warning, RULE, text);
         }
     }
 
@@ -103,7 +147,8 @@ impl Interp<'_> {
     /// manual p.274), and grblHAL uses only the two of the plane (p.4). Mazak ignores all three
     /// beside an R (p.52). Haas allows only the two of the plane (Workbook p.41); on the others no
     /// fact covers it. A zero changes nothing if it is ignored, so it is only a warning.
-    pub(crate) fn unused_centre(&mut self, b: &Block) {
+    /// `by_radius`: the arc is made with the R of the block.
+    pub(crate) fn unused_centre(&mut self, b: &Block, by_radius: bool) {
         let plane = self.st.plane;
         let letter = match plane {
             17 => 'K',
@@ -115,7 +160,7 @@ impl Interp<'_> {
         };
         let zero = w.value == Some(0.0);
         match self.d.control {
-            Control::Mazak if b.has('R') => {}
+            Control::Mazak if by_radius => {}
             Control::Centroid | Control::GrblHal => {
                 let text =
                     format!("{letter} on an arc in G{plane} is not used: the control ignores it");

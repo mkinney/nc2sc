@@ -41,6 +41,7 @@ impl Interp<'_> {
         if self.mach_refuses_cycle(b, m) {
             return;
         }
+        self.unused_in_cycle(b, m);
         let scale = self.scale(b.line);
         let before = self.st.transform;
         let polar = match self

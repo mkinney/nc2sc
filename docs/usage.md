@@ -99,21 +99,22 @@ On Grbl, grblHAL, Mazak, Okuma and SINUMERIK no call is run: each is an error. A
 
 On the five controls of the table the closing `%` ends the program. Program text after it is an error (`after-end`), and it is not run. On Grbl, grblHAL, Mach4, Mazak and Okuma no fact says that, so what follows a `%` is run, with a warning (`after-end`). On Mach3 a line that starts with `%` is a comment. SINUMERIK has its own rule ([SINUMERIK](#sinumerik)).
 
-On every control M2 or M30 ends the run. Program text after it is an error (`after-end`) at its first line, also when it is on a `%` line or after one: the program may end too early, or the file has a second program. A subprogram there that was called gives no message, and one that no call runs is a warning. Blank lines, comments, `%`, and blocks with only M2, M30, M99, M5 or M9 are no program text.
+On every control M2 or M30 ends the run. Program text after it is an error (`after-end`) at its first line, also when it is on a `%` line or after one: the program may end too early, or the file has a second program. A subprogram there that was called gives no message, and one that no call runs is a warning. An `endsub` or `return` with no `sub` above it is program text. Blank lines, comments, `%`, and blocks with only M2, M30, M99, M5 or M9 are no program text.
 
 A comment between `M98` and `P` is a comment (`M98 (drill) P9`). `M98 (name)` with no number is an error.
 
 ## Blocks with a slash
 
-A block that starts with `/` is run, as with the block delete switch off. The report has one warning for each program (`block-skip`), at the first such block: with the switch on, the part can be another one. When the `/` stands before the end of the program or of a subprogram (`/M30`, `/M99`, `/o9 return`), and other blocks follow before the next end, it is an error: with the switch on, the control runs into blocks that were not checked. After a `/` before a return, an M5 before the next return, or an M30 in place of it, is such a block too, because the caller goes on.
+A block that starts with `/` is run, as with the block delete switch off. The report has one warning for each program (`block-skip`), at the first such block: with the switch on, the part can be another one. When the `/` stands before the end of the program or of a subprogram (`/M30`, `/M99`, `/o9 return`), and other blocks follow before the next end, it is an error: with the switch on, the control runs into blocks that were not checked. After a `/` before a return, an M5 before the next return, or an M30 in place of it, is such a block too, because the caller goes on. A `/` before the start of a subprogram that stands above its call (`/o9 sub`) is an error too, unless each block of the subprogram has one.
 
 ## Words that nothing uses
 
-A word that no code in its block uses is an error (`word-not-read`), because the program asks for something that the part does not show:
+These words are an error (`word-not-read`), because the program asks for something that the part does not show. The list is the whole rule: other lost words, such as an L alone in its block, or I on a straight move with no G4 ([#109](https://github.com/mkinney/nc2sc/issues/109)), are not found on every control.
 
 - I, J or K beside G4, G28, G30, G53 or G50.1. No arc is cut. A G4 may stand beside an arc, which uses the word, but on a straight move beside a G4 the word is an error.
-- L beside these codes, or on a G0 or G1 move. On Centroid the L of G28, G30 and G53 is a feed, and is no error.
-- the centre word across the plane of an arc (K in G17). A zero is only a warning. Centroid and grblHAL ignore the word: a note.
+- L beside these codes, or on a G0 or G1 move. On Centroid the L of G28, G30 and G53 is a feed, and is no error. An L beside a G4 is of the canned cycle when the block drills a hole of it.
+- I, J or K in a canned cycle that does not read it (`G81 X5. I5.`). A zero is only a warning.
+- the centre word across the plane of an arc (K in G17). A zero is only a warning. Centroid and grblHAL ignore the word: a note. Mazak ignores it beside an R, but not on a full circle.
 
 Okuma and SINUMERIK refuse each word that they do not read. After M19 the spindle counts as stopped until the next M3 or M4. The reasons are in the [decision](decisions/113-silent-words.md).
 

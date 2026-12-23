@@ -234,7 +234,7 @@ impl Interp<'_> {
                 self.sub_error(b.line, text);
                 false
             }
-            (Keyword::Sub, None) => self.skip_sub(r, b.line, &target),
+            (Keyword::Sub, None) => self.skip_sub(r, b, &target),
             (_, Some(f)) if f.target == target => {
                 self.finish(r, b.line);
                 true
