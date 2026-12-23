@@ -39,6 +39,18 @@ impl Interp<'_> {
             return;
         }
         let scale = self.scale(b.line);
+        let before = self.st.transform;
+        let polar = match self
+            .settle_loose(b, true, false)
+            .and_then(|()| self.polar_xy(b, scale))
+        {
+            Ok(xy) => xy,
+            Err(e) => {
+                self.issue(b.line, Severity::Error, "cycle", e);
+                self.st.pos = [None; 3];
+                return;
+            }
+        };
         let word = |l: char| b.word(l).and_then(|w| w.value);
         if let Some(fault) = self.hal_cycle_fault(b, m) {
             self.issue(b.line, Severity::Error, "cycle", fault);
@@ -126,12 +138,19 @@ impl Interp<'_> {
             );
             return;
         }
+        if repeats == 0 {
+            // Nothing moves, so the next move is still the first one after a transform.
+            self.st.transform = before;
+            return;
+        }
         let tapping = dialect::tapping_codes(self.d.control).contains(&m);
         let feed_out = matches!(m, 850 | 890);
         for _ in 0..repeats {
             let mut xy = [self.st.pos[0], self.st.pos[1]];
             for (i, l) in ['X', 'Y'].into_iter().enumerate() {
-                if let Some(v) = word(l) {
+                if let Some(p) = polar {
+                    xy[i] = Some(p[i]);
+                } else if let Some(v) = word(l) {
                     xy[i] = if self.st.absolute {
                         Some(v * scale)
                     } else {

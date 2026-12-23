@@ -258,17 +258,18 @@ impl Interp<'_> {
             let to = [Some(at[0]), Some(at[1]), Some(z)];
             self.emit(line, MoveKind::Feed, to, true);
         }
-        let moves = first..self.out.moves.len();
-        if moves.len() == 2 {
-            self.out.tapped.push(Tapped {
+        // Where the transform in force puts the hole, as it does the moves.
+        if let [down, up] = &self.out.moves[first..] {
+            let hole = Tapped {
                 line,
                 code,
-                at,
-                top,
-                bottom,
+                at: [down.to[0], down.to[1]],
+                top: up.to[2],
+                bottom: down.to[2],
                 pitch,
-                moves,
-            });
+                moves: first..first + 2,
+            };
+            self.out.tapped.push(hole);
         }
     }
 
@@ -336,7 +337,7 @@ impl Interp<'_> {
         Ok(())
     }
 
-    /// Notes an arc of the XY plane, as programmed or as cutter compensation offset it: the moves
+    /// Notes an arc of the XY plane where cutter compensation or a transform puts it: the moves
     /// from `first` on. It is joined to the one before it when it goes on from there.
     pub(crate) fn note_helix(&mut self, first: usize, centre: [f64; 2], radius: f64, turn: f64) {
         let moves = first..self.out.moves.len();
@@ -344,6 +345,7 @@ impl Interp<'_> {
             return;
         };
         let inch = self.st.units.is_some_and(|u| u.scale() > 1.0);
+        let unit = if inch { 0.000_1 * 25.4 } else { 0.001 };
         let mut h = Helix {
             line: start.line,
             tool: start.tool,
@@ -353,7 +355,7 @@ impl Interp<'_> {
             turn,
             moves,
             arcs: Vec::new(),
-            round: if inch { 0.000_1 * 25.4 } else { 0.001 },
+            round: unit * self.st.transform.factors()[2],
         };
         h.arcs = vec![Arc {
             line: h.line,

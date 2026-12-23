@@ -7,8 +7,9 @@ use nc_lint::token::{Block, Code};
 
 use crate::comments::quote;
 use crate::dialect::Control;
-use crate::interp::{Interp, fmt_code};
+use crate::interp::Interp;
 use crate::issue::{Severity, Units};
+use crate::transform_codes::takes_axes;
 
 /// Codes that change nothing that gcode-sim models (dwell, exact stop, path mode, tool length,
 /// feed mode, spindle speed mode, smoothing). Any other code that is not interpreted is an error:
@@ -64,8 +65,16 @@ impl Interp<'_> {
 
     fn end_point(&mut self, b: &Block, zero_stays: bool) -> Result<[Option<f64>; 3], String> {
         let scale = self.scale(b.line);
+        self.settle_loose(b, false, zero_stays)?;
         let mut t = self.st.pos;
+        let polar = self.polar_xy(b, scale)?;
+        if let Some([x, y]) = polar {
+            (t[0], t[1]) = (Some(x), Some(y));
+        }
         for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
+            if polar.is_some() && i < 2 {
+                continue;
+            }
             let Some(v) = b.word(l).and_then(|w| w.value) else {
                 continue;
             };
@@ -155,17 +164,24 @@ impl Interp<'_> {
     /// Grbl or grblHAL block whose axes are an offset ([`Self::sets_offset`]). R does too:
     /// FANUC drills on it (B-64694EN-2/01 p.48), and on any control counting it can only report
     /// more. Not the R of FANUC G05.1 (a level, B-64694EN-2/01 p.208) or of PathPilot G64 (a path
-    /// deviation, Tormach KB, G64/M59 Guide p.1). A cycle block that the Mazak check holds back
-    /// counts too (#7): it has lost these words, and the machine may drill on it.
+    /// deviation, Tormach KB, G64/M59 Guide p.1). Nor the words of a transform code that the control
+    /// runs (#11): the axes of a rotation, mirror or scaling, and the R of G68 (its angle). A cycle
+    /// block that the Mazak check holds back counts too (#7): it has lost these words, and the
+    /// machine may drill on it.
     pub(crate) fn runs_kept_cycle(&self, b: &Block) -> bool {
         let code = |n: i64| b.codes('G').any(|c| c.1 == n);
+        let control = self.d.control;
         let moves = if self.x_is_dwell_time(b) {
             b.has('Y') || b.has('Z')
         } else {
-            has_axis(b) && ![280, 300, 530].into_iter().any(code) && !self.sets_offset(b)
+            has_axis(b)
+                && ![280, 300, 530].into_iter().any(code)
+                && !self.sets_offset(b)
+                && !b.codes('G').any(|c| takes_axes(control, c.1))
         };
-        let other_r = match self.d.control {
-            Control::Fanuc => code(51),
+        let other_r = match control {
+            Control::Fanuc => code(51) || code(680),
+            Control::Haas => code(680),
             Control::Tormach => code(640),
             _ => false,
         };
@@ -181,6 +197,15 @@ impl Interp<'_> {
             self.unknown_axes(b);
         }
         dwell
+    }
+}
+
+/// `G43.4` from 434, `G1` from 10.
+pub(crate) fn fmt_code(n: i64) -> String {
+    if n % 10 == 0 {
+        format!("{}", n / 10)
+    } else {
+        format!("{}.{}", n / 10, n % 10)
     }
 }
 
