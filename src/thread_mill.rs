@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 use std::f64::consts::TAU;
 
+use crate::catalog::{f3, tr};
 use crate::dexel::{Cut, Dexel};
 use crate::interp::{Move, MoveKind};
 use crate::sim::{RunSummary, TOUCH_MM};
@@ -107,9 +108,9 @@ impl Checks<'_> {
                 self.mill_entries(i, path, tool, dex);
                 let [p, q] = path;
                 if p[0] == q[0] && p[1] == q[1] && p[2] != q[2] {
-                    let text = format!(
-                        "a thread mill moves straight along Z in metal, which cuts across the thread: {}",
-                        metal_text(tool, &metal)
+                    let text = tr!(
+                        "thread_mill.thread_mill_moves_straight",
+                        metal = metal_text(tool, &metal)
                     );
                     self.error(m.line, "thread-pitch", text);
                 }
@@ -175,9 +176,9 @@ impl Checks<'_> {
         }
         let inner = meets(dex, tool, core, path);
         if inner.depth > TOUCH_MM && self.mill.hole_line.replace(m.line) != Some(m.line) {
-            let text = format!(
-                "a thread mill meets metal deeper than its thread: the hole is missing, too small or too shallow (or the boss too large): {}",
-                metal_text(tool, &inner)
+            let text = tr!(
+                "thread_mill.thread_mill_meets_metal",
+                inner = metal_text(tool, &inner)
             );
             self.error(m.line, "thread-hole", text);
         }
@@ -306,7 +307,7 @@ impl Checks<'_> {
         }
         let name = mill_name(tool.number, h.centre);
         if top.is_none() {
-            let text = format!("{name}: the thread mill meets no metal, so it cuts no thread");
+            let text = tr!("thread_mill.thread_mill_meets_no", name = name);
             self.error(h.line, "thread-no-metal", text);
             return;
         }
@@ -317,9 +318,10 @@ impl Checks<'_> {
             outer
         };
         if !dex.holds(h.centre, major) {
-            let text = format!(
-                "{name}: the thread ({:.3} mm across) is not wholly inside the stock",
-                2.0 * major
+            let text = tr!(
+                "thread_mill.thread_across_not_wholly",
+                name = name,
+                major = f3(2.0 * major)
             );
             self.error(h.line, "thread-hole", text);
         }
@@ -339,10 +341,7 @@ impl Checks<'_> {
             self.mill.cut.append(&mut p.helices);
             return;
         }
-        let text = format!(
-            "thread mill T{} cuts metal, but no helix in the XY plane makes a full turn in the metal before it leaves (turns in air do not count): it is not a whole thread",
-            p.tool
-        );
+        let text = tr!("thread_mill.thread_mill_cuts_metal", tool = p.tool);
         self.error(p.line, "thread-pitch", text);
     }
 
@@ -384,9 +383,9 @@ impl Checks<'_> {
                 continue;
             };
             if !has_axis(&self.mill.whole, tool, h.centre) && !self.is_lead(n) {
-                let text = format!(
-                    "{}: the arcs cut metal and make no full turn in it, and they do not join a whole thread as a lead-in or a lead-out: it is not a whole thread",
-                    mill_name(tool, h.centre)
+                let text = tr!(
+                    "thread_mill.arcs_cut_metal_make",
+                    centre = mill_name(tool, h.centre)
                 );
                 self.error(h.line, "thread-pitch", text);
             }
@@ -395,5 +394,5 @@ impl Checks<'_> {
 }
 
 fn mill_name(tool: u32, [x, y]: [f64; 2]) -> String {
-    format!("T{tool} around X{x:.3} Y{y:.3}")
+    tr!("thread_mill.tool_around", tool = tool, x = f3(x), y = f3(y))
 }

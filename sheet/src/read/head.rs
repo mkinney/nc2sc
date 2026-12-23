@@ -1,6 +1,7 @@
 //! The cutting on and off, the values of a cut, and the kerf offset on.
 //! Provenance: the code tables (`codes.rs`).
 
+use gcode_sim::catalog::{f3, t, tr};
 use gcode_sim::issue::Severity;
 use nc_lint::token::Block;
 
@@ -29,7 +30,7 @@ impl Reader<'_> {
                     };
                     self.values.set.insert(name, p * k);
                 }
-                None => self.error(b.line, "missing-word", "the code needs a P word"),
+                None => self.error(b.line, "missing-word", t("sheet.read.head.code_needs_word")),
             },
             Act::BeamSteady | Act::BeamMoving | Act::BeamOff => self.beam_mode(a),
             Act::AbrasiveOn | Act::AbrasiveOff => self.abrasive(b.line, a),
@@ -42,7 +43,7 @@ impl Reader<'_> {
             self.error(
                 line,
                 "head-on-twice",
-                "the cutting starts while it is on: no stop before it",
+                t("sheet.read.head.cutting_starts_while_no"),
             );
             return;
         }
@@ -53,7 +54,7 @@ impl Reader<'_> {
                 self.error(
                     line,
                     "position",
-                    "the cutting starts at a position that is not known",
+                    t("sheet.read.head.cutting_starts_position_not"),
                 );
                 None
             }
@@ -92,7 +93,7 @@ impl Reader<'_> {
             self.error(
                 b.line,
                 "kerf-offset",
-                "G41 or G42 while one is on: the control needs G40 first",
+                t("sheet.read.head.g41_g42_while_control"),
             );
         }
         let kerf = self.kerf(b.line);
@@ -101,13 +102,13 @@ impl Reader<'_> {
             self.word(b, 'D').map(|d| d * scale)
         } else {
             if kerf.is_some() {
-                let text = "G41 or G42 takes its width from the control's tool table: taken as the kerf width";
+                let text = t("sheet.read.head.g41_g42_takes_width");
                 self.issue(b.line, Severity::Warning, "kerf-from-table", text.into());
             }
             kerf
         };
         let Some(w) = width.filter(|w| *w > 0.0) else {
-            let text = "the width of the kerf offset is not known (no D, or no kerf width)";
+            let text = t("sheet.read.head.width_kerf_offset_not");
             self.error(b.line, "kerf-offset", text);
             self.comp = None;
             return;
@@ -116,9 +117,11 @@ impl Reader<'_> {
             && let Some(k) = kerf
             && (w - k).abs() > 0.02 * k
         {
-            let text = format!(
-                "D is {w:.3} mm but the kerf is {k:.3} mm: the edge is {:.3} mm off the programmed path",
-                (w - k).abs() / 2.0
+            let text = tr!(
+                "sheet.read.head.but_kerf_edge_off",
+                width = f3(w),
+                kerf = f3(k),
+                off = f3((w - k).abs() / 2.0)
             );
             self.issue(b.line, Severity::Warning, "kerf-width", text);
         }

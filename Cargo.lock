@@ -290,6 +290,7 @@ dependencies = [
 name = "gcode-sim"
 version = "0.1.0"
 dependencies = [
+ "findings",
  "gcode-sim",
  "machinability-web",
  "nc-lint",

@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 
+use gcode_sim::catalog::t;
 use gcode_sim::dialect::Dialect;
 use gcode_sim::interp::{Options, interpret};
 use gcode_sim::issue::Severity;
@@ -94,7 +95,7 @@ impl Reader<'_> {
             self.on(b.line);
             // Between the lines of an engraving such a dwell can be right.
             if let Some(line) = self.beam.dark_dwell.take().filter(|_| !mark) {
-                let text = "a dwell with S0, and the cut starts in the same place: the beam is off in the dwell, so it pierces nothing";
+                let text = t("sheet.read.beam.dwell_s0");
                 self.issue(line, Severity::Warning, "dwell-with-beam-off", text.into());
             }
         }
@@ -114,7 +115,7 @@ impl Reader<'_> {
         }
         if self.lit && steady {
             if self.open.moved && p > 0.0 {
-                let text = "a dwell with M3 in a cut: the beam burns on in one place";
+                let text = t("sheet.read.beam.dwell_m3_in_cut");
                 self.issue(b.line, Severity::Warning, "dwell-with-beam-on", text.into());
             } else if p > 0.0 {
                 self.burns_in_place();
@@ -122,9 +123,9 @@ impl Reader<'_> {
             self.pierce_time("pierce_delay_s", p);
         } else if armed && p > 0.0 && !(self.lit && self.open.moved) {
             let text = if steady {
-                "a dwell with M3 in the motion mode G0: the beam is off, so it pierces nothing (G1 must come before the dwell)"
+                t("sheet.read.beam.dwell_m3_g0")
             } else {
-                "a dwell with M4: the beam is off while the head stands, so it pierces nothing (M3 burns in a dwell)"
+                t("sheet.read.beam.dwell_m4")
             };
             self.issue(
                 b.line,
@@ -148,7 +149,7 @@ impl Reader<'_> {
             && (b.has_code(('M', 0)) || b.has_code(('M', 10)))
         {
             self.burns_in_place();
-            let text = "the program stops with M3 in force in a feed mode: the beam may burn on in one place";
+            let text = t("sheet.read.beam.stop_m3");
             self.issue(b.line, Severity::Warning, "stop-with-beam-on", text.into());
         }
     }
@@ -162,7 +163,7 @@ impl Reader<'_> {
         if self.lit {
             self.off(line);
         }
-        let text = "the program ends with M3 or M4 in force and no M5, M2 or M30: the next feed move, also one by hand, turns the beam on";
+        let text = t("sheet.read.beam.ends_armed");
         self.issue(line, Severity::Warning, "beam-armed-at-end", text.into());
     }
 
@@ -172,8 +173,7 @@ impl Reader<'_> {
         let dark = !self.lit && self.beam.mode.is_some() && self.beam.power == Some(0.0);
         if dark && !self.beam.told_dark {
             self.beam.told_dark = true;
-            let text =
-                "a feed move with S0: the beam is off and nothing is cut (the first of them)";
+            let text = t("sheet.read.beam.feed_s0");
             self.issue(line, Severity::Note, "feed-with-s0", text.into());
         }
         dark
@@ -192,10 +192,8 @@ impl Reader<'_> {
     pub(super) fn beam_in_z(&mut self, line: usize, known: bool) {
         let text = match (self.open.moved, known) {
             (false, true) => return self.burns_in_place(),
-            (true, true) => "a feed in Z only in a cut: the beam burns on in one place",
-            (_, false) => {
-                "a feed in Z only with the beam on, from a height that the program does not give: if Z moves, the beam burns in one place"
-            }
+            (true, true) => t("sheet.read.beam.z_feed_in_cut"),
+            (_, false) => t("sheet.read.beam.z_feed_unknown"),
         };
         self.issue(line, Severity::Warning, "z-feed-with-beam-on", text.into());
     }

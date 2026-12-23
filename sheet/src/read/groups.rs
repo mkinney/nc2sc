@@ -5,6 +5,7 @@
 //! and G95 from `linuxcnc.jsonl`, p.924). G02 and G03 with G28 or G30, and two torch codes: our own
 //! rule, since the block has no one meaning that we know.
 
+use gcode_sim::catalog::tr;
 use nc_lint::token::Code;
 
 use crate::codes::{Act, Table};
@@ -41,34 +42,38 @@ fn name(c: Code) -> String {
 pub(super) fn conflict(t: &Table, codes: &[Code]) -> Option<(&'static str, String)> {
     let lacking = |c: &&Code| t.lacks.contains(c) && t.act(**c).is_none();
     if let Some(&c) = codes.iter().find(lacking) {
-        let text = format!(
-            "{} is not in the standard that {} follows; the block is not read",
-            name(c),
-            t.name
+        let text = tr!(
+            "sheet.read.groups.not_in_standard",
+            code = name(c),
+            control = t.name
         );
         return Some(("not-interpreted", text));
     }
     for (i, &b) in codes.iter().enumerate() {
         for &a in &codes[..i] {
-            let both = format!("{} and {} in one block", name(a), name(b));
+            let both = tr!(
+                "sheet.read.groups.both_in_one_block",
+                first = name(a),
+                second = name(b)
+            );
             let torch = |c| {
                 use Act::{AbrasiveOff, AbrasiveOn, Off, On, Probe};
                 matches!(t.act(c), Some(On | Off | Probe | AbrasiveOn | AbrasiveOff))
             };
             if torch(a) && torch(b) {
-                let text = format!("{both}: which comes first is not known; the block is not read");
+                let text = tr!("sheet.read.groups.comes_first_not_known", both = both);
                 return Some(("order-not-known", text));
             }
             // The control allows M7 and M8 together.
             let coolants = matches!((a, b), (('M', 70), ('M', 80)) | (('M', 80), ('M', 70)));
             if a.0 == b.0 && group(a).is_some() && group(a) == group(b) && !coolants {
-                let text = format!("{both}: they are of one modal group; the block is not read");
+                let text = tr!("sheet.read.groups.they_modal_group_block", both = both);
                 return Some(("modal-group", text));
             }
             let moves = |c| matches!(c, ('G', 0 | 10 | 20 | 30));
             let home = |c| matches!(c, ('G', 280 | 300));
             if (moves(a) && home(b)) || (home(a) && moves(b)) {
-                let text = format!("{both}: both use the axis words; the block is not read");
+                let text = tr!("sheet.read.groups.both_use_axis_words", both = both);
                 return Some(("modal-group", text));
             }
         }

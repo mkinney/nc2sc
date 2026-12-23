@@ -2,6 +2,7 @@
 //! the kerf. Reports moves that cut when they must not, and moves that do not cut.
 //! Provenance: our own code.
 
+use gcode_sim::catalog::t;
 use gcode_sim::issue::{Issue, Severity};
 
 use crate::comp::Path;
@@ -121,7 +122,7 @@ pub fn cuts(
                     continue;
                 };
                 if *rapid {
-                    let text = "a rapid with the cutting on: it cuts at rapid speed".into();
+                    let text = t("sheet.cuts.rapid_cutting_cuts_rapid").into();
                     issues.push(error(*line, "rapid-with-head-on", text));
                 }
                 let by = p.comp.map_or(0.0, |c| c.by);
@@ -150,7 +151,7 @@ pub fn cuts(
                 }
                 if kerf.is_none() && !no_kerf {
                     no_kerf = true;
-                    let text = "the kerf width is not known: give --kerf, or a tool comment (T1 ... - KERF 1.5)";
+                    let text = t("sheet.cuts.kerf_width_not_known");
                     issues.push(error(*line, "no-kerf", text.into()));
                 }
                 open = Some(Cut {

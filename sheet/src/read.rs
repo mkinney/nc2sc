@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use gcode_sim::catalog::{t, tr};
 use gcode_sim::issue::{Issue, Severity, Units};
 use nc_lint::token::{Block, Code, tokenize};
 
@@ -179,22 +180,14 @@ impl Reader<'_> {
     fn end(&mut self, line: usize) {
         self.beam_end(line);
         if self.lit {
-            self.error(
-                line,
-                "head-on-at-end",
-                "the program ends with the cutting on",
-            );
+            self.error(line, "head-on-at-end", t("sheet.read.program_ends_cutting"));
         }
     }
 
     fn scale(&mut self, line: usize) -> f64 {
         if self.out.units.is_none() {
             self.out.units = Some(Units::Mm);
-            self.error(
-                line,
-                "no-units",
-                "a length before G20 or G21: taken as mm, the control may take inches",
-            );
+            self.error(line, "no-units", t("sheet.read.length_before_g20_g21"));
         }
         self.out.units.map_or(1.0, Units::scale)
     }
@@ -225,32 +218,32 @@ impl Reader<'_> {
         }
         for (_, raw) in &b.format_issues {
             let raw: String = raw.chars().take(40).collect();
-            self.error(b.line, "bad-word", format!("`{raw}` cannot be read"));
+            self.error(b.line, "bad-word", tr!("sheet.read.cannot_read", raw = raw));
         }
         if b.is_macro {
             self.error(
                 b.line,
                 "not-interpreted",
-                "a macro statement or value: the block is not read",
+                t("sheet.read.macro_statement_value_block"),
             );
             self.pos = [None; 2];
             return false;
         }
         if b.text.starts_with('/') && !b.words.is_empty() {
-            let text = "a block that the operator can switch off (/): taken as on".into();
+            let text = t("sheet.read.block_operator_can_switch").into();
             self.issue(b.line, Severity::Warning, "optional-block", text);
         }
         let twice = b.words.iter().enumerate().find(|(i, w)| {
             !matches!(w.letter, 'G' | 'M') && b.words[..*i].iter().any(|v| v.letter == w.letter)
         });
         if let Some((_, w)) = twice {
-            let text = format!("two {} words in one block", w.letter);
+            let text = tr!("sheet.read.two_words_block", letter = w.letter);
             self.error(b.line, "bad-word", text);
         }
         let codes: Vec<Code> = b.codes('G').chain(b.codes('M')).collect();
         let rounded = words::rounded(b).map(|raw| {
             let raw: String = raw.chars().take(40).collect();
-            let text = format!("{raw} is not a code that is known; the block is not read");
+            let text = tr!("sheet.read.not_code_known_block", raw = raw);
             ("not-interpreted", text)
         });
         if let Some((rule, text)) = rounded.or_else(|| groups::conflict(self.t, &codes)) {
@@ -287,8 +280,7 @@ impl Reader<'_> {
         // The arc words are read only when the block moves in an arc.
         self.unread(b, &codes, arc && moves && plain && !home);
         if switch.is_some() && (home || moves) {
-            let text =
-                "the cutting goes on or off in a block with a move: which comes first is not known";
+            let text = t("sheet.read.cutting_goes_off_block");
             self.error(b.line, "order-not-known", text);
         }
         if self.is_laser() {
@@ -324,8 +316,7 @@ impl Reader<'_> {
             ('G', 170 | 200 | 210 | 430 | 490 | 610 | 611 | 640 | 930 | 940 | 950 | 980 | 990) => {}
             ('G', 281 | 301) => {
                 if ['X', 'Y', 'Z', 'I', 'J'].iter().any(|l| b.has(*l)) {
-                    let text =
-                        "axis words beside G28.1 or G30.1: if they move the head is not known";
+                    let text = t("sheet.read.axis_words_beside_g28_1");
                     self.error(b.line, "not-interpreted", text);
                     self.pos = [None; 2];
                     self.z = None;
@@ -341,7 +332,7 @@ impl Reader<'_> {
             ('G', 540 | 550 | 560 | 570 | 580 | 590 | 591 | 592 | 593) => {
                 let name = format!("G{}", c.1 as f64 / 10.0);
                 if self.out.offsets.insert(name) && self.out.offsets.len() == 2 {
-                    let text = "a second work offset: where it is on the sheet is not known, both are taken as one";
+                    let text = t("sheet.read.second_work_offset_where");
                     self.error(b.line, "work-offsets", text);
                 }
             }
@@ -352,7 +343,11 @@ impl Reader<'_> {
             ('M', 0 | 10 | 60 | 70 | 80 | 90 | 480 | 490 | 500 | 510) => {}
             ('M', 20 | 300) => return Next::End,
             (l, n) => {
-                let text = format!("{l}{} is not interpreted", n as f64 / 10.0);
+                let text = tr!(
+                    "sheet.read.not_interpreted",
+                    letter = l,
+                    number = n as f64 / 10.0
+                );
                 self.error(b.line, "not-interpreted", text);
                 if l == 'G' {
                     self.pos = [None; 2];

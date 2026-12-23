@@ -1,10 +1,12 @@
 // Shows the report of a conversion. Text from the program only ever goes in as text, never as
 // HTML. Original code.
 
-export function element(tag, className, text) {
+import { text } from "./text.js";
+
+export function element(tag, className, words) {
   const e = document.createElement(tag);
   if (className) e.className = className;
-  if (text !== undefined) e.textContent = text;
+  if (words !== undefined) e.textContent = words;
   return e;
 }
 
@@ -12,16 +14,14 @@ const KINDS = { degraded: "error", dropped: "error", info: "note" };
 
 // What the page says about the whole run. Errors always win: a run with errors proves nothing.
 export function verdict({ errors, warnings }) {
-  const n = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+  const warned = text(warnings === 1 ? "report.warning" : "report.warnings", { count: warnings });
   if (errors) {
-    return {
-      className: "verdict bad",
-      text: `${n(errors, "error")}, ${n(warnings, "warning")}. The result can be wrong or incomplete: read the errors first.`,
-    };
+    const failed = text(errors === 1 ? "report.error" : "report.errors", { count: errors });
+    return { className: "verdict bad", text: text("report.has_errors", { errors: failed, warnings: warned }) };
   }
   return {
     className: warnings ? "verdict look" : "verdict",
-    text: `No errors, ${n(warnings, "warning")}. This does not prove that the program is safe to run.`,
+    text: text("report.no_errors", { warnings: warned }),
   };
 }
 
@@ -29,42 +29,44 @@ export function verdict({ errors, warnings }) {
 // never shows a list's length as a count.
 function operations(details) {
   const count = details.operations_count ?? details.operations.length;
-  let text = details.operations_merged ? `more than ${count}` : String(count);
-  if (details.moves_stopped_at_line != null) {
-    text += ` (to line ${details.moves_stopped_at_line}, where the run was cut short)`;
-  }
-  return text;
+  const said = details.operations_merged ? text("report.more_than", { count }) : String(count);
+  if (details.moves_stopped_at_line == null) return said;
+  return text("report.cut_short", { operations: said, line: details.moves_stopped_at_line });
 }
 
 function tools(details) {
-  const names = details.tools.map((t) => t.name).join(", ") || "none described";
+  const names = details.tools.map((t) => t.name).join(", ") || text("report.no_tools");
   const rest = (details.tools_count ?? details.tools.length) - details.tools.length;
-  return rest > 0 ? `${names}, and ${rest} more not listed` : names;
+  return rest > 0 ? text("report.more_tools", { tools: names, count: rest }) : names;
 }
 
 // Every tool with an assumed point angle (#54): this list is never cut, the findings may be.
 function assumed(run) {
   const all = run.assumed_angles ?? [];
-  return all.map((a) => `T${a.tool} ${a.kind} ${a.angle_deg}°`).join(", ") || "none";
+  // The report has the kind as a code, `drill` or `spot drill`.
+  const kind = (a) => (a.kind === "spot drill" ? text("report.spot_drill") : text("report.drill"));
+  return all.map((a) => `T${a.tool} ${kind(a)} ${a.angle_deg}°`).join(", ") || text("report.none_assumed");
 }
 
 export function facts(details) {
   const size = details.stock_mm.max.map((v, k) => +(v - details.stock_mm.min[k]).toFixed(3));
+  const stock = `${size.join(" x ")} mm`;
+  const units = { mm: text("report.mm"), inch: text("report.inch") };
   return [
-    ["Stock", `${size.join(" x ")} mm${details.stock_guessed ? " (a guess from the toolpath)" : ""}`],
-    ["Control", details.control],
-    ["Program units", details.units ?? "not set"],
-    ["Grid", `${details.cell_mm} mm`],
-    ["Metal removed", `${(details.run.removed_mm3 / 1000).toFixed(2)} cm³`],
-    ["Operations", operations(details)],
-    ["Tools", tools(details)],
-    ["Moves without a tool shape", String(details.run.moves_without_tool)],
-    ["Assumed point angles", assumed(details.run)],
+    [text("report.stock"), details.stock_guessed ? text("report.stock_guessed", { size: stock }) : stock],
+    [text("report.control"), details.control],
+    [text("report.units"), units[details.units] ?? details.units ?? text("report.units_not_set")],
+    [text("report.grid"), `${details.cell_mm} mm`],
+    [text("report.removed"), `${(details.run.removed_mm3 / 1000).toFixed(2)} cm³`],
+    [text("report.operations"), operations(details)],
+    [text("report.tools"), tools(details)],
+    [text("report.moves_without_tool"), String(details.run.moves_without_tool)],
+    [text("report.assumed"), assumed(details.run)],
   ];
 }
 
 export function showReport(root, report) {
-  const { className, text } = verdict(report.details);
+  const { className, text: judged } = verdict(report.details);
   const list = element("dl", "facts");
   for (const [name, value] of facts(report.details)) {
     list.append(element("dt", "", name), element("dd", "", value));
@@ -77,5 +79,5 @@ export function showReport(root, report) {
     row.append(head, element("p", "", i.message));
     items.append(row);
   }
-  root.replaceChildren(element("p", className, text), list, items);
+  root.replaceChildren(element("p", className, judged), list, items);
 }

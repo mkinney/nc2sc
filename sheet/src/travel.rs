@@ -2,6 +2,7 @@
 //! also go to the next contour with G1 under M5: it is slow, and nothing is wrong with the parts.
 //! Provenance: our own rules, from how sheet cutting works in general.
 
+use gcode_sim::catalog::tr;
 use gcode_sim::issue::{Issue, Severity};
 
 use crate::cuts::Cut;
@@ -32,9 +33,9 @@ impl Dry {
 /// The lines `first` to `last`, as text.
 fn span([first, last]: [usize; 2]) -> String {
     if first == last {
-        format!("line {first}")
+        tr!("sheet.travel.line", first = first)
     } else {
-        format!("lines {first} to {last}")
+        tr!("sheet.travel.lines", first = first, last = last)
     }
 }
 
@@ -53,19 +54,19 @@ pub fn check(
             || held.linked.contains(&k)
     };
     let issue = |d: &Dry| {
-        let (severity, end) = if laser && d.is_travel(whole) {
-            (
-                Severity::Warning,
-                "taken as a slow way to or from a contour (G0 is faster)",
-            )
+        let lines = span(d.lines);
+        let (severity, text) = if laser && d.is_travel(whole) {
+            let text = tr!("sheet.travel.slow_way", lines = lines);
+            (Severity::Warning, text)
         } else {
-            (Severity::Error, "nothing is cut")
+            let text = tr!("sheet.travel.feed_moves_cutting_off", lines = lines);
+            (Severity::Error, text)
         };
         Issue {
             line: d.lines[0],
             severity,
             rule: "feed-with-head-off",
-            text: format!("feed moves with the cutting off ({}): {end}", span(d.lines)),
+            text,
         }
     };
     dry.iter().map(issue).collect()

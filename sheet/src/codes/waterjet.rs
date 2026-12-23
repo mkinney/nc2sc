@@ -5,6 +5,7 @@
 //! Provenance: NIST RS274NGC v3 (NISTIR 6556, public), page by page below; the water and abrasive
 //! codes as CamCraft's own waterjet post declares them (options, no fixed numbers).
 
+use gcode_sim::catalog::{t, tr};
 use gcode_sim::dialect::RadiusRule;
 use nc_lint::token::Code;
 
@@ -52,11 +53,9 @@ pub(super) fn iso() -> Table {
             inch_mm: Some(0.00508),
         }),
         sources: vec![
-            format!("{NIST} p.22 and p.38: the G and M codes"),
-            format!(
-                "{NIST} p.24: an arc needs X or Y; its radii may differ by 0.002 mm, or 0.0002 in"
-            ),
-            format!("{NIST} p.25: G4 stops the head for P, which is not below zero"),
+            tr!("sheet.codes.waterjet.g_m_codes", nist = NIST),
+            tr!("sheet.codes.waterjet.arc_limits", nist = NIST),
+            tr!("sheet.codes.waterjet.dwell", nist = NIST),
         ],
     }
 }
@@ -67,20 +66,24 @@ impl Table {
         if self.process != Process::Waterjet {
             return match (jet.water, jet.abrasive) {
                 (None, None) => Ok(self),
-                _ => Err(format!(
-                    "--water and --abrasive are for a waterjet, not for {}",
-                    self.name
+                _ => Err(tr!(
+                    "sheet.codes.waterjet.options_for_waterjet",
+                    control = self.name
                 )),
             };
         }
-        let water = jet.water.ok_or(
-            "a waterjet needs --water <on>,<off>: the M codes of its water valve, which no standard fixes",
-        )?;
+        let water = jet
+            .water
+            .ok_or(t("sheet.codes.waterjet.needs_water_codes"))?;
         let pairs = [
-            (Some(water), "water", [Act::On, Act::Off]),
+            (
+                Some(water),
+                t("sheet.codes.waterjet.water"),
+                [Act::On, Act::Off],
+            ),
             (
                 jet.abrasive,
-                "abrasive",
+                t("sheet.codes.waterjet.abrasive"),
                 [Act::AbrasiveOn, Act::AbrasiveOff],
             ),
         ];
@@ -89,18 +92,22 @@ impl Table {
             for (n, act) in codes.into_iter().zip(acts) {
                 let code = ('M', i64::from(n) * 10);
                 if TAKEN.contains(&n) {
-                    return Err(format!("M{n} has another meaning: it cannot be the {what}"));
+                    return Err(tr!(
+                        "sheet.codes.waterjet.other_meaning",
+                        n = n,
+                        what = what
+                    ));
                 }
                 if self.act(code).is_some() {
-                    return Err(format!(
-                        "M{n} is given twice for the water and the abrasive"
-                    ));
+                    return Err(tr!("sheet.codes.waterjet.given_twice", n = n));
                 }
                 self.stated.push((code, act));
             }
-            self.sources.push(format!(
-                "the user's option: M{} turns the {what} on, M{} off",
-                codes[0], codes[1]
+            self.sources.push(tr!(
+                "sheet.codes.waterjet.users_option",
+                what = what,
+                on = codes[0],
+                off = codes[1]
             ));
         }
         Ok(self)

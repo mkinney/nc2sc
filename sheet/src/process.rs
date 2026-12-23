@@ -1,6 +1,8 @@
 //! The options that only a laser, a waterjet or a cut with tabs needs (#25, #26).
 //! Provenance: our own code.
 
+use gcode_sim::catalog::tr;
+
 use crate::codes::{Jet, Process, Table};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -20,11 +22,11 @@ impl ProcessOptions {
         let table = Table::by_name(control)?.with_jet(&self.jet)?;
         for (name, v) in [("--cut-power", self.cut_power), ("--tabs", self.tabs)] {
             if v.is_some_and(|v| !(v.is_finite() && v > 0.0)) {
-                return Err(format!("{name} must be above 0"));
+                return Err(tr!("sheet.process.must_be_above", name = name));
             }
         }
         if self.cut_power.is_some() && table.process != Process::Laser {
-            return Err(format!("--cut-power is for a laser, not for {control}"));
+            return Err(tr!("sheet.process.cut_power_laser", control = control));
         }
         Ok(table)
     }
@@ -38,8 +40,6 @@ pub fn code_pair(name: &str, v: &str) -> Result<[u16; 2], String> {
     };
     match v.split(',').map(number).collect::<Vec<_>>()[..] {
         [Some(on), Some(off)] => Ok([on, off]),
-        _ => Err(format!(
-            "{name} takes two M codes, on and off, such as M10,M11"
-        )),
+        _ => Err(tr!("sheet.process.two_m_codes", name = name)),
     }
 }

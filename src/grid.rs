@@ -2,6 +2,7 @@
 //! outside the model at a height) and the nearest model surface to a point within a radius.
 //! Provenance: our own code (uniform grid, public textbook method).
 
+use crate::catalog::tr;
 use crate::model::{Model, V, check_triangles, ray_z, tri_dist2};
 
 pub struct Grid<'a> {
@@ -36,8 +37,9 @@ impl<'a> Grid<'a> {
         check_triangles(model.tris.len())?;
         let corners = model.min.iter().chain(&model.max);
         if !corners.into_iter().all(|v| v.abs() <= MAX_COORD_MM) {
-            return Err(format!(
-                "the model has a corner more than {MAX_COORD_MM} mm from zero: check its unit, --model-scale and --model-offset"
+            return Err(tr!(
+                "grid.model_corner_more_from",
+                max_coord_mm = MAX_COORD_MM
             ));
         }
         let w = model.max[0] - model.min[0];

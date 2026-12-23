@@ -3,6 +3,7 @@
 //! Laser Mode" of the public wiki of github.com/gnea/grbl; the order of the items of a block from
 //! NIST RS274NGC v3 (NISTIR 6556, public). In our own words.
 
+use gcode_sim::catalog::{t, tr};
 use gcode_sim::dialect::Dialect;
 
 use super::{Act, Process, Table};
@@ -12,14 +13,12 @@ const WIKI: &str = "Grbl v1.1 wiki (github.com/gnea/grbl)";
 pub(super) fn grbl() -> Result<Table, String> {
     let grbl = Dialect::by_name("grbl")?;
     let mut sources = vec![
-        format!("{WIKI} p.43: the laser burns only in G1, G2 and G3; G0 puts it out and keeps M and S"),
-        format!(
-            "{WIKI} page Laser Mode: M3 burns also where the head stands; S0 puts the laser out"
-        ),
-        format!("{WIKI} p.43: M4 burns only while the head moves"),
-        format!("{WIKI} p.31: M2 and M30 set the modes back to their defaults (M5, p.2)"),
-        "NIST RS274NGC v3 (NISTIR 6556) p.41: S, then M3 to M5, then the dwell, then the move of a block; our choice, the Grbl pages give no order".into(),
-        "laser mode ($32=1, p.17) is taken as on: the program does not show it".into(),
+        tr!("sheet.codes.laser.g0_puts_out", wiki = WIKI),
+        tr!("sheet.codes.laser.m3_burns_standing", wiki = WIKI),
+        tr!("sheet.codes.laser.m4_burns_moving", wiki = WIKI),
+        tr!("sheet.codes.laser.m2_m30_defaults", wiki = WIKI),
+        t("sheet.codes.laser.order_of_block").into(),
+        t("sheet.codes.laser.mode_taken_on").into(),
     ];
     sources.extend(grbl.sources);
     Ok(Table {

@@ -147,7 +147,7 @@ try {
   // Nothing was blocked so far, every request was a GET of the page's own files with no body, and
   // the policy stops a request to another site.
   assert.deepEqual(await run("window.blocked"), []);
-  const names = ["", "app.js", "camera.js", "config.js", "converter.js", "glue.js", "icon.svg", "nc2sc_web.wasm", "part4-cut.nc", "report.js", "style.css", "view.js", "worker.js"];
+  const names = ["", "app.js", "camera.js", "config.js", "converter.js", "en.js", "glue.js", "icon.svg", "nc2sc_web.wasm", "part4-cut.nc", "report.js", "style.css", "text.js", "view.js", "worker.js"];
   // A file's only query is the version of this build: an address can carry nothing else out.
   const stamp = (await readFile(join(dir, "index.html"), "utf8")).match(/"app\.js(\?v=[\w.-]+)"/)[1];
   const plain = ["", "part4-cut.nc"];

@@ -3,6 +3,7 @@
 //! Provenance: general abrasive waterjet practice as CamCraft's own waterjet post states it (the
 //! water first, then the abrasive; at the end the abrasive stops first); our own rules.
 
+use gcode_sim::catalog::t;
 use gcode_sim::issue::Severity;
 use nc_lint::token::Block;
 
@@ -32,7 +33,7 @@ impl Reader<'_> {
         let low = self.is_waterjet() && self.lit && self.z.is_some_and(|z| z < 0.0);
         if low && !self.nozzle.told_low {
             self.nozzle.told_low = true;
-            let text = "Z is below zero with the water on (the first time): if Z0 is the top of the sheet, the nozzle is in the sheet";
+            let text = t("sheet.read.jet.z_below_zero");
             self.issue(line, Severity::Warning, "head-in-sheet", text.into());
         }
     }
@@ -43,9 +44,9 @@ impl Reader<'_> {
             return;
         }
         let text = if known {
-            "a feed in Z only in a cut with the jet on: it cuts on in one place"
+            t("sheet.read.jet.z_feed_in_cut")
         } else {
-            "a feed in Z only in a cut with the jet on, from a height that the program does not give: if Z moves, the jet cuts on in one place"
+            t("sheet.read.jet.z_feed_unknown")
         };
         self.issue(line, Severity::Warning, "z-feed-with-water-on", text.into());
     }
@@ -53,7 +54,7 @@ impl Reader<'_> {
     pub(super) fn abrasive(&mut self, line: usize, a: Act) {
         self.nozzle.abrasive = a == Act::AbrasiveOn;
         if self.nozzle.abrasive && !self.lit {
-            let text = "the abrasive starts with the water off: it stands in the closed nozzle";
+            let text = t("sheet.read.jet.abrasive_no_water");
             self.issue(
                 line,
                 Severity::Warning,
@@ -66,8 +67,7 @@ impl Reader<'_> {
     /// The water goes off.
     pub(super) fn water_off(&mut self, line: usize) {
         if self.nozzle.abrasive {
-            let text =
-                "the water stops before the abrasive: the abrasive stands in the closed nozzle";
+            let text = t("sheet.read.jet.water_stops_first");
             self.issue(
                 line,
                 Severity::Warning,
@@ -89,14 +89,14 @@ impl Reader<'_> {
         let acts: Vec<Act> = b.codes('M').filter_map(|c| self.t.act(c)).collect();
         if moves && (acts.contains(&Act::AbrasiveOn) || acts.contains(&Act::AbrasiveOff)) {
             self.open.unsure = b.line;
-            let text = "the abrasive starts or stops in a block with a move: which comes first is not known";
+            let text = t("sheet.read.jet.abrasive_with_move");
             self.error(b.line, "order-not-known", text);
         }
         if !b.has_code(('G', 40)) {
             return;
         }
         if !acts.is_empty() {
-            let text = "a code of the water or the abrasive in a block with a dwell: which comes first is not known, so the dwell is not in the values of the cut";
+            let text = t("sheet.read.jet.valve_with_dwell");
             self.issue(b.line, Severity::Warning, "order-not-known", text.into());
             return;
         }
@@ -107,7 +107,7 @@ impl Reader<'_> {
         let cuts = self.jet_cuts();
         // With the abrasive off, a dwell at the end clears the nozzle.
         if self.open.moved && cuts && p > 0.0 {
-            let text = "a dwell in a cut with the jet on: it cuts on in one place";
+            let text = t("sheet.read.jet.dwell_in_cut");
             self.issue(
                 b.line,
                 Severity::Warning,
@@ -127,7 +127,7 @@ impl Reader<'_> {
     pub(super) fn jet_stop(&mut self, b: &Block) {
         let stops = b.has_code(('M', 0)) || b.has_code(('M', 10));
         if self.lit && stops && !self.t.stated.is_empty() {
-            let text = "the program stops with the water on: the jet cuts on in one place";
+            let text = t("sheet.read.jet.stop_water_on");
             self.issue(b.line, Severity::Warning, "stop-with-water-on", text.into());
         }
     }
@@ -141,7 +141,7 @@ impl Reader<'_> {
             return; // An error already: the order in the block is not known.
         }
         self.open.told = true;
-        let text = "a cutting move with the abrasive off: the water alone may not go through the sheet (for a job with water only, leave --abrasive out)";
+        let text = t("sheet.read.jet.move_no_abrasive");
         self.error(line, "cut-with-no-abrasive", text);
     }
 }
