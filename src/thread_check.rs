@@ -140,6 +140,14 @@ impl<'a> Checks<'a> {
             return; // no shape: already an error of its own
         };
         if !is_tap {
+            // The control refuses G33.1 then, whatever the tool and also in air (LinuxCNC p.948).
+            // A tap needs no such look: it is an error of its own when it meets no metal.
+            if t.code == "G33.1"
+                && let Some(why) = stopped(m)
+            {
+                let text = format!("G33.1 with the spindle stopped{why}: it needs a turning one");
+                self.error(t.line, "rigid-tap", text);
+            }
             self.not_taps.entry(tool.number).or_insert((t.line, t.code));
             return;
         }
@@ -177,10 +185,8 @@ impl<'a> Checks<'a> {
     }
 
     pub fn check_spindle(&mut self, m: &Move, tool: &Tool, metal: &Cut, sum: &mut RunSummary) {
-        let why = match (m.spindle_on, m.has_speed) {
-            (true, true) => return,
-            (true, false) => " (no S above 0 is in force)",
-            (false, _) => "",
+        let Some(why) = stopped(m) else {
+            return;
         };
         sum.cut_with_spindle_off += 1;
         let text = format!(
@@ -251,6 +257,19 @@ impl<'a> Checks<'a> {
             });
         }
         self.issues
+    }
+}
+
+/// Why the spindle stands still in this move, for the end of a message. `None`: it turns.
+fn stopped(m: &Move) -> Option<&'static str> {
+    if !m.spindle_on {
+        Some("")
+    } else if m.after_change {
+        Some(" (no M3 or M4 since the tool change)")
+    } else if !m.has_speed {
+        Some(" (no S above 0 is in force)")
+    } else {
+        None
     }
 }
 

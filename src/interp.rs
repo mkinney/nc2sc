@@ -31,6 +31,8 @@ pub struct Move {
     pub spindle_on: bool,
     /// An S above 0 is in force. Only the thread checks read it (#16).
     pub has_speed: bool,
+    /// No M3 or M4 since the last tool change, which stops the spindle. Also for threads only.
+    pub after_change: bool,
 }
 
 /// What the caller decides about the run.
@@ -356,6 +358,8 @@ impl Interp<'_> {
         }
         if dwell {
             // Its X is a time, not a move.
+        } else if self.rigid_tap_clash(b, &gs) {
+            // An error: no motion of the block is run.
         } else if let Some(g) = non_modal {
             self.home_or_machine(b, g);
         } else if has_axis(b)

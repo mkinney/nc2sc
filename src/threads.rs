@@ -129,6 +129,9 @@ pub(crate) struct Rates {
     /// FANUC M29 is in force: G74 and G84 turn the spindle themselves, with no M3 or M4 (FANUC
     /// America D74F-0210-PB11/02.1 p.189).
     rigid: bool,
+    /// No M3 or M4 since the last M6. M6 stops the spindle (LinuxCNC p.606 and p.979, Haas 96-8210
+    /// p.471). The facts of the other controls do not say it, and nothing there says that it turns.
+    pub(crate) after_change: bool,
 }
 
 impl Rates {
@@ -166,8 +169,13 @@ impl Interp<'_> {
                 r.feed = None;
             }
         }
+        // In one block the tool change comes before M3 and M4 (LinuxCNC p.927).
+        if b.codes('M').any(|c| c.1 == 60) {
+            (r.after_change, r.rigid) = (true, false);
+        }
         for (_, m) in b.codes('M') {
             match m {
+                30 | 40 => r.after_change = false,
                 290 if self.d.control == Control::Fanuc => r.rigid = true,
                 50 => r.rigid = false,
                 _ => {}
@@ -212,10 +220,12 @@ impl Interp<'_> {
             _ => "G84",
         };
         let pitch = self.cycle_pitch(b);
-        let spindle_on = self.st.spindle_on;
-        self.st.spindle_on |= self.st.rates.rigid;
+        let before = (self.st.spindle_on, self.st.rates.after_change);
+        if self.st.rates.rigid {
+            (self.st.spindle_on, self.st.rates.after_change) = (true, false);
+        }
         self.tap(b.line, code, at, [top, bottom], pitch);
-        self.st.spindle_on = spindle_on;
+        (self.st.spindle_on, self.st.rates.after_change) = before;
     }
 
     fn tap(
@@ -255,6 +265,26 @@ impl Interp<'_> {
             self.issue(b.line, Severity::Error, "rigid-tap", why);
             self.unknown_axes(b);
         }
+    }
+
+    /// G33.1 with another motion code, or a move to a machine position, in its block: an error, and
+    /// true. A block may hold one G code of a modal group (LinuxCNC p.920, PathPilot 1100MX
+    /// programming p.4), and only one of the two motions could be run here.
+    pub(crate) fn rigid_tap_clash(&mut self, b: &Block, gs: &[i64]) -> bool {
+        let motion = |g: &&i64| {
+            matches!(
+                **g,
+                0 | 10 | 20 | 30 | 280 | 300 | 331 | 530 | 730 | 740 | 760 | 800..=890
+            )
+        };
+        if !self.d.linuxcnc_family() || !gs.contains(&331) || gs.iter().filter(motion).count() < 2 {
+            return false;
+        }
+        self.st.cycle = CycleState::default();
+        let text = "G33.1 with another motion code in its block: not simulated; write one of them";
+        self.issue(b.line, Severity::Error, "rigid-tap", text.into());
+        self.unknown_axes(b);
+        true
     }
 
     fn rigid_tap_inner(&mut self, b: &Block) -> Result<(), String> {

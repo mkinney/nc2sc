@@ -116,6 +116,34 @@ fn each_hole_needs_a_full_turn() {
     assert_eq!(o.report.run.threads_count, 1);
 }
 
+/// Bores of 8.5 mm at X0 and X6, which overlap; one good turn in the first, then `next`.
+fn two_bores(next: &str) -> Outcome {
+    let bores = "G21 G90 G17\nT1 M6\nS5000 M3\nG0 X0 Y0 Z5\nG1 Z-8 F200\nG1 X1.25\nG3 I-1.25\nG1 X0\nG0 Z5\nG0 X6\nG1 Z-8\nG1 X7.25\nG3 I-1.25\nG1 X6\nG0 Z5\n";
+    let first = "T6 M6\nS3000 M3\nG0 X0 Y0 Z5\nG1 Z-6 F300\nG1 X-2\nG3 Z-4.5 I2\n";
+    run(&format!("{bores}{first}{next}\nG0 Z5\nM30\n"))
+}
+
+#[test]
+fn a_thread_does_not_stand_in_for_a_part_of_one_at_another_axis() {
+    for next in [
+        // A half turn at a wrong pitch and at the right one, after a feed through cleared space.
+        "G1 X0\nG1 X6\nG1 X8\nG3 X4 Z-3.5 I-2\nG1 X6",
+        "G1 X0\nG1 X6\nG1 X8\nG3 X4 Z-3.75 I-2\nG1 X6",
+        // After one feed that starts and ends in metal.
+        "G1 X8\nG3 X4 Z-3.75 I-2\nG1 X6",
+        // A cut into the second wall with no turn.
+        "G1 X0\nG1 X6\nG1 X8\nG1 X6",
+    ] {
+        let o = two_bores(next);
+        assert_eq!(errors(&o), ["thread-pitch"], "{next}");
+        assert!(!o.report.pass);
+    }
+    // A whole turn there is a second thread.
+    let o = two_bores("G1 X0\nG1 X6\nG1 X8\nG3 Z-3 I-2\nG1 X6");
+    assert!(o.report.pass, "{:?}", o.report.issues);
+    assert_eq!(o.report.run.threads_count, 2);
+}
+
 #[test]
 fn only_the_turn_in_metal_counts_as_the_full_turn() {
     // One turn of the right pitch each. Down from above the stock, only its last quarter is in

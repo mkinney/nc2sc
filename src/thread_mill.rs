@@ -25,14 +25,16 @@ struct Wrong {
     want: f64,
 }
 
-/// The cut in progress: from its first metal to the next rapid, tool change or move out of the
-/// stock's top.
+/// The cut in progress: from its first metal to the next rapid, tool change, move out of the
+/// stock's top, or straight move or whole helix that meets no metal.
 #[derive(Debug)]
 struct Pass {
     line: usize,
     tool: u32,
     /// A helix in it makes a full turn from its first metal to its last ([`Turn`]).
     full_turn: bool,
+    /// The helices that cut in it, in `Program::helices`.
+    helices: Vec<usize>,
 }
 
 /// How far (radians) a helix turns from where it first meets metal to where it last does. The turns
@@ -91,11 +93,20 @@ pub(crate) struct Mill {
     /// Wrong arcs of helices of less than a full turn. They are errors about an axis in `axes`; a
     /// lead-in or a lead-out has an axis of its own.
     partial: Vec<Wrong>,
+    /// As `axes`, of the helices that make a full turn in metal.
+    whole: BTreeSet<(u32, i64, i64)>,
+    /// The helices that cut in a pass with a full turn: each is about an axis in `whole`, or a lead.
+    cut: Vec<usize>,
 }
 
 fn cell([x, y]: [f64; 2]) -> (i64, i64) {
     let at = |v: f64| (v / SAME_AXIS_MM).round() as i64;
     (at(x), at(y))
+}
+
+fn has_axis(axes: &BTreeSet<(u32, i64, i64)>, tool: u32, centre: [f64; 2]) -> bool {
+    let (x, y) = cell(centre);
+    (x - 1..=x + 1).any(|x| axes.range((tool, x, y - 1)..=(tool, x, y + 1)).count() > 0)
 }
 
 impl Checks<'_> {
@@ -119,6 +130,7 @@ impl Checks<'_> {
                     line: m.line,
                     tool: tool.number,
                     full_turn: false,
+                    helices: Vec::new(),
                 });
                 let [p, q] = path;
                 if p[0] == q[0] && p[1] == q[1] && p[2] != q[2] {
@@ -130,8 +142,8 @@ impl Checks<'_> {
                 }
             }
         }
-        self.mill_helix(i, path, tool, &metal, dex, sum);
-        if path[1][2] >= dex.top {
+        let in_air = self.mill_helix(i, path, tool, &metal, dex, sum);
+        if in_air || path[1][2] >= dex.top {
             self.end_pass();
         }
     }
@@ -155,7 +167,8 @@ impl Checks<'_> {
         }
     }
 
-    /// Follows the helix that move `i` is in, arc by arc.
+    /// Follows the helix that move `i` is in, arc by arc. True when `i` is a straight move that meets
+    /// no metal, or ends a helix that met none.
     fn mill_helix(
         &mut self,
         i: usize,
@@ -164,7 +177,7 @@ impl Checks<'_> {
         metal: &Cut,
         dex: &Dexel,
         sum: &mut RunSummary,
-    ) {
+    ) -> bool {
         let prog = self.prog;
         let mill = &mut self.mill;
         // The helices of every tool are in order; only those of thread mills are threads.
@@ -172,7 +185,7 @@ impl Checks<'_> {
             mill.next_helix += 1;
         }
         let Some(h) = (prog.helices.get(mill.next_helix)).filter(|h| h.moves.contains(&i)) else {
-            return;
+            return metal.depth <= TOUCH_MM;
         };
         if i == h.moves.start {
             (mill.arc, mill.arc_cuts) = (0, false);
@@ -197,7 +210,14 @@ impl Checks<'_> {
                 mill.top = Some((top, inside));
             }
             if let Some(p) = mill.pass.as_mut() {
-                p.full_turn |= mill.turn.is_full(want);
+                if p.helices.last() != Some(&mill.next_helix) {
+                    p.helices.push(mill.next_helix);
+                }
+                if mill.turn.is_full(want) {
+                    p.full_turn = true;
+                    let (x, y) = cell(h.centre);
+                    mill.whole.insert((tool.number, x, y));
+                }
             }
         }
         let wrong = |line, rise: f64, turn: f64| Wrong {
@@ -207,12 +227,9 @@ impl Checks<'_> {
             given: rise * TAU / turn,
             want,
         };
-        let Some(arc) = h.arcs.get(mill.arc) else {
-            return;
+        let Some(arc) = h.arcs.get(mill.arc).filter(|a| i + 1 >= a.end) else {
+            return false;
         };
-        if i + 1 < arc.end {
-            return;
-        }
         mill.arc += 1;
         if std::mem::take(&mut mill.arc_cuts) {
             mill.cut_turn += arc.turn;
@@ -222,8 +239,9 @@ impl Checks<'_> {
             }
         }
         if i + 1 < h.moves.end {
-            return;
+            return false;
         }
+        let in_air = mill.top.is_none();
         // Each arc is right within its rounding, so together they must be too.
         let (rise, turn) = (mill.cut_rise, mill.cut_turn);
         if mill.wrong.is_none() && turn > 0.0 && !rises_at(want, rise, turn, h.round) {
@@ -234,6 +252,7 @@ impl Checks<'_> {
         } else if let Some(w) = mill.wrong.take() {
             mill.partial.push(w);
         }
+        in_air
     }
 
     /// A helix of a full turn or more of a thread mill, at its end.
@@ -295,14 +314,34 @@ impl Checks<'_> {
 
     /// Ends the cut in progress. One with no full turn is no thread that can be checked.
     pub(crate) fn end_pass(&mut self) {
-        let Some(p) = self.mill.pass.take().filter(|p| !p.full_turn) else {
+        let Some(mut p) = self.mill.pass.take() else {
             return;
         };
+        if p.full_turn {
+            self.mill.cut.append(&mut p.helices);
+            return;
+        }
         let text = format!(
             "thread mill T{} cuts metal, but no helix in the XY plane makes a full turn in the metal before it leaves (turns in air do not count): it is not a whole thread",
             p.tool
         );
         self.error(p.line, "thread-pitch", text);
+    }
+
+    /// The helix joins, with no move between, one about the axis of a whole thread: a lead-in or a
+    /// lead-out.
+    fn is_lead(&self, n: usize) -> bool {
+        let all = &self.prog.helices;
+        let whole = |h: &Helix| {
+            h.tool
+                .is_some_and(|t| has_axis(&self.mill.whole, t, h.centre))
+        };
+        let before = n.checked_sub(1).and_then(|k| all.get(k));
+        let Some(h) = all.get(n) else {
+            return false;
+        };
+        before.is_some_and(|b| b.moves.end == h.moves.start && whole(b))
+            || (all.get(n + 1)).is_some_and(|a| h.moves.end == a.moves.start && whole(a))
     }
 
     /// Ends the cut in progress when move `m` is not part of it.
@@ -317,12 +356,21 @@ impl Checks<'_> {
     pub(crate) fn finish_mills(&mut self) {
         self.end_pass();
         for w in std::mem::take(&mut self.mill.partial) {
-            let (x, y) = cell(w.centre);
-            let axes = &self.mill.axes;
-            let on_thread = (x - 1..=x + 1)
-                .any(|x| axes.range((w.tool, x, y - 1)..=(w.tool, x, y + 1)).count() > 0);
-            if on_thread {
+            if has_axis(&self.mill.axes, w.tool, w.centre) {
                 self.wrong_arc(w);
+            }
+        }
+        for n in std::mem::take(&mut self.mill.cut) {
+            let Some((h, tool)) = (self.prog.helices.get(n)).and_then(|h| Some((h, h.tool?)))
+            else {
+                continue;
+            };
+            if !has_axis(&self.mill.whole, tool, h.centre) && !self.is_lead(n) {
+                let text = format!(
+                    "{}: the arcs cut metal and make no full turn in it, and they do not join a whole thread as a lead-in or a lead-out: it is not a whole thread",
+                    mill_name(tool, h.centre)
+                );
+                self.error(h.line, "thread-pitch", text);
             }
         }
     }

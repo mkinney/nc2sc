@@ -288,6 +288,64 @@ fn a_spindle_with_no_speed_does_not_turn() {
 }
 
 #[test]
+fn a_tool_change_stops_the_spindle() {
+    // M6 stops it (LinuxCNC p.606 and p.979, Haas 96-8210 p.471): the drill's M3 is not the tap's.
+    let g33 = "G0 Z1.\nG33.1 Z-6. K1.";
+    for (control, tap) in [("linuxcnc", g33), ("tormach", g33), ("haas", G84)] {
+        let good = drilled(4, "-9.", tap);
+        for spindle in ["T8 M6\nS500", "S500 M3\nT8 M6"] {
+            let o = run(control, &good.replace("T8 M6\nS500 M3", spindle));
+            assert_eq!(errors(&o), ["cut-spindle-off"], "{control}: {spindle}");
+            assert!(text(&o, "cut-spindle-off").contains("tool change"));
+        }
+        // In one block the tool change comes first (LinuxCNC p.927).
+        let same = good.replace("T8 M6\nS500 M3", "S500 M3 T8 M6");
+        assert!(run(control, &same).report.pass, "{control}");
+    }
+    for (rigid, want) in [
+        ("T8 M6\nM29 S500", vec![]),
+        ("M29 S500\nT8 M6", vec!["cut-spindle-off"]),
+    ] {
+        let p = drilled(4, "-9.", G84).replace("T8 M6\nS500 M3", rigid);
+        assert_eq!(errors(&run("fanuc", &p)), want, "{rigid}");
+    }
+}
+
+#[test]
+fn g33_1_needs_a_turning_spindle_with_any_tool() {
+    // LinuxCNC p.948. A 5 mm flat tool in the 5 mm hole: at Z-6 it meets no metal at all.
+    let c = cfg("linuxcnc", "4 drill 5 angle=118\n8 flat 5");
+    let run = |p: &str| gcode_sim::run(p, "tap.nc", None, &c).unwrap();
+    for z in ["-6.", "-8."] {
+        let good = drilled(4, "-9.", &format!("G0 Z1.\nG33.1 Z{z} K1."));
+        assert_eq!(run(&good).report.errors, 0, "{z}");
+        for spindle in ["S0 M3", "S500", "S500 M3\nM5"] {
+            let o = run(&good.replace("S500 M3", spindle));
+            assert!(errors(&o).contains(&"rigid-tap"), "{z} {spindle}");
+            assert!(!o.report.pass);
+        }
+    }
+}
+
+#[test]
+fn g33_1_with_another_motion_code_in_its_block_is_an_error() {
+    for bad in [
+        "G33.1 G0 Z1.",
+        "G0 G33.1 Z-6. K1.",
+        "G33.1 G80 K1.",
+        "G33.1 G84 X0. Y0. Z-6. R1. F500.",
+        "G53 G33.1 Z-6. K1.",
+        "G33.1 G28 K1.",
+    ] {
+        for control in ["linuxcnc", "tormach"] {
+            let o = run(control, &drilled(4, "-9.", &format!("G0 Z1.\n{bad}")));
+            assert_eq!(errors(&o), ["rigid-tap"], "{control}: {bad}");
+            assert_eq!(o.report.run.threads_count, 0, "{bad}");
+        }
+    }
+}
+
+#[test]
 fn a_tool_of_another_shape_in_a_tapping_cycle_is_a_warning() {
     let o = gcode_sim::run(
         &drilled(4, "-9.", G84),
