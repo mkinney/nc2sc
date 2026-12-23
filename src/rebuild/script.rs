@@ -1,13 +1,15 @@
 //! The SolidCraft command script of a rebuilt part: the stock as a box, one sketch and one cut
-//! extrude for each floor, a cylinder for each bore, and a cylinder and a cone for each drilled
-//! hole. `solidcraft-cli run <script> --save part.sc --out part.step` makes the design.
-//! Provenance: our own code; the commands as SolidCraft 0.58.0 documents them.
+//! extrude for each floor, a cylinder for each bore, a cylinder and a cone for each drilled hole,
+//! and a feature pattern for equal holes (#30). `solidcraft-cli run <script> --save part.sc --out part.step` makes the design.
+//! Provenance: our own code; the commands as SolidCraft 0.58.0 documents them, the patterns as
+//! 0.67.0 does.
 
 use serde_json::{Value, json};
 
 use super::holes::Hole;
 use super::outline::Piece;
 use super::path::P;
+use super::patterns::{Layout, Pattern};
 use super::{Floor, Kind, Rebuilt};
 use crate::Report;
 use crate::dexel::Stock;
@@ -19,7 +21,7 @@ pub const BODY: &str = "Part";
 const CLEAR: f64 = 1.0;
 
 /// To 1e-6 mm: equal corners of two pieces stay equal.
-fn r6(x: f64) -> f64 {
+pub(super) fn r6(x: f64) -> f64 {
     let r = (x * 1e6).round() / 1e6;
     if r == 0.0 { 0.0 } else { r }
 }
@@ -121,6 +123,44 @@ fn hole(h: &Hole, name: &str, s: &Stock) -> Vec<Value> {
     out
 }
 
+/// The pattern of the features `of`, which make its first hole.
+fn pattern(p: &Pattern, of: &[Value]) -> Value {
+    let names: Vec<&Value> = of.iter().map(|c| &c["params"]["name"]).collect();
+    let space = |d: P| [d[0], d[1], 0.0];
+    let (command, params) = match p.layout {
+        Layout::Row {
+            dir,
+            count,
+            spacing,
+        } => (
+            "solid.pattern.rectangular",
+            json!({ "dir1": space(dir), "count1": count, "spacing1": spacing }),
+        ),
+        Layout::Grid {
+            dir,
+            count,
+            spacing,
+            dir2,
+            count2,
+            spacing2,
+        } => (
+            "solid.pattern.rectangular",
+            json!({
+                "dir1": space(dir), "count1": count, "spacing1": spacing,
+                "dir2": space(dir2), "count2": count2, "spacing2": spacing2
+            }),
+        ),
+        Layout::Circle { centre, count, .. } => (
+            "solid.pattern.circular",
+            json!({ "axis": { "origin": space(centre), "dir": [0, 0, 1] }, "count": count }),
+        ),
+    };
+    let mut out = json!({ "command": command, "params": params });
+    out["params"]["features"] = json!(names);
+    out["params"]["name"] = json!(p.name());
+    out
+}
+
 /// The whole script: `{"note", "commands"}`.
 pub fn script(report: &Report, r: &Rebuilt) -> Value {
     let s = &report.stock_mm;
@@ -140,8 +180,16 @@ pub fn script(report: &Report, r: &Rebuilt) -> Value {
         cmds.extend(floor(f, &name, s));
     }
     for (i, h) in r.holes.iter().enumerate() {
+        let of = r.patterns.iter().find(|p| p.holes.contains(&i));
+        // A copy is no feature of its own: the pattern after its first hole makes it.
+        if of.is_some_and(|p| p.holes.first() != Some(&i)) {
+            continue;
+        }
         let name = format!("Hole {} D{} (line {})", i + 1, r6(h.diameter), h.line);
-        cmds.extend(hole(h, &name, s));
+        let made = hole(h, &name, s);
+        let copies = of.map(|p| pattern(p, &made));
+        cmds.extend(made);
+        cmds.extend(copies);
     }
     let mut note = format!(
         "CamCraftLabs#668: the part that {} cuts on {}, rebuilt by gcode-sim {} from the program. Make the design with: solidcraft-cli run <this file> --save part.sc --out part.step.",

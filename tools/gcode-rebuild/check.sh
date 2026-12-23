@@ -44,5 +44,7 @@ check() {
 
 check tools/gcode-rebuild/plate.nc linuxcnc -30,-20,-10,30,20,0 \
   --tools tools/gcode-rebuild/plate.tools
+check tools/gcode-rebuild/holes.nc linuxcnc -40,-30,-10,40,30,0 \
+  --tools tools/gcode-rebuild/plate.tools
 check tests/fixtures/testpart/linuxcnc/linuxcnc.nc linuxcnc 0,0,-9.525,50.8,38.1,0
 check tests/fixtures/testpart/haas/haas.nc haas 0,0,-9.525,50.8,38.1,0

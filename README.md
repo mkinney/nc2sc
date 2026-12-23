@@ -33,7 +33,7 @@ You have programs from prior jobs, and the models are gone. With only the progra
 
 ## What is here now
 
-Level 1: simulate, mesh, compare. Level 2, on the command line: `--rebuild` writes a 2.5D part as a SolidCraft command script with floors, walls, bores and drilled holes that can be edited ([docs/usage.md](docs/usage.md#rebuild-an-editable-model)).
+Level 1: simulate, mesh, compare. Level 2, on the command line: `--rebuild` writes a 2.5D part as a SolidCraft command script with floors, walls, bores, drilled holes and patterns of holes that can be edited ([docs/usage.md](docs/usage.md#rebuild-an-editable-model)).
 
 nc2sc started as the crate `crates/gcode-sim` of [CamCraftLabs](https://github.com/mkinney/CamCraftLabs) (CamCraftLabs#668) and moved here with its history. Issue numbers in the first three commits, `#668`, are CamCraftLabs issue numbers. It is built to [CamCraft](https://github.com/NeoTech/Camcraft)'s rules so that it can fold into CamCraft later; the fold-in plan is in [docs/decisions/668-gcode-sim.md](docs/decisions/668-gcode-sim.md).
 
