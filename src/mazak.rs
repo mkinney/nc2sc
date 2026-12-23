@@ -73,12 +73,12 @@ pub(crate) fn dialect() -> Dialect {
     }
 }
 
-fn is_cycle(g: i64) -> bool {
+pub(crate) fn is_cycle(g: i64) -> bool {
     matches!(g, 730 | 740 | 760 | 810..=890)
 }
 
 /// The motion of a block with these codes, after `before`.
-fn motion_after(before: Option<i64>, gs: &[i64]) -> Option<i64> {
+pub(crate) fn motion_after(before: Option<i64>, gs: &[i64]) -> Option<i64> {
     gs.iter().fold(before, |m, &g| match g {
         800 => None,
         g if is_motion(g) => Some(g),
@@ -123,6 +123,7 @@ impl Interp<'_> {
         self.mazak_codes(&mut out);
         self.mazak_tool(&mut out);
         self.mazak_offset(&mut out);
+        self.mazak_twice(&mut out);
         self.mazak_moves(&mut out);
         if out.words.is_empty() {
             // The shared reader skips a block with no words, and with it a line of bare numbers.

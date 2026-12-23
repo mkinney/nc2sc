@@ -1,5 +1,5 @@
 //! The cycles of the Mazak EIA/ISO control (#7) where a wrong reading drills to another depth: the
-//! distance mode of Z and R, and the synchronous tapping codes. Provenance: our own programs,
+//! distance mode of Z and R, a word given twice, and the synchronous tapping codes. Provenance: our own programs,
 //! written by hand; the pages are in `src/mazak.rs`.
 
 mod common;
@@ -149,4 +149,29 @@ fn a_repeat_count_or_an_offset_number_is_whole_as_written() {
     for (p, l) in [("P7.0", "L1.0"), ("P7.", "L1."), ("P 007", "L 01")] {
         clean(&format!("G54.1 {p}\nG81 X0. Y0. R1. Z-4. {l} F100."));
     }
+}
+
+#[test]
+fn a_word_given_twice_is_an_error_and_its_block_is_not_run() {
+    for block in [
+        "G91 G81 X-3. Z-5. R-4. L1 L3 F100.",
+        "G91 G81 X2. Z-5. R-4. L1 L2.5 F100.",
+        "G81 X0. X5. Y0. Z-4. R1. F100.",
+        "G81 X0. Y0. Z-2. Z-4. R1. F100.",
+        "G81 X0. Y0. Z-4. R1. R-1. F100.",
+        "G1 X0. X5. Z-1. F100.",
+        "G2 X-10. Y0. R10. R20. F100.",
+        "G3 X-10. Y0. I-10. I-5. F100.",
+        "G28 Z6. Z7.",
+        "G4 X1. X2.",
+    ] {
+        let o = refused(block, "word-twice", NEXT);
+        for x in [0.05, 5.05, 7.05, 12.05] {
+            assert_eq!(h(&o.dexel, x, 0.05), 0.0, "{block} {x}");
+        }
+    }
+    // The next hole does not use the Z or R of the refused block.
+    refused("G81 X0. Y0. Z-2. Z-4. R1. F100.\nX5.", "cycle", NEXT + 1);
+    // Two G or M codes, and an axis word in the block after, are no word given twice.
+    clean("G90 G0 X0. M8 M3\nX5.");
 }

@@ -1,12 +1,12 @@
 //! The words of a Mazak EIA/ISO block that are checked one by one (#7): the closed lists of G and M
-//! codes, the tool number and the number of a work offset. Provenance: as for `mazak.rs`.
+//! codes, the tool number, the number of a work offset, and a word given twice. Provenance: as for `mazak.rs`.
 
 use nc_lint::token::{Block, Word};
 
 use crate::comments::quote;
 use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
-use crate::mazak::is_motion;
+use crate::mazak::{is_cycle, is_motion, motion_after};
 
 /// The code is written with one decimal at most, zeros after it aside. The text is read, not the
 /// number: the reader rounds a code to one decimal, so G1.04 would run as G1.
@@ -161,6 +161,21 @@ impl Interp<'_> {
             raw: format!("P{p}"),
             param: None,
         });
+    }
+
+    /// A word of the path that is given twice: the reader takes the first and loses the second, and
+    /// no fact says which one the control uses.
+    pub(crate) fn mazak_twice(&mut self, b: &mut Block) {
+        let count = |l: char| b.words.iter().filter(|w| w.letter == l).count();
+        let Some(l) = "XYZIJKRL".chars().find(|&l| count(l) > 1) else {
+            return;
+        };
+        let text = format!("the word {l} is in the block twice: the block is not run");
+        self.mazak_error(b.line, "word-twice", &text);
+        let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
+        self.seen.held_cycle = motion_after(self.st.motion, &gs).is_some_and(is_cycle);
+        self.drop_move(b);
+        b.words.retain(|w| w.letter != 'L');
     }
 }
 
