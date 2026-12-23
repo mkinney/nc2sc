@@ -8,7 +8,7 @@ use common::{block, config, facing, rules, run};
 use gcode_sim::model::Model;
 use gcode_sim::{Outcome, StockSpec};
 
-const HEAD: &str = "G21 G90 G17\nT1 M6\nM3\nG0 X0. Y0. Z5.\n";
+const HEAD: &str = "G21 G90 G17\nT1 M6\nM3 S5000\nG0 X0. Y0. Z5.\n";
 
 /// The whole stock as the model.
 fn full() -> Model {
