@@ -67,6 +67,7 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 | `kerf-wrong-side` | error | G41 or G42 puts the kerf on the part |
 | `no-kerf-offset` | warning | No G41 or G42, and no `--offset-path` |
 | `tab` | note | A cut whose contour stops within `--tabs` of its own start, with one side of the gap ahead of the other. The leads do not count, but together they are not longer than the contour |
+| `leads-cross` | warning | With `--tabs`: the contour stops before its start, but its leads cross in front of the gap, so the piece comes out with a bump |
 | `dwell-with-beam-off` | warning | Laser: a dwell that pierces nothing, with M4, in the mode G0, or with S0 where the next cut starts |
 | `dwell-with-beam-on` | warning | Laser: a dwell with M3 after the first move of a cut |
 | `z-feed-with-beam-on` | warning | Laser: a feed in Z only after the first move of a cut, or from a height that the program does not give |
@@ -92,7 +93,7 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 ## Limits
 
 - The kerf is a slot of one width with upright walls: no taper, no wider pierce hole, and no rounding of corners by the control.
-- A cut that goes on in a part that it let go itself counts from one kerf squared of material; less is taken as the roughness of the grid. The path is followed in steps of half a kerf, and the place where it closes can split a step, so up to about one and a half kerfs squared is not reported.
+- A cut that goes on in a part that it let go itself counts from one kerf squared of material; less is taken as the roughness of the grid. The path is followed in steps of half a kerf, and the place where it closes can split a step, so up to about one and a half kerfs squared is not reported. The last side of a contour can meet the kerf of its own lead-in (an arc that leaves the contour slowly) before its end: what it still takes from the part's edge up to its end does not count.
 - Edges are placed to within a twentieth of the grid step, sharp corners to within one step.
 - Not read yet, each an error: lasers other than Grbl v1.1 (LinuxCNC, grblHAL, Cincinnati, Mazak), waterjets with a language of their own (MatCam, FlowCUT, Hypertherm), gas and frequency codes, low-pressure pierce codes, `G4 X`, and settings lines such as `$32=1` in the program.
 - Taper compensation, jet lag and the depth of a mark are not modelled. A contour in several cuts with tabs between them gives an `open-cut` warning for each; with `--tabs`, their leads and the holes inside are checked as for a contour that closes. Without `--tabs`, what falls out of a hole in such a part is taken for a part.

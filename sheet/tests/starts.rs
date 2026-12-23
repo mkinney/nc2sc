@@ -238,3 +238,29 @@ fn a_cut_through_a_part_is_seen_after_a_pierce_too() {
     let r = read(&format!("{apart}{outline}"));
     assert_eq!(rules(&r), NONE, "{:?}", r.issues);
 }
+
+#[test]
+fn arc_leads_that_leave_the_contour_slowly_are_right() {
+    // The last side meets the kerf of the lead-in before its end; the part is loose from there on.
+    for (kerf, r) in [(0.1, 1.0), (0.2, 3.0), (0.2, 5.0)] {
+        let cfg = Config {
+            kerf: Some(kerf),
+            ..laser()
+        };
+        let (x, z, y) = (10.0 - r, 10.0 + r, 15.0 + r);
+        let round = format!("G0 X{x} Y{y}\nM4 S800\nG3 X10. Y15. I{r} J0. F900\n{ROUND}");
+        let right = format!("{round}G3 X{z} Y{y} I0. J{r}\n");
+        let report = read_with(&right, &cfg);
+        assert_eq!(rules(&report), NONE, "{kerf} {r}: {:?}", report.issues);
+        assert_eq!(of(&report, Kind::Part).len(), 1);
+        // Past its start and then into the part, and along its edge half a kerf too deep.
+        for on in [
+            "G1 X14.\nY12.\n".to_string(),
+            format!("G1 Y{}\nX16.\nY15.\n", 15.0 - kerf / 2.0),
+        ] {
+            let report = read_with(&format!("{round}{on}"), &cfg);
+            assert!(!report.pass, "{on}: {:?}", report.issues);
+            assert!(rules(&report).contains(&"cut-after-drop") || on.contains("Y12."));
+        }
+    }
+}

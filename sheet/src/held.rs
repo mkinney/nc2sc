@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::cuts::Cut;
 use crate::field::Field;
-use crate::geom::{P, dist, dot, unit};
+use crate::geom::{P, add, area, dist, dot, mul, unit};
 use crate::join::{Effect, Join};
 use crate::pieces::{Kind, Piece, pieces};
 use crate::ring::{any_pair, nearest};
@@ -18,6 +18,8 @@ use crate::ring::{any_pair, nearest};
 pub struct Held {
     /// Cuts that stop before their own path.
     pub own: BTreeMap<usize, Gap>,
+    /// Such cuts that part a piece all the same: their leads cross in front of the gap.
+    pub crossed: BTreeMap<usize, Gap>,
     /// Cuts with another cut's end ahead of each end of their contour: a contour in several cuts.
     pub linked: BTreeSet<usize>,
     /// A cut across each gap, and the cut of `own` that it closes.
@@ -161,18 +163,25 @@ fn across(c: &Cut, from: P, to: P) -> Cut {
     }
 }
 
-/// The gaps of at most `tab` (mm) of metal in the cuts that part nothing.
+/// The gaps of at most `tab` (mm) of metal in the cuts.
 pub fn held(cuts: &[Cut], effects: &[Effect], tab: f64) -> Held {
     let mut out = Held::default();
     let mut list = Vec::new();
     for (k, (c, e)) in cuts.iter().zip(effects).enumerate() {
-        if e.parts || e.nothing || c.values.mark || c.kerf <= 0.0 || c.pts.len() < 2 {
+        if e.nothing || c.values.mark || c.kerf <= 0.0 || c.pts.len() < 2 {
             continue;
         }
         if let Some(g) = own(c, tab + c.kerf) {
-            out.own.insert(k, g);
+            let list = if e.parts {
+                &mut out.crossed
+            } else {
+                &mut out.own
+            };
+            list.insert(k, g);
         }
-        ends(k, c, &mut list);
+        if !e.parts {
+            ends(k, c, &mut list);
+        }
     }
     list.sort_by(|a, b| a.at[0].total_cmp(&b.at[0]));
     // A cut of a contour in several cuts can have a notch, or a lead opposite its own wall, that
@@ -241,7 +250,7 @@ pub fn close(
     (dust, sliver): (f64, u32),
 ) -> Result<Option<Closed>, String> {
     let mut held = held(cuts, effects, tab);
-    if held.across.is_empty() {
+    if held.across.is_empty() && held.crossed.is_empty() {
         return Ok(None);
     }
     let mut field = f.clone();
@@ -259,6 +268,16 @@ pub fn close(
             held.own.remove(&k);
         }
     }
+    // The metal in the gap is a bump on the part. Beside a lead that leaves the contour slowly it
+    // is the skeleton, or what falls out of a hole.
+    held.crossed.retain(|_, g| {
+        let middle = mul(add(g.ends[0], g.ends[1]), 0.5);
+        let root = join.piece(&field, field.nearest(middle));
+        // Two leads that cross at a corner can part a small piece of their own.
+        let least = area(&g.ring).abs() / 4.0;
+        let part = |p: &Piece| p.kind == Kind::Part && Some(p.root) == root && p.area_mm2 > least;
+        pieces.iter().any(part)
+    });
     Ok(Some(Closed {
         held,
         field,

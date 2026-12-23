@@ -210,6 +210,13 @@ pub fn check(
         }
         // A closed path parts the sheet, also when the piece in it is dust or all of it is kerf.
         let closed = gone || back.is_some_and(|(d, _)| d <= c.kerf) && c.encloses();
+        if let Some(g) = held.crossed.get(&k) {
+            let text = format!(
+                "cut {n} stops {:.3} mm before its start, but its leads cross in front of that gap: there is no tab, and the piece comes out with a bump",
+                g.wide
+            );
+            say(Severity::Warning, off, "leads-cross", text);
+        }
         if let Some(g) = gap.filter(|_| !closed) {
             say(Severity::Note, off, "tab", tabs::text(n, g.wide - c.kerf));
         } else if !e.parts && !closed {

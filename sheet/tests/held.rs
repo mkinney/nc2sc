@@ -70,6 +70,24 @@ fn a_tab_is_seen_behind_a_lead_out() {
 }
 
 #[test]
+fn leads_that_cross_in_front_of_a_tab_are_a_warning() {
+    // From behind the start and on past the end, so they meet above the gap.
+    let r = read(
+        &water("X6. Y19.", &format!("X10. {HELD}X11. Y19.\n")),
+        &jet(),
+    );
+    assert_eq!(rules(&r), ["leads-cross"], "{:?}", r.issues);
+    assert!(!has_tab(&r) && of(&r, Kind::Part).len() == 1);
+    // On a contour that closes such leads are right.
+    let whole = HELD.replace("X7.", "X10.");
+    let r = read(
+        &water("X6. Y19.", &format!("X10. {whole}X14. Y19.\n")),
+        &jet(),
+    );
+    assert_eq!(rules(&r), NONE, "{:?}", r.issues);
+}
+
+#[test]
 fn a_contour_with_a_tab_gets_the_checks_of_a_closed_one() {
     for (at, rule) in [
         ("X10. Y15.", "pierce-on-edge"),
