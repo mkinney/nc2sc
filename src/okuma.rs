@@ -13,6 +13,7 @@ use crate::cycles::CycleState;
 use crate::dialect::tapping_codes;
 use crate::interp::{Interp, fmt_code};
 use crate::issue::{Severity, Units};
+use crate::okuma_line::{is_program_name, without_comments};
 use crate::words::{has_axis, has_centre, inexact_code};
 
 /// The G codes that are run, by modal group (tenths, as `Code`); two of one group in a block are
@@ -62,26 +63,6 @@ pub(crate) type Refusal = (&'static str, String);
 
 pub(crate) fn refusal<T>(rule: &'static str, text: impl Into<String>) -> Result<T, Refusal> {
     Err((rule, text.into()))
-}
-
-/// The line without its `( )` comments; `None` when a comment is not closed.
-fn without_comments(line: &str) -> Option<String> {
-    let mut out = String::new();
-    let mut rest = line;
-    while let Some((before, after)) = rest.split_once('(') {
-        out.push_str(before);
-        out.push(' ');
-        rest = after.split_once(')')?.1;
-    }
-    out.push_str(rest);
-    Some(out)
-}
-
-/// `O` and 1 to 4 letters or digits, alone in its block.
-fn is_program_name(line: &str) -> bool {
-    line.strip_prefix(['O', 'o']).is_some_and(|name| {
-        (1..=4).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric())
-    })
 }
 
 /// A whole number from `min` to `max`.
@@ -263,9 +244,10 @@ impl Interp<'_> {
             self.st.tool_sel = Some(t);
         }
         // M3 and M4 come with the move; M0, M1, M5, M19 and M6 after it.
-        if ms.iter().any(|m| matches!(m, 30 | 40)) {
-            self.st.spindle_on = true;
-        }
+        let start = ms.iter().any(|m| matches!(m, 30 | 40));
+        self.st.spindle_on |= start;
+        let (control, s) = (self.d.control, b.word('S').and_then(|w| w.value));
+        (self.st.rates.spindle).note(control, b.line, s, false, start);
         if gs.contains(&300) {
             self.home_or_machine(b, 300);
         } else if has_axis(b) || (arc && (has_centre(b) || b.has('R'))) {
@@ -284,6 +266,7 @@ impl Interp<'_> {
             self.note_once(b.line, "program-stop", text.into());
         }
         if ms.contains(&60) {
+            (self.st.rates.spindle).note(control, b.line, None, true, false);
             self.st.tool = self.st.tool_sel;
             self.forget(2);
             modes.length = false;
@@ -381,18 +364,6 @@ mod tests {
         }
         for &m in M_SPINDLE.iter().chain(M_OTHER) {
             assert!(known.contains(&('M', m)), "M{}", fmt_code(m));
-        }
-    }
-
-    #[test]
-    fn comments_and_program_names() {
-        assert_eq!(without_comments("G0 (a) X1").as_deref(), Some("G0   X1"));
-        assert_eq!(without_comments("G0 (a X1"), None);
-        for ok in ["O1000", "OABC", "o1"] {
-            assert!(is_program_name(ok), "{ok}");
-        }
-        for no in ["O", "O12345", "O1 G0", "O1-2", "N1"] {
-            assert!(!is_program_name(no), "{no}");
         }
     }
 }

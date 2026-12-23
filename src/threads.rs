@@ -13,6 +13,7 @@ use crate::cycles::CycleState;
 use crate::dialect::Control;
 use crate::interp::{Interp, MoveKind};
 use crate::issue::{Severity, Units};
+use crate::spindle::Spindle;
 use crate::words::has_axis;
 
 /// A pitch is the tool's when it differs by at most this part of the tool's pitch: our own bound,
@@ -136,9 +137,13 @@ pub(crate) struct Rates {
     /// FANUC M29 is in force: G74 and G84 turn the spindle themselves, with no M3 or M4 (FANUC
     /// America D74F-0210-PB11/02.1 p.189).
     rigid: bool,
+    /// The G74 or G84 in force began or went on with M29. M5 and M6 do not end it.
+    rigid_cycle: bool,
     /// No M3 or M4 since the last M6. M6 stops the spindle (LinuxCNC p.606 and p.979, Haas 96-8210
     /// p.471). The facts of the other controls do not say it, and nothing there says that it turns.
     pub(crate) after_change: bool,
+    /// The S and the stops, for every cut (`spindle.rs`).
+    pub(crate) spindle: Spindle,
 }
 
 impl Rates {
@@ -154,7 +159,24 @@ impl Interp<'_> {
     /// the old one is dropped on every control: the pitch is then not known, never wrong.
     pub(crate) fn note_rates(&mut self, b: &Block) {
         let units = self.st.units;
+        let s = self.speed_word(b);
         let r = &mut self.st.rates;
+        // G80, or a code of group 01, cancels the cycle, and with rigid tapping its S (FANUC
+        // B-64694EN-2/01 p.80 and p.89). So does a cycle that does not tap: it takes the place of the
+        // G74 or G84 (group 09, p.29). The next cycle is rigid only with a new M29.
+        let ends = |c: (char, i64)| {
+            matches!(
+                c.1,
+                0 | 10 | 20 | 30 | 730 | 760 | 800..=830 | 850..=890
+            )
+        };
+        let taps = matches!(self.st.motion, Some(740 | 840));
+        r.rigid_cycle = taps && (r.rigid || r.rigid_cycle);
+        if r.rigid_cycle && b.codes('G').any(ends) {
+            (r.rigid, r.rigid_cycle) = (false, false);
+            r.speed = Some(0.0);
+            r.spindle.clear_speed();
+        }
         for (_, g) in b.codes('G') {
             let mode = match g {
                 930 => FeedMode::InverseTime,
@@ -191,9 +213,13 @@ impl Interp<'_> {
         if let Some(f) = b.word('F').and_then(|w| w.value) {
             r.feed = Some((f, units));
         }
-        if let Some(s) = b.word('S').and_then(|w| w.value) {
-            r.speed = Some(s);
+        if s.is_some() {
+            r.speed = s;
         }
+        let has = |m: i64| b.has_code(('M', m));
+        let start = has(30) || has(40);
+        (r.spindle).note(self.d.control, b.line, s, has(60), start);
+        self.spindle_order(b, start);
     }
 
     /// The pitch (mm) that a block of a tapping cycle cuts: F over S in feed per minute (LinuxCNC p.972,
@@ -230,12 +256,13 @@ impl Interp<'_> {
             _ => "G84",
         };
         let pitch = self.cycle_pitch(b);
-        let before = (self.st.spindle_on, self.st.rates.after_change);
+        let before = (self.st.spindle_on, self.st.rates.clone());
         if self.st.rates.rigid {
+            self.st.rates.spindle.start();
             (self.st.spindle_on, self.st.rates.after_change) = (true, false);
         }
         self.tap(b.line, code, at, [top, bottom], pitch);
-        (self.st.spindle_on, self.st.rates.after_change) = before;
+        (self.st.spindle_on, self.st.rates) = before;
     }
 
     fn tap(

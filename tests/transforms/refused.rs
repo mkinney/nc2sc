@@ -28,6 +28,13 @@ fn what_is_not_simulated_is_an_error() {
         ("fanuc", "G91\nG68 X0. Y0. R30.", "in G91"),
         ("fanuc", "G18\nG68 X0. Z0. R30.", "outside the XY plane"),
         ("haas", "G68 X0. Y0. R400.", "over 360"),
+        // Centroid: a setting gives a centre that is not written (CNC12 V4.20 p.225 and p.284).
+        ("centroid", "G68 R30", "both X and Y"),
+        ("centroid", "G68 X0 R30", "both X and Y"),
+        ("centroid", "G68 Y0 R30", "both X and Y"),
+        ("centroid", "G68 X0 Y0", "no R"),
+        ("centroid", "G68 X0 Y0 R400", "over 360"),
+        ("centroid", "G68.1", "G68.1"),
         ("haas", "G51 X0. Y0. Z0.", "no P"),
         ("haas", "G51 X0. Y0. Z0. P2", "no decimal point in P"),
         ("haas", "G51 X0. Y0. Z0. P0.", "outside 0.001"),
@@ -129,7 +136,6 @@ fn what_is_not_simulated_is_an_error() {
         ("fanuc", "G68 X0. Y0. R30.\nG41 D1 G1 X5. Y5. F100", "G41"),
         ("fanuc", "G41 D1 G1 X5. Y5. F100\nG51.1 X0.", "G41"),
         // Controls whose facts do not give the code.
-        ("centroid", "G68 X0 Y0 R30", "G68"),
         ("linuxcnc", "G68 X0 Y0 R30", "G68"),
         ("tormach", "G51 X0 Y0 P2", "G51"),
         ("haas", "G16", "G16"),

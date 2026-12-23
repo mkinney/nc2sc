@@ -38,7 +38,7 @@ pub const OFFSETS_P: [(&str, u128); 3] = [("G54.1", 500), ("G154", 99), ("G54", 
 
 /// Whether `s` is a work offset of [`OFFSETS`] or [`OFFSETS_P`], in any case: the code, then for
 /// the second list one space and `P` with a number of its range, with no leading zero.
-fn offset(s: &str) -> bool {
+pub(crate) fn offset(s: &str) -> bool {
     let is = |code: &str, c: &str| code.eq_ignore_ascii_case(c);
     let Some((code, p)) = s.split_once(' ') else {
         return OFFSETS.iter().any(|c| is(s, c));
@@ -118,7 +118,7 @@ pub fn read(number: u32, name: &str, kind: &str, inch: bool) -> Option<(f64, boo
 /// A size of the name, exact: numerator and denominator (above 0), whether it is in inches
 /// (`None`: no unit, so the program's), and its decimal places as written (`None`: a fraction).
 /// A decimal's numerator is its digits, in units of its last place.
-type Size = (u128, u128, Option<bool>, Option<usize>);
+pub(crate) type Size = (u128, u128, Option<bool>, Option<usize>);
 
 /// Whether a size of the name and D (in units of its last place, and its places, in the program
 /// unit) are the same, to the digits that each is written with, by one rule: the size, converted
@@ -128,7 +128,7 @@ type Size = (u128, u128, Option<bool>, Option<usize>);
 /// D0.203, `6mm` and D0.2362 in G20 agree; `3/2` agrees with D2 and not D1, `2999999/2000000`
 /// with D1 and not D2; `6in` and D6 in G21 do not. A size cut off (not rounded) to D's places is
 /// not accepted: no tool of part 4 needs it.
-fn agrees(s: Size, d: (u128, usize), inch: bool) -> bool {
+pub(crate) fn agrees(s: Size, d: (u128, usize), inch: bool) -> bool {
     same(s, d, inch) == Some(true)
 }
 
@@ -165,26 +165,26 @@ fn ten_to(places: usize) -> Option<u128> {
 }
 
 /// A whole number written with digits only, or `None` when too large.
-fn whole(s: &str) -> Option<u128> {
+pub(crate) fn whole(s: &str) -> Option<u128> {
     (!s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
         .then(|| s.parse().ok())
         .flatten()
 }
 
 /// Digits with at most one point, and at least one digit: `6`, `0.201`, `.25`, `6.`.
-fn decimal(s: &str) -> bool {
+pub(crate) fn decimal(s: &str) -> bool {
     let digits = s.chars().filter(char::is_ascii_digit).count();
     let points = s.chars().filter(|&c| c == '.').count();
     digits > 0 && points <= 1 && digits + points == s.len()
 }
 
 /// The decimal places of a decimal as written: 3 for `0.201`, 0 for `6`.
-fn places(s: &str) -> usize {
+pub(crate) fn places(s: &str) -> usize {
     s.split_once('.').map_or(0, |(_, f)| f.len())
 }
 
 /// A size above 0: a decimal or a fraction of whole numbers, with or without `mm`, `in` or `"`.
-fn size(w: &str) -> Option<Size> {
+pub(crate) fn size(w: &str) -> Option<Size> {
     let (n, unit) = [("mm", false), ("in", true), ("\"", true)]
         .iter()
         .find_map(|&(u, i)| Some((w.strip_suffix(u)?, Some(i))))
