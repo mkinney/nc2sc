@@ -128,10 +128,16 @@ fn the_review_of_ea10f3a_finding_1_fails_as_on_main() {
 
 #[test]
 fn a_tapping_code_that_is_not_run_moves_nothing_after_it() {
-    // G33.1 is kept as the motion in force: neither its block nor the X5 block after it is run
+    // Haas G155 is kept as the motion in force: neither its block nor the X5 block after it is run
     // as the G0 before it (on main, a rapid into the stock to Z-5).
-    let o = run(&program(331, 1, 1), &cfg("linuxcnc", ""));
+    let o = run(&program(1550, 1, 1), &cfg("haas", ""));
     assert_eq!(o.report.run.rapid_into_stock, 0, "{:?}", o.report.issues);
     assert_eq!(count(&o, "code-not-interpreted"), 1);
+    assert!(!o.report.pass);
+    // G33.1 is run (#16); the X5 and X10 blocks after it, with no motion code, are errors.
+    let o = run(&program(331, 1, 1), &cfg("linuxcnc", ""));
+    assert_eq!(o.report.run.rapid_into_stock, 0, "{:?}", o.report.issues);
+    assert_eq!(count(&o, "code-not-interpreted"), 0);
+    assert_eq!(count(&o, "rigid-tap"), 2);
     assert!(!o.report.pass);
 }

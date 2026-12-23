@@ -4,6 +4,7 @@
 //! a 2.5D part as an editable SolidCraft model (level 2, `rebuild`).
 //! Provenance: our own code; control facts from ncfacts (manual and page in dialect.rs).
 
+mod angles;
 mod arc;
 pub mod body;
 mod calls;
@@ -49,6 +50,10 @@ mod sinumerik_lex;
 mod sinumerik_motion;
 mod subprogram;
 pub mod surface;
+pub mod thread_check;
+pub mod thread_hole;
+pub mod thread_mill;
+pub mod threads;
 pub mod tool_names;
 pub mod tools;
 mod transform;
@@ -161,6 +166,7 @@ pub const LIMITS: &[&str] = &[
     "the shank, the flute length and the holder are checked only for a tool whose line in the tools list gives them, and fixtures only as the boxes given; a holder has no upper end",
     "feeds and speeds are not checked",
     "machine travel is checked only when it is given (--travel); rotary axes, the tool changer and what is on the table are not part of it",
+    "threads are not drawn: a tap or a thread mill (tools list) is checked against its hole and pitch, 60 degree profile, and removes nothing; the hand of the thread and the spindle direction are not checked",
     "the stock bottom and the sides below the cut are not compared with the model",
 ];
 

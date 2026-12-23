@@ -117,11 +117,14 @@ impl Interp<'_> {
             tool: self.st.tool,
             cycle,
             spindle_on: self.st.spindle_on,
+            has_speed: self.st.rates.has_speed(),
+            after_change: self.st.rates.after_change,
         });
     }
 
     /// Keeps an arc of the XY plane whole, from the parameter `span.0` to `span.1` of `path`; its
-    /// chords are the moves from `first` on. It is put in place like them. A line is no arc.
+    /// chords are the moves from `first` on. It is put in place like them. A line is no arc. It is
+    /// noted as a helix too (#16).
     pub(crate) fn keep_arc(&mut self, first: usize, path: &Path, span: (f64, f64)) {
         if let Path::Arc {
             c: centre,
@@ -138,7 +141,10 @@ impl Interp<'_> {
                 start: a0 + sweep * span.0,
                 sweep: sweep * (span.1 - span.0),
             };
-            self.out.arcs.push(self.st.transform.arc(programmed));
+            let placed = self.st.transform.arc(programmed);
+            let size = self.st.transform.factors()[0];
+            self.note_helix(first, placed.centre, r0 * size, placed.sweep);
+            self.out.arcs.push(placed);
         }
     }
 

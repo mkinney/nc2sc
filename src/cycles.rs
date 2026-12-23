@@ -1,12 +1,13 @@
 //! Canned drilling cycles (G73, G74, G76, G81 to G89) in the XY plane: the hole positions, the
 //! R level and the bottom in absolute or incremental mode, sticky Z and R, G98/G99 return.
-//! The pecks and dwells change no material, so each hole is cut as one feed to the bottom.
+//! The pecks and dwells change no material, so each hole is cut as one feed to the bottom; the
+//! holes of a tapping cycle are also noted as threads (`threads.rs`).
 //! A control may run fewer of them ([`crate::dialect::Dialect::runs_cycle`]).
 //! Provenance: RS-274/NGC canned cycles (NIST RS274NGC v3, public) and the dialect facts.
 
 use nc_lint::token::Block;
 
-use crate::dialect::Control;
+use crate::dialect::{self, Control};
 use crate::interp::{Interp, MoveKind, fmt_code};
 use crate::issue::Severity;
 
@@ -143,6 +144,7 @@ impl Interp<'_> {
             self.st.transform = before;
             return;
         }
+        let tapping = dialect::tapping_codes(self.d.control).contains(&m);
         // Rigid tapping (G84.2, G84.3) gears Z to the spindle (Mach4 p.67), so it feeds out too.
         let feed_out = matches!(m, 740 | 840 | 842 | 843 | 850 | 890);
         for _ in 0..repeats {
@@ -195,12 +197,18 @@ impl Interp<'_> {
             self.emit(b.line, MoveKind::Rapid, [Some(x), Some(y), z_now], true);
             self.reach_levels(initial);
             self.emit(b.line, MoveKind::Rapid, [Some(x), Some(y), Some(r)], true);
-            self.emit(
-                b.line,
-                MoveKind::Feed,
-                [Some(x), Some(y), Some(bottom)],
-                true,
-            );
+            if tapping {
+                self.tap_cycle(b, m, [x, y], r, bottom);
+            } else {
+                let kind = if feed_out {
+                    MoveKind::Feed
+                } else {
+                    MoveKind::Rapid
+                };
+                let down = [Some(x), Some(y), Some(bottom)];
+                self.emit(b.line, MoveKind::Feed, down, true);
+                self.emit(b.line, kind, [Some(x), Some(y), Some(r)], true);
+            }
             let back = if self.st.retract_r {
                 Some(r)
             } else if self.d.g98_higher_of_initial_and_r {
@@ -208,12 +216,6 @@ impl Interp<'_> {
             } else {
                 initial
             };
-            let kind = if feed_out {
-                MoveKind::Feed
-            } else {
-                MoveKind::Rapid
-            };
-            self.emit(b.line, kind, [Some(x), Some(y), Some(r)], true);
             if self.st.absolute
                 && !self.st.retract_r
                 && let Some(back) = back

@@ -186,5 +186,8 @@ impl Interp<'_> {
         for m in self.out.moves.iter_mut().filter(|m| m.tool.is_none()) {
             m.tool = Some(tool);
         }
+        for h in &mut self.out.helices {
+            h.tool = h.tool.or(Some(tool));
+        }
     }
 }

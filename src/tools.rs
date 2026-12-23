@@ -1,9 +1,11 @@
 //! Tools: the shape of each cutter (flat, ball, bull-nose, drill or chamfer cone) as the height of
 //! its lower envelope at a distance from the axis, read from a tool table or from the tool comments
-//! that CamCraft's posts write. Provenance: our own geometry and our own table format.
+//! that CamCraft's posts write. Taps and thread mills come from the table only (#16).
+//! Provenance: our own geometry and our own table format.
 
 use std::collections::BTreeMap;
 
+pub use crate::angles::{AssumedAngles, angle, is_spot};
 use crate::body::Body;
 use crate::comments::quote;
 use crate::limits::{MAX_TABLE_BYTES, check_size};
@@ -19,54 +21,10 @@ pub enum Shape {
     Drill(f64),
     /// A chamfer (V) cone with this included angle (degrees).
     Chamfer(f64),
-}
-
-/// The point angles to use for a drill or a spot drill whose comments give a diameter and no
-/// angle (#54). `None` assumes nothing: the tool has no shape, an error. An angle in the comment
-/// or in the tool table always wins, and each tool cut with an assumed angle is a warning.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct AssumedAngles {
-    pub drill: Option<f64>,
-    pub spot: Option<f64>,
-}
-
-impl AssumedAngles {
-    /// Each angle that is given is above 0 and below 180 degrees. The engine checks this itself
-    /// ([`crate::run`]), so every caller gets the same refusal.
-    pub fn check(&self) -> Result<(), String> {
-        let each = [("drill angle", self.drill), ("spot drill angle", self.spot)];
-        for (what, a) in each {
-            if let Some(a) = a {
-                angle(what, a)?;
-            }
-        }
-        Ok(())
-    }
-}
-
-/// An included angle (degrees) as an option gives it: above 0 and below 180.
-pub fn angle(what: &str, v: f64) -> Result<f64, String> {
-    if v.is_finite() && v > 0.0 && v < 180.0 {
-        Ok(v)
-    } else {
-        Err(format!(
-            "{what}: the angle must be above 0 and below 180 degrees"
-        ))
-    }
-}
-
-/// A drill is a spot drill when its comment has the word `spot` (in any case; words are split at
-/// each character that is not a letter or a digit), as in `1/4 spot drill` or `SPOT-DRILL`. Any
-/// other text, `drill` or `spotface` too, is a plain drill: when it is not clear, it is a drill.
-pub fn is_spot(text: &str) -> bool {
-    has_word(text, "spot")
-}
-
-/// `text` has `word` in any case, with words split at each character that is not a letter or a
-/// digit.
-fn has_word(text: &str, word: &str) -> bool {
-    text.split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|w| w.eq_ignore_ascii_case(word))
+    /// A tap with this pitch (mm); the diameter is the thread's major diameter.
+    Tap(f64),
+    /// A thread mill with this pitch (mm); the diameter is the cutter's own.
+    ThreadMill(f64),
 }
 
 /// One cutter, in millimetres.
@@ -105,7 +63,7 @@ impl Tool {
         }
         let d = d.min(r);
         Some(match self.shape {
-            Shape::Flat => 0.0,
+            Shape::Flat | Shape::Tap(_) | Shape::ThreadMill(_) => 0.0,
             Shape::Ball => r - (r * r - d * d).max(0.0).sqrt(),
             Shape::Bull(rc) => {
                 let flat = r - rc;
@@ -120,8 +78,9 @@ impl Tool {
         })
     }
 
+    /// A tool that makes a hole by going down: a drill or a tap.
     pub fn is_drill(&self) -> bool {
-        matches!(self.shape, Shape::Drill(_))
+        matches!(self.shape, Shape::Drill(_) | Shape::Tap(_))
     }
 }
 
@@ -137,6 +96,9 @@ fn check(t: &Tool) -> Result<(), String> {
         Shape::Drill(a) | Shape::Chamfer(a) if !(a > 0.0 && a < 180.0) => {
             bad("the included angle must be between 0 and 180 degrees")
         }
+        Shape::Tap(p) | Shape::ThreadMill(p) if !(p > 0.0 && t.core_radius() > 0.0) => {
+            bad("the pitch must be above 0 and fit the diameter")
+        }
         _ => {
             let point = t.profile(t.radius()).unwrap_or(0.0);
             t.body.check(point).or_else(|e| bad(&e))
@@ -145,14 +107,14 @@ fn check(t: &Tool) -> Result<(), String> {
 }
 
 /// Reads a tool table. One tool per line: `<T> <kind> <diameter> [r=<corner>] [angle=<deg>]
-/// [comp=<diameter>] [wear=<radius>] [flute=<length>] [shank=<diameter>] [stickout=<length>
-/// holder=<diameter>x<length>[,...]]`, kinds `flat`, `ball`, `bull`, `drill`, `chamfer`; the last
-/// four fields are in [`Body`]. A line `units mm` or `units inch` sets the unit of the lines after
-/// it (mm by default). `#` starts a comment. `comp` and `wear` are for G41/G42 with this number as
-/// D (#1): `comp` is the diameter in the D register (Centroid offsets by half the D diameter, CNC12
-/// mill manual p.247), `wear` is added to half the tool diameter and may be negative. One of them
-/// at most; the cut itself always has the tool diameter. A table over [`MAX_TABLE_BYTES`] is an
-/// error (#39).
+/// [pitch=<pitch>|tpi=<threads per inch>] [comp=<diameter>] [wear=<radius>] [flute=<length>]
+/// [shank=<diameter>] [stickout=<length> holder=<diameter>x<length>[,...]]`, kinds `flat`, `ball`,
+/// `bull`, `drill`, `chamfer`, `tap`, `threadmill`; the last four fields are in [`Body`]. A line
+/// `units mm` or `units inch` sets the unit of the lines after it (mm by default). `#` starts a
+/// comment. `comp` and `wear` are for G41/G42 with this number as D (#1): `comp` is the diameter in
+/// the D register (Centroid offsets by half the D diameter, CNC12 mill manual p.247), `wear` is
+/// added to half the tool diameter and may be negative. One of them at most; the cut itself always
+/// has the tool diameter. A table over [`MAX_TABLE_BYTES`] is an error (#39).
 pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
     check_size("the tool table", text.len(), MAX_TABLE_BYTES)?;
     let mut scale = 1.0;
@@ -186,44 +148,43 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
                 .map_err(|_| at(format!("bad number `{}`", quote(s))))
         };
         let diameter = num(f[2])? * scale;
-        let (mut corner, mut angle, mut comp) = (None, None, None);
+        let (mut corner, mut angle, mut pitch, mut comp) = (None, None, None, None::<f64>);
         let mut body = Body::default();
         for kv in &f[3..] {
-            let radius = match kv.split_once('=') {
-                Some(("r", v)) => {
-                    corner = Some(num(v)? * scale);
-                    continue;
+            match kv.split_once('=') {
+                Some(("r", v)) => corner = Some(num(v)? * scale),
+                Some(("angle", v)) => angle = Some(num(v)?),
+                Some(("pitch", v)) => pitch = Some(num(v)? * scale),
+                Some(("tpi", v)) => pitch = Some(25.4 / num(v)?),
+                Some(("comp" | "wear", _)) if comp.is_some() => {
+                    return Err(at("give `comp=` or `wear=` once, not both".into()));
                 }
-                Some(("angle", v)) => {
-                    angle = Some(num(v)?);
-                    continue;
-                }
-                Some(("comp", v)) => num(v)? * scale / 2.0,
-                Some(("wear", v)) => diameter / 2.0 + num(v)? * scale,
-                Some((k, v)) if body.set(k, v, scale).map_err(at)? => continue,
+                Some(("comp", v)) => comp = Some(num(v)? * scale / 2.0),
+                Some(("wear", v)) => comp = Some(diameter / 2.0 + num(v)? * scale),
+                Some((k, v)) if body.set(k, v, scale).map_err(at)? => {}
                 _ => return Err(at(format!("unknown field `{}`", quote(kv)))),
-            };
-            if comp.is_some() {
-                return Err(at("give `comp=` or `wear=` once, not both".into()));
             }
-            if !(radius.is_finite() && radius >= 0.0) {
+            if comp.is_some_and(|r| !(r.is_finite() && r >= 0.0)) {
                 return Err(at(format!(
                     "`{}`: the compensation radius must be 0 or more",
                     quote(kv)
                 )));
             }
-            comp = Some(radius);
         }
         let need_angle = |k: &str| angle.ok_or_else(|| at(format!("a {k} needs angle=<deg>")));
+        let need_pitch =
+            |k: &str| pitch.ok_or_else(|| at(format!("a {k} needs pitch=<pitch> or tpi=<number>")));
         let shape = match f[1].to_ascii_lowercase().as_str() {
             "flat" => Shape::Flat,
             "ball" => Shape::Ball,
             "bull" => Shape::Bull(corner.ok_or_else(|| at("a bull tool needs r=<corner>".into()))?),
             "drill" => Shape::Drill(need_angle("drill")?),
             "chamfer" => Shape::Chamfer(need_angle("chamfer")?),
+            "tap" => Shape::Tap(need_pitch("tap")?),
+            "threadmill" => Shape::ThreadMill(need_pitch("threadmill")?),
             k => {
                 return Err(at(format!(
-                    "unknown kind `{}` (flat, ball, bull, drill, chamfer)",
+                    "unknown kind `{}` (flat, ball, bull, drill, chamfer, tap, threadmill)",
                     quote(k)
                 )));
             }

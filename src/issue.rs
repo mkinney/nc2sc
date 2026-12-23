@@ -41,3 +41,31 @@ impl Units {
         }
     }
 }
+
+impl crate::interp::Interp<'_> {
+    pub(crate) fn issue(
+        &mut self,
+        line: usize,
+        severity: Severity,
+        rule: &'static str,
+        text: String,
+    ) {
+        self.out.issues.push(Issue {
+            line,
+            severity,
+            rule,
+            text,
+        });
+    }
+
+    /// Reports `rule` once per run (keyed by rule and text).
+    pub(crate) fn note_once(&mut self, line: usize, rule: &'static str, text: String) {
+        self.once(line, Severity::Note, rule, text);
+    }
+
+    pub(crate) fn once(&mut self, line: usize, sev: Severity, rule: &'static str, text: String) {
+        if self.said.insert(format!("{rule}:{text}")) {
+            self.issue(line, sev, rule, text);
+        }
+    }
+}

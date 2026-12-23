@@ -15,6 +15,7 @@ use crate::grbl_block::Feed;
 use crate::issue::{Issue, Severity, Units};
 use crate::mazak::Seen;
 use crate::reach::{Reach, TravelReport};
+use crate::threads::{Helix, Rates, Tapped};
 use crate::tools::Tool;
 use crate::transform::Transform;
 use crate::transform_codes;
@@ -38,6 +39,10 @@ pub struct Move {
     /// The move is part of a canned drilling cycle.
     pub cycle: bool,
     pub spindle_on: bool,
+    /// An S above 0 is in force. Only the thread checks read it (#16).
+    pub has_speed: bool,
+    /// No M3 or M4 since the last tool change, which stops the spindle. Also for threads only.
+    pub after_change: bool,
 }
 
 /// The program, interpreted.
@@ -59,6 +64,9 @@ pub struct Program {
     /// Moves of X or Y to a machine position (G28, G30, G53) with Z at a known level: line and
     /// that Z (mm).
     pub low_home: Vec<(usize, f64)>,
+    /// The holes that a tapping code threads, and the XY helices, each in program order (#16).
+    pub tapped: Vec<Tapped>,
+    pub helices: Vec<Helix>,
     /// The program's extent against the travel, when one is given (#18).
     pub travel: Option<TravelReport>,
     /// The moves of each call of the main program, and the line of that call (#9).
@@ -80,6 +88,7 @@ pub(crate) struct State {
     pub tool: Option<u32>,
     pub retract_r: bool,
     pub cycle: CycleState,
+    pub rates: Rates,
     /// Kept for Grbl and grblHAL only.
     pub feed: Feed,
     pub said: crate::mach::Said, // kept for Mach3 and Mach4 only
@@ -90,7 +99,7 @@ pub(crate) struct Interp<'a> {
     pub o: &'a Options,
     pub st: State,
     pub out: Program,
-    said: BTreeSet<String>,
+    pub said: BTreeSet<String>,
     /// Blocks (line, text) whose comments were read before the unit was known.
     pub waiting: Vec<(usize, String)>,
     /// The comments read so far, by the reader of #62 and by main's (#54).
@@ -179,6 +188,7 @@ fn run<'a>(
             tool: None,
             retract_r: false,
             cycle: CycleState::default(),
+            rates: Rates::default(),
             feed: Feed::default(),
             said: crate::mach::Said::default(),
         },
@@ -212,32 +222,6 @@ fn run<'a>(
 }
 
 impl Interp<'_> {
-    pub(crate) fn issue(
-        &mut self,
-        line: usize,
-        severity: Severity,
-        rule: &'static str,
-        text: String,
-    ) {
-        self.out.issues.push(Issue {
-            line,
-            severity,
-            rule,
-            text,
-        });
-    }
-
-    /// Reports `rule` once per run (keyed by rule and text).
-    pub(crate) fn note_once(&mut self, line: usize, rule: &'static str, text: String) {
-        self.once(line, Severity::Note, rule, text);
-    }
-
-    pub(crate) fn once(&mut self, line: usize, sev: Severity, rule: &'static str, text: String) {
-        if self.said.insert(format!("{rule}:{text}")) {
-            self.issue(line, sev, rule, text);
-        }
-    }
-
     /// One block; false ends the run (M2, M30).
     pub(crate) fn block(&mut self, b: &Block) -> bool {
         let go_on = self.run_block(b);
@@ -280,6 +264,7 @@ impl Interp<'_> {
         if refused {
             return true;
         }
+        self.note_rates(b);
         self.check_hal_codes(b);
         let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
         self.select_tool(b, ms.contains(&60));
@@ -343,6 +328,7 @@ impl Interp<'_> {
                 // Smoothing on FANUC; a spline move on LinuxCNC (p.938), PathPilot and grblHAL.
                 // No Mach fact names it, or G43.1.
                 51 if !self.d.linuxcnc_codes() && !self.mach() => {}
+                331 if self.d.linuxcnc_family() => self.st.motion = Some(g),
                 g if dialect::tapping_codes(self.d.control).contains(&g) => {
                     self.tapping_not_run(b.line, g)
                 }
@@ -369,11 +355,15 @@ impl Interp<'_> {
         let axes = !self.transform_on(b, &gs) && !cancel_words && axes;
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
         let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
-        if let Some(g) = non_modal.filter(|_| axes) {
+        let tap = self.st.motion == Some(331) && gs.contains(&331);
+        if self.rigid_tap_clash(b, &gs) {
+            // An error: no motion of the block is run.
+        } else if let Some(g) = non_modal.filter(|_| axes) {
             self.home_or_machine(b, g);
-        } else if axes && (has_axis(b) || arc) {
+        } else if axes && (has_axis(b) || arc || tap) {
             self.mach_feed(b);
             match self.st.motion {
+                Some(331) => self.rigid_tap(b),
                 Some(m @ (0 | 10)) => self.linear(b, m),
                 Some(m @ (20 | 30)) => {
                     if !self.arc(b, m == 30) {

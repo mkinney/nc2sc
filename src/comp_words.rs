@@ -10,6 +10,7 @@ use crate::comp::Path;
 use crate::dialect::Control;
 use crate::interp::{Interp, MoveKind};
 use crate::reach::Frame;
+use crate::threads::Rates;
 use crate::transform::Kind;
 use crate::transform_codes::takes_axes;
 use crate::words::{has_axis, has_centre};
@@ -36,11 +37,12 @@ pub(crate) fn short(r: f64) -> String {
     )
 }
 
-/// The spindle state, the tool and the work offsets (for the travel, #18) of a move's own block: it
-/// is cut after later blocks are read.
-#[derive(Debug, Clone, Copy)]
+/// The spindle state, the rates (for the pitch of a thread, #16), the tool and the work offsets
+/// (for the travel, #18) of a move's own block: it is cut after later blocks are read.
+#[derive(Debug, Clone)]
 pub(crate) struct Own {
     pub spindle_on: bool,
+    pub rates: Rates,
     pub tool: Option<u32>,
     pub frame: Frame,
 }
@@ -49,13 +51,19 @@ impl Interp<'_> {
     pub(crate) fn own(&self) -> Own {
         Own {
             spindle_on: self.st.spindle_on,
+            rates: self.st.rates.clone(),
             tool: self.st.tool,
             frame: self.reach.at,
         }
     }
 
     pub(crate) fn set_own(&mut self, o: Own) {
-        (self.st.spindle_on, self.st.tool, self.reach.at) = (o.spindle_on, o.tool, o.frame);
+        (
+            self.st.spindle_on,
+            self.st.rates,
+            self.st.tool,
+            self.reach.at,
+        ) = (o.spindle_on, o.rates, o.tool, o.frame);
     }
 
     /// The error [`CROSSES`] for a move that starts at a position written with `from`; `z` is false

@@ -118,6 +118,18 @@ impl<'a> Checker<'a> {
         (cut, again)
     }
 
+    /// Keeps what the rest of `tool` hits from `p0` to `p1`, for a move that removes nothing (a tap
+    /// or a thread mill, #16).
+    pub fn pass(&mut self, dex: &Dexel, tool: &Tool, p0: [f64; 3], p1: [f64; 3], line: usize) {
+        let parts = tool.body.parts(tool.radius());
+        for (n, f) in self.fixtures.iter().enumerate() {
+            for hit in f.hits(tool, &parts, p0, p1) {
+                self.keep((line, tool.number, hit.what, n + 1), hit);
+            }
+        }
+        self.probe(dex, tool, &parts, [p0, p1], line, true);
+    }
+
     fn keep(&mut self, key: (usize, u32, &'static str, usize), hit: Hit) {
         let old = self.hits.entry(key).or_insert(hit);
         if hit.depth > old.depth {

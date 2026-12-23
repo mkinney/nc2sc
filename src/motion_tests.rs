@@ -1,4 +1,4 @@
-//! Tests of `motion.rs`: the cap on the moves of a run.
+//! Tests of `motion.rs`: the cap on the moves of a run. Provenance: our own programs.
 
 use crate::dialect::Dialect;
 use crate::interp::{Options, interpret, interpret_up_to};

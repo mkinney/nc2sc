@@ -175,7 +175,7 @@ impl Interp<'_> {
         }
     }
 
-    /// A tapping code of the control that gcode-sim does not run (G33.1, G174, G184, G155, G164):
+    /// A tapping code of the control that gcode-sim does not run (G174, G184, G155, G164):
     /// an error, as any code that is not interpreted. Unless the facts make it one block only
     /// ([`dialect::one_block_tapping`]), it becomes the motion in force, as a canned cycle does, so
     /// the moves under it are not run as the motion before it, and [`Self::note_cycle`] sees them.

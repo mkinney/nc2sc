@@ -12,6 +12,7 @@ use crate::dexel::Dexel;
 use crate::fixture::Fixture;
 use crate::interp::{Move, MoveKind, Program};
 use crate::issue::{Issue, Severity};
+use crate::thread_check::{Checks, Thread};
 use crate::tools::{Shape, Tool};
 
 /// A cut shallower than this (mm) is taken as touching, not cutting (float noise of the levels).
@@ -44,6 +45,9 @@ pub struct RunSummary {
     pub moves_without_tool: usize,
     /// Every tool with an assumed point angle (#54), in full: the issue lists are cut, this is not.
     pub assumed_angles: Vec<AssumedAngle>,
+    /// The threads of the program (#16), the first [`crate::thread_check::MAX_THREADS`] of them.
+    pub threads: Vec<Thread>,
+    pub threads_count: usize,
 }
 
 /// A tool that takes an assumed point angle (#54).
@@ -195,8 +199,12 @@ pub fn run_with_fixtures(
     let mut checker = Checker::new(dex, fixtures);
     // Where a tool of unknown height is taken to be: above the stock and the fixtures.
     let above = fixtures.iter().map(Fixture::top).fold(dex.top, f64::max);
-    for m in &prog.moves {
-        let Some(tool) = prog.tool_of(m, table) else {
+    let mut threads = Checks::new(prog);
+    for (i, m) in prog.moves.iter().enumerate() {
+        let tool = prog.tool_of(m, table);
+        let from = start(m, above);
+        let threaded = threads.step(i, [from, m.to], tool, dex, &mut sum);
+        let Some(tool) = tool else {
             *missing.entry(m.tool).or_insert(0) += 1;
             sum.moves_without_tool += 1;
             continue;
@@ -204,7 +212,11 @@ pub fn run_with_fixtures(
         sum.tools
             .entry(tool.number)
             .or_insert_with(|| tool.origin.clone());
-        let from = start(m, above);
+        if threaded {
+            // A thread removes nothing, but its shank, holder and fixtures are still checked.
+            checker.pass(dex, tool, from, m.to, m.line);
+            continue;
+        }
         let (cut, again) = checker.sweep(dex, tool, from, m.to, m.line);
         if cut.depth <= TOUCH_MM {
             continue;
@@ -249,6 +261,7 @@ pub fn run_with_fixtures(
             );
         }
     }
+    issues.extend(threads.finish());
     issues.extend(checker.finish(&mut sum));
     issues.extend(unchecked(prog, table, fixtures, &sum.tools));
     let top = if above > dex.top {
