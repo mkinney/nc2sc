@@ -8,7 +8,7 @@ use std::ops::Range;
 
 use nc_lint::token::Block;
 
-use crate::comments::{Reading, Refused, quote};
+use crate::comments::{Reading, Refused};
 use crate::cycles::CycleState;
 use crate::dialect::{self, Control, Dialect};
 use crate::grbl_block::Feed;
@@ -114,6 +114,9 @@ pub(crate) struct Interp<'a> {
     pub max_moves: usize,
     pub full: bool,
     pub reach: Reach,
+    /// The macro variables, and why the macro statement at hand is not run (#10).
+    pub vars: crate::variables::Variables,
+    pub macro_fault: Option<String>,
 }
 
 pub use crate::limits::MAX_MOVES;
@@ -202,6 +205,8 @@ fn run<'a>(
         max_moves,
         full: false,
         reach,
+        vars: Default::default(),
+        macro_fault: None,
     };
     it.note_once(
         0,
@@ -240,15 +245,7 @@ impl Interp<'_> {
             self.set_units(u);
         }
         if b.is_macro {
-            self.issue(
-                b.line,
-                Severity::Error,
-                "macro",
-                format!(
-                    "macro statement not simulated, it may move the tool: `{}`",
-                    quote(&b.text)
-                ),
-            );
+            self.report_macro(b);
             return true;
         }
         let checked = self.mazak_checked(b);

@@ -18,6 +18,7 @@ pub mod deviation;
 pub mod dexel;
 pub mod dialect;
 pub mod fixture;
+mod formula;
 mod grbl;
 mod grbl_block;
 mod grblhal;
@@ -30,6 +31,7 @@ mod labels;
 pub mod limits;
 mod mach;
 mod mach_modes;
+mod macro_line;
 mod main_tapping;
 mod mazak;
 mod mazak_words;
@@ -59,6 +61,7 @@ pub mod tools;
 mod transform;
 mod transform_codes;
 pub mod travel;
+mod variables;
 pub mod words;
 pub mod write;
 pub mod zip;
@@ -157,7 +160,7 @@ pub const LIMITS: &[&str] = &[
     "3 axes with a vertical tool; one material column per XY cell (Z-dexel): no undercut, T-slot or side cutter",
     "walls are placed to within half a cell: use a resolution at most the tolerance",
     "cutter compensation (G41/G42) is applied in G17 with the radius of tool D of the tools list; each case that is not followed is an error, and a wall that is too close on the other side of the tool is not found",
-    "G10, G52, G92, macros, probing and calls to a program in another file are not applied; each is an error",
+    "G10, G52, G92, macro calls, conditions and loops (G65, IF, WHILE, GOTO), probing and calls to a program in another file are not applied; each is an error",
     "a subprogram in the same program is run (M98, Haas M97, O-word sub); a finding or a move in it has the line of the subprogram",
     "rotation (G68), mirror (G51.1, G101), polar (G16) and scaling (G51) are applied one at a time in the XY plane, on the controls whose facts give them; any other use, also together with cutter compensation, is an error",
     "all work offsets are taken as one zero (the program's work coordinates)",

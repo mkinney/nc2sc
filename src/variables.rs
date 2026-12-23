@@ -1,0 +1,173 @@
+//! The numbered macro variables (`#1`) of the controls that have them: which numbers a program may
+//! use, how a formula is written, and the values during a run (#10).
+//! Provenance: the ncfacts claims named in [`rules`], and for FANUC those of CamCraftLabs
+//! `fanuc-macro-b`, which #10 names; in our own words; our own code.
+
+use std::collections::HashMap;
+use std::ops::RangeInclusive;
+
+use crate::dialect::Control;
+
+/// What a control allows. What no page gives is `false`, and then an error in a program.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Rules {
+    /// The variables for free use. Any other number is of the system, or has a fixed use.
+    pub user: &'static [RangeInclusive<u32>],
+    /// `* /` go before `+ -`. Else a formula that mixes them needs brackets.
+    pub precedence: bool,
+    /// Equal operators go from the left. Else one after `-` or `/` needs brackets.
+    pub from_left: bool,
+    /// `+ - *` may stand outside brackets after `=`.
+    pub bare: bool,
+    /// A minus sign before a variable or a bracket (`X-#1`).
+    pub minus: bool,
+    /// The number of a variable may be a formula (`#[#1+1]`).
+    pub indirect: bool,
+    /// ... and a variable (`##1`).
+    pub double: bool,
+    /// The most brackets inside each other.
+    pub depth: usize,
+    pub rounding: Rounding,
+    /// For the report: what is taken, with document and page.
+    pub source: &'static str,
+}
+
+/// What the control does with the value of a variable in a length word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Rounding {
+    No,
+    /// To 0.001 mm or 0.0001 inch.
+    Yes,
+    /// The same, but the step is a setting of the control.
+    BySetting,
+}
+
+/// Most brackets inside each other where no page gives a limit: a bound of the simulation.
+const MAX_DEPTH: usize = 20;
+
+/// The local variables of LinuxCNC and PathPilot: the values of an `o100 call`.
+const LOCALS: RangeInclusive<u32> = 1..=30;
+
+/// The rules of a control, or `None`: a variable is then an error.
+pub(crate) fn rules(c: Control) -> Option<Rules> {
+    let strict = Rules {
+        user: &[],
+        precedence: false,
+        from_left: false,
+        bare: false,
+        minus: false,
+        indirect: false,
+        double: false,
+        depth: MAX_DEPTH,
+        rounding: Rounding::No,
+        source: "",
+    };
+    Some(match c {
+        Control::Fanuc => Rules {
+            user: &[1..=33, 100..=199, 500..=999],
+            precedence: true,
+            bare: true,
+            indirect: true,
+            depth: 5,
+            rounding: Rounding::BySetting,
+            source: "FANUC Series 30i/31i/32i-MODEL A User's Manual B-63944EN/02 (PDF pages): variables #1-#33, #100-#199 and #500-#999 p.384, #[formula] p.383, a value needs no decimal point p.385 and p.445, and is rounded in a word p.385; operators p.445, * and / before + and -, 5 levels of brackets p.449; / divides only in brackets p.509; M98 keeps the local variables p.464",
+            ..strict
+        },
+        Control::Haas => Rules {
+            user: &[1..=33, 100..=199, 500..=549, 600..=699],
+            minus: true,
+            indirect: true,
+            rounding: Rounding::Yes,
+            source: "Haas Mill Operator's Manual, Next Generation Control, 96-8210: variables #1-#33 p.307, #100-#199 p.308, #500-#549 and #600-#699 p.309, #[formula] p.328; formulas are in brackets p.335, operators p.334; in a word also with a minus sign, rounded to 3 decimals in mm and 4 in inch p.330; M97 and M98 keep the local variables p.308",
+            ..strict
+        },
+        Control::Centroid => Rules {
+            user: &[1..=33, 100..=159],
+            source: "Centroid CNC12 Milling Machine Operators Manual: variables #1-#33 and #100-#159 p.197, formulas in brackets, anywhere a number may be p.195; M98 keeps the local variables p.233",
+            ..strict
+        },
+        Control::LinuxCnc => Rules {
+            user: &[1..=30, 31..=5000],
+            precedence: true,
+            from_left: true,
+            indirect: true,
+            double: true,
+            source: "LinuxCNC Documentation (PDF): parameters #1-#30 p.914 and #31-#5000 p.912, ##n and #[formula] p.912; formulas in brackets, * and / before + and -, equal ones from the left p.919; a word takes a parameter or a formula p.929; O Codes: call sets #1 to #30 and gives them back, M98 keeps them",
+            ..strict
+        },
+        Control::Tormach => Rules {
+            user: &[1..=30, 31..=5000],
+            source: "Tormach Knowledge Base: Programming - 1100MX: parameters #1-#30 and #31-#5000 p.24, a word takes a parameter or a formula in brackets p.2; CNC Programming Subroutines Reference p.1: call sets #1 to #30 and gives them back",
+            ..strict
+        },
+        Control::Grbl
+        | Control::GrblHal
+        | Control::Mach3
+        | Control::Mach4
+        | Control::Mazak
+        | Control::Okuma
+        | Control::Sinumerik => return None,
+    })
+}
+
+/// The values of the variables. One that is not here has no value.
+#[derive(Debug, Default)]
+pub(crate) struct Variables {
+    values: HashMap<u32, f64>,
+    /// The local variables of the callers of the open O-word subroutines.
+    callers: Vec<HashMap<u32, f64>>,
+}
+
+impl Variables {
+    /// The value of `#n`, when the program may use it and has set it.
+    pub fn get(&self, r: &Rules, n: u32) -> Result<f64, String> {
+        check(r, n)?;
+        let none = || format!("#{n} has no value: the program must set it first");
+        self.values.get(&n).copied().ok_or_else(none)
+    }
+
+    pub fn set(&mut self, n: u32, v: f64) {
+        self.values.insert(n, v);
+    }
+
+    /// `#n` has no value any more.
+    pub fn unset(&mut self, n: u32) {
+        self.values.remove(&n);
+    }
+
+    /// No variable has a value any more: the program set one, and it is not known which.
+    pub fn unset_all(&mut self) {
+        self.values.clear();
+    }
+
+    /// Takes the local variables away. No page, or two that disagree, say what they are now.
+    pub fn take_locals(&mut self) -> HashMap<u32, f64> {
+        let local = |n: &u32, _: &mut f64| LOCALS.contains(n);
+        self.values.extract_if(local).collect()
+    }
+
+    /// An `o100 call` starts, with these values for #1, #2, ... One that is `None` is not known,
+    /// and neither are those that the call does not give.
+    pub fn enter(&mut self, args: Vec<Option<f64>>) {
+        let caller = self.take_locals();
+        self.callers.push(caller);
+        let known = (1..).zip(args).filter_map(|(n, v)| Some((n, v?)));
+        self.values.extend(known);
+    }
+
+    /// The subroutine ends: the caller has its own local variables again.
+    pub fn leave(&mut self) {
+        self.take_locals();
+        self.values.extend(self.callers.pop().unwrap_or_default());
+    }
+}
+
+/// `#n` is for free use on the control.
+pub(crate) fn check(r: &Rules, n: u32) -> Result<(), String> {
+    if r.user.iter().any(|u| u.contains(&n)) {
+        return Ok(());
+    }
+    Err(format!(
+        "#{n} is a system variable, or not one for free use, on this control"
+    ))
+}

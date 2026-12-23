@@ -41,13 +41,13 @@ fn a_header_tool_comment_takes_the_unit_that_follows() {
 
 #[test]
 fn a_skipped_macro_move_fails_the_run() {
-    let p = "G21 G90\nT1 M6\nM3\nG0 X0 Y0 Z5\nG1 Z[-2] F100\nM30\n";
+    let p = "G21 G90\nT1 M6\nM3\nG0 X0 Y0 Z5\nG1 Z[ABS[-2]] F100\nM30\n";
     let o = run("linuxcnc", p, None);
     assert!(rules(&o).contains(&("macro", 5)));
     assert!(!o.report.pass);
     // The plunge is missing from the moves, so the deviation alone is clean.
     let p = format!(
-        "{}G0 X0 Y0\nG1 Z-1\n#1=-5\nG1 Z[#1] F100\nM30\n",
+        "{}G0 X0 Y0\nG1 Z-1\n#1=-5\nG1 Z[FIX[#1]] F100\nM30\n",
         facing(-1.0)
     );
     let o = run("linuxcnc", &p, Some(&plate()));

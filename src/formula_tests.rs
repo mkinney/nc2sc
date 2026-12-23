@@ -1,0 +1,120 @@
+//! Tests of `formula.rs`.
+
+use super::*;
+use crate::dialect::Control;
+use crate::variables::rules;
+
+/// The value of a formula in brackets, with #1 = 10 and #2 = 1.
+fn eval(c: Control, text: &str) -> Result<f64, String> {
+    let r = rules(c).unwrap();
+    let mut vars = Variables::default();
+    vars.set(1, 10.0);
+    vars.set(2, 1.0);
+    let mut t = Reader::new(text, &r, &vars);
+    let v = t.value(0)?;
+    if t.peek().is_some() {
+        Err(t.stop())
+    } else {
+        Ok(v)
+    }
+}
+
+const ALL: [Control; 5] = [
+    Control::LinuxCnc,
+    Control::Tormach,
+    Control::Fanuc,
+    Control::Haas,
+    Control::Centroid,
+];
+
+#[test]
+fn what_every_control_reads() {
+    for c in ALL {
+        for (text, v) in [
+            ("#1", 10.0),
+            ("[#1]", 10.0),
+            ("[ #1 / 4 ]", 2.5),
+            ("[#1-[#2*3]]", 7.0),
+            ("[[#1+2]*[#1-2]]", 96.0),
+            ("[-3+#1]", 7.0),
+            ("[#1*-2]", -20.0),
+            ("[.5+1.]", 1.5),
+            ("[1+2+3-4]", 2.0),
+        ] {
+            assert_eq!(eval(c, text), Ok(v), "{c:?} {text}");
+        }
+    }
+}
+
+#[test]
+fn what_no_control_reads() {
+    for c in ALL {
+        for text in [
+            "#3",
+            "#0",
+            "#5221",
+            "#<depth>",
+            "#",
+            "[#1/0]",
+            "[#1/[#2-1]]",
+            "[#1**2]",
+            "[SIN[#1]]",
+            "[#1 MOD 3]",
+            "[#1 EQ 3]",
+            "[#1+2",
+            "[#1+]",
+            "[]",
+            "[(1+2)*3]",
+            "[1 2]",
+            "[1.2.3]",
+            "#1+2",
+            "+#1",
+            "[--1]",
+            "#99999999999",
+        ] {
+            assert!(eval(c, text).is_err(), "{c:?} {text}");
+        }
+        for deep in ["[", "#", "#[", "-[", "[-"] {
+            assert!(eval(c, &deep.repeat(20_000)).is_err(), "{c:?} {deep}");
+        }
+    }
+}
+
+#[test]
+fn an_order_that_no_page_gives_needs_brackets() {
+    for c in ALL {
+        let mixed = eval(c, "[#1+#2*3]");
+        let known = matches!(c, Control::LinuxCnc | Control::Fanuc);
+        assert_eq!(mixed.ok(), known.then_some(13.0), "{c:?}");
+        for (text, v) in [("[#1-3-2]", 5.0), ("[#1/2*5]", 25.0), ("[#1-3+2]", 9.0)] {
+            let known = c == Control::LinuxCnc;
+            assert_eq!(eval(c, text).ok(), known.then_some(v), "{c:?} {text}");
+        }
+    }
+    assert_eq!(eval(Control::Fanuc, "[#1-#2*3]"), Ok(7.0));
+    assert_eq!(eval(Control::LinuxCnc, "[8/4-6/3*2]"), Ok(-2.0));
+}
+
+#[test]
+fn signs_and_computed_numbers_only_where_a_page_gives_them() {
+    for c in ALL {
+        let haas = c == Control::Haas;
+        for (text, v) in [("-#1", -10.0), ("-[#1+2]", -12.0), ("[-#1+2]", -8.0)] {
+            assert_eq!(eval(c, text).ok(), haas.then_some(v), "{c:?} {text}");
+        }
+        let indirect = matches!(c, Control::Haas | Control::Fanuc | Control::LinuxCnc);
+        assert_eq!(eval(c, "#[#2+1]").ok(), indirect.then_some(1.0), "{c:?}");
+        assert_eq!(eval(c, "#[#2]").ok(), indirect.then_some(10.0), "{c:?}");
+        assert!(eval(c, "#[#2/2]").is_err(), "{c:?}");
+        let double = c == Control::LinuxCnc;
+        assert_eq!(eval(c, "##2").ok(), double.then_some(10.0), "{c:?}");
+    }
+}
+
+#[test]
+fn fanuc_has_five_levels_of_brackets() {
+    let nest = |n: usize| format!("{}#1{}", "[".repeat(n), "]".repeat(n));
+    assert_eq!(eval(Control::Fanuc, &nest(5)), Ok(10.0));
+    assert!(eval(Control::Fanuc, &nest(6)).is_err());
+    assert_eq!(eval(Control::LinuxCnc, &nest(6)), Ok(10.0));
+}

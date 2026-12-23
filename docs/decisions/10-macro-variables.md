@@ -1,0 +1,28 @@
+## #10 - Macro variables, first step: arithmetic
+
+**Decided.** LinuxCNC, PathPilot, FANUC, Haas and Centroid programs may set numbered variables and use them, or a formula in brackets with `+ - * /`, as the value of a word. The block is run with the values written out, by the same reader as every other block. What is read on which control is in [usage.md](../usage.md#macro-variables); the manual pages are in `src/variables.rs` and in each report. What no page gives is a `macro` error:
+
+| Question | Choice |
+|---|---|
+| A variable with no value | An error on every control, as the issue asks. LinuxCNC takes 0 (LinuxCNC Documentation (PDF) p.911), Centroid starts #100 to #149 at 0 (Operators Manual p.197), FANUC and Haas leave the word out (B-63944EN/02 p.386, 96-8210 p.330): each can hide a wrong number |
+| A statement that is not run | Its variable has no value afterwards, never its old one. When it is not clear which one it sets, all have none |
+| The order of the operators | `* /` before `+ -` is on a page for LinuxCNC (p.919) and FANUC (p.449), equal operators from the left only for LinuxCNC (p.919). Elsewhere a formula whose value depends on it needs brackets |
+| Operators outside brackets (`#1=#2+1`) | FANUC only: its page writes the operators that way (p.445). There `/` may also skip the rest of the block (p.509), so `/` needs brackets |
+| A minus sign before a variable (`X-#1`) | Haas only (p.330). For FANUC no page was at hand, though such programs are common |
+| `#1=10`, then `X#1` | 10 mm or 10 inch. FANUC says so (p.385, p.445). Haas has no such sentence, but its pages count a whole number as it is (`#599=[#599-1]` p.385, 7 is 7.000 p.301) |
+| Rounding in a word | Haas: 3 decimals in mm, 4 in inch (p.330). FANUC rounds to the smallest unit (p.385), which is a setting: taken as the same, with a warning. In G91 the difference adds up, so it is not left out |
+| An `o100 call` | Sets #1 to #30, and the caller's own come back at the end (O Codes, Subroutines; PathPilot CNC Programming Subroutines Reference p.1). One that the call does not give: the two LinuxCNC pages disagree (0, or the caller's value), so it has no value |
+| M98 and M97 | The local variables are shared: FANUC p.464, Haas p.308, Centroid p.233, LinuxCNC O Codes, Fanuc-Style Programs. For PathPilot no page says it, so they have no value in and after the call |
+| G, M, N, O, P, L from a variable, and K in a FANUC cycle | An error: they decide what a block is or how often it runs. The calls of a program are also found before it runs, without values |
+| `/#1=5` | An error: a switch of the control decides if the variable is set |
+| Two statements in a line, or one with other words | An error. On LinuxCNC a value set in a line holds only after it, and no page was read for the others |
+
+FANUC pages are PDF pages of B-63944EN/02 (30i/31i/32i), from the facts of CamCraftLabs `fanuc-macro-b` that the issue names. The LinuxCNC pages on parameters, formulas and O codes were also read on linuxcnc.org. The Haas and Centroid manuals could not be opened for this change: their rules are only what the page-checked facts in `data/ncfacts` say.
+
+**Why.** Family-of-parts programs could not be checked at all. A wrong value would move the tool to a wrong place with no sign of it, so each doubt is an error, and the message says how to write the line without it.
+
+**Limits.** Nothing here can repeat a block, so a program is no longer than before: the limits of moves (#38) and of the lines in subprograms (#9) hold. Brackets go at most 20 deep, 5 on FANUC (p.449).
+
+**Dropped.** Taking the arithmetic rules of one control for all. Mach3, Mach4 and grblHAL: their facts have variables too, but on grblHAL they are a build option (p.28), and each needs its own check of what its other rules do with a computed word; they stay errors.
+
+**Cost to change.** One row for each control in `rules` (`src/variables.rs`); a page that settles one of the questions turns one field on. G65 needs its arguments and a level of variables for each call; IF, WHILE and GOTO need a bound on the lines that run.

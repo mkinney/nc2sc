@@ -91,13 +91,35 @@ The manual pages are in the report (`control_sources`). These are errors (`subpr
 
 On PathPilot an `M98` may also name an `o100 sub` that ends with `M99`. The two styles do not mix: an `M98` (with `L0` too) is an error on LinuxCNC when the program has a `sub`, and on PathPilot when it has a `call`, `return` or `endsub`.
 
-After `o100 call` only values in brackets are read, each a number or a parameter (`[1.5] [#2]`). Any other text there, a formula too, makes the line a `macro` error, and the call is not run.
+After `o100 call` only values in brackets are read, each a number or a parameter (`[1.5] [#2]`): they are `#1`, `#2` and so on in the subroutine. Any other text there, a formula too, makes the line a `macro` error, and the call is not run.
 
 Two things are warnings: a Haas `M98` (`subprogram-file`: the control runs a program of its own with that number, so check that it is the same one), and a G code in the block of a call (`call-with-modes`: it is taken to hold in the subprogram).
 
 On Grbl, grblHAL, Mazak, Okuma and SINUMERIK no call is run: each is an error. A call or a return while cutter compensation (G41/G42) is on is a `cutter-comp` error, because no fact says how the control looks ahead through it; G41 to G40 inside one subprogram is run.
 
 On the five controls of the table the closing `%` ends the program. Program text after it is an error (`after-end`), and it is not run. On Grbl, grblHAL, Mazak and Okuma no fact says that, so what follows a `%` is run. SINUMERIK has its own rule ([SINUMERIK](#sinumerik)).
+
+## Macro variables
+
+On LinuxCNC, PathPilot, FANUC, Haas and Centroid, a line may set a numbered variable (`#1=[#2+1.5]`, alone on its line), and a word may take a variable or a formula in brackets (`G1 X#1 Y[#1/2]`) (#10). The formulas have `+ - * /` and brackets. What no manual page gives for a control is an error (`macro`), and the block is not run:
+
+| | LinuxCNC | PathPilot | FANUC | Haas | Centroid |
+|---|---|---|---|---|---|
+| Variables | #1 to #5000 | #1 to #5000 | #1 to #33, #100 to #199, #500 to #999 | #1 to #33, #100 to #199, #500 to #549, #600 to #699 | #1 to #33, #100 to #159 |
+| `[#1+#2*3]` | yes | write `[#1+[#2*3]]` | yes | write `[#1+[#2*3]]` | write `[#1+[#2*3]]` |
+| `[#1-#2-3]` | yes | write `[[#1-#2]-3]` | write `[[#1-#2]-3]` | write `[[#1-#2]-3]` | write `[[#1-#2]-3]` |
+| `X-#1` | write `X[0-#1]` | write `X[0-#1]` | write `X[0-#1]` | yes | write `X[0-#1]` |
+| `#1=#2+1` | write `#1=[#2+1]` | write `#1=[#2+1]` | yes, but `/` only in brackets | write `#1=[#2+1]` | write `#1=[#2+1]` |
+| `#[#1+1]` | yes, and `##1` | no | yes | yes | no |
+| Value in a length word | as it is | as it is | rounded to 0.001 mm or 0.0001 inch, with a warning (`macro-rounding`), because the step is a setting | rounded to 0.001 mm or 0.0001 inch | as it is |
+
+- **A variable with no value is an error** on every control, also where the control takes 0 (LinuxCNC, Centroid) or leaves the word out (FANUC, Haas). So is one that the operator or another program has set before. A variable whose statement is not run has no value afterwards.
+- A variable may be in the words X, Y, Z, I, J, K, R, Q, F and S, and as a whole number in T, D and H. In G, M, N, O, P and L, in the K of a FANUC cycle, and in the block of a subprogram call or return it is an error.
+- `o100 call [1.5]` sets `#1` in the subroutine; the caller has its own `#1` to `#30` again afterwards. One that the call does not give has no value. M98 and M97 leave the variables as they are, but on PathPilot `#1` to `#30` have no value in and after an M98.
+- **Errors on every control:** IF, WHILE, GOTO, G65, functions (SQRT, SIN, ROUND), MOD, `**`, comparisons, parameters with a name (`#<depth>`), system variables, `#0`, a line that sets a variable and starts with `/`, and a division by zero.
+- On Grbl, grblHAL, Mach3, Mach4 and Mazak every line with a variable is an error.
+
+The reasons are in the [decision](decisions/10-macro-variables.md).
 
 ## Mazak EIA/ISO
 
