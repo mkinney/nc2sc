@@ -19,6 +19,7 @@ const FORMATS: [&str; 2] = ["src/write.rs", "sheet/src/svg.rs"];
 const NOT_TEXT: &[&str] = &[
     // What the program's own comments and codes look like.
     "DRILL D",
+    "TAP D",
     "- KERF ",
     "o{} sub",
     // The name of the program before an error that has its own text.

@@ -12,6 +12,7 @@ use crate::interp::{Interp, fmt_code};
 use crate::issue::{Severity, Units};
 use crate::main_tapping::{self, MainReading};
 use crate::plain_drill;
+use crate::tap_comment;
 use crate::tool_names::tool_numbers;
 use crate::tools::{self, Said};
 
@@ -223,8 +224,8 @@ impl Interp<'_> {
     /// - a tool that taps and that main refused, or that has a plain drill comment that would take
     ///   an assumed angle, is `assumed-angle-tapping`, whatever its other comments say;
     /// - the tool comments must all say the same tool (kind, diameter and angle, see
-    ///   [`Said::agrees`]); beside a plain drill comment, a comment that holds the number and is
-    ///   not understood counts as one that cannot be read: `tool-comments-disagree`. When every
+    ///   [`Said::agrees`]); beside a plain drill or a tap ([`tap_comment`]), a comment that holds the
+    ///   number and is not understood counts as one that cannot be read: `tool-comments-disagree`. When every
     ///   comment that can be read says the same tool, the message names those that cannot (#66).
     ///
     /// Else the tool is what its comments say, or has no shape, as on main.
@@ -244,8 +245,11 @@ impl Interp<'_> {
             let assumable = (seen.iter())
                 .filter(|(_, _, s)| plain(s))
                 .find_map(|(l, _, s)| s.tool(n, *l, &self.o.assumed));
-            if seen.iter().any(|(_, _, s)| plain(s)) {
-                let other = named.remove(&n).unwrap_or_default();
+            let tap = (seen.iter().map(|(_, _, s)| *s)).find(tap_comment::is_tap);
+            if tap.is_some() || seen.iter().any(|(_, _, s)| plain(s)) {
+                let mut other = named.remove(&n).unwrap_or_default();
+                // Beside a tap (#59), an operation header of that tap is understood too.
+                other.retain(|(_, t)| !tap.is_some_and(|s| tap_comment::header(n, t, &s)));
                 seen.extend(other.into_iter().map(|(l, t)| (l, t, Said::Unread)));
                 seen.sort_by_key(|(l, _, _)| *l);
             }
