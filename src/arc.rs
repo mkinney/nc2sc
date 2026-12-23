@@ -73,25 +73,29 @@ impl Interp<'_> {
         let closed = (0..3).all(|i| (e[i] - start[i]).abs() < 1e-9);
         let centred = offs[a].is_some() || offs[bb].is_some();
         let no_r = self.d.control == Control::Mazak && closed && centred;
+        let mut centre = start;
+        for axis in [a, bb] {
+            match offs[axis].map(|v| v * scale) {
+                Some(v) if self.st.arc_absolute => centre[axis] = v,
+                Some(v) => centre[axis] += v,
+                None => {}
+            }
+        }
         let by = if let Some(r) = word('R').filter(|_| !no_r) {
             ArcBy::Radius(r * scale)
         } else {
             if !centred {
                 return Err("arc with neither R nor a centre word of the plane".into());
             }
-            let mut c = start;
-            for axis in [a, bb] {
-                match offs[axis].map(|v| v * scale) {
-                    Some(v) if self.st.arc_absolute => c[axis] = v,
-                    Some(v) => c[axis] += v,
-                    None => {}
-                }
-            }
-            ArcBy::Centre(c)
+            ArcBy::Centre(centre)
         };
         let Some(mut round) = self.arc_path(b.line, ccw, start, e, by)? else {
             return Ok(false);
         };
+        if centred && b.has('R') && !no_r {
+            let (from, to) = ([start[a], start[bb]], [e[a], e[bb]]);
+            self.two_centres(b.line, &round, [from, to, [centre[a], centre[bb]]], ccw)?;
+        }
         if let Some(p) = word('P') {
             // On grblHAL P is a count of full turns (p.4), and no fact says if the arc itself is
             // one of them: an error. No Mach fact names P on an arc.

@@ -102,6 +102,7 @@ impl Interp<'_> {
             || b.codes('G').any(|c| matches!(c.1, 40 | 80) || cycle(c.1))
             || b.codes('M').any(|c| matches!(c.1, 970 | 980 | 1980));
         // G59 P on Mach3 and Mach4 (ncfacts `mach3` and `mach4`, G59).
+        self.check_offset(b, g, with_p && !other);
         let extended = g == 541 || (g == 590 && self.mach()) || (with_p && !other);
         let whole = |p: f64| p >= 1.0 && p.fract() == 0.0;
         let mut ps = b.words.iter().filter(|w| w.letter == 'P');

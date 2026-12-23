@@ -152,7 +152,13 @@ impl Interp<'_> {
     /// The tool of the block: T selects and M6 (`change`) changes. Grbl changes no tool: the first T
     /// of the program names the one in the spindle, and another T is an error.
     pub(crate) fn select_tool(&mut self, b: &Block, change: bool) {
-        let t = b.word('T').and_then(|w| w.value).map(|t| t as u32);
+        let t = match self.tool_number(b) {
+            Ok(t) => t,
+            Err(()) => {
+                self.st.tool_sel = None;
+                None
+            }
+        };
         self.st.tool_sel = t.or(self.st.tool_sel);
         if change {
             self.st.tool = self.st.tool_sel;

@@ -9,6 +9,8 @@ use nc_lint::token::Block;
 use crate::comp::Path;
 use crate::dialect::Control;
 use crate::interp::{Interp, MoveKind};
+use crate::issue::Severity;
+use crate::motion::{MAX_COORD_MM, in_range};
 use crate::reach::Frame;
 use crate::threads::Rates;
 use crate::transform::Kind;
@@ -147,6 +149,32 @@ impl Interp<'_> {
             Control::Fanuc if m(&[20, 300]) => Some("M2 or M30"),
             _ => None,
         }
+    }
+
+    /// Why a move to `to` is not followed, by the words of its block and its programmed end: the
+    /// offset can bring the tool centre back inside the range that is simulated (#108). A `lead_in`
+    /// at G0 is a warning on Haas: the Workbook (p.73) takes G00 or G01, and 96-8210 (p.256) names a
+    /// G01 move only.
+    pub(crate) fn comp_move_fault(
+        &mut self,
+        b: &Block,
+        kind: MoveKind,
+        line: bool,
+        to: [Option<f64>; 3],
+        lead_in: bool,
+    ) -> Result<(), String> {
+        // FANUC p.165: I, J or K on G0 or G1 sets the offset vector. Not followed.
+        if line && has_centre(b) {
+            return Err("I, J or K on a straight move while compensation is on".into());
+        }
+        if !to.into_iter().flatten().all(in_range) {
+            return Err(format!("a move goes more than {MAX_COORD_MM} mm from zero"));
+        }
+        if lead_in && kind == MoveKind::Rapid && self.d.control == Control::Haas {
+            let text = "the lead-in move of G41 or G42 is G0: one Haas manual takes G0 or G1 (Workbook p.73), the other names G1 only (96-8210 p.256); write G1";
+            self.issue(b.line, Severity::Warning, "cutter-comp", text.into());
+        }
+        Ok(())
     }
 
     /// Why the first move after G41 or G42 is not a lead-in for the control.

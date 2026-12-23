@@ -54,5 +54,6 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | #1 | Cutter compensation (G41/G42) in G17: the radius of tool D of the tool table, an arc around an outside corner, the crossing of the offsets at an inside corner, a straight lead-in and lead-out, and an error for each case that is not followed | [1-cutter-comp.md](1-cutter-comp.md) |
 | #17 | The shank, the holder and fixture boxes: checked only when the user describes them, each hit an error, a note names what was not checked | [17-holder-fixture.md](17-holder-fixture.md) |
 | #75 | `--rebuild` and the later converter fixes ported from CamCraftLabs commit by commit; the pin moves to `083ca6a5` (since #47 it is `c581e596`); a rebuilt model that differs fails the verdict | [75-rebuild-port.md](75-rebuild-port.md) |
+| #101 | Words that were dropped or read as a move in silence (work offsets, G93 with no F, tool numbers, R beside I/J, axis words of G5.1, G43.1 and G50.1, repeat counts, M61): an error, or a warning where no cut depends on it | [101-silent-words.md](101-silent-words.md) |
 | none | The demos in `examples/`: what is published and where it comes from, no private test part | [demos-gallery.md](demos-gallery.md) |
 | none | Test part 4's program and model as a public demo, unchanged, with the owner's permission | [part4-demo.md](part4-demo.md) |

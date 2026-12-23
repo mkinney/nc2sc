@@ -77,26 +77,21 @@ impl Interp<'_> {
         };
         self.start_cycle();
         let initial = self.st.cycle.initial.flatten();
-        // The repeat count is K on FANUC (0i-F Plus MC manual p.48), L on the others
-        // (LinuxCNC p.966, Haas NGC p.412, Mazak MATRIX EIA/ISO p.202, Mach3 p.130, Mach4 p.59; no fact yet for Tormach and Centroid); Haas K on G83
-        // is a peck depth.
-        let rep = if self.d.control == Control::Fanuc {
-            word('K').or(word('L'))
-        } else {
-            word('L')
-        };
         // grblHAL's own document marks its L as uncertain (p.12).
-        if self.d.control == Control::GrblHal && rep.is_some_and(|l| l != 1.0) {
+        if self.d.control == Control::GrblHal && word('L').is_some_and(|l| l != 1.0) {
             let text =
                 "L (repeat) in a cycle not simulated: the grblHAL document is not sure of it";
             self.issue(b.line, Severity::Error, "cycle", text.into());
             self.unknown_axes(b);
             return;
         }
-        let repeats = match rep {
-            Some(l) if l >= 0.0 => l.round() as usize,
-            Some(_) => 0,
-            None => 1,
+        let repeats = match self.repeats(b, m) {
+            Ok(n) => n,
+            Err(e) => {
+                self.issue(b.line, Severity::Error, "cycle", e);
+                self.unknown_axes(b);
+                return;
+            }
         };
         if repeats > MAX_REPEATS {
             self.issue(
@@ -140,8 +135,9 @@ impl Interp<'_> {
             return;
         }
         if repeats == 0 {
-            // Nothing moves, so the next move is still the first one after a transform.
+            // Nothing is drilled, so the next move is still the first one after a transform.
             self.st.transform = before;
+            self.no_hole(b, scale);
             return;
         }
         let tapping = dialect::tapping_codes(self.d.control).contains(&m);

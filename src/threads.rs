@@ -141,6 +141,11 @@ pub(crate) struct Rates {
 }
 
 impl Rates {
+    /// G93 is in force.
+    pub(crate) fn inverse_time(&self) -> bool {
+        self.mode == FeedMode::InverseTime
+    }
+
     /// An S above 0 is in force: with S0 the spindle stands still, also after M3 (LinuxCNC p.979 and
     /// p.995, PathPilot 1100MX programming p.20).
     pub(crate) fn has_speed(&self) -> bool {

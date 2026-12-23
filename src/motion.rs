@@ -160,6 +160,7 @@ impl Interp<'_> {
                 if !self.comp_move(b, kind, None, t) {
                     self.emit(b.line, kind, t, false);
                 }
+                self.words_on_a_line(b);
             }
             Err(e) => {
                 self.issue(b.line, Severity::Error, "position", e);

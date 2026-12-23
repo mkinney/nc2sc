@@ -262,13 +262,9 @@ impl Interp<'_> {
             return false;
         }
         let mut act = act.clone();
-        // FANUC p.165: I, J or K on G0 or G1 sets the offset vector. Not followed.
-        let vector = arc.is_none() && has_centre(b);
-        let step = if vector {
-            Err("I, J or K on a straight move while compensation is on".into())
-        } else {
-            self.comp_step(&mut act, b.line, kind, path, to[2])
-        };
+        let step = self
+            .comp_move_fault(b, kind, arc.is_none(), to, act.held.is_none())
+            .and_then(|()| self.comp_step(&mut act, b.line, kind, path, to[2]));
         match step {
             Ok(()) => {
                 self.comp.mode = Mode::On(act);

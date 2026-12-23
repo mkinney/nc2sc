@@ -346,12 +346,13 @@ impl Interp<'_> {
         }
         self.note_cycle(b, &gs);
         self.mach_lost_motion(b, &gs);
+        let own = self.own_words(b, &ms, &gs);
         let axes = !self.dwell_with_x(b);
         if axes {
             self.check_whole_numbers(b);
         }
         // The axis words of an offset are no move, nor are those of a transform code.
-        let axes = axes && !self.only_sets_offset(b, &gs) && !self.mach_no_move(b, &gs);
+        let axes = axes && !own && !self.only_sets_offset(b, &gs) && !self.mach_no_move(b, &gs);
         let axes = !self.transform_on(b, &gs) && !cancel_words && axes;
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
         let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
@@ -359,9 +360,10 @@ impl Interp<'_> {
         if self.rigid_tap_clash(b, &gs) {
             // An error: no motion of the block is run.
         } else if let Some(g) = non_modal.filter(|_| axes) {
+            self.inverse_g53(b, g);
             self.home_or_machine(b, g);
         } else if axes && (has_axis(b) || arc || tap) {
-            self.mach_feed(b);
+            self.inverse_feed(b);
             match self.st.motion {
                 Some(331) => self.rigid_tap(b),
                 Some(m @ (0 | 10)) => self.linear(b, m),

@@ -1,0 +1,41 @@
+## #101, #108, #109, #110 - Words that were dropped, or read as a move, in silence
+
+**Decided.** A word that gcode-sim does not use as the control does is an error, or a warning where no cut depends on it. The pages are those of the claims in `data/ncfacts`; the manuals were not opened again for this.
+
+| Block | Result | Fact |
+|---|---|---|
+| G54.1 to G59.9 that the control does not have | error | LinuxCNC has G59.1 to G59.3 (p.954), PathPilot these and G54.1 (KB 1100MX p.13). No fact names G54.1 on Centroid and Haas |
+| P of a work offset missing, not whole or out of range | error | PathPilot P1 to P500 (p.13), FANUC G54.1 P1 to P300 (D74F-0210 p.106), Centroid G54 P1 to P12 (p.253) |
+| FANUC G54.1 P49 to P300; FANUC G54 with a P | warning | 48 or 300 sets, by option (p.106); no fact for G54 P |
+| A feed move, or G53 with G1, with no F in G93 | error; a warning on FANUC, Centroid and Mazak | LinuxCNC p.975, PathPilot p.15, Haas p.420, Mach3 p.136, Mach4 p.54. No fact for the other three. G53 on Centroid is a rapid (p.252) |
+| A canned cycle in G93 on LinuxCNC and PathPilot | error | p.963, KB 1100MX p.16 |
+| T that is not whole from zero up | error, and no tool is known | below zero: LinuxCNC p.996, PathPilot p.22. Not whole: our choice, on every control |
+| M61 with no whole Q from zero up | error, and no tool is known | LinuxCNC p.982, PathPilot p.21 |
+| An arc with R and a centre that give two arcs | error | Haas uses the centre (Workbook p.41), Mazak the R (p.52, so no error there); no fact for the others |
+| The same, when both give one arc | warning | the cut is the same either way |
+| R, I, J or K on a G0 or G1 | error | a corner word on Haas (p.246, p.357) and FANUC (p.131); no fact for the others |
+| G2 or G3 with R or P, no end and no centre | error | LinuxCNC p.937, PathPilot p.6, Haas p.359, FANUC p.101, Centroid p.242 |
+| X, Y or Z beside G5.1, G43.1 or G50.1 | error, and no move | no fact says that it is a move. FANUC G50.1 is run as before (#11) |
+| G43.1 Z on LinuxCNC and PathPilot | warning, and no move | it is the new length offset (LinuxCNC p.952). X or Y, or a motion code beside it, is an error |
+| Repeat count below zero or not whole | error | LinuxCNC p.963, PathPilot p.16, FANUC p.40, Haas Workbook p.32 |
+| Repeat count 0 | error on LinuxCNC, PathPilot and Centroid; drills nothing on FANUC and Haas | the same pages; Haas also goes to the X and Y of the block (96-8210 p.465) |
+| M66 with L, or with the Q of a peck cycle, in the block of a hole | error on LinuxCNC, PathPilot and FANUC | both can own the word (LinuxCNC p.982). M66 has no L on Haas (p.480) |
+| Mach3 and Mach4: M61, M72 | error | no fact names them |
+| Mach3 and Mach4: G8, G61.1, G103, G187 | warning | no fact names them, and gcode-sim takes them to move nothing |
+| G53 with no G0 or G1 in force | error on Mach3, warning on Mach4 | Mach3 p.128; no fact for Mach4 |
+| Haas: a G41 or G42 lead-in with G0 | warning | Workbook p.73 takes G0 or G1; 96-8210 p.256 names G1 only |
+
+- **Centroid repeats a cycle with K** (p.259), not L. Before, `K3` drilled one hole and the L of G83, a dwell (p.267), drilled more. An L on another Centroid cycle is an error.
+- **FANUC counts with K.** L is the word of the Series 15 program format (p.207): it is still taken when there is no K, with a warning.
+- **"One arc"** means that the middle points and the two radii differ by no more than LinuxCNC's limits for the radii of an arc (`LCNC_RADIUS`, p.934), so rounded words do not fail.
+- **The coordinate limit** (#35) holds for the programmed end of a compensated move, not only for the tool centre.
+
+**Why.** Each case passed with no message, and most of them changed or lost a cut. An unknown reading is refused, because a pass would prove nothing. A warning is used only when the simulated path does not depend on the answer (the feed in G93), or when an option or two manuals decide.
+
+**Dropped.**
+- *An error for R beside I and J that agree.* The cut is the same whichever word the control uses.
+- *Corner rounding for R on a Haas G1.* It needs the next move, and is a feature of its own.
+- *An error for the Haas G0 lead-in.* One manual allows it. A person has to read both pages again (#108).
+- *R alone in a canned cycle* (#101, third case). It is fixed with #98.
+
+**Cost to change.** One rule each in `src/offsets.rs`, `src/inverse_time.rs`, `src/repeat.rs` and `src/own_words.rs`, with `tests/own_words.rs`, `tests/repeats.rs` and `tests/cutter_comp_limits.rs`. A new fact changes one arm.
