@@ -5,6 +5,7 @@
 //! A control may run fewer of them ([`crate::dialect::Dialect::runs_cycle`]).
 //! Provenance: RS-274/NGC canned cycles (NIST RS274NGC v3, public) and the dialect facts.
 
+use crate::catalog::{f4, t, tr};
 use nc_lint::token::Block;
 
 use crate::dialect::{self, Control};
@@ -36,7 +37,7 @@ impl Interp<'_> {
                 b.line,
                 Severity::Error,
                 "cycle",
-                format!("G{} outside the XY plane not simulated", fmt_code(m)),
+                tr!("cycles.outside_xy_plane_not", code = fmt_code(m)),
             );
             return;
         }
@@ -75,7 +76,7 @@ impl Interp<'_> {
                 b.line,
                 Severity::Error,
                 "cycle",
-                format!("G{} without Z or R (none in force)", fmt_code(m)),
+                tr!("cycles.without_none_force", code = fmt_code(m)),
             );
             return;
         };
@@ -85,7 +86,7 @@ impl Interp<'_> {
         let kept = self.d.control == Control::Haas && modes == [true; 2] && !b.has_code(('G', m));
         let levels = self.st.absolute || kept;
         if self.d.control != Control::Mazak && modes != [levels; 2] {
-            let text = "Z or R kept from a block in the other of G90 and G91: no fact says how it is read; give both again";
+            let text = t("cycles.kept_from_block_other");
             self.issue(b.line, Severity::Error, "cycle", text.into());
             self.unknown_axes(b);
             return;
@@ -102,8 +103,7 @@ impl Interp<'_> {
         };
         // grblHAL's own document marks its L as uncertain (p.12).
         if self.d.control == Control::GrblHal && rep.is_some_and(|l| l != 1.0) {
-            let text =
-                "L (repeat) in a cycle not simulated: the grblHAL document is not sure of it";
+            let text = t("cycles.repeat_cycle_not_simulated");
             self.issue(b.line, Severity::Error, "cycle", text.into());
             self.unknown_axes(b);
             return;
@@ -118,7 +118,11 @@ impl Interp<'_> {
                 b.line,
                 Severity::Error,
                 "cycle",
-                format!("a repeat count of {repeats} is more than gcode-sim runs ({MAX_REPEATS})"),
+                tr!(
+                    "cycles.repeat_count_more_runs",
+                    repeats = repeats,
+                    max_repeats = MAX_REPEATS
+                ),
             );
             return;
         }
@@ -127,7 +131,7 @@ impl Interp<'_> {
                 b.line,
                 Severity::Warning,
                 "cycle",
-                "a repeat count in absolute mode drills the same hole again".into(),
+                t("cycles.repeat_count_absolute_mode").into(),
             );
         }
         // R and the bottom: absolute levels, or R from the start level and Z from R (G91).
@@ -139,7 +143,7 @@ impl Interp<'_> {
                     b.line,
                     Severity::Error,
                     "cycle",
-                    "incremental cycle from a Z that is not known".into(),
+                    t("cycles.incremental_cycle_from_not").into(),
                 );
                 return;
             };
@@ -150,7 +154,7 @@ impl Interp<'_> {
                 b.line,
                 Severity::Error,
                 "cycle",
-                format!("the bottom ({bottom:.4} mm) is above R ({r:.4} mm)"),
+                tr!("cycles.bottom_above", bottom = f4(bottom), r = f4(r)),
             );
             return;
         }
@@ -180,7 +184,7 @@ impl Interp<'_> {
                     b.line,
                     Severity::Error,
                     "cycle",
-                    "hole at an XY that is not known".into(),
+                    t("cycles.hole_xy_not_known").into(),
                 );
                 return;
             };
@@ -189,7 +193,7 @@ impl Interp<'_> {
                 && z < r
             {
                 if self.d.control == Control::Mazak {
-                    let text = "the cycle starts below R: no fact says that this control first goes up to R";
+                    let text = t("cycles.cycle_starts_below_no");
                     self.once(b.line, Severity::Error, "cycle", text.into());
                 }
                 self.reach_levels(initial, levels);

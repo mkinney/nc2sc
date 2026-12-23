@@ -7,6 +7,7 @@ use std::borrow::Cow;
 
 use nc_lint::token::Block;
 
+use crate::catalog::{t, tr};
 use crate::comments::quote;
 use crate::dialect::{Control, Dialect};
 use crate::interp::{Interp, fmt_code};
@@ -155,7 +156,7 @@ fn names(letter: char, codes: &[i64]) -> String {
         .iter()
         .map(|n| format!("{letter}{}", fmt_code(*n)))
         .collect();
-    each.join(" and ")
+    each.join(t("block_codes.and"))
 }
 
 /// A line as the tokenizer reads it, with the comments that only one control has written after a `;`.
@@ -192,10 +193,7 @@ impl Interp<'_> {
     fn drop_inexact(&mut self, b: &mut Cow<Block>) {
         while let Some(w) = inexact_code(b) {
             let (letter, raw) = (w.letter, w.raw.clone());
-            let text = format!(
-                "`{}` is not a code with one decimal at most: it is not run, and later moves may be wrong",
-                quote(&raw)
-            );
+            let text = tr!("block_codes.not_one_decimal_code", code = quote(&raw));
             self.once(b.line, Severity::Error, "code-not-interpreted", text);
             let b = b.to_mut();
             b.words.retain(|w| w.letter != letter || w.raw != raw);
@@ -259,9 +257,9 @@ impl Interp<'_> {
         let (Some(&cycle), Some(&motion)) = (cycle, motion) else {
             return;
         };
-        let text = format!(
-            "{} in one block: the motion code can cancel the cycle, so neither is run",
-            names('G', &[motion, cycle])
+        let text = tr!(
+            "block_codes.motion_cancels_cycle",
+            codes = names('G', &[motion, cycle])
         );
         self.issue(b.line, Severity::Error, "modal-group", text);
         let b = b.to_mut();
@@ -271,9 +269,7 @@ impl Interp<'_> {
     }
 
     fn report_clash(&mut self, line: usize, names: &str) {
-        let text = format!(
-            "{names} in one block are of one modal group: the control refuses the block or keeps only the last of them, so none of them is run as written"
-        );
+        let text = tr!("block_codes.one_modal_group", names = names);
         self.issue(line, Severity::Error, "modal-group", text);
     }
 
@@ -308,12 +304,12 @@ impl Interp<'_> {
             self.report_words(b);
             return;
         }
-        let what = if mark {
-            "a `%` with more on its line is not taken as the tape mark"
+        let line = quote(&b.text);
+        let text = if mark {
+            tr!("block_codes.tape_mark_skipped", line = line)
         } else {
-            "characters that do not print, alone on a line"
+            tr!("block_codes.no_print_skipped", line = line)
         };
-        let text = format!("{what}: `{}` is skipped", quote(&b.text));
         self.once(b.line, Severity::Warning, "word-format", text);
     }
 }

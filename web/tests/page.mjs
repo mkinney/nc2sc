@@ -9,6 +9,8 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
+import "./text.mjs";
+
 const dir = resolve(process.argv[2] ?? "target/web-page");
 const save = process.argv[3];
 const { DESIGN, PART, PATH, STL, load } = await import(pathToFileURL(join(dir, "glue.js")));

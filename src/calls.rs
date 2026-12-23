@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+use crate::catalog::{t, tr};
 use nc_lint::token::{Block, Word, tokenize};
 
 use crate::block_codes::{has_exact_m, line_comments};
@@ -106,27 +107,27 @@ pub(crate) fn rules(c: Control) -> Option<Rules> {
             depth: 5,
             repeats: (1, 9999),
             order: Order::Any,
-            source: "FANUC America Setup, Programming and Machining D74F-0210-PB11/02.1 p.166-167: M98 P with L, or P with the repeat count before a four-digit number; up to 5 levels",
+            source: t("calls.fanuc_america_setup_programming"),
         },
         // The facts give 9 levels for G65 only (p.345); it is taken for M97 and M98 too.
         Control::Haas => Rules {
             depth: 9,
             repeats: (1, 99),
             order: Order::Any,
-            source: "Haas Mill Operator's Manual, Next Generation Control, 96-8210 p.486: M97 runs from block N in the same program, M98 a program O; L is 1 to 99 (p.345: 9 levels, given for G65); Haas Mill Programming Workbook p.32: P is up to 99999",
+            source: t("calls.haas_mill_operator_manual"),
         },
         Control::LinuxCnc => Rules {
             depth: 10,
             repeats: (0, u64::MAX),
             order: Order::Below,
-            source: "LinuxCNC Documentation (PDF) p.989-991: O-word sub, call and return, up to 10 levels, each number defined once; M98 P L calls a program O below it, L0 skips it; the two styles do not mix",
+            source: t("calls.linuxcnc_documentation_pdf_p_989"),
         },
         // No fact covers L0.
         Control::Tormach => Rules {
             depth: 10,
             repeats: (1, u64::MAX),
             order: Order::Below,
-            source: "Tormach Knowledge Base: Programming - 15L p.17 and PathPilot Post Processor Guidelines p.8: M98 P (or O) with L or Q, before the subprogram, which is an O number or an O-word sub and ends with M99; Programming - 1100MX p.25-26: a label is unique and has up to five digits, 10 levels",
+            source: t("calls.tormach_knowledge_base_programming"),
         },
         // 20 levels and the order are in the facts of the lathe manual (p.35); the mill manual
         // gives 20 levels for G65 (p.234).
@@ -134,7 +135,7 @@ pub(crate) fn rules(c: Control) -> Option<Rules> {
             depth: 20,
             repeats: (0, u64::MAX),
             order: Order::Passed,
-            source: "Centroid CNC12 Milling Machine Operators Manual p.286: M98 P9100 to P9999, L0 skips the call; T-Series manual p.35: a subprogram in the program is before its call, up to 20 levels",
+            source: t("calls.centroid_cnc12_milling_machine"),
         },
         Control::Grbl
         | Control::GrblHal
@@ -164,13 +165,14 @@ fn number(b: &Block, letter: char) -> Result<Option<u64>, String> {
         return Ok(None);
     };
     if words.next().is_some() {
-        return Err(format!("more than one {letter} word"));
+        return Err(tr!("calls.more_word", letter = letter));
     }
     match whole(w) {
         Some(n) => Ok(Some(n)),
-        None => Err(format!(
-            "`{}` is not a whole number up to {MAX_NUMBER}",
-            crate::comments::quote(&w.raw)
+        None => Err(tr!(
+            "calls.not_whole_number_up",
+            raw = crate::comments::quote(&w.raw),
+            max_number = MAX_NUMBER
         )),
     }
 }
@@ -214,16 +216,16 @@ fn mode_only(g: i64) -> bool {
 
 fn read_call(b: &Block, d: &Dialect, local: bool) -> Result<Call, String> {
     let Some(r) = rules(d.control) else {
-        return Err(format!("calls are not simulated for {}", d.name));
+        return Err(tr!("calls.calls_not_simulated", control = d.name));
     };
     if local && d.control != Control::Haas {
-        return Err("M97 is a call on Haas only".into());
+        return Err(t("calls.m97_call_haas_only").into());
     }
     if b.bracketed.contains(&('M', 980)) {
-        return Err("a call to a file is not simulated".into());
+        return Err(t("calls.call_file_not_simulated").into());
     }
     if b.codes('M').count() != 1 {
-        return Err("another M code in the block of a call: the order is not known".into());
+        return Err(t("calls.another_code_block_call").into());
     }
     let tormach = d.control == Control::Tormach;
     let fits = |w: &Word| match w.letter {
@@ -236,43 +238,48 @@ fn read_call(b: &Block, d: &Dialect, local: bool) -> Result<Call, String> {
         _ => false,
     };
     if let Some(w) = b.words.iter().find(|w| !fits(w)) {
-        return Err(format!(
-            "`{}` in the block of a call: the order is not known, write it on its own line",
-            crate::comments::quote(&w.raw)
+        return Err(tr!(
+            "calls.block_call_order_not",
+            raw = crate::comments::quote(&w.raw)
         ));
     }
     let (mut p, mut l) = (number(b, 'P')?, number(b, 'L')?);
-    for (slot, other, pair) in [(&mut p, 'O', "P and O"), (&mut l, 'Q', "L and Q")] {
+    for (slot, other, pair) in [
+        (&mut p, 'O', t("calls.p_and_o")),
+        (&mut l, 'Q', t("calls.l_and_q")),
+    ] {
         // Only Tormach gets here with an O or a Q.
         let n = number(b, other)?;
         if slot.is_some() && n.is_some() {
-            return Err(format!("both {pair} in the block of a call"));
+            return Err(tr!("calls.both_block_call", pair = pair));
         }
         *slot = slot.or(n);
     }
     let Some(mut n) = p else {
-        return Err("no P word with the number to call".into());
+        return Err(t("calls.no_word_number_call").into());
     };
     if d.control == Control::Fanuc && n > 9999 {
         if l.is_some() {
-            return Err("P has more than four digits and there is an L: what is called depends on the program format of the control".into());
+            return Err(t("calls.more_four_digits_called").into());
         }
         (l, n) = (Some(n / 10_000), n % 10_000);
     }
     let repeats = l.unwrap_or(1);
     if n == 0 {
-        return Err("the number to call is 0".into());
+        return Err(t("calls.number_call").into());
     }
     if d.control == Control::Haas && n > HAAS_MAX_NUMBER {
-        return Err(format!(
-            "P{n} is more than {HAAS_MAX_NUMBER}, the most that the control takes"
+        return Err(tr!(
+            "calls.more_most_control_takes",
+            n = n,
+            haas_max_number = HAAS_MAX_NUMBER
         ));
     }
     if repeats < r.repeats.0 || repeats > r.repeats.1 {
-        return Err(format!("a repeat count of {repeats} is not in the facts"));
+        return Err(tr!("calls.repeat_count_not_facts", repeats = repeats));
     }
     if d.control == Control::Centroid && !centroid_own_file(n) {
-        return Err(format!("P{n} is not 9100 to 9999"));
+        return Err(tr!("calls.not_9100_to_9999", n = n));
     }
     let target = if local {
         Target::Block(n)
@@ -334,8 +341,9 @@ impl Index {
             called.len() <= MAX_CALLED
         });
         if called.len() > MAX_CALLED {
-            return Err(format!(
-                "the program calls more than {MAX_CALLED} subprograms, the most that are read"
+            return Err(tr!(
+                "calls.program_calls_more_subprograms",
+                max_called = MAX_CALLED
             ));
         }
         scope = 0;
