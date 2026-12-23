@@ -1,10 +1,13 @@
-//! Whether the spindle turns in a move: after M0 and M1 (#105), with S0 or no S (#106) and after a
-//! tool change (#107). M3, M4 and M5 themselves are `State::spindle_on`. Where a fact says that the
-//! spindle stands still, a cut is an error; where no fact says it, or a setting decides, a warning.
+//! Whether the spindle turns in a move: after M0 and M1 (#105), with S0 or no S (#106), after a
+//! tool change (#107), and after M19, Haas M89 and Centroid G76. M3, M4 and M5 themselves are
+//! `State::spindle_on`. Where a fact says that the spindle stands still, a cut is an error; where no
+//! fact says it, or a setting decides, a warning.
 //! Provenance: ncfacts claims (data/ncfacts, page-checked; the pages are named below), in our own
 //! words, and our own code.
 
 use std::collections::BTreeSet;
+
+use nc_lint::token::Block;
 
 use crate::dialect::Control;
 use crate::interp::{Interp, Move};
@@ -18,21 +21,40 @@ pub enum Turning {
     Yes,
     /// It stands still; the reason ends a message.
     No(&'static str),
-    /// It may stand still, since this line (0: the whole program) and for this reason.
-    Unsure(usize, &'static str),
+    /// It may stand still.
+    Unsure(Doubt),
 }
 
 const NO_SPEED: &str = " (no S above 0 is in force)";
 const CLEARED: &str = " (the end of rigid tapping sets S to 0, and no new S came)";
-const CHANGED: &str = " (no M3 or M4 since the tool change)";
-const HALTED: &str = " (no M3 or M4 since M0 or M1, which stops the spindle)";
-
-const MAY_CHANGE: &str =
-    "no M3 or M4 came after the tool change, and no fact says that it turns on this control";
-const MAY_HALT: &str =
-    "no M3 or M4 came after M0 or M1, and no fact says that it turns on this control";
-const MAY_CYCLE: &str = "no M3 or M4 came after the tool change, M0 or M1, and the facts do not say if the cycle starts it";
+const LATE: &str = " (this control runs the M3 or M4 of the block after its move)";
 const SPEED_UNSET: &str = "the program gives no S before it, so the speed is not known";
+const MAY_CYCLE: &str =
+    "no M3 or M4 came after it stopped, and the facts do not say if the cycle starts it";
+
+/// For each [`Cause`]: the end of an error, and the reason in a warning.
+const WHY: [(&str, &str); CAUSES] = [
+    (
+        " (no M3 or M4 since the tool change)",
+        "no M3 or M4 came after the tool change, and no fact says that it turns on this control",
+    ),
+    (
+        " (no M3 or M4 since M0 or M1, which stops the spindle)",
+        "no M3 or M4 came after the program stop (M0, M1 or M60), and no fact says that it turns on this control",
+    ),
+    (
+        " (no M3 or M4 since M19, which turns the spindle to an angle and stops it there)",
+        "no M3 or M4 came after M19, and no fact says that it turns on this control",
+    ),
+    (
+        " (no M3 or M4 since M89, which stops the spindle)",
+        "no M3 or M4 came after M89",
+    ),
+    (
+        " (no M3 or M4 since G76, which ends with M5)",
+        "G76 ends with M5, and no fact says that its next hole starts the spindle",
+    ),
+];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 enum Speed {
@@ -45,24 +67,49 @@ enum Speed {
 
 /// What stopped the spindle, or may have, since the last M3 or M4.
 #[derive(Debug, Clone, Copy)]
+enum Cause {
+    /// M6.
+    Change,
+    /// M0, M1 and M60.
+    Halt,
+    /// M19.
+    Orient,
+    /// Haas M89.
+    CoolantOff,
+    /// Centroid G76.
+    Bore,
+}
+const CAUSES: usize = 5;
+
+#[derive(Debug, Clone, Copy)]
 struct Stop {
-    line: usize,
-    /// A tool change, not a program stop.
-    change: bool,
+    line: u32,
     sure: bool,
 }
 
-/// The spindle as the blocks so far leave it.
+/// Why the spindle may stand still: the line of the last stop of each cause (0: none), no S so far,
+/// and a cycle that may start it. Small, because each move holds one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Doubt {
+    since: [u32; CAUSES],
+    unset: bool,
+    cycle: bool,
+}
+
+/// The spindle as the blocks so far leave it. Each cause is kept by itself: one does not hide
+/// another.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Spindle {
     speed: Speed,
-    stop: Option<Stop>,
+    stops: [Option<Stop>; CAUSES],
+    /// The M3 or M4 of a Haas block, which comes after its moves: the spindle was on before it.
+    late: Option<bool>,
 }
 
 impl Spindle {
     /// M3, M4, or a cycle that turns the spindle itself.
     pub(crate) fn start(&mut self) {
-        self.stop = None;
+        self.stops = [None; CAUSES];
     }
 
     /// The end of FANUC rigid tapping. An S in the block comes after it.
@@ -70,11 +117,9 @@ impl Spindle {
         self.speed = Speed::Cleared;
     }
 
-    /// The first stop is the one to name, but one that is sure wins.
-    fn halt(&mut self, stop: Stop) {
-        if self.stop.is_none_or(|old| stop.sure && !old.sure) {
-            self.stop = Some(stop);
-        }
+    fn halt(&mut self, cause: Cause, line: usize, sure: bool) {
+        let line = u32::try_from(line).unwrap_or(u32::MAX);
+        self.stops[cause as usize] = Some(Stop { line, sure });
     }
 
     /// The S, M6 and M3 or M4 of a block, before its moves. In one block the tool change comes
@@ -91,13 +136,9 @@ impl Spindle {
             self.speed = Speed::Given(s);
         }
         if change {
-            self.halt(Stop {
-                line,
-                change,
-                sure: change_stops(control),
-            });
+            self.halt(Cause::Change, line, change_stops(control));
         }
-        if start {
+        if start && control != Control::Haas {
             self.start();
         }
     }
@@ -112,8 +153,8 @@ fn change_stops(c: Control) -> bool {
 
 /// M0 and M1 stop the spindle: Haas 96-8210 Rev V p.470, Mach4 p.82, and Okuma (Pocketbook p.44, by
 /// a parameter; `okuma.rs` takes it as stopped). `None`: they leave it on, grblHAL p.16. On Mazak
-/// the machine decides (H740PB0041E p.117), on LinuxCNC (p.583) and Centroid (p.278) M0 can be
-/// changed, and the facts of the others do not say.
+/// the machine decides (H740PB0041E p.117), on LinuxCNC (p.583, M60 too) and Centroid (p.278) M0 can
+/// be changed, and the facts of the others do not say.
 fn program_stop_stops(c: Control) -> Option<bool> {
     match c {
         Control::GrblHal => None,
@@ -122,24 +163,74 @@ fn program_stop_stops(c: Control) -> Option<bool> {
     }
 }
 
+/// M19 turns the spindle to an angle and stops it there: LinuxCNC p.980 (locked until M3, M4 or
+/// M5), PathPilot (Post Processor Guidelines p.7), Haas 96-8210 Rev V p.473. On Centroid a macro
+/// decides (p.281), and the facts of the others give no more than its name, or not that.
+fn orient_stops(c: Control) -> bool {
+    matches!(c, Control::LinuxCnc | Control::Tormach | Control::Haas)
+}
+
 /// With no S the spindle does not turn: Haas needs one for M3 and M4 (Mill Programming Workbook 2015
-/// p.25), and on Grbl S is 0 at the start (wiki p.2), which is off (p.17). Elsewhere an S from
-/// before the program may be in force (Mach4 p.83 says so).
+/// p.25). An S from before the program stays there too (p.24, p.124), but there is none at power-on
+/// (p.24). On Grbl S is 0 at the start (wiki p.2), which is off (p.17). Elsewhere an S from before
+/// the program may be in force (Mach4 p.83 says so).
 fn needs_speed(c: Control) -> bool {
     matches!(c, Control::Haas | Control::Grbl)
 }
 
 impl Interp<'_> {
-    /// M0 and M1 of a block, after its moves and its M3 or M4.
+    /// The S of a block. Two of them are an error: LinuxCNC (p.920) allows one, and FANUC takes the
+    /// last or gives an alarm, by a parameter (B-64697EN/01 p.257). So the last one is kept.
+    pub(crate) fn speed_word(&mut self, b: &Block) -> Option<f64> {
+        let mut all = b.words.iter().filter(|w| w.letter == 'S');
+        let first = all.next()?;
+        let Some(last) = all.next_back() else {
+            return first.value;
+        };
+        let text = "the word S is in the block twice: the control may refuse the block, or use one of the two; write one S";
+        self.issue(b.line, Severity::Error, "word-twice", text.into());
+        last.value
+    }
+
+    /// M19 of a block, before its moves. Haas runs its M codes, M3 and M4 too, after the moves
+    /// (96-8210 Rev V p.467, Workbook p.122): [`Self::program_stop`]. `start`: M3 or M4 is there.
+    pub(crate) fn spindle_order(&mut self, b: &Block, start: bool) {
+        let (c, on) = (self.d.control, self.st.spindle_on);
+        let spindle = &mut self.st.rates.spindle;
+        if c == Control::Haas {
+            spindle.late = start.then_some(on);
+        } else if b.has_code(('M', 190)) {
+            spindle.halt(Cause::Orient, b.line, orient_stops(c));
+        }
+    }
+
+    /// What stops the spindle at the end of a block, after its moves and its M3 or M4: M0 and M1,
+    /// M60 of LinuxCNC (p.924, p.978) and PathPilot (1100MX programming p.4), a hole of Centroid's
+    /// G76 (p.258: it ends with M5), and M19 and M89 on Haas, which runs M codes last (96-8210 Rev V
+    /// p.467). M89 stops the spindle and does not start it again (p.483); M88 does (Workbook p.129).
     pub(crate) fn program_stop(&mut self, line: usize, ms: &[i64]) {
-        if ms.iter().any(|m| matches!(m, 0 | 10))
-            && let Some(sure) = program_stop_stops(self.d.control)
-        {
-            self.st.rates.spindle.halt(Stop {
-                line,
-                change: false,
-                sure,
-            });
+        let c = self.d.control;
+        let (haas, family) = (c == Control::Haas, self.d.linuxcnc_family());
+        let last = self.out.moves.last();
+        let bored = c == Control::Centroid
+            && self.st.motion == Some(760)
+            && last.is_some_and(|m| m.cycle && m.line == line);
+        let halts = (ms.iter()).any(|m| matches!(m, 0 | 10) || (*m == 600 && family));
+        let spindle = &mut self.st.rates.spindle;
+        if spindle.late.take().is_some() {
+            spindle.start();
+        }
+        if halts && let Some(sure) = program_stop_stops(c) {
+            spindle.halt(Cause::Halt, line, sure);
+        }
+        if haas && ms.contains(&190) {
+            spindle.halt(Cause::Orient, line, orient_stops(c));
+        }
+        if haas && ms.contains(&890) {
+            spindle.halt(Cause::CoolantOff, line, true);
+        }
+        if bored {
+            spindle.halt(Cause::Bore, line, true);
         }
     }
 
@@ -161,27 +252,43 @@ impl Interp<'_> {
     /// What is known of the spindle for a move that is pushed now.
     pub(crate) fn turning(&self, cycle: bool) -> Turning {
         let control = self.d.control;
-        let Spindle { speed, stop } = self.st.rates.spindle;
+        let Spindle {
+            speed,
+            mut stops,
+            late,
+        } = self.st.rates.spindle;
+        if late == Some(false) && !cycle {
+            return Turning::No(LATE);
+        }
         // Haas: G84 and G74 start the spindle (workbook p.88 and p.89). The other cycles take the
         // last M3, M4 or M5, and else M3 (96-8210 Rev V p.409, p.411, p.417, p.418).
         let haas_cycle = cycle && control == Control::Haas;
-        let taps = haas_cycle && matches!(self.st.motion, Some(740 | 840));
-        let stop = stop.filter(|_| !taps);
-        match (speed, stop) {
-            (_, Some(s)) if s.sure && !haas_cycle => {
-                return Turning::No(if s.change { CHANGED } else { HALTED });
-            }
-            (Speed::Given(s), _) if s <= 0.0 => return Turning::No(NO_SPEED),
-            (Speed::Cleared, _) => return Turning::No(CLEARED),
-            (Speed::Unset, _) if needs_speed(control) => return Turning::No(NO_SPEED),
+        if haas_cycle && matches!(self.st.motion, Some(740 | 840)) {
+            stops = [None; CAUSES];
+        }
+        // No fact says if the next hole of Centroid's G76 starts the spindle again.
+        if let Some(bore) = &mut stops[Cause::Bore as usize] {
+            bore.sure = !(cycle && self.st.motion == Some(760));
+        }
+        let sure = |s: &Option<Stop>| s.is_some_and(|s| s.sure);
+        if !haas_cycle && let Some(cause) = stops.iter().position(sure) {
+            return Turning::No(WHY[cause].0);
+        }
+        match speed {
+            Speed::Given(s) if s <= 0.0 => return Turning::No(NO_SPEED),
+            Speed::Cleared => return Turning::No(CLEARED),
+            Speed::Unset if needs_speed(control) => return Turning::No(NO_SPEED),
             _ => {}
         }
-        match stop {
-            Some(s) if haas_cycle => Turning::Unsure(s.line, MAY_CYCLE),
-            Some(s) if s.change => Turning::Unsure(s.line, MAY_CHANGE),
-            Some(s) => Turning::Unsure(s.line, MAY_HALT),
-            None if speed == Speed::Unset => Turning::Unsure(0, SPEED_UNSET),
-            None => Turning::Yes,
+        let doubt = Doubt {
+            since: stops.map(|s| s.map_or(0, |s| s.line)),
+            unset: speed == Speed::Unset,
+            cycle: haas_cycle,
+        };
+        if doubt.unset || doubt.since != [0; CAUSES] {
+            Turning::Unsure(doubt)
+        } else {
+            Turning::Yes
         }
     }
 }
@@ -195,25 +302,44 @@ pub(crate) fn stopped(m: &Move) -> Option<&'static str> {
     }
 }
 
+impl Doubt {
+    /// Each cause: its line (0: the whole program) and the reason.
+    fn causes(&self) -> Vec<(u32, &'static str)> {
+        let stops = self.since.iter().zip(WHY).filter(|(line, _)| **line > 0);
+        let mut all: Vec<_> = stops.map(|(line, why)| (*line, why.1)).collect();
+        if self.cycle {
+            let last = all.iter().map(|c| c.0).max();
+            all = last.map(|line| (line, MAY_CYCLE)).into_iter().collect();
+        }
+        all.extend(self.unset.then_some((0, SPEED_UNSET)));
+        all
+    }
+}
+
 /// The doubts that are reported: one warning for each cause, at the first cut after it.
 #[derive(Debug, Default)]
-pub(crate) struct Doubts(BTreeSet<(usize, &'static str)>);
+pub(crate) struct Doubts(BTreeSet<(u32, &'static str)>);
 
 impl Doubts {
-    /// The warning for a cut that the spindle may not turn in; `what` is the cut.
-    pub(crate) fn see(&mut self, m: &Move, what: &str) -> Option<Issue> {
-        let Turning::Unsure(since, why) = m.turning else {
-            return None;
+    /// The warnings for a cut that the spindle may not turn in; `what` is the cut.
+    pub(crate) fn see(&mut self, m: &Move, what: &str) -> Vec<Issue> {
+        let Turning::Unsure(doubt) = m.turning else {
+            return Vec::new();
         };
-        let from = match since {
-            0 => String::new(),
-            n => format!(" (line {n})"),
+        let mut causes = doubt.causes();
+        causes.retain(|c| self.0.insert(*c));
+        let warning = |(since, why): (u32, &str)| {
+            let from = match since {
+                0 => String::new(),
+                n => format!(" (line {n})"),
+            };
+            Issue {
+                line: m.line,
+                severity: Severity::Warning,
+                rule: "spindle-unsure",
+                text: format!("the spindle may stand still in this cut: {why}{from}: {what}"),
+            }
         };
-        self.0.insert((since, why)).then(|| Issue {
-            line: m.line,
-            severity: Severity::Warning,
-            rule: "spindle-unsure",
-            text: format!("the spindle may stand still in this cut: {why}{from}: {what}"),
-        })
+        causes.into_iter().map(warning).collect()
     }
 }

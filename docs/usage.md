@@ -81,9 +81,10 @@ Each cut needs a turning spindle: M3 or M4, and an S above 0. Where the facts of
 
 - **After M6** with no new M3 or M4: an error on LinuxCNC, PathPilot and Haas, a warning on the others.
 - **After M0 or M1** with no new M3 or M4: an error on Haas, Mach4 and Okuma, no finding on grblHAL (the spindle stays on), a warning on the others.
-- **S0** is an error. **No S** in the program so far is an error on Haas and Grbl, and a warning on the others.
-- **After FANUC rigid tapping** (M29, then G74 or G84) the control sets S to 0, so a cut needs a new S.
-- On Haas, a canned cycle after M6, M0 or M1 is a warning, because the control may start the spindle for it.
+- **After M60** on LinuxCNC and PathPilot: a warning, as after M0. **After M19:** an error on LinuxCNC, PathPilot, Haas, Okuma and SINUMERIK, a warning on the others that take it. **After M89** on Haas, and **after G76** on Centroid (it ends with M5): an error; the next hole of that G76 is a warning.
+- **S0** is an error. **No S** in the program so far is an error on Haas and Grbl, and a warning on the others. **S twice** in a block is an error (`word-twice`), and the last one counts for the cuts.
+- **After FANUC rigid tapping** (M29, then G74 or G84) the control sets S to 0, so a cut needs a new S. G80, G0 to G3 or another cycle ends it.
+- On Haas, a canned cycle after M6, M0, M1, M19 or M89 is a warning, because the control may start the spindle for it. M3 or M4 in the block of a cut comes after the move there, so with the spindle off that cut is an error.
 - **G4** (`dwell`) with no time is an error on LinuxCNC, PathPilot, Haas, FANUC, Mach3 and Mach4 (there `word-format`), and right on Centroid. A negative time is an error on LinuxCNC, PathPilot, Haas and Centroid. A time that no fact covers is a warning.
 
 ## Subprograms

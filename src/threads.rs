@@ -158,10 +158,17 @@ impl Interp<'_> {
     /// the old one is dropped on every control: the pitch is then not known, never wrong.
     pub(crate) fn note_rates(&mut self, b: &Block) {
         let units = self.st.units;
+        let s = self.speed_word(b);
         let r = &mut self.st.rates;
         // G80, or a code of group 01, cancels the cycle, and with rigid tapping its S (FANUC
-        // B-64694EN-2/01 p.80 and p.89). The next cycle is rigid only with a new M29.
-        let ends = |c: (char, i64)| matches!(c.1, 0 | 10 | 20 | 30 | 800);
+        // B-64694EN-2/01 p.80 and p.89). So does a cycle that does not tap: it takes the place of the
+        // G74 or G84 (group 09, p.29). The next cycle is rigid only with a new M29.
+        let ends = |c: (char, i64)| {
+            matches!(
+                c.1,
+                0 | 10 | 20 | 30 | 730 | 760 | 800..=830 | 850..=890
+            )
+        };
         let taps = matches!(self.st.motion, Some(740 | 840));
         r.rigid_cycle = taps && (r.rigid || r.rigid_cycle);
         if r.rigid_cycle && b.codes('G').any(ends) {
@@ -205,13 +212,13 @@ impl Interp<'_> {
         if let Some(f) = b.word('F').and_then(|w| w.value) {
             r.feed = Some((f, units));
         }
-        if let Some(s) = b.word('S').and_then(|w| w.value) {
-            r.speed = Some(s);
+        if s.is_some() {
+            r.speed = s;
         }
-        let s = b.word('S').and_then(|w| w.value);
         let has = |m: i64| b.has_code(('M', m));
         let start = has(30) || has(40);
         (r.spindle).note(self.d.control, b.line, s, has(60), start);
+        self.spindle_order(b, start);
     }
 
     /// The pitch (mm) that a block of a tapping cycle cuts: F over S in feed per minute (LinuxCNC p.972,
