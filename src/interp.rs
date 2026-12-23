@@ -15,6 +15,9 @@ use crate::grbl_block::Feed;
 use crate::issue::{Issue, Severity, Units};
 use crate::mazak::Seen;
 use crate::tools::{AssumedAngles, Tool};
+use crate::transform::Transform;
+use crate::transform_codes;
+pub(crate) use crate::words::fmt_code;
 use crate::words::{NO_GEOMETRY, has_axis, has_centre, is_other_axis};
 
 pub use crate::motion::{Arc, MoveKind};
@@ -79,7 +82,9 @@ pub(crate) struct State {
     pub arc_absolute: bool,
     pub plane: u8,
     pub motion: Option<i64>,
+    /// Programmed coordinates; `transform` gives the place of the tool.
     pub pos: [Option<f64>; 3],
+    pub transform: Transform,
     pub spindle_on: bool,
     pub tool_sel: Option<u32>,
     pub tool: Option<u32>,
@@ -134,6 +139,7 @@ pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -
             // Grbl starts in G0 (wiki p.2).
             motion: (d.control == Control::Grbl).then_some(0),
             pos: [None; 3],
+            transform: Transform::default(),
             spindle_on: false,
             tool_sel: None,
             tool: None,
@@ -283,6 +289,7 @@ impl Interp<'_> {
             );
         }
         let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
+        let cancel_words = self.transform_off(b, &gs); // reads the plane before the block
         // The plane is set before G40 to G42, in any word order (LinuxCNC p.927).
         if let Some(g) = gs.iter().rfind(|g| matches!(g, 170 | 180 | 190)) {
             self.st.plane = (g / 10) as u8;
@@ -307,6 +314,7 @@ impl Interp<'_> {
                     let p = p.map(|p| format!(" P{p}")).unwrap_or_default();
                     self.out.work_offsets.insert(format!("G{}{p}", fmt_code(g)));
                 }
+                g if transform_codes::runs(self.d.control, g) => {} // in `transform_on`
                 100 | 160 | 510 | 511 | 520 | 680 | 920 => {
                     self.issue(b.line, Severity::Error, "not-simulated", format!("G{} (offsets, rotation, scaling, mirror or polar) not simulated: later moves may be shifted", fmt_code(g)));
                 }
@@ -354,8 +362,9 @@ impl Interp<'_> {
         if axes {
             self.check_whole_numbers(b);
         }
-        // The axis words of an offset are no move.
+        // The axis words of an offset are no move, nor are those of a transform code.
         let axes = axes && !self.only_sets_offset(b, &gs);
+        let axes = !self.transform_on(b, &gs) && !cancel_words && axes;
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
         let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
         if let Some(g) = non_modal.filter(|_| axes) {
@@ -382,14 +391,5 @@ impl Interp<'_> {
             }
         }
         !ms.iter().any(|m| matches!(m, 20 | 300))
-    }
-}
-
-/// `G43.4` from 434, `G1` from 10.
-pub(crate) fn fmt_code(n: i64) -> String {
-    if n % 10 == 0 {
-        format!("{}", n / 10)
-    } else {
-        format!("{}.{}", n / 10, n % 10)
     }
 }

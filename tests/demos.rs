@@ -209,7 +209,7 @@ fn the_verdict_names_each_thing_that_fails_it() {
     d.cfg.tolerance = 6.0;
     let (text, r) = verdict(&d);
     assert!(r.pass && text.starts_with("PASS at 6 mm"), "{text}");
-    d.program = d.program.replace("M30", "G68 X0. Y0. R10.\nM30");
+    d.program = d.program.replace("M30", "G52 X1.\nM30");
     let (text, r) = verdict(&d);
     assert!(r.deviation.unwrap().pass && !r.pass);
     assert!(
