@@ -7,6 +7,7 @@ use std::process::ExitCode;
 
 use gcode_sim::deviation::Region;
 use gcode_sim::dexel::Stock;
+use gcode_sim::fixture::Fixture;
 use gcode_sim::issue::Units;
 use gcode_sim::tools::AssumedAngles;
 use gcode_sim::{Config, StockSpec, limits, mesh, model, rebuild, tools, write};
@@ -18,14 +19,17 @@ const USAGE: &str = "usage:
             [--facts <ncfacts dir>] [--out <dir>] [--format json|brief] [--chord <mm>]
             [--probe X,Y]... [--other-setup xmin,ymin,xmax,ymax]...
             [--drill-angle <deg>] [--spot-angle <deg>] [--rebuild]
+            [--fixture xmin,ymin,zmin,xmax,ymax,zmax]...
 
 --stock: X,Y,Z (a size in mm, centred on X0 Y0, top at Z0), or xmin,ymin,zmin,xmax,ymax,zmax
 (mm), or model[,XY,TOP] (the model's box grown by XY mm on each side and TOP mm on top).
 --tools: one tool per line `<T> <flat|ball|bull|drill|chamfer> <diameter> [r=<corner>]
-[angle=<deg>]`, `units mm|inch` lines; tools not in the table come from CamCraft tool comments.
+[angle=<deg>] [flute=<length>] [shank=<diameter>] [stickout=<length> holder=<diameter>x<length>,...]`,
+`units mm|inch` lines. flute, shank, stickout and holder: report where they go into stock; tools not in the table come from CamCraft tool comments.
 --drill-angle, --spot-angle: the point angle to assume for a drill or a spot drill (its comment
 has the word `spot`) whose comment gives no angle, for example 118 and 90. Off unless given: such
 a tool is then an error. Each tool cut with an assumed angle is a warning.
+--fixture: a box (mm, work coordinates), such as a vise jaw, that no part of a tool may go into.
 --other-setup: a rectangle (mm) whose uncut stock another setup removes; without it, stock over
 the model that the program never cut fails the run.
 A STEP model is meshed to within a tenth of --tol; an STL model is compared as it is.
@@ -45,6 +49,7 @@ struct Args {
     out: PathBuf,
     brief: bool,
     probes: Vec<[f64; 2]>,
+    fixtures: Vec<Fixture>,
     rebuild: bool,
 }
 
@@ -111,6 +116,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         out: PathBuf::from("."),
         brief: false,
         probes: Vec::new(),
+        fixtures: Vec::new(),
         rebuild: false,
     };
     let mut it = args.iter();
@@ -155,6 +161,13 @@ fn parse(args: &[String]) -> Result<Args, String> {
                         .push(r.map_err(|e| format!("{arg}: {e}"))?);
                 }
                 _ => return Err("--other-setup takes xmin,ymin,xmax,ymax (mm)".into()),
+            },
+            "--fixture" => match nums(&val()?)?[..] {
+                [x0, y0, z0, x1, y1, z1] => {
+                    let f = Fixture::new([x0, y0, z0], [x1, y1, z1]);
+                    a.fixtures.push(f.map_err(|e| format!("{arg}: {e}"))?);
+                }
+                _ => return Err("--fixture takes xmin,ymin,zmin,xmax,ymax,zmax (mm)".into()),
             },
             "--rebuild" => a.rebuild = true,
             "-h" | "--help" => return Err(String::new()),
@@ -241,7 +254,7 @@ fn go(a: &Args) -> Result<bool, String> {
         .unwrap_or("program")
         .to_string();
     let model = load_model(a)?;
-    let mut out = gcode_sim::run(&text, &name, model.as_ref(), &a.cfg)?;
+    let mut out = gcode_sim::run_with_fixtures(&text, &name, model.as_ref(), &a.cfg, &a.fixtures)?;
     std::fs::create_dir_all(&a.out).map_err(|e| format!("{}: {e}", a.out.display()))?;
     let part = mesh::part(&out.dexel, 0.001);
     save(&a.out, format!("{stem}.part.stl"), &write::stl(&part))?;
