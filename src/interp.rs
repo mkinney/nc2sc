@@ -16,6 +16,7 @@ use crate::grbl_block::Feed;
 use crate::issue::{Issue, Severity, Units};
 use crate::mazak::Seen;
 use crate::reach::{Reach, TravelReport};
+use crate::spindle::Turning;
 use crate::threads::{Helix, Rates, Tapped};
 use crate::tools::Tool;
 use crate::transform::Transform;
@@ -44,6 +45,8 @@ pub struct Move {
     pub has_speed: bool,
     /// No M3 or M4 since the last tool change, which stops the spindle. Also for threads only.
     pub after_change: bool,
+    /// What else is known of the spindle, for every cut (#105, #106, #107).
+    pub turning: Turning,
 }
 
 /// The program, interpreted.
@@ -260,6 +263,7 @@ impl Interp<'_> {
         self.report_words(b);
         self.check_known(b);
         self.mach_checks(b);
+        self.check_dwell(b);
         if refused {
             return true;
         }
@@ -387,6 +391,7 @@ impl Interp<'_> {
                 ),
             }
         }
+        self.program_stop(b.line, &ms);
         !ms.iter().any(|m| matches!(m, 20 | 300))
     }
 }

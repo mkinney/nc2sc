@@ -11,7 +11,7 @@ pub const ENTRIES: Entries = &[
     ("sim.tools_list_gives_no", "the tools list gives no {what}, so it is not checked, for: {tools}"),
     ("sim.removes_mm3_up_deep", "T{tool} removes {volume} mm3, up to {depth} mm deep at X{x} Y{y} Z{z} (mm)"),
     ("sim.rapid_move_cuts_stock", "rapid move cuts stock: {what}"),
-    ("sim.cut_spindle_stopped", "cut with the spindle stopped: {what}"),
+    ("sim.cut_spindle_stopped", "cut with the spindle stopped{why}: {what}"),
     ("sim.feed_plunge_steeper_degrees", "feed plunge (steeper than 45 degrees) into stock: {what}"),
     ("sim.fixture_top", "fixture top"),
     ("sim.stock_top", "stock top"),
