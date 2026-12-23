@@ -1,4 +1,5 @@
-//! What the main program passes and does not run: the definitions of subprograms (#9).
+//! What the main program passes and does not run: the definitions of subprograms, and the text
+//! after the closing `%` (#9; LinuxCNC Documentation (PDF) p.908: the control ignores it).
 //! Provenance: the control facts named in `calls.rs`, in our own words; our own code.
 
 use nc_lint::token::Block;
@@ -6,6 +7,7 @@ use nc_lint::token::Block;
 use super::Runner;
 use crate::calls::{Target, label, read};
 use crate::interp::Interp;
+use crate::issue::Severity;
 use crate::oword::{Keyword, oword};
 
 impl Interp<'_> {
@@ -34,6 +36,9 @@ impl Interp<'_> {
     /// The main program passes the definition of a subroutine and does not run it.
     pub(super) fn skip_sub(&mut self, r: &mut Runner, line: usize, target: &Target) -> bool {
         while let Some((b, next)) = read(r.text, r.at) {
+            if b.is_percent {
+                break;
+            }
             r.at = next;
             self.read_comments(&b);
             let Some(w) = b.is_macro.then(|| oword(&b.text)).flatten() else {
@@ -51,5 +56,20 @@ impl Interp<'_> {
         }
         self.sub_error(line, format!("{target} has no endsub"));
         false
+    }
+
+    /// The closing `%`: program text after it is not run, and that is an error, because a stray `%`
+    /// would else drop the moves below it in silence. Comments about tools count there too (#54).
+    pub(super) fn after_end(&mut self, r: &mut Runner, b: &Block) {
+        self.read_comments(b);
+        while let Some((s, next)) = read(r.text, r.at) {
+            r.at = next;
+            self.read_comments(&s);
+            if s.is_macro || !s.words.is_empty() {
+                let text = "program text after the closing %: not run";
+                self.issue(s.line, Severity::Error, "after-end", text.into());
+                break;
+            }
+        }
     }
 }

@@ -165,6 +165,13 @@ impl Interp<'_> {
         }
     }
 
+    /// A call or a return: no fact says how a control looks ahead through it (#9).
+    pub(crate) fn comp_at_call(&mut self, line: usize, what: &str) {
+        if matches!(self.comp.mode, Mode::On(_)) {
+            self.comp_fail(line, format!("{what} while compensation is on"));
+        }
+    }
+
     /// Before the motion of a block: what compensation cannot follow ends it with the error.
     /// `axes` is false when the axis words of the block are no move (a dwell).
     pub(crate) fn comp_gate(&mut self, b: &Block, ms: &[i64], gs: &[i64], home: bool, axes: bool) {

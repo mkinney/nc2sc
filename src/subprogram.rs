@@ -135,6 +135,11 @@ impl Interp<'_> {
             }
             (r.main, r.main_line) = (Some(n), b.line);
         }
+        // No fact says that a `%` ends the program on a control with no rules: it runs on there.
+        if b.is_percent && r.started && rules(self.d.control).is_some() {
+            self.after_end(r, b);
+            return false;
+        }
         r.started |= b.is_macro || !b.words.is_empty();
         // An M2 or M30 ends the run, but not before the call and the return in its block are checked.
         let goes_on = self.block(b);
@@ -183,7 +188,7 @@ impl Interp<'_> {
                 false
             }
             Some(_) => {
-                self.finish(r);
+                self.finish(r, b.line);
                 true
             }
             None => {
@@ -215,7 +220,7 @@ impl Interp<'_> {
             }
             (Keyword::Sub, None) => self.skip_sub(r, b.line, &target),
             (_, Some(f)) if f.target == target => {
-                self.finish(r);
+                self.finish(r, b.line);
                 true
             }
             _ => {
@@ -247,6 +252,7 @@ impl Interp<'_> {
                 return;
             }
         };
+        self.comp_at_call(line, "a subprogram call");
         if self.d.control == Control::Haas && matches!(c.target, Target::Program(_)) {
             let text = format!(
                 "M98 calls a program of its own on Haas (96-8210 p.261): the {} in this program was run, check that the control has the same one",
@@ -331,7 +337,8 @@ impl Interp<'_> {
     }
 
     /// The end of a run of the open subprogram: again, or back to the line after the call.
-    fn finish(&mut self, r: &mut Runner) {
+    fn finish(&mut self, r: &mut Runner, line: usize) {
+        self.comp_at_call(line, "the return of a subprogram");
         let Some(f) = r.frames.last_mut() else {
             return;
         };

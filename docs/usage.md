@@ -66,7 +66,9 @@ After `o100 call` only values in brackets are read, each a number or a parameter
 
 Two things are warnings: a Haas `M98` (`subprogram-file`: the control runs a program of its own with that number, so check that it is the same one), and a G code in the block of a call (`call-with-modes`: it is taken to hold in the subprogram).
 
-On Grbl, grblHAL and Mazak no call is run: each is an error.
+On Grbl, grblHAL and Mazak no call is run: each is an error. A call or a return while cutter compensation (G41/G42) is on is a `cutter-comp` error, because no fact says how the control looks ahead through it; G41 to G40 inside one subprogram is run.
+
+On the five controls of the table the closing `%` ends the program. Program text after it is an error (`after-end`), and it is not run. On Grbl, grblHAL and Mazak no fact says that, so what follows a `%` is run.
 
 ## Mazak EIA/ISO
 
