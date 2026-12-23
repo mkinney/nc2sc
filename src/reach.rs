@@ -85,6 +85,8 @@ pub(crate) struct Reach {
     loaded: u32,
     /// The work offsets of the program; the first is in force at the start.
     names: Vec<String>,
+    /// The place of each name: a program can have very many (`G54.1 P1` and up).
+    places: BTreeMap<String, usize>,
     now: usize,
     /// Compensation cuts a move after later blocks are read, and puts its own frame back for it.
     pub(crate) at: Frame,
@@ -106,6 +108,7 @@ impl Reach {
             travel: travel.cloned(),
             loaded,
             names: vec!["G54".into()],
+            places: BTreeMap::from([("G54".into(), 0)]),
             now: 0,
             at: Frame {
                 offset: [0; 3],
@@ -120,6 +123,10 @@ impl Reach {
         }
     }
 
+    pub(crate) fn is_on(&self) -> bool {
+        self.travel.is_some()
+    }
+
     pub(crate) fn mark(&self) -> Mark {
         let (now, at, last) = (self.now, self.at, self.last);
         Mark { now, at, last }
@@ -130,9 +137,10 @@ impl Reach {
     }
 
     pub(crate) fn select(&mut self, name: &str) {
-        self.now = match self.names.iter().position(|n| n == name) {
-            Some(i) => i,
+        self.now = match self.places.get(name) {
+            Some(&i) => i,
             None => {
+                self.places.insert(name.into(), self.names.len());
                 self.names.push(name.into());
                 self.names.len() - 1
             }
@@ -339,7 +347,8 @@ impl Reach {
                 );
             }
             let what = format!("{letter} in {name}");
-            if !by_size.contains(&what) {
+            // The tools of one axis and offset come one after the other.
+            if by_size.last() != Some(&what) {
                 by_size.push(what);
             }
         }

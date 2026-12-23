@@ -184,9 +184,9 @@ fn extended_work_offsets_have_their_own_names() {
         );
         assert_eq!(found(&o), [("travel-work-offset", 7)], "{control} {code}");
     }
-    // The P of a dwell is not a work offset.
+    // The P of a dwell is not taken as a work offset, and the block is refused: it can be either.
     let o = run_on("fanuc", &body("G54 G4 P3"), on("G55"));
-    assert_eq!(found(&o), []);
+    assert_eq!(found(&o), [("travel-work-offset", 6)]);
     assert_eq!(o.report.work_offsets, ["G54"]);
 }
 

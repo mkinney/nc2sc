@@ -89,13 +89,20 @@ impl Interp<'_> {
     /// G54 to G59.3. G54 with a P is a different offset on Centroid (ncfacts `centroid-cnc12`,
     /// G54). On FANUC the facts do not say what it does, so it is kept apart there too: at worst
     /// an error asks for its position. A P that may belong to a dwell, a cycle or a call in the
-    /// same block is not taken.
+    /// same block is not taken, and is an error with a travel to check when it can be the number of
+    /// an offset. G80 runs no cycle, so a P beside it is of G54.
     pub(crate) fn work_offset(&mut self, b: &Block, g: i64) {
-        let extended = g == 541
-            || (g == 540
-                && matches!(self.d.control, Control::Centroid | Control::Fanuc)
-                && !b.codes('G').any(|c| matches!(c.1, 40 | 730..=890))
-                && !b.codes('M').any(|c| matches!(c.1, 970 | 980 | 1980)));
+        let with_p = g == 540 && matches!(self.d.control, Control::Centroid | Control::Fanuc);
+        let cycle = |n: i64| matches!(n, 730..=790 | 810..=890);
+        let other = b.codes('G').any(|c| c.1 == 40 || cycle(c.1))
+            || b.codes('M').any(|c| matches!(c.1, 970 | 980 | 1980));
+        let extended = g == 541 || (with_p && !other);
+        let whole = |p: f64| p >= 1.0 && p.fract() == 0.0;
+        let mut ps = b.words.iter().filter(|w| w.letter == 'P');
+        if with_p && other && self.reach.is_on() && ps.any(|w| w.value.is_some_and(whole)) {
+            let text = "the P may be of G54 (another work offset) or of the dwell, cycle or call in the same block, so the travel is not checked for sure: write the work offset in a block of its own";
+            self.issue(b.line, Severity::Error, "travel-work-offset", text.into());
+        }
         let p = match b.word('P').and_then(|w| w.value) {
             Some(p) if extended => format!(" P{p}"),
             _ => String::new(),

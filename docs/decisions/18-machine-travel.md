@@ -19,7 +19,7 @@
 
 **Why.** An over-travel alarm in the middle of a job costs a setup, and a program with `G0 X500. Y500.` passed. A machine's travel must come from a source that the user can check, and a wrong table would pass a bad program. A check that leaves out one fixture or one tool without an error would look like a pass for the whole program.
 
-G54 with a P is a separate offset on Centroid (`G54 P1` to `P12`, ncfacts `centroid-cnc12`, CNC12 mill manual p.253). gcode-sim takes it as separate on FANUC too: ncfacts has G54.1 with a P there and does not say what a P on G54 does, so this is the careful reading, not a fact. If the control ignores the P, the result is an error that asks for the position, not a wrong pass.
+G54 with a P is a separate offset on Centroid (`G54 P1` to `P12`, ncfacts `centroid-cnc12`, CNC12 mill manual p.253). gcode-sim takes it as separate on FANUC too: ncfacts has G54.1 with a P there and does not say what a P on G54 does, so this is the careful reading, not a fact. If the control ignores the P, the result is an error that asks for the position, not a wrong pass. A whole P in one block with G54 and a dwell, a cycle or a call can be of either, so with a travel that block is an error: write G54 in a block of its own. G80 runs no cycle, so a P beside it is of G54.
 
 **Dropped.**
 
