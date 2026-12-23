@@ -100,8 +100,13 @@ impl Interp<'_> {
         }
         let moved = self.okuma_path(b, motion, modes);
         self.reach.now = before;
+        // No fact says if a Z in G91 takes a new length up, so only one in G90 settles the place that a
+        // number of G90 is compared with. If one in G91 did not, a later one does not either.
         if b.has('Z') {
-            modes.z_length = modes.length;
+            modes.z_length[1] = modes.length;
+            if self.st.absolute {
+                modes.z_length[0] = modes.length;
+            }
         }
         moved
     }
@@ -156,8 +161,9 @@ impl Interp<'_> {
         let n = 3 - u - v;
         // The same number is another place in another work offset, and for Z also with another tool
         // length offset. `target` takes the end as one of the offset in force, so this comes first.
+        let taken_up = modes.z_length[usize::from(!self.st.absolute)];
         let shifted = (self.st.absolute && self.reach.in_other_offset(n))
-            || (n == 2 && modes.length != modes.z_length);
+            || (n == 2 && modes.length != taken_up);
         let scale = self.scale(b.line);
         let end = self.target(b)?;
         let (Some(u0), Some(v0), Some(u1), Some(v1)) =

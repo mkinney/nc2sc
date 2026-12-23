@@ -75,10 +75,10 @@ fn g80_after_a_motion_code_does_not_end_it_where_the_groups_differ() {
             &format!("{drill}G0 G80 X5."),
             &format!("{drill}G80\nG0 X5."),
         );
-        // Alone, or after a cycle code, it leaves no motion (alone on Centroid: the next test).
+        // Alone it cancels no G0 (`shared_words.rs`); after a cycle code it leaves no motion.
         for body in ["G80\nX0.", "G0 G81 G80 X0."] {
             let p = read(control, body);
-            let back = control == "centroid" && body.starts_with("G80");
+            let back = body.starts_with("G80");
             assert_eq!(errors(&p).is_empty(), back, "{control} {body}");
         }
     }
@@ -258,8 +258,11 @@ fn a_later_block_names_the_code_that_the_g80_ended() {
         let p = read(control, "G0 G80\nX0. Y0.");
         let last = errors(&p).last().unwrap().1;
         assert!(last.starts_with("G0 and G80 in one block"), "{last}");
-        let p = read(control, "G80\nX0. Y0.");
-        assert!(errors(&p)[0].1.starts_with("axis words with no motion"));
+        // On Mach4 the G0 before a G80 alone stays (`shared_words.rs`).
+        if control != "mach4" {
+            let p = read(control, "G80\nX0. Y0.");
+            assert!(errors(&p)[0].1.starts_with("axis words with no motion"));
+        }
     }
 }
 

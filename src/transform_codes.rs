@@ -71,7 +71,7 @@ impl Interp<'_> {
         let mut words_used = false;
         // A cycle takes the X and Y of a mirror cancel too. The motion codes of the block count, and
         // they are not run yet.
-        let motion = own_motion(self.d.control, gs, self.st.path);
+        let motion = own_motion(self.d.control, gs, self.path_back());
         let cycle = motion.map_or(self.in_cycle(), is_cycle);
         for &g in gs {
             if takes_axes(self.d.control, g)

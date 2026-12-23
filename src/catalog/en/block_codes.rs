@@ -5,6 +5,10 @@ use findings::catalog::Entries;
 #[rustfmt::skip]
 pub const ENTRIES: Entries = &[
     ("block_codes.not_offset_number", "the P beside G{code} is not the number of a work offset of this control: a whole number from 1 to {last}"),
+    ("block_codes.p_of_g54_or_other", "the P beside G54 may be the number of the work offset or a word of the {what}, and no fact says which: gcode-sim took plain G54; write the work offset in a block of its own"),
+    ("block_codes.smoothing", "smoothing (G64) in its block"),
+    ("block_codes.kept_cycle", "cycle in force"),
+    ("block_codes.own_cycle", "cycle in its block"),
     ("block_codes.start_and_cancel", "with G{code}, which ends it, in one block: write one of them"),
     ("block_codes.z_of_g43_or_centre", "with G43 or G44 and a Z in its block: the Z may be a move or the centre of the scaling"),
     ("block_codes.one_motion_code", "G{code} and G80 in one block: this control takes one motion code in a block, and G80 is one; the block is not run; write G80 in a block of its own before it"),

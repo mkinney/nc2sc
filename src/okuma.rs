@@ -55,8 +55,8 @@ pub(crate) struct Modes {
     pub after_offset: bool,
     /// The H of the G56 in force, above 0 and given after the last tool change.
     pub length: Option<u32>,
-    /// `length` as it was at the last block with a Z word.
-    pub z_length: Option<u32>,
+    /// `length` at the last Z word in G90, and at the last one in G90 or G91 (`okuma_motion.rs`).
+    pub z_length: [Option<u32>; 2],
 }
 
 /// The rule and the text of an error that stops a block.

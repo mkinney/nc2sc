@@ -13,7 +13,7 @@ use crate::issue::Severity;
 use crate::mazak_words::whole;
 
 /// G0 to G3.
-fn is_path(g: i64) -> bool {
+pub(crate) fn is_path(g: i64) -> bool {
     matches!(g, 0 | 10 | 20 | 30)
 }
 
@@ -39,42 +39,50 @@ fn g80_has_own_group(c: Control) -> bool {
 /// of these in the block stays, before or after the G80 (D74F-0210-PB11/02.1 p.124 and p.127; Haas
 /// 96-8210 p.351 and p.353; Centroid CNC12 mill manual p.239 and p.240; for Mazak H740PB0041E p.33
 /// gives group 09 to G80, the group of its cycles). With two motion codes no fact says so (#100).
-/// With none in the block, Centroid goes back to `path`, the G0 to G3 before the cycle (p.260); no
-/// fact says so for the others. grblHAL goes back to G1 (p.13).
-pub(crate) fn after_g80(c: Control, gs: &[i64], path: Option<i64>) -> Option<i64> {
+/// With none in the block it is `back` ([`Interp::path_back`]). grblHAL goes back to G1 (p.13).
+pub(crate) fn after_g80(c: Control, gs: &[i64], back: Option<i64>) -> Option<i64> {
     match c {
         Control::GrblHal => Some(10),
         _ if g80_has_own_group(c) => {
             let mut own = gs.iter().copied().filter(|&g| is_motion(g));
             match (own.next(), own.next()) {
-                (None, _) => path.filter(|_| c == Control::Centroid),
+                (None, _) => back,
                 (one, None) => one.filter(|&g| is_path(g)),
                 _ => None,
             }
         }
+        // G80 is of a group of its own here too, but is to be alone in its block (Mach4 p.58).
+        Control::Mach4 if !gs.iter().any(|&g| is_motion(g)) => back,
         _ => None,
     }
 }
 
 /// The last motion code of a block that the transform codes look at, G80 (800) included when it
-/// leaves no motion in force.
-pub(crate) fn own_motion(c: Control, gs: &[i64], path: Option<i64>) -> Option<i64> {
+/// leaves no motion in force, or a G0 or G1 of an earlier block.
+pub(crate) fn own_motion(c: Control, gs: &[i64], back: Option<i64>) -> Option<i64> {
     let mut found = gs.iter().copied();
     let last = found.rfind(|&g| is_path(g) || g == 800 || crate::mazak::is_cycle(g))?;
-    let kept = after_g80(c, gs, path).filter(|_| last == 800);
-    Some(kept.unwrap_or(last))
+    let kept = after_g80(c, gs, back).filter(|g| gs.contains(g) || matches!(g, 20 | 30));
+    Some(kept.filter(|_| last == 800).unwrap_or(last))
 }
 
 /// The P of the block is the number of a work offset, not of the arc beside it: G54.1 (FANUC
 /// D74F-0210-PB11/02.1 p.106, Mazak H740PB0041E p.316), Centroid's G54 (CNC12 mill manual p.253) and
 /// Haas G154 (96-8210 p.441). No Haas fact names G54.1: gcode-sim reads it there as on FANUC (#112).
 /// LinuxCNC and PathPilot have a P on an arc and no G54.1. With two P words one is not explained.
+/// On Mach3 and Mach4 it is the number of G59 (Mach3 p.128) or G54.1 (Mach4 p.45), which
+/// `mach_modes.rs` has checked. The P of a Centroid G64 is a preset (p.254), of no arc either.
 ///
 /// `Err` when the number is not one of an offset: a whole number from 1 to 12 on Centroid (p.253), to
 /// 99 on Haas (p.441), and to 300 on FANUC (p.106, the larger of its two options) and Mazak (p.316;
 /// `mazak_words.rs` has read its P0 as P1 before).
 pub(crate) fn offset_takes_p(d: &Dialect, b: &Block) -> Result<bool, String> {
+    let smooth = d.control == Control::Centroid && b.has_code(('G', 640));
+    if smooth && !b.has_code(('G', 541)) {
+        return Ok(true);
+    }
     let (codes, last): (&[i64], f64) = match d.control {
+        Control::Mach3 | Control::Mach4 => (&[541, 590], f64::INFINITY),
         Control::Centroid => (&[541, 540], 12.0),
         Control::Haas => (&[541, 1540], 99.0),
         Control::Fanuc | Control::Mazak => (&[541], 300.0),
@@ -89,7 +97,7 @@ pub(crate) fn offset_takes_p(d: &Dialect, b: &Block) -> Result<bool, String> {
     };
     // The text is read too: P12.00000000000000001 is 12 as a floating-point number.
     let good = |v: f64| whole(&p.raw) && (1.0..=last).contains(&v);
-    if p.value.is_some_and(good) {
+    if last.is_infinite() || p.value.is_some_and(good) {
         return Ok(true);
     }
     Err(tr!(
@@ -127,12 +135,28 @@ pub(crate) fn start_fault(c: Control, b: &Block, g: i64, gs: &[i64]) -> Result<(
 }
 
 impl Interp<'_> {
+    /// The G0 to G3 that a G80 with no motion code beside it leaves in force. With no cycle in force
+    /// it cancels nothing, and G0 to G3 stay until another code of their group (Haas 96-8210 p.357,
+    /// FANUC D74F-0210-PB11/02.1 p.104, Mach4 p.11; G80 is of group 09, Mach4 p.12 and
+    /// [`after_g80`]). After a cycle only Centroid's facts name the motion: the one before the cycle
+    /// (p.260). On LinuxCNC, PathPilot and Mach3, G80 ends every motion.
+    pub(crate) fn path_back(&self) -> Option<i64> {
+        match self.d.control {
+            Control::Centroid => self.st.path,
+            c if c == Control::Mach4 || g80_has_own_group(c) => {
+                self.st.motion.filter(|&g| is_path(g))
+            }
+            _ => None,
+        }
+    }
+
     /// G0 to G3 end the cycle in force with no axis word too (Haas 96-8210 p.409, LinuxCNC p.965), so
-    /// the next cycle keeps nothing of it. A move in them does so already, on every control. Not when
-    /// the block has a cycle code too: the Mazak check has read its words before.
+    /// the next cycle keeps nothing of it. A move in them does so already, on every control. A cycle
+    /// code in the same block is a new cycle, which needs its own Z and R. Not on Mazak, where such a
+    /// block is an error already.
     pub(crate) fn path_code(&mut self, g: i64, gs: &[i64]) {
         (self.st.motion, self.st.path) = (Some(g), Some(g));
-        if !gs.iter().copied().any(is_other_motion) {
+        if self.d.control != Control::Mazak || !gs.iter().copied().any(is_other_motion) {
             self.st.cycle = CycleState::default();
         }
     }
@@ -252,13 +276,18 @@ mod tests {
         for c in [Control::LinuxCnc, Control::Tormach, Control::Mach4] {
             assert_eq!(after_g80(c, &[0, 800], None), None);
         }
-        // Only Centroid goes back to the motion before the cycle, and only with no other code.
+        // The motion before it comes back only with no other code.
         let back = |c, gs: &[i64]| after_g80(c, gs, Some(10));
         assert_eq!(back(Control::Centroid, &[800]), Some(10));
         assert_eq!(own_motion(Control::Centroid, &[800], Some(20)), Some(20));
         assert_eq!(back(Control::Centroid, &[0, 800]), Some(0));
         assert_eq!(back(Control::Centroid, &[0, 810, 800]), None);
-        assert_eq!(back(Control::Fanuc, &[800]), None);
+        assert_eq!(back(Control::Fanuc, &[800]), Some(10));
+        assert_eq!(back(Control::Mach4, &[800]), Some(10));
+        assert_eq!(back(Control::Mach4, &[0, 800]), None);
+        assert_eq!(back(Control::LinuxCnc, &[800]), None);
+        // A G0 or G1 of an earlier block is not the block's own motion code.
+        assert_eq!(own_motion(Control::Fanuc, &[800], Some(10)), Some(800));
         assert_eq!(after_g80(Control::GrblHal, &[800], None), Some(10));
     }
 }

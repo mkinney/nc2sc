@@ -315,7 +315,7 @@ impl Interp<'_> {
                 730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
                 0 | 10 | 20 | 30 => self.path_code(g, &gs),
                 800 => {
-                    self.st.motion = block_codes::after_g80(self.d.control, &gs, self.st.path);
+                    self.st.motion = block_codes::after_g80(self.d.control, &gs, self.path_back());
                     self.st.cycle = CycleState::default();
                 }
                 382..=385 => {

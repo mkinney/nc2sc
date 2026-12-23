@@ -40,6 +40,7 @@ mod mazak_words;
 pub mod mesh;
 pub mod model;
 pub mod motion;
+mod offset_p;
 mod okuma;
 mod okuma_motion;
 mod okuma_skip;

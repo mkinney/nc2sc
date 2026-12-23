@@ -41,6 +41,9 @@ fn a_full_circle_with_a_third_axis_of_another_offset_may_be_a_helix() {
         // Another tool length offset moves Z too.
         ("G56 H2\n", "G2 Z5. I5. F100"),
         ("G56 H2\n", "G91 G2 Z0. I5. F100"),
+        // No fact says that a Z in G91 takes the new length up.
+        ("G56 H2\nG91 G0 Z0.\n", "G90 G2 X0. Y0. Z5. I5. F100"),
+        ("G56 H2\nG91 G0 Z-1.\n", "G90 G2 X0. Y0. Z4. I5. F100"),
     ] {
         let o = after_head(&format!("{before}{circle}\n"));
         let line = HEAD_LINES + before.lines().count() + 1;
@@ -53,6 +56,9 @@ fn a_full_circle_with_a_third_axis_of_another_offset_may_be_a_helix() {
         "G15 H2\nG0 X0. Y0.\nG91 G2 Z0. I5. F100",
         "G15 H2\nG0 X0. Y0.\nG2 I5. F100",
         "G56 Z5. H2\nG2 Z5. I5. F100",
+        // Whether the first Z in G91 took the length up or not, the zero moves nothing.
+        "G56 H2\nG91 G0 Z-1.\nG2 X0. Y0. Z0. I5. F100",
+        "G56 H2\nG91 G0 Z-1.\nG90 G0 Z4.\nG2 Z4. I5. F100",
         "G15 H1\nG56 H1\nG0 X0. Y0.\nG2 Z5. I5. F100",
         "G91 G1 Z-6. F100\nG90 G2 Z-1. I5.",
     ] {
