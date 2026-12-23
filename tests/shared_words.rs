@@ -73,11 +73,13 @@ fn a_pathpilot_g54_1_p_beside_an_arc_is_an_error() {
         format!("{arc} G54.1 P3"),
         "G3 F100.\nG54.1 P3 X-10. Y0. Z-1. I-10.".into(),
     ] {
+        let body = format!("G54.1 P3\nG0 X10. Y0. Z5.\n{body}");
         assert_eq!(errors(&read("tormach", &body)), ["arc-turns"], "{body}");
     }
     // One turn, whichever code has the P; an offset in a block of its own; turns with no offset.
     let plain = read("tormach", arc);
-    for body in [format!("G54.1 P1 {arc}"), format!("G54.1 P3\n{arc}")] {
+    for (p, body) in [(1, format!("G54.1 P1 {arc}")), (3, arc.to_string())] {
+        let body = format!("G54.1 P{p}\nG0 X10. Y0. Z5.\n{body}");
         let p = read("tormach", &body);
         assert_eq!(errors(&p), [""; 0], "{body}");
         assert_eq!(p.arcs[0].sweep, plain.arcs[0].sweep, "{body}");
@@ -143,7 +145,13 @@ fn a_g0_beside_a_cycle_code_ends_the_old_cycle() {
     for control in ["fanuc", "haas", "centroid"] {
         for body in ["G0\nG81 X5. Y5.", "G0 G81 X5. Y5.", "G81 G0\nG81 X5. Y5."] {
             let p = read(control, &format!("{DRILL}{body}"));
-            assert_eq!(errors(&p), ["cycle"], "{control} {body}");
+            // On FANUC the pair in one block is an error of its own (`cycle_block.rs`).
+            let expected: &[_] = match (control, body) {
+                ("fanuc", "G0 G81 X5. Y5.") => &["modal-group"],
+                ("fanuc", "G81 G0\nG81 X5. Y5.") => &["modal-group", "cycle"],
+                _ => &["cycle"],
+            };
+            assert_eq!(errors(&p), expected, "{control} {body}");
             assert!(p.moves.iter().all(|m| m.to[1] != 5.0), "{control} {body}");
         }
         let p = read(control, &format!("{DRILL}G81 X5. Y5."));
@@ -161,10 +169,12 @@ fn the_p_of_a_mach_work_offset_is_no_count_of_turns() {
         ("mach4", "G59 P7"),
         ("mach4", "G54.1 P7"),
     ] {
-        let p = read(control, &format!("G91.1\nG0 X0. Y0.\n{offset} {arc}"));
+        let start = format!("G91.1\n{offset}\nG0 X0. Y0.");
+        let p = read(control, &format!("{start}\n{offset} {arc}"));
         assert_eq!(errors(&p), [""; 0], "{control} {offset}");
         assert_eq!(p.arcs, plain.arcs, "{control} {offset}");
-        let p = read(control, &format!("G91.1\nG0 X0. Y0.\n{offset}.5 {arc}"));
+        // An arc in G91 has a known shape from a place of any offset.
+        let p = read(control, &format!("G91.1\nG0 X0. Y0.\n{offset}.5 G91 {arc}"));
         assert_eq!(errors(&p), ["work-offset"], "{control} {offset}");
     }
     // A P with no such code is still not explained.

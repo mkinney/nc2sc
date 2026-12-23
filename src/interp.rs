@@ -121,6 +121,7 @@ pub(crate) struct Interp<'a> {
     pub max_moves: usize,
     pub full: bool,
     pub reach: Reach,
+    pub lengths: crate::length_offsets::LengthOffsets,
 }
 
 pub use crate::limits::MAX_MOVES;
@@ -210,6 +211,7 @@ fn run<'a>(
         max_moves,
         full: false,
         reach,
+        lengths: Default::default(),
     };
     it.note_once(0, "assume-high", t("interp.tool_taken_above_stock").into());
     match d.control {
@@ -254,6 +256,7 @@ impl Interp<'_> {
             );
             return true;
         }
+        self.check_shared_p(b);
         let checked = self.mazak_checked(b);
         let b = checked.as_ref();
         // A block with no word but with other text (`123`) is reported on Grbl and grblHAL only.
@@ -268,6 +271,8 @@ impl Interp<'_> {
         if refused {
             return true;
         }
+        let checked = self.words_checked(b);
+        let b = checked.as_ref();
         self.note_rates(b);
         self.check_hal_codes(b);
         let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
@@ -351,6 +356,7 @@ impl Interp<'_> {
         }
         let clash80 = self.g80_clash(b, &gs);
         self.note_cycle(b, &gs);
+        self.note_tap_h(b);
         self.mach_lost_motion(b, &gs);
         let axes = !self.dwell_with_x(b);
         if axes {
@@ -362,11 +368,12 @@ impl Interp<'_> {
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
         let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
         let tap = self.st.motion == Some(331) && gs.contains(&331);
-        if clash80 || self.rigid_tap_clash(b, &gs) || self.one_shot_tap(&gs) {
+        let (stopped, here) = self.motion_stopped(b, &gs, non_modal, clash80);
+        if stopped {
             // An error: no motion of the block is run.
         } else if let Some(g) = non_modal.filter(|_| axes) {
             self.home_or_machine(b, g);
-        } else if axes && (has_axis(b) || arc || tap) {
+        } else if axes && (has_axis(b) || arc || tap || here) {
             self.mach_feed(b);
             match self.st.motion {
                 Some(331) => self.rigid_tap(b),

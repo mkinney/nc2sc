@@ -351,6 +351,13 @@ fn go(a: &Args) -> Result<bool, String> {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     set_language(&from_command_line(&args));
+    if args == ["--version"] {
+        println!(
+            "{}",
+            tr!("main.version", version = env!("CARGO_PKG_VERSION"))
+        );
+        return ExitCode::SUCCESS;
+    }
     let a = match parse(&args) {
         Ok(a) => a,
         Err(e) => {

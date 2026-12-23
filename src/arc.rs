@@ -34,10 +34,15 @@ impl Interp<'_> {
     /// False: Grbl refuses the arc, and with it the whole block (wiki p.25 and p.27).
     pub(crate) fn arc(&mut self, b: &Block, ccw: bool) -> bool {
         self.st.cycle = CycleState::default();
-        if let Err(e) = self.check_arc_start(b) {
+        if let Err(mut e) = self.check_arc_start(b) {
+            // The control knows the start and we do not, so it is not known if Grbl refuses the block,
+            // with its work offset (#120). The block is taken as run.
+            if self.d.control == Control::Grbl && self.reach.is_on() {
+                e += t("arc.grbl_may_refuse_block");
+            }
             self.issue(b.line, Severity::Error, "arc", e);
             self.unknown_axes(b);
-            return true; // the control itself takes it
+            return true;
         }
         // From a known position, an arc that fails is one that cannot be made: no chord is cut.
         let known = self.st.pos.iter().all(Option::is_some);
@@ -135,9 +140,10 @@ impl Interp<'_> {
     }
 
     /// The chords of a whole arc, counted at the size that is cut: scaling makes their error larger
-    /// too.
+    /// or smaller too (#120). The normal axis has no part in it.
     fn chords(&self, round: &Path) -> Result<usize, String> {
-        let cut = round.grown(self.st.transform.growth());
+        let (k, (a, bb, _)) = (self.st.transform.factors(), plane_axes(self.st.plane));
+        let cut = round.grown(k[a].max(k[bb]));
         cut.chords(1.0, self.o.chord_mm)
     }
 

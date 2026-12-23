@@ -220,10 +220,31 @@ impl Interp<'_> {
         true
     }
 
+    /// The checks that leave the motion of a block out, each an error, in an order in which one block
+    /// gets one of them: `clash80` ([`Self::g80_clash`]) and a one-shot tap, whose R is its own, come
+    /// before those of the cycle in force. The second value: the cycle is run at the XY where the tool
+    /// is ([`Self::cycle_without_axes`]).
+    pub(crate) fn motion_stopped(
+        &mut self,
+        b: &Block,
+        gs: &[i64],
+        home: Option<i64>,
+        clash80: bool,
+    ) -> (bool, bool) {
+        if clash80 || self.one_shot_tap(gs) || self.cycle_cancelled(b, gs, home) {
+            return (true, false);
+        }
+        let here = self.cycle_without_axes(b, gs);
+        let stopped = self.rigid_tap_clash(b, gs) || self.cycle_beside(b, gs, home);
+        (stopped, here)
+    }
+
     /// P13 beside G54 on Centroid, or P301 beside G54.1 on FANUC: no such work offset, so where the
-    /// moves after it go is not known. A G54.1 with no P is read as before.
+    /// moves after it go is not known. A G54.1 with no P is read as before. A P that a dwell or a G30
+    /// can take too has its own error (`block_words.rs`).
     pub(crate) fn check_offset_number(&mut self, b: &Block) {
         if b.has('P')
+            && !self.seen.shared_p
             && let Err(text) = offset_takes_p(self.d, b)
         {
             self.issue(b.line, Severity::Error, "work-offset", text);

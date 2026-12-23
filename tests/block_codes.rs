@@ -30,26 +30,42 @@ fn same(control: &str, body: &str, plain: &str) {
     assert_eq!(path(&a), path(&b), "{control} {body}");
 }
 
+/// `arc` in the block of `offset`, from a place of that offset, is the arc with no offset beside it.
+fn same_arc(control: &str, offset: &str, arc: &str) {
+    let start = format!("{offset}\nG0 X10. Y0. Z5.");
+    let plain = format!("{start}\n{arc}");
+    same(control, &format!("{start}\n{offset} {arc}"), &plain);
+    same(control, &format!("{start}\n{arc} {offset}"), &plain);
+}
+
 #[test]
 fn the_p_of_a_work_offset_is_no_count_of_turns() {
     let arc = "G3 X-10. Y0. I-10. F100.";
     for control in ["fanuc", "haas", "centroid", "mazak"] {
-        same(control, &format!("G54.1 P7 {arc}"), arc);
-        same(control, &format!("{arc} G54.1 P7"), arc);
+        same_arc(control, "G54.1 P7", arc);
+        // From a place of another offset the shape is not known (#141); nothing is said of turns.
+        let p = read(control, &format!("G54.1 P7 {arc}"));
+        let found: Vec<_> = errors(&p).iter().map(|e| e.0).collect();
+        assert_eq!(found, ["arc"], "{control}");
         // A P with no work offset in the block is still of the arc.
         let p = read(control, &format!("{arc} P7"));
         assert_eq!(errors(&p)[0].0, "arc-turns", "{control}");
     }
-    same("mazak", &format!("G54.1 {arc}"), arc); // the check adds a P1
-    same("centroid", &format!("G54 P3 {arc}"), arc);
+    same_arc("mazak", "G54.1", arc); // the check adds a P1
+    same_arc("centroid", "G54 P3", arc);
     // Haas G154 has its own error, and no second one about turns.
     let p = read("haas", &format!("G154 P3 {arc}"));
     let found: Vec<_> = errors(&p).iter().map(|e| e.0).collect();
     assert_eq!(found, ["code-not-interpreted"]);
     // No fact says that the P is of G54 on FANUC; one of two P words is not explained.
-    for body in [format!("G54 P3 {arc}"), format!("G54.1 P7 {arc} P2")] {
+    for (offset, more, expected) in [
+        ("G54 P3", "", &["arc-turns"][..]),
+        ("G54.1 P7", " P2", &["word-twice", "arc-turns"]),
+    ] {
+        let body = format!("{offset}\nG0 X10. Y0. Z5.\n{offset} {arc}{more}");
         let p = read("fanuc", &body);
-        assert_eq!(errors(&p)[0].0, "arc-turns", "{body}");
+        let found: Vec<_> = errors(&p).iter().map(|e| e.0).collect();
+        assert_eq!(found, expected, "{body}");
     }
     // LinuxCNC counts turns with it.
     let turns = read("linuxcnc", &format!("{arc} P3"));
@@ -188,6 +204,8 @@ fn a_motion_code_that_cannot_be_beside_g80_is_an_error_in_either_order() {
 #[test]
 fn a_p_that_is_no_number_of_a_work_offset_is_an_error() {
     let arc = "G3 X-10. Y0. I-10. F100.";
+    // Its shape is known from a place of any offset, so the number is the only fault.
+    let step = "G91 G3 X-20. Y0. I-10. F100.";
     for (control, code, last) in [
         ("centroid", "G54", 12),
         ("centroid", "G54.1", 12),
@@ -195,8 +213,8 @@ fn a_p_that_is_no_number_of_a_work_offset_is_an_error() {
         ("fanuc", "G54.1", 300),
         ("mazak", "G54.1", 300),
     ] {
-        same(control, &format!("{code} P{last} {arc}"), arc);
-        same(control, &format!("{code} P1 {arc}"), arc);
+        same_arc(control, &format!("{code} P{last}"), arc);
+        same_arc(control, &format!("{code} P1"), arc);
         // The last ones are the number itself as a floating-point number.
         let (over, near) = (format!("{}", last + 1), format!("{last}.00000000000000001"));
         for p in [
@@ -207,7 +225,7 @@ fn a_p_that_is_no_number_of_a_work_offset_is_an_error() {
             "1.00000000000000001",
         ] {
             // One error, beside an arc, another move or nothing.
-            for move_ in [arc, "G0 X0. Y0.", ""] {
+            for move_ in [step, "G0 X0. Y0.", ""] {
                 let found = read(control, &format!("{code} P{p} {move_}"));
                 let rules: Vec<_> = errors(&found).iter().map(|e| e.0).collect();
                 assert_eq!(rules, ["work-offset"], "{control} {code} P{p} {move_}");
@@ -315,6 +333,13 @@ fn a_haas_one_shot_tap_makes_no_rapid_of_its_words() {
             assert_eq!(o.report.run.rapid_into_stock, 0, "{block}");
             assert!(!o.report.pass);
         }
+        // Its R is no R of the cycle in force either.
+        let p = read(
+            "haas",
+            &format!("G99 G81 X0. Y0. Z-2. R1. F100.\n{code} R3. Z-5."),
+        );
+        let found: Vec<_> = errors(&p).iter().map(|e| e.0).collect();
+        assert_eq!(found, ["code-not-interpreted"], "{code}");
         // Its words are no hole of a cycle in force, and the place after it is not known.
         let cycle = "G99 G81 X0. Y0. Z-2. R1. F100.\n";
         let p = read("haas", &format!("{cycle}{code} X8. Y0. Z-5.\nG80"));
