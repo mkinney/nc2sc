@@ -1,5 +1,6 @@
-//! Transforms together with `--rebuild` (#75), which reads the whole arcs, and with the rule for a
-//! tool under a kept cycle (#63), which reads the words of a block. All programs are written by us.
+//! Transforms together with `--rebuild` (#75), which reads the whole arcs, with the rule for a tool
+//! under a kept cycle (#63), which reads the words of a block, with cutter compensation (#1) and
+//! with subprograms (#9). All programs are written by us.
 
 use std::f64::consts::TAU;
 
@@ -7,7 +8,7 @@ use gcode_sim::Outcome;
 use gcode_sim::rebuild::rebuild;
 
 use super::common::{config, run};
-use super::{HEAD, read};
+use super::{HEAD, read, same};
 
 /// A quarter of a circle of R6 about X5 Y8, cut to Z-2.
 const ARC: &str = "G0 X5. Y2. Z5.\nG1 Z-2. F100\nG3 X11. Y8. I0. J6.\nG0 Z5.";
@@ -90,4 +91,74 @@ fn the_words_of_a_transform_do_not_run_a_kept_cycle() {
     assert_eq!(shapeless("fanuc", "G51.1 X0. R2."), 1);
     // On a control that does not run the code, nothing says whose words they are.
     assert_eq!(shapeless("linuxcnc", "G68 X0. Y0. R90."), 1);
+}
+
+/// T1 is in the tool table, so nothing but the transform stops the compensation.
+#[test]
+fn cutter_compensation_and_a_transform_are_an_error_in_either_order() {
+    let on = "G41 D1 G1 X10. Y0. F100\nY10.\n";
+    let rest = "G1 X20. Y10. F100\nY20.\nG40 X30.\nG0 Z5.\n";
+    for (control, start) in [
+        ("fanuc", "G68 X0. Y0. R90."),
+        ("haas", "G68 X0. Y0. R90."),
+        ("fanuc", "G51.1 X0."),
+        ("haas", "G101 X0."),
+        ("fanuc", "G16"),
+        ("haas", "G51 X0. Y0. Z0. P2."),
+        ("centroid", "G51 X0. Y0. I-1. J1."),
+    ] {
+        let comp_errors = |body: &str| {
+            let text = format!("{HEAD}G0 X0. Y0. Z5.\n{body}M30\n");
+            let issues = run(control, &text, None).report.issues;
+            let found = issues.into_iter().filter(|i| i.rule == "cutter-comp");
+            found.map(|i| i.text).collect::<Vec<_>>()
+        };
+        // Both of these end or start an offset in a block with no move: an error of its own on FANUC.
+        let no_move = if control == "fanuc" {
+            "this block has none"
+        } else {
+            "transform"
+        };
+        for (body, part) in [
+            (format!("{start}\nG0 X1. Y2. Z5.\n{on}{rest}"), "transform"),
+            (format!("{on}{start}\n{rest}"), "transform"),
+            (format!("{on}G40\n{start}\n{rest}"), no_move),
+            (format!("G41 D1 {start}\n{rest}"), no_move),
+        ] {
+            let found = comp_errors(&body);
+            assert!(
+                found.iter().any(|t| t.contains(part)),
+                "{control} {body}: {found:?}"
+            );
+        }
+        // After the lead-out the transform starts as usual.
+        let found = comp_errors(&format!("{on}G40 X20.\n{start}\nG0 X1. Y2. Z5.\n"));
+        assert!(found.is_empty(), "{control} {start}: {found:?}");
+    }
+    // A mirror cancel is no move, so it is not the one that FANUC needs with G41.
+    let body =
+        format!("{HEAD}G0 X0. Y0. Z5.\nG1 F100\nG41 D1 G50.1 X9.\nX10.\nY10.\nG40 X20.\nM30\n");
+    let o = run("fanuc", &body, None);
+    assert!(
+        o.report
+            .issues
+            .iter()
+            .any(|i| i.text.contains("this block has none"))
+    );
+    // Compensation that starts after the end of a transform is applied.
+    let body =
+        format!("{HEAD}G68 X0. Y0. R90.\nG0 X1. Y2. Z5.\nG69\nG0 X0. Y0.\n{on}G40 X20.\nM30\n");
+    let o = run("fanuc", &body, None);
+    assert_eq!(o.report.errors, 0, "{:?}", o.report.issues);
+}
+
+#[test]
+fn a_subprogram_runs_under_the_transform_of_its_caller() {
+    let sub = "M30\nO100\nG1 X20. F100\nY5.\nM99";
+    same(
+        "fanuc",
+        &format!("G68 X0. Y0. R90.\nG0 X10. Y0. Z5.\nM98 P100\nG69\nG0 X1. Y2.\n{sub}"),
+        "G0 X0. Y10. Z5.\nG1 Y20. F100\nX-5.\nG0 X1. Y2.",
+        1e-9,
+    );
 }

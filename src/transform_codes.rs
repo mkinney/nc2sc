@@ -18,7 +18,7 @@ pub(crate) fn runs(c: Control, g: i64) -> bool {
         Control::Fanuc => matches!(g, 160 | 510 | 511 | 680),
         Control::Haas => matches!(g, 510 | 680 | 1000 | 1010),
         Control::Centroid => g == 510,
-        Control::LinuxCnc | Control::Tormach => false,
+        _ => false,
     }
 }
 
@@ -32,6 +32,12 @@ fn takes_words(gs: &[i64]) -> Option<i64> {
     let found = gs.iter().find(|g| matches!(g, 40 | 280 | 300 | 530));
     found.copied()
 }
+
+fn is_cycle(g: i64) -> bool {
+    matches!(g, 730 | 740 | 760 | 810..=890)
+}
+
+const IN_CYCLE: &str = "with a canned cycle in force";
 
 impl Interp<'_> {
     fn no_transform(&mut self, b: &Block, text: String) {
@@ -53,7 +59,7 @@ impl Interp<'_> {
     }
 
     fn in_cycle(&self) -> bool {
-        matches!(self.st.motion, Some(730 | 740 | 760 | 810..=890))
+        self.st.motion.is_some_and(is_cycle)
     }
 
     /// The cancel codes of a block, and the codes that the transform in force does not allow.
@@ -167,6 +173,11 @@ impl Interp<'_> {
             if g == 1010 {
                 self.alone(b, gs, g);
             }
+            if self.comp.engaged() {
+                let why =
+                    "a transform starts while compensation is on, or before the move after G40";
+                self.comp_fail(b.line, format!("G{}: {why}", fmt_code(g)));
+            }
             let started = self.may_start(g, gs).and_then(|()| match g {
                 680 => self.rotation(b),
                 510 => self.scaling(b),
@@ -212,6 +223,9 @@ impl Interp<'_> {
     fn may_start(&self, g: i64, gs: &[i64]) -> Result<(), String> {
         if let Some(other) = takes_words(gs) {
             return Err(format!("with G{} in its block", fmt_code(other)));
+        }
+        if g == 510 && self.in_cycle() {
+            return Err(IN_CYCLE.into());
         }
         if g == 160 && self.st.transform.ai_contour {
             return Err("while AI contour control is on (G5.1 or G8)".into());
@@ -270,9 +284,6 @@ impl Interp<'_> {
     }
 
     fn scaling(&mut self, b: &Block) -> Result<Kind, String> {
-        if self.in_cycle() {
-            return Err("with a canned cycle in force".into());
-        }
         let mut by = [1.0; 3];
         if self.d.control == Control::Centroid {
             if b.has('P') {

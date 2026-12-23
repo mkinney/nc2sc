@@ -1,4 +1,5 @@
-//! The uses of a transform that are not simulated: each one is an error.
+//! The uses of a transform that are not simulated: each one is an error. All programs are written
+//! by us.
 
 use super::{Severity, of, read, refused};
 
