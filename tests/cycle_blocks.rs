@@ -118,6 +118,52 @@ fn a_cycle_block_with_no_axis_is_an_error_where_the_control_does_not_surely_dril
 }
 
 #[test]
+fn a_dwell_does_not_hide_a_cycle_block_with_no_axis() {
+    // The time of the dwell is no hole position, so the rule of `G81` alone holds.
+    for control in FIVE {
+        for block in ["G4 P1 G81", "G81 G4 P1", "G4 P1 G83"] {
+            let e = errors(control, &format!("{HOLE}\n{block}"));
+            assert_eq!(e, [("cycle-no-axis", 9)], "{control} {block}");
+        }
+        // A dwell alone is fine, and with the axes in the block the hole has a position.
+        assert_eq!(errors(control, &format!("{HOLE}\nG4 P1\nX5.")), []);
+    }
+    // The X is the time here, or the hole: no fact says which.
+    for control in ["fanuc", "centroid"] {
+        let e = errors(control, &format!("{HOLE}\nG4 X1. G81"));
+        assert_eq!(e, [("cycle-no-axis", 9)], "{control}");
+        assert_eq!(errors(control, &format!("{HOLE}\nG4 X1.\nX5.")), []);
+    }
+    for control in ["linuxcnc", "tormach", "haas"] {
+        let e = errors(control, "G4 P1 G81 X0. Y0. Z-4. R1. F100.");
+        assert_eq!(e, [], "{control}");
+    }
+}
+
+#[test]
+fn two_machine_moves_in_a_block_are_an_error() {
+    // The last code hid the other one, so a G53 after an arc passed on LinuxCNC.
+    let arc = "G2 X10. Y0. R10. F100.";
+    for control in FIVE.into_iter().chain(["mach3", "mach4", "mazak"]) {
+        for before in ["G0 X10.", "G80", HOLE, arc] {
+            for home in [
+                "G53 G28 Z0.",
+                "G28 G53 Z0.",
+                "G28 G30 Z6.",
+                "G0 G53 G28 Z0.",
+            ] {
+                let e = errors(control, &format!("{before}\n{home}"));
+                let at = e.contains(&("motion-codes", 9));
+                assert!(at, "{control} {before} {home}: {e:?}");
+            }
+        }
+        // The same code twice asks for one move only.
+        let e = errors(control, "G0 G53 G53 Z0.");
+        assert!(!e.iter().any(|e| e.0 == "motion-codes"), "{control}: {e:?}");
+    }
+}
+
+#[test]
 fn a_haas_cycle_with_z_and_no_xy_depends_on_setting_28() {
     // 96-8210 p.510. The hole is drilled, as with the preferred ON, and the report says so.
     let block = "G81 Z-4. R1. F100.\nX0.";

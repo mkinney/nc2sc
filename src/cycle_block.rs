@@ -53,6 +53,9 @@ impl Interp<'_> {
     /// G28, G30, G53 (`home`) or a dwell in a block that also names a cycle or an arc, or while a
     /// cycle is in force. True: two codes want the axis words, and no motion of the block is run.
     pub(crate) fn cycle_beside(&mut self, b: &Block, gs: &[i64], home: Option<i64>) -> bool {
+        if self.two_homes(b, gs) {
+            return true;
+        }
         if !self.checks_cycle_blocks() {
             return false;
         }
@@ -85,11 +88,7 @@ impl Interp<'_> {
             self.issue(b.line, Severity::Error, "motion-codes", text);
             // The data of an older cycle must not drill the next hole.
             self.st.cycle = CycleState::default();
-            if has_axis(b) {
-                self.unknown_axes(b);
-            } else {
-                (0..3).for_each(|axis| self.forget(axis));
-            }
+            self.home_not_run(b);
             return true;
         }
         if linear && self.st.motion.is_some_and(|m| !matches!(m, 0 | 10)) {
@@ -112,25 +111,62 @@ impl Interp<'_> {
         false
     }
 
+    /// Two different codes of G28, G30 and G53 in one block, on each control that comes here (Mazak,
+    /// Grbl and grblHAL have refused it before): the last one must not hide the other.
+    fn two_homes(&mut self, b: &Block, gs: &[i64]) -> bool {
+        let mut homes = [280, 300, 530].into_iter().filter(|g| gs.contains(g));
+        let (Some(first), Some(second)) = (homes.next(), homes.next()) else {
+            return false;
+        };
+        let why = match self.d.control {
+            Control::Tormach => {
+                "both are in group 0 (KB 1100MX p.4), and PathPilot allows one code of a group in a block (KB 15L p.4)"
+            }
+            _ => "no fact says which of them takes the axis words",
+        };
+        let text = format!(
+            "G{} beside G{}: {why}; the motion of the block is not run",
+            fmt_code(first),
+            fmt_code(second)
+        );
+        self.issue(b.line, Severity::Error, "motion-codes", text);
+        self.st.cycle = CycleState::default();
+        self.home_not_run(b);
+        true
+    }
+
+    /// The axes that a machine move names, or all of them, are not known after it.
+    fn home_not_run(&mut self, b: &Block) {
+        if has_axis(b) {
+            self.unknown_axes(b);
+        } else {
+            (0..3).for_each(|axis| self.forget(axis));
+        }
+    }
+
     /// A block with no X, Y or Z that names a canned cycle, or that has an R while one is in force.
     /// True: the control drills at the XY where the tool is (FANUC), so the cycle is run. Else what
     /// the control does is reported, and a new R is kept for the next hole (LinuxCNC p.962, PathPilot
-    /// KB 1100MX p.15).
+    /// KB 1100MX p.15). The time of a dwell in the block, also when it is an X, is no position.
     pub(crate) fn cycle_without_axes(&mut self, b: &Block, gs: &[i64]) -> bool {
         let Some(m) = self.st.motion.filter(|m| is_cycle(*m)) else {
             return false;
         };
         // A word given twice has taken the axes out of the block, and is reported.
-        let elsewhere =
-            |g: &i64| matches!(g, 40 | 280 | 300 | 530) || takes_axes(self.d.control, *g);
+        let elsewhere = |g: &i64| matches!(g, 280 | 300 | 530) || takes_axes(self.d.control, *g);
         if !self.checks_cycle_blocks() || self.seen.held_cycle || gs.iter().any(elsewhere) {
             return false;
         }
         let named = gs.contains(&m);
         let r = self.has_cycle_r(b);
+        let dwell = gs.contains(&40);
+        let axes = has_axis(b) && !self.x_is_dwell_time(b);
+        if dwell && !axes && (r || b.has('Y') || b.has('Z')) {
+            return false; // an error of `cycle_beside` or `dwell_with_x`
+        }
         let code = format!("G{}", fmt_code(m));
         let count = b.word('L').and_then(|w| w.value);
-        if has_axis(b) {
+        if axes {
             let here = named && !b.has('X') && !b.has('Y') && count != Some(0.0);
             if here && self.d.control == Control::Haas {
                 let text = format!(
@@ -144,7 +180,8 @@ impl Interp<'_> {
             return false;
         }
         let why = match self.d.control {
-            Control::Fanuc if FANUC_R_DRILLS.contains(&m) => return r,
+            // Beside a dwell, no fact says whose the P or the X is.
+            Control::Fanuc if FANUC_R_DRILLS.contains(&m) && !dwell => return r,
             // L0 only stores the data, whatever Setting 28 says (p.462, p.510).
             Control::Haas if named && count == Some(0.0) => None,
             Control::Haas if named => {
@@ -155,7 +192,12 @@ impl Interp<'_> {
             _ => Some("no fact says if the control drills on it"),
         };
         if let Some(why) = why {
-            let text = format!("{code} in a block with no X, Y or Z: {why}; no hole is simulated");
+            let no_axis = if dwell {
+                "beside G4, with no position for the hole"
+            } else {
+                "in a block with no X, Y or Z"
+            };
+            let text = format!("{code} {no_axis}: {why}; no hole is simulated");
             self.issue(b.line, Severity::Error, "cycle-no-axis", text);
         }
         if let Some(v) = b.word('R').and_then(|w| w.value).filter(|_| r) {
