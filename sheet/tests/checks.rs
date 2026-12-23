@@ -129,6 +129,54 @@ fn a_part_that_the_sheet_cuts_off_is_an_error() {
 }
 
 #[test]
+fn a_closed_path_off_the_sheet_is_an_error() {
+    let square = |x: f64| {
+        let end = x + 10.0;
+        cut(
+            &format!("X{x:.1} Y{x:.1}"),
+            &format!("G1 X{end:.1} F2000.\nY{end:.1}\nX{x:.1}\nY{x:.1}"),
+        )
+    };
+    let cfg = Config {
+        sheet: Some(nc2sc_sheet::field::Sheet {
+            min: [0.0, 0.0],
+            max: [40.0, 40.0],
+        }),
+        offset_path: true,
+        ..config()
+    };
+    let r = go_with(&[square(50.0)], &cfg).report;
+    assert_eq!(rules(&r), ["off-sheet"], "{:?}", r.issues);
+    // The same path twice on the sheet takes nothing the second time: still a warning.
+    let r = go_with(&[square(10.0), square(10.0)], &cfg).report;
+    assert!(rules(&r).contains(&"cuts-nothing"), "{:?}", r.issues);
+    assert!(!rules(&r).contains(&"off-sheet"), "{:?}", r.issues);
+}
+
+#[test]
+fn a_pierce_with_no_move_in_a_loose_part_is_an_error() {
+    let mark = |at: &str| cut(at, "");
+    // In the loose part, and with its centre in the kerf but its hole in the part.
+    for at in ["X15. Y15.", "X40.2 Y15."] {
+        let r = go(&[outline(), mark(at)]).report;
+        assert_eq!(rules(&r), ["cut-after-drop"], "{at}: {:?}", r.issues);
+    }
+    // Before the outline, and beside the part, it is only a mark.
+    for cuts in [
+        [mark("X15. Y15."), outline()],
+        [outline(), mark("X60. Y15.")],
+    ] {
+        let r = go(&cuts).report;
+        assert_eq!(rules(&r), Vec::<&str>::new(), "{cuts:?}\n{:?}", r.issues);
+    }
+    // In the middle of the kerf, and off the sheet, it marks nothing.
+    for at in ["X40.5 Y15.", "X200. Y15."] {
+        let r = go(&[outline(), mark(at)]).report;
+        assert_eq!(rules(&r), ["cuts-nothing"], "{at}: {:?}", r.issues);
+    }
+}
+
+#[test]
 fn an_offset_that_the_control_refuses_is_an_error() {
     // A lead-in shorter than the offset, a slot narrower than the kerf, G41 on G41, G30 in G41.
     let bad = [

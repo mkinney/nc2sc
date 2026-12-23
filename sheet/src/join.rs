@@ -4,7 +4,9 @@
 //! Provenance: union-find with the changes taken in reverse order, elementary; our own code.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::f64::consts::TAU;
 
+use crate::cuts::Cut;
 use crate::field::{Field, NEVER, Node, T};
 
 /// The pieces of the sheet as sets of points; a tile that no cut passes is one point.
@@ -142,10 +144,37 @@ impl Join {
         self.held[r as usize]
     }
 
+    /// A pierce with no move: whether its hole, one kerf wide, reaches a loose piece, and whether
+    /// it meets no material. `there` says which points are material when it is made. The points
+    /// looked at are a step inside of the hole's edge, so that a piece beside it does not count.
+    fn pierce(&mut self, f: &Field, c: &Cut, sliver: u32, there: impl Fn(Node) -> bool) -> Effect {
+        const ROUND: usize = 48;
+        let mut e = Effect {
+            nothing: true,
+            ..Effect::default()
+        };
+        let Some(at) = c.pts.first() else { return e };
+        let r = (c.kerf / 2.0 - f.cell()).max(0.0);
+        for k in 0..=2 * ROUND {
+            // The centre, then a circle at half of the way, then one at `r`.
+            let far = r * k.div_ceil(ROUND) as f64 / 2.0;
+            let t = TAU * k as f64 / ROUND as f64;
+            let n = f.nearest([at[0] + far * t.cos(), at[1] + far * t.sin()]);
+            if there(n) {
+                e.nothing = false;
+                let id = self.id(f, n);
+                let r = self.root(id) as usize;
+                e.in_loose |= !self.held[r] && self.points[r] >= sliver;
+            }
+        }
+        e
+    }
+
     /// Puts the cuts back from the last to the first and says what each one did. `pieces` are the
     /// roots of the last state to follow, `sliver` the number of points under which a piece is
     /// dust.
-    pub fn undo(mut self, f: &Field, cuts: usize, pieces: &[u32], sliver: u32) -> Vec<Effect> {
+    pub fn undo(mut self, f: &Field, list: &[Cut], pieces: &[u32], sliver: u32) -> Vec<Effect> {
+        let cuts = list.len();
         let mut of: Vec<Vec<Node>> = vec![Vec::new(); cuts];
         for (&t, &slot) in &f.kept {
             let t = t as usize;
@@ -167,6 +196,11 @@ impl Join {
         };
         let mut out = vec![Effect::default(); cuts];
         for k in (0..cuts).rev() {
+            // It takes no points away, so there is nothing to put back.
+            if list[k].pts.len() < 2 {
+                out[k] = self.pierce(f, &list[k], sliver, |n| there(f, n, k));
+                continue;
+            }
             let e = &mut out[k];
             e.nothing = of[k].is_empty();
             // The pieces beside the cut before it is put back.

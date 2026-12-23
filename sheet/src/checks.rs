@@ -134,11 +134,11 @@ pub fn check(
             });
         };
         let [on, off] = c.lines;
-        if c.pts.len() < 2 {
+        let mark = c.pts.len() < 2;
+        if mark {
             let text =
                 format!("cut {n} is a pierce with no move: taken as a mark, it cuts no edge");
             say(Severity::Note, on, "mark", text);
-            continue;
         }
         if e.in_loose {
             let text = format!(
@@ -146,21 +146,26 @@ pub fn check(
             );
             say(Severity::Error, on, "cut-after-drop", text);
         }
-        if e.nothing {
-            let text = format!("cut {n} removes nothing: it is off the sheet or on earlier cuts");
-            say(Severity::Warning, on, "cuts-nothing", text);
-            continue;
-        }
         let off_sheet = c
             .pts
             .iter()
             .any(|p| (0..2).any(|i| p[i] < sheet.min[i] - 1e-6 || p[i] > sheet.max[i] + 1e-6));
         let back = c.closest_return();
-        if off_sheet && back.is_some_and(|(d, _)| d <= c.kerf) {
-            let text = format!(
-                "cut {n} is a closed path that leaves the sheet: the piece is cut off by the sheet's edge"
-            );
-            say(Severity::Error, on, "off-sheet", text);
+        let gone = off_sheet && back.is_some_and(|(d, _)| d <= c.kerf);
+        if gone {
+            let what = if e.nothing {
+                "is a closed path off the sheet: it cuts no piece"
+            } else {
+                "is a closed path that leaves the sheet: the piece is cut off by the sheet's edge"
+            };
+            say(Severity::Error, on, "off-sheet", format!("cut {n} {what}"));
+        }
+        if e.nothing && !gone {
+            let text = format!("cut {n} removes nothing: it is off the sheet or on earlier cuts");
+            say(Severity::Warning, on, "cuts-nothing", text);
+        }
+        if e.nothing || mark {
+            continue;
         }
         // A closed path parts the sheet, also when the piece in it is dust or all of it is kerf.
         let closed = back.is_some_and(|(d, _)| d <= c.kerf) && c.encloses();

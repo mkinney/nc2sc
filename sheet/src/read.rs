@@ -13,6 +13,7 @@ use crate::geom::{Elem, P};
 mod groups;
 mod head;
 mod moves;
+mod words;
 
 /// Farthest coordinate that is followed (mm), as in gcode-sim (#35).
 const MAX_MM: f64 = gcode_sim::motion::MAX_COORD_MM;
@@ -212,7 +213,12 @@ impl Reader<'_> {
             self.error(b.line, "bad-word", text);
         }
         let codes: Vec<Code> = b.codes('G').chain(b.codes('M')).collect();
-        if let Some((rule, text)) = groups::conflict(self.t, &codes) {
+        let rounded = words::rounded(b).map(|raw| {
+            let raw: String = raw.chars().take(40).collect();
+            let text = format!("{raw} is not a code that is known; the block is not read");
+            ("not-interpreted", text)
+        });
+        if let Some((rule, text)) = rounded.or_else(|| groups::conflict(self.t, &codes)) {
             self.error(b.line, rule, text);
             self.pos = [None; 2];
             self.z = None;
@@ -227,7 +233,7 @@ impl Reader<'_> {
             }
         }
         let (mut switch, mut home, mut plain, mut done) = (None, false, true, false);
-        for c in codes {
+        for &c in &codes {
             match self.t.act(c) {
                 Some(a @ (Act::On | Act::Off)) => switch = Some(a),
                 Some(a) => self.set(b, a),
@@ -240,26 +246,18 @@ impl Reader<'_> {
             }
         }
         let arc = self.motion.is_some_and(|m| m >= 20);
-        for w in &b.words {
-            let read = match w.letter {
-                'G' | 'M' | 'N' | 'O' | 'X' | 'Y' | 'Z' | 'F' | 'S' | 'T' | 'H' | 'D' | 'P' => true,
-                'I' | 'J' | 'K' | 'L' | 'R' => arc,
-                'Q' => b.codes('G').any(|c| c.1 == 640),
-                _ => false,
-            };
-            if !read {
-                let text = format!("the {} word is not interpreted in this block", w.letter);
-                self.error(b.line, "not-interpreted", text);
-            }
+        self.unread(b, &codes, arc);
+        // An arc can be a full circle with no X or Y.
+        let moves = ['X', 'Y', 'Z', 'I', 'J'].iter().any(|l| b.has(*l))
+            || arc && (b.has('K') || b.has('R'));
+        if switch.is_some() && (home || moves) {
+            let text =
+                "the cutting goes on or off in a block with a move: which comes first is not known";
+            self.error(b.line, "order-not-known", text);
         }
-        let xy = b.has('X') || b.has('Y');
         if home {
             self.home(b);
-        } else if plain && (xy || b.has('I') || b.has('J') || b.has('Z')) {
-            if switch.is_some() && xy {
-                let text = "the cutting goes on or off in a block with a move: which comes first is not known";
-                self.error(b.line, "order-not-known", text);
-            }
+        } else if plain && moves {
             self.motion(b);
         }
         match switch {
@@ -275,9 +273,18 @@ impl Reader<'_> {
         match c {
             ('G', 0 | 10 | 20 | 30) => self.motion = Some(c.1),
             ('G', 800) => self.motion = None,
-            ('G', 40) => return Next::Skip,
+            ('G', 40) => self.dwell(b),
             ('G', 170 | 200 | 210 | 430 | 490 | 610 | 611 | 640 | 930 | 940 | 950 | 980 | 990) => {}
-            ('G', 281 | 301) => return Next::Skip,
+            ('G', 281 | 301) => {
+                if ['X', 'Y', 'Z', 'I', 'J'].iter().any(|l| b.has(*l)) {
+                    let text =
+                        "axis words beside G28.1 or G30.1: if they move the head is not known";
+                    self.error(b.line, "not-interpreted", text);
+                    self.pos = [None; 2];
+                    self.z = None;
+                }
+                return Next::Skip;
+            }
             ('G', 280 | 300) => return Next::Home,
             ('G', 400) => self.comp = None,
             ('G', 410 | 420 | 411 | 421) => {
