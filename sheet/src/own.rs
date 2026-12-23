@@ -13,6 +13,10 @@ use crate::ring::nearest;
 const STEEP_DEG: f64 = 15.0;
 /// A turn of the path of more than this ends a lead-in. The chords of an arc turn less.
 const CORNER_DEG: f64 = 30.0;
+/// So does a smaller turn before a piece this many times longer than the one before it: a straight
+/// side behind an arc, whose chords are about equally long.
+const LONGER: f64 = 3.0;
+const BEND_DEG: f64 = 0.1;
 
 pub struct Own<'a> {
     /// The steps of the cut, in order, and the way along the path to the start of each.
@@ -116,7 +120,9 @@ impl Own<'_> {
         let from = self.near(at).way - self.kerf;
         let corner = |k: usize| {
             let p = &self.pts[k - 1..=k + 1];
-            dot(unit(p[0], p[1]), unit(p[1], p[2])) < CORNER_DEG.to_radians().cos()
+            let turn = dot(unit(p[0], p[1]), unit(p[1], p[2]));
+            let longer = dist(p[1], p[2]) > LONGER * dist(p[0], p[1]);
+            turn < CORNER_DEG.to_radians().cos() || longer && turn < BEND_DEG.to_radians().cos()
         };
         points.iter().any(|w| (w - way).abs() <= 0.75 * self.kerf)
             && !(1..self.pts.len() - 1)

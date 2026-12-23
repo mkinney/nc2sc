@@ -92,6 +92,12 @@ fn a_last_side_that_slants_back_to_the_first_one_cuts_a_loose_part() {
             "X50. Y66.",
             "Y60.\nX65.\nY55.\nX100.\nY0.\nX0.\nY58.6\nX50.\nX65. Y60.\nY66.\n".into(),
         ),
+        // The same behind an arc.
+        (
+            "X47. Y63.",
+            "G3 X50. Y60. I3. J0.\nG1 X65.\nY55.\nX100.\nY0.\nX0.\nY58.6\nX50.\nX65. Y60.\nY66.\n"
+                .into(),
+        ),
         // Behind a slanted lead-in, and nearly to the corner at the end of the first side.
         (
             "X31.465 Y48.758",
