@@ -144,6 +144,9 @@ impl Dialect {
                     ),
                     format!("{LCNC_DOC} p.976: G98 returns to the higher of the start level and R"),
                     format!("{LCNC_DOC} p.937: an R arc cannot be a full circle"),
+                    format!(
+                        "{LCNC_DOC} p.950-951: G41/G42 without D take the loaded tool; D is a tool of the tool table; not while compensation is on; the lead-in is at least the tool radius long, and the straight move after G40 at least the tool diameter"
+                    ),
                 ],
             },
             "tormach" | "pathpilot" => Dialect {
@@ -170,6 +173,9 @@ impl Dialect {
                     format!(
                         "{TORMACH_24R} p.183: G98 returns to the start level if it is above R, else to R"
                     ),
+                    format!(
+                        "{TORMACH_KB} p.12: G41/G42 without D take the loaded tool; D0, or G41/G42 while compensation is on, is an alarm; the move after G40 is straight and at least twice the tool radius long"
+                    ),
                 ],
             },
             "fanuc" => Dialect {
@@ -188,6 +194,9 @@ impl Dialect {
                         "{FANUC_0IF} p.42: in a canned cycle, R is measured from the initial level in G91"
                     ),
                     format!("{FANUC_0IF} p.40: G98 returns to the initial level after the hole"),
+                    format!(
+                        "{FANUC_0IF} p.128-129: G41/G42 start and G40 ends on a straight move; only a D that is not zero starts the offset"
+                    ),
                     format!(
                         "{FANUC_HANDBOOK} p.256: parameter 3401 bit 0 sets if a number without a decimal point is in mm or in the least input increment"
                     ),
@@ -209,6 +218,9 @@ impl Dialect {
                         "{CENTROID_DOC} p.274: G98 returns to the initial level, G99 to R; G98 is the power-on default"
                     ),
                     format!("{CENTROID_DOC} p.246: G28 raises Z before it moves X and Y"),
+                    format!(
+                        "{CENTROID_DOC} p.247: G41/G42 offset by half the diameter of the D number"
+                    ),
                 ],
             },
             "haas" => Dialect {
@@ -225,6 +237,7 @@ impl Dialect {
                     ),
                     format!("{HAAS_DOC} p.259: G98 returns Z to the level before the cycle"),
                     format!("{HAAS_DOC} p.371: G28 with no axis word moves all axes together"),
+                    format!("{HAAS_DOC} p.249-252: G41/G42 need D; D0 is no offset"),
                     format!(
                         "{HAAS_WORKBOOK} p.34: the last digit of X, Y or Z without a decimal point is 0.001 mm or 0.0001 inch (gcode-sim takes I, J, K and R the same way; no fact confirms that yet)"
                     ),

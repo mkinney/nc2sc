@@ -5,6 +5,9 @@
 //! Provenance: our own code; control facts from ncfacts (manual and page in dialect.rs).
 
 pub mod comments;
+pub mod comp;
+mod comp_run;
+mod comp_words;
 pub mod cycles;
 pub mod deviation;
 pub mod dexel;
@@ -117,7 +120,8 @@ pub struct Report {
 pub const LIMITS: &[&str] = &[
     "3 axes with a vertical tool; one material column per XY cell (Z-dexel): no undercut, T-slot or side cutter",
     "walls are placed to within half a cell: use a resolution at most the tolerance",
-    "cutter compensation (G41/G42), G10, G52, G68, G92, scaling, polar, macros, probing and subprograms are not applied; each is an error",
+    "cutter compensation (G41/G42) is applied in G17 with the radius of tool D of the tools list; each case that is not followed is an error, and a wall that is too close on the other side of the tool is not found",
+    "G10, G52, G68, G92, scaling, polar, macros, probing and subprograms are not applied; each is an error",
     "all work offsets are taken as one zero (the program's work coordinates)",
     "the tool is taken to be above the stock after G53, G28, G30 and a tool change; a move of X or Y to a machine position with Z below the stock top is an error",
     "FANUC and Haas may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",
@@ -204,6 +208,7 @@ pub fn run(
         chord_mm: cfg.chord,
         known_codes,
         assumed: cfg.assumed,
+        tools: cfg.tools.clone(),
     };
     let mut prog = interp::interpret(program, &dialect, &opts);
     let stock = match &cfg.stock {

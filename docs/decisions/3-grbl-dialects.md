@@ -15,6 +15,7 @@
 | Invalid block | one error (`block-refused`), and nothing of the block runs, not even its unit or its modes (p.25, p.27) | the same for the faults named below; an arc that cannot be made is an error, as on the other controls |
 | G80 | leaves no motion mode in force (p.27) | goes back to G1 (p.13); axis words in its own block are an error, because no claim says if they move the tool |
 | G43.1 | sets the tool length offset and moves nothing; an offset that is not zero is an error | the same, also for the axis words of G43.2, G10, G51 and G92 |
+| G41, G42 | not on the control (p.2) | an error (`cutter-comp`), and the path is simulated as programmed: they need a plugin (p.9), so the offset of [#1](1-cutter-comp.md) is not applied |
 | Arc radius check | 0.5 mm, or 0.005 mm and 0.1 % of the radius | the same |
 
 - **The tool on Grbl.** The first T names the tool that is in the spindle for the whole program, also for the moves before it. Without a T it is tool 0, so `--tools` can give it as `0 flat 6`. A second, different T is an error, and the first tool cuts on.

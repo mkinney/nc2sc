@@ -104,3 +104,17 @@ fn an_offset_block_under_a_kept_cycle_does_not_run_the_cycle() {
         assert_eq!(unknown(block), 1, "{block}");
     }
 }
+
+#[test]
+fn cutter_compensation_needs_a_plugin_so_it_is_an_error_and_is_not_applied() {
+    // p.9. LinuxCNC runs the same program with the offset of 3 mm (#1).
+    let path = "X10\nY20\nG40 X0\nM30\n";
+    for on in ["G41 D1", "G42 D1", "G41", "G42"] {
+        let o = run("grblhal", &format!("{HEAD}G1 Z-1 F100\n{on} {path}"), None);
+        assert_eq!(errors(&o), [("cutter-comp", 6)], "{on}");
+        // The path is as programmed: the 6 mm tool cuts from X7 to X13.
+        for (x, z) in [(6.55, 0.0), (7.45, -1.0), (12.55, -1.0), (13.45, 0.0)] {
+            assert_eq!(h(&o.dexel, x, 10.05), z, "{on} at {x}");
+        }
+    }
+}

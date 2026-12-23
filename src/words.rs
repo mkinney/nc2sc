@@ -1,13 +1,23 @@
-//! The axis words of a block: the end point of a move, numbers without a decimal point, and the
-//! X word of a dwell. Provenance: RS-274/NGC distance modes (NIST RS274NGC v3, public) and the
-//! ncfacts claims named below, in our own words.
+//! The words of a block: the end point of a move, numbers without a decimal point, the X word of
+//! a dwell, the unit, the tool that M61 names, and the codes that the control's facts do not name.
+//! Provenance: RS-274/NGC distance modes (NIST RS274NGC v3, public) and the ncfacts claims named
+//! below, in our own words.
 
 use nc_lint::token::{Block, Code, tokenize};
 
 use crate::comments::quote;
 use crate::dialect::Control;
 use crate::interp::{Interp, fmt_code};
-use crate::issue::Severity;
+use crate::issue::{Severity, Units};
+
+/// Codes that change nothing that gcode-sim models (dwell, exact stop, path mode, tool length,
+/// feed mode, spindle speed mode, smoothing). Any other code that is not interpreted is an error:
+/// it may move the tool (a pocket cycle, a macro call), so the run would prove nothing.
+/// The numbers are the code times ten (`G61.1` is 611).
+pub(crate) const NO_GEOMETRY: &[i64] = &[
+    40, 80, 90, 150, 400, 430, 431, 490, 500, 501, 610, 611, 640, 690, 930, 940, 950, 960, 970,
+    1030, 1870,
+];
 
 /// The blocks of a program, one line at a time: the words of a whole program take many times the
 /// memory of its text (#39).
@@ -19,6 +29,37 @@ pub(crate) fn blocks(text: &str) -> impl Iterator<Item = Block> {
 }
 
 impl Interp<'_> {
+    /// Millimetres per program unit; a program that moves before G20/G21 takes the default.
+    pub(crate) fn scale(&mut self, line: usize) -> f64 {
+        if let Some(u) = self.st.units {
+            return u.scale();
+        }
+        let (u, sev, text) = match self.o.default_units {
+            Some(u) => (
+                u,
+                Severity::Note,
+                format!("no G20/G21 before the first move: {u:?} assumed (--units)"),
+            ),
+            None => (
+                Units::Mm,
+                Severity::Error,
+                "no G20/G21 before the first move and no --units: mm assumed".to_string(),
+            ),
+        };
+        self.set_units(u);
+        self.once(line, sev, "units-unset", text);
+        u.scale()
+    }
+
+    /// M61 names the tool in the spindle; nothing moves (LinuxCNC p.982, PathPilot KB 1100MX p.21).
+    pub(crate) fn name_loaded_tool(&mut self, b: &Block, ms: &[i64]) {
+        if self.d.linuxcnc_family() && ms.contains(&610) {
+            let q = b.word('Q').and_then(|w| w.value);
+            let q = q.filter(|q| *q >= 0.0 && q.fract() == 0.0);
+            self.st.tool = q.map(|q| q as u32);
+        }
+    }
+
     /// The end point of a move: the given words in the distance mode, the others unchanged.
     pub(crate) fn target(&mut self, b: &Block) -> Result<[Option<f64>; 3], String> {
         self.end_point(b, false)
@@ -48,6 +89,26 @@ impl Interp<'_> {
             };
         }
         Ok(t)
+    }
+
+    /// A warning, once, for each G or M code that the control's facts do not name.
+    pub(crate) fn check_known(&mut self, b: &Block) {
+        let Some(known) = &self.o.known_codes else {
+            return;
+        };
+        let missing: Vec<Code> = b
+            .codes('G')
+            .chain(b.codes('M'))
+            .filter(|c| !known.contains(c))
+            .collect();
+        for (l, n) in missing {
+            let text = format!(
+                "{l}{} is not in the ncfacts of {}",
+                fmt_code(n),
+                self.d.facts_id
+            );
+            self.once(b.line, Severity::Warning, "code-not-in-facts", text);
+        }
     }
 
     pub(crate) fn unknown_axes(&mut self, b: &Block) {
@@ -124,26 +185,6 @@ impl Interp<'_> {
             self.unknown_axes(b);
         }
         dwell
-    }
-
-    /// Reports each code that the control's facts do not name, once.
-    pub(crate) fn check_known(&mut self, b: &Block) {
-        let Some(known) = &self.o.known_codes else {
-            return;
-        };
-        let missing: Vec<Code> = b
-            .codes('G')
-            .chain(b.codes('M'))
-            .filter(|c| !known.contains(c))
-            .collect();
-        for (l, n) in missing {
-            let text = format!(
-                "{l}{} is not in the ncfacts of {}",
-                fmt_code(n),
-                self.d.facts_id
-            );
-            self.once(b.line, Severity::Warning, "code-not-in-facts", text);
-        }
     }
 }
 

@@ -8,9 +8,9 @@ use nc_lint::token::Block;
 use crate::cycles::CycleState;
 use crate::dialect::Control;
 use crate::grblhal_block::MOTION;
-use crate::interp::{Interp, NO_GEOMETRY, fmt_code};
+use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
-use crate::words::has_axis;
+use crate::words::{NO_GEOMETRY, has_axis};
 
 /// The codes with no geometry and the work offsets that grblHAL has on a mill, times ten (p.2 to
 /// p.14). G7, G8, G96 and G97 are for a lathe only (p.5, p.15).
