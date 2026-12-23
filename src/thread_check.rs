@@ -177,11 +177,16 @@ impl<'a> Checks<'a> {
     }
 
     pub fn check_spindle(&mut self, m: &Move, tool: &Tool, metal: &Cut, sum: &mut RunSummary) {
-        if m.spindle_on {
-            return;
-        }
+        let why = match (m.spindle_on, m.has_speed) {
+            (true, true) => return,
+            (true, false) => " (no S above 0 is in force)",
+            (false, _) => "",
+        };
         sum.cut_with_spindle_off += 1;
-        let text = format!("cut with the spindle stopped: {}", metal_text(tool, metal));
+        let text = format!(
+            "cut with the spindle stopped{why}: {}",
+            metal_text(tool, metal)
+        );
         self.error(m.line, "cut-spindle-off", text);
     }
 

@@ -10,6 +10,7 @@
 - A good thread gives one warning for its tool, because the shown part has no thread.
 - G33.1 (LinuxCNC p.947 and p.948, and PathPilot) runs as a feed down and back to the start, at the pitch K. Any form that is not straight down is an error. No fact says whether it stays in force, so a block with axis words and no motion code after it is an error too.
 - A tool of another shape in a tapping cycle is cut as that shape, as before, now with a warning.
+- A thread needs a turning spindle: M3 or M4 (or FANUC M29) and an S above 0 in force, else `cut-spindle-off`. M3 with S0 leaves the spindle still (LinuxCNC p.979 and p.995; PathPilot 1100MX programming p.20), and G33.1 needs it turning (LinuxCNC p.948). No S at all is the same error, as nothing says that the spindle turns.
 - The JSON report has two new fields, `run.threads` (at most 1000) and `run.threads_count`. No field changed.
 
 The pitch rules, from `data/ncfacts`: F over S in feed per minute (LinuxCNC p.972; Haas Mill Programming Workbook 2015 p.88 and p.89), F in feed per turn (FANUC America D74F-0210-PB11/02.1 p.187), the lead Q on Centroid (CNC12 p.259). A new feed mode drops the old F (LinuxCNC p.975), and G96 drops S, on every control: the pitch is then not known, which is an error and never a wrong pass. FANUC M29 stands in for M3 (D74F-0210-PB11/02.1 p.189); on Haas M29 is an output relay.

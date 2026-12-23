@@ -4,8 +4,9 @@
 mod common;
 
 use common::{config, h};
+use gcode_sim::dexel::Stock;
 use gcode_sim::issue::Severity;
-use gcode_sim::{Config, Outcome, tools};
+use gcode_sim::{Config, Outcome, StockSpec, tools};
 
 /// T4 drills for M6x1, T7 for M3x0.5, T9 is as wide as the M6 tap; T8 is that tap.
 const TABLE: &str = "1 flat 10\n4 drill 5 angle=118\n7 drill 2.5 angle=118\n8 tap 6 pitch=1\n9 drill 6.2 angle=118\nunits inch\n10 tap 0.25 tpi=20\n";
@@ -110,6 +111,24 @@ fn a_tap_over_the_edge_of_the_stock_is_an_error() {
         let o = run("linuxcnc", &p);
         assert_eq!(errors(&o), ["thread-hole"], "{x}");
         assert!(text(&o, "thread-hole").contains("inside the stock"));
+    }
+}
+
+#[test]
+fn the_stock_ends_at_its_own_side_not_at_the_side_of_its_last_cell() {
+    // The last cell of 0.1 mm goes on to 20.1, past the stock's side at 20.01.
+    for (axis, max) in [("X", [20.01, 20.0, 0.0]), ("Y", [20.0, 20.01, 0.0])] {
+        for (at, want) in [("17.01", vec![]), ("17.05", vec!["thread-hole"])] {
+            let mut c = cfg("linuxcnc", TABLE);
+            c.resolution = 0.1;
+            c.stock = StockSpec::Box(Stock {
+                min: [-20.0, -20.0, -10.0],
+                max,
+            });
+            let p = drilled(4, "-9.", G84).replace(&format!("{axis}0."), &format!("{axis}{at}"));
+            let o = gcode_sim::run(&p, "tap.nc", None, &c).unwrap();
+            assert_eq!(errors(&o), want, "{axis}{at}");
+        }
     }
 }
 
@@ -236,6 +255,36 @@ fn a_stopped_spindle_is_an_error_but_not_under_fanuc_m29() {
     // On Haas M29 is an output relay, not rigid tapping.
     let o = run("haas", &drilled(4, "-9.", &rigid));
     assert_eq!(errors(&o), ["cut-spindle-off"]);
+}
+
+#[test]
+fn a_spindle_with_no_speed_does_not_turn() {
+    // K and Centroid's Q give the pitch without S, so only the spindle check can see it. With M3
+    // and S0 the spindle stands still (LinuxCNC p.979 and p.995).
+    for (control, tap) in [
+        ("linuxcnc", "G0 Z1.\nG33.1 Z-6. K1."),
+        ("tormach", "G0 Z1.\nG33.1 Z-6. K1."),
+        ("centroid", "G84 X0. Y0. Z-6. R1. Q1. F90."),
+    ] {
+        let good = drilled(4, "-9.", tap);
+        assert!(run(control, &good).report.pass, "{control}");
+        let zero = good.replace("S500 M3", "S0 M3");
+        let later = good.replace("S500 M3", "S500 M3\nS0");
+        // No S at all: nothing says that the spindle turns.
+        let none = good.replace("S500 ", "").replace("S2000 ", "");
+        for p in [zero, later, none] {
+            let o = run(control, &p);
+            assert_eq!(errors(&o), ["cut-spindle-off"], "{control}: {p}");
+            assert!(!o.report.pass);
+        }
+        // A speed after M3 with S0: the spindle turns from there.
+        let on = good.replace("S500 M3", "S0 M3\nS500");
+        assert!(run(control, &on).report.pass, "{control}");
+    }
+    // FANUC M29 does not turn the spindle at S0 either.
+    let rigid = format!("M5\nM29 S0\n{G84}");
+    let o = run("fanuc", &drilled(4, "-9.", &rigid));
+    assert!(errors(&o).contains(&"cut-spindle-off"));
 }
 
 #[test]

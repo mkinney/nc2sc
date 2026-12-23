@@ -113,6 +113,7 @@ impl Interp<'_> {
             tool: self.st.tool,
             cycle,
             spindle_on: self.st.spindle_on,
+            has_speed: self.st.rates.has_speed(),
         });
     }
 

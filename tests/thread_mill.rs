@@ -3,6 +3,8 @@
 
 mod common;
 
+use std::time::Instant;
+
 use common::{config, h};
 use gcode_sim::issue::Severity;
 use gcode_sim::{Config, Outcome, tools};
@@ -204,6 +206,27 @@ fn a_milled_thread_over_the_edge_of_the_stock_is_an_error() {
             assert!(!o.report.pass);
         }
     }
+}
+
+#[test]
+fn a_thread_mill_with_no_spindle_speed_is_an_error() {
+    let o = run(&bored(1.25, -8.0, HELIX).replace("S3000 M3", "S0 M3"));
+    assert!(errors(&o).contains(&"cut-spindle-off"));
+    assert!(!o.report.pass);
+}
+
+#[test]
+fn a_helix_of_many_turns_costs_no_more_for_each_turn() {
+    // The same circles above the stock: apart (they turn back, so none goes on), and all one helix.
+    let time = |two: &str| {
+        let p = bored(1.25, -8.0, &format!("G1 X2 F300\n{}", two.repeat(4000)));
+        let start = Instant::now();
+        assert_eq!(run(&p).report.run.rapid_into_stock, 0);
+        start.elapsed()
+    };
+    let apart = time("G3 I-2\nG2 I-2\n");
+    let joined = time("G3 I-2\nG3 I-2\n");
+    assert!(joined < apart * 4, "{joined:?}, and apart {apart:?}");
 }
 
 #[test]

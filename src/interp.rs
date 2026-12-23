@@ -29,6 +29,8 @@ pub struct Move {
     /// The move is part of a canned drilling cycle.
     pub cycle: bool,
     pub spindle_on: bool,
+    /// An S above 0 is in force. Only the thread checks read it (#16).
+    pub has_speed: bool,
 }
 
 /// What the caller decides about the run.

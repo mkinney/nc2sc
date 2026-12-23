@@ -27,6 +27,8 @@ pub struct Dexel {
     /// How many columns along X and Y have their centre inside the stock. When the cell does not
     /// divide the stock, the last column can be outside it, or have its centre on its side.
     pub inside: [usize; 2],
+    /// The stock's own far side in X and Y; the last column can go past it.
+    pub far: [f64; 2],
     pub bottom: f64,
     pub top: f64,
     /// Top of the material of each column (row-major, `j * nx + i`).
@@ -81,6 +83,7 @@ impl Dexel {
                 first_at(stock.min[0], cell, nx, stock.max[0]),
                 first_at(stock.min[1], cell, ny, stock.max[1]),
             ],
+            far: [stock.max[0], stock.max[1]],
             bottom: stock.min[2],
             top: stock.max[2],
             h: Vec::new(),
@@ -159,14 +162,10 @@ impl Dexel {
         inside.then(|| j as usize * self.nx + i as usize)
     }
 
-    /// The circle of radius `r` around `at` is wholly over the stock.
+    /// The circle of radius `r` around `at` is wholly over the stock itself, not only its grid.
     pub fn holds(&self, at: [f64; 2], r: f64) -> bool {
-        let max = [
-            self.x0 + self.nx as f64 * self.cell,
-            self.y0 + self.ny as f64 * self.cell,
-        ];
         let min = [self.x0, self.y0];
-        (0..2).all(|k| at[k] - r >= min[k] - 1e-9 && at[k] + r <= max[k] + 1e-9)
+        (0..2).all(|k| at[k] - r >= min[k] - 1e-9 && at[k] + r <= self.far[k] + 1e-9)
     }
 
     /// Sweeps `tool` (tip at the points) from `p0` to `p1` and removes what it passes through.

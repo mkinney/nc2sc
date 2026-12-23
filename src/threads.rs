@@ -131,6 +131,14 @@ pub(crate) struct Rates {
     rigid: bool,
 }
 
+impl Rates {
+    /// An S above 0 is in force: with S0 the spindle stands still, also after M3 (LinuxCNC p.979 and
+    /// p.995, PathPilot 1100MX programming p.20).
+    pub(crate) fn has_speed(&self) -> bool {
+        self.speed.is_some_and(|s| s > 0.0)
+    }
+}
+
 impl Interp<'_> {
     /// Notes the F, S and feed mode of a block. A new feed mode needs a new F (LinuxCNC p.975), so
     /// the old one is dropped on every control: the pitch is then not known, never wrong.

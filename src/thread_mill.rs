@@ -66,6 +66,9 @@ impl Turn {
 #[derive(Debug, Default)]
 pub(crate) struct Mill {
     next_helix: usize,
+    /// The helix in progress makes a full turn while it moves in Z. Found once, at its start: it
+    /// takes a look at every arc.
+    full: bool,
     /// Of the helix in progress: its arc, whether that arc cuts, and the turn and the rise of its
     /// arcs that did.
     arc: usize,
@@ -176,6 +179,7 @@ impl Checks<'_> {
             (mill.cut_turn, mill.cut_rise) = (0.0, 0.0);
             (mill.wrong, mill.top) = (None, None);
             mill.turn = Turn::default();
+            mill.full = h.rising_turn() >= TAU - 1e-6;
         }
         let want = tool.pitch().unwrap_or(0.0);
         if let Some(arc) = h.arcs.get(mill.arc).filter(|a| a.rise > 0.0) {
@@ -184,7 +188,6 @@ impl Checks<'_> {
             let rise = (path[1][2] - path[0][2]).abs();
             mill.turn.chord(chord, rise, metal.depth);
         }
-        let full = h.rising_turn() >= TAU - 1e-6;
         if metal.depth > TOUCH_MM {
             mill.arc_cuts = true;
             let top = metal.at[2] + metal.depth;
@@ -226,7 +229,7 @@ impl Checks<'_> {
         if mill.wrong.is_none() && turn > 0.0 && !rises_at(want, rise, turn, h.round) {
             mill.wrong = Some(wrong(h.line, rise, turn));
         }
-        if full {
+        if mill.full {
             self.milled(h, tool, dex, sum);
         } else if let Some(w) = mill.wrong.take() {
             mill.partial.push(w);
