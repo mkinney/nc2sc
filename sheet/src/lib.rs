@@ -21,6 +21,7 @@ pub mod trail;
 
 use std::collections::BTreeMap;
 
+use gcode_sim::catalog::{f1, f2, f3, t, tr};
 use gcode_sim::issue::{Issue, Severity, Units};
 use serde::Serialize;
 
@@ -104,11 +105,11 @@ pub struct Outcome {
 
 /// What the run does not model (also in the decision file).
 pub const LIMITS: &[&str] = &[
-    "the kerf is a slot of one width with upright walls: no taper, no wider pierce hole, no rounding of the path by the control (G64)",
-    "straight edges and arcs are placed to within a twentieth of the resolution, sharp corners to within one step of it",
-    "which piece is a part and which is scrap comes from how the pieces lie in each other, not from the program",
-    "feeds, power, gas, heights and pierce values are listed, not checked",
-    "all work offsets are taken as one zero (the program's work coordinates)",
+    "sheet.lib.kerf_slot_width_upright",
+    "sheet.lib.straight_edges_arcs_placed",
+    "sheet.lib.piece_part_scrap_comes",
+    "sheet.lib.feeds_power_gas_heights",
+    "sheet.lib.all_work_offsets_taken",
 ];
 
 /// The report lists at most this many issues of one rule; the counts have them all.
@@ -164,7 +165,7 @@ fn above_zero(name: &str, v: f64) -> Result<(), String> {
     if v.is_finite() && v > 0.0 {
         return Ok(());
     }
-    Err(format!("{name} must be above 0"))
+    Err(tr!("sheet.lib.must_above", name = name))
 }
 
 fn cap(issues: Vec<Issue>) -> Vec<Issue> {
@@ -182,7 +183,11 @@ fn cap(issues: Vec<Issue>) -> Vec<Issue> {
             line: 0,
             severity: Severity::Note,
             rule,
-            text: format!("{n} issues of this rule; the first {LIST_MAX} are listed"),
+            text: tr!(
+                "sheet.lib.issues_rule_first_listed",
+                count = n,
+                list_max = LIST_MAX
+            ),
         });
     }
     out
@@ -192,12 +197,12 @@ fn cap(issues: Vec<Issue>) -> Vec<Issue> {
 /// wrong with the program is in the report.
 pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
     gcode_sim::limits::check_program(program)?;
-    above_zero("the thickness", cfg.thickness)?;
+    above_zero(t("sheet.lib.thickness"), cfg.thickness)?;
     if let Some(k) = cfg.kerf {
-        above_zero("the kerf", k)?;
+        above_zero(t("sheet.lib.kerf"), k)?;
     }
     if let Some(r) = cfg.resolution {
-        above_zero("the resolution", r)?;
+        above_zero(t("sheet.lib.resolution"), r)?;
     }
     let table = Table::by_name(&cfg.control)?;
     let read = read::read(program, &table, cfg.kerf);
@@ -221,8 +226,10 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
     let cuts = cuts::cuts(&read.items, &paths, &mut issues);
     drop(paths);
     if cuts.len() > MAX_CUTS || cuts.iter().map(|c| c.pts.len()).sum::<usize>() > MAX_POINTS {
-        return Err(format!(
-            "the program has more than {MAX_CUTS} cuts, or more than {MAX_POINTS} points in them"
+        return Err(tr!(
+            "sheet.lib.program_more_cuts_more",
+            max_cuts = MAX_CUTS,
+            max_points = MAX_POINTS
         ));
     }
     if cuts.iter().all(|c| c.pts.len() < 2) {
@@ -230,7 +237,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
             line: 0,
             severity: Severity::Error,
             rule: "no-cut",
-            text: "the program cuts nothing".into(),
+            text: t("sheet.lib.program_cuts_nothing").into(),
         });
     }
     let sheet = match cfg.sheet {
@@ -240,9 +247,12 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
                 min: [0.0; 2],
                 max: [10.0; 2],
             });
-            let text = format!(
-                "no --sheet given: taken as X{:.1} to {:.1}, Y{:.1} to {:.1} mm, a margin round the cuts",
-                s.min[0], s.max[0], s.min[1], s.max[1]
+            let text = tr!(
+                "sheet.lib.no_sheet_given_taken",
+                x_min = f1(s.min[0]),
+                x_max = f1(s.max[0]),
+                y_min = f1(s.min[1]),
+                y_max = f1(s.max[1])
             );
             issues.push(Issue {
                 line: 0,
@@ -254,9 +264,9 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         }
     };
     if cfg.resolution.is_some_and(|r| r > thin / 3.0) {
-        return Err(format!(
-            "the resolution must be at most a third of the kerf ({:.3} mm)",
-            thin / 3.0
+        return Err(tr!(
+            "sheet.lib.resolution_must_most_third",
+            thin = f3(thin / 3.0)
         ));
     }
     let field = grid(sheet, &cuts, thin, cfg.resolution)?;
@@ -269,7 +279,11 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
             line: 0,
             severity: Severity::Note,
             rule: "slivers",
-            text: format!("{slivers} pieces smaller than {dust:.2} mm2 are left out"),
+            text: tr!(
+                "sheet.lib.pieces_smaller_mm2_left",
+                slivers = slivers,
+                dust = f2(dust)
+            ),
         });
     }
     let points = (dust / (field.step[0] * field.step[1])).max(1.0) as u32;
@@ -336,7 +350,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         warnings,
         issues: cap(issues),
         pass: errors == 0,
-        limits: LIMITS.to_vec(),
+        limits: LIMITS.iter().map(|id| t(id)).collect(),
     };
     Ok(Outcome { report, cuts })
 }

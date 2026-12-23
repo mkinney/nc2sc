@@ -3,6 +3,8 @@
 
 use std::f64::consts::TAU;
 
+use gcode_sim::catalog::{f4, t, tr};
+
 /// A point or a vector (mm).
 pub type P = [f64; 2];
 
@@ -224,14 +226,14 @@ pub fn arc(s: P, e: P, centre: Centre, ccw: bool) -> Result<Elem, String> {
         Centre::R(r) => {
             let chord = dist(s, e);
             if chord < 1e-9 {
-                return Err("an R arc cannot be a full circle (its end is its start)".into());
+                return Err(t("sheet.geom.arc_cannot_full_circle").into());
             }
             let h2 = r * r - chord * chord / 4.0;
             if h2 < -(1e-4 * r.abs()).max(1e-6) {
-                return Err(format!(
-                    "R{:.4} is less than half of the distance to the end ({:.4} mm)",
-                    r.abs(),
-                    chord / 2.0
+                return Err(tr!(
+                    "sheet.geom.less_half_distance_end",
+                    r = f4(r.abs()),
+                    half = f4(chord / 2.0)
                 ));
             }
             // The centre is left of the chord for a short counterclockwise arc; a negative R
@@ -243,7 +245,7 @@ pub fn arc(s: P, e: P, centre: Centre, ccw: bool) -> Result<Elem, String> {
     };
     let (r0, r1) = (dist(s, c), dist(e, c));
     if r0 < 1e-9 || r1 < 1e-9 {
-        return Err("an arc of no radius".into());
+        return Err(t("sheet.geom.arc_no_radius").into());
     }
     let ang = |p: P| (p[1] - c[1]).atan2(p[0] - c[0]);
     let a0 = ang(s);

@@ -4,6 +4,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::catalog;
+use crate::catalog::tr;
 use serde::Serialize;
 
 use crate::dialect::Control;
@@ -53,7 +55,7 @@ impl Travel {
             return if offsets.is_empty() && lengths.is_empty() {
                 Ok(None)
             } else {
-                Err("--work-offset and --tool-length need --travel".into())
+                Err(catalog::t("travel.work_offset_tool_length").into())
             };
         };
         let machine = match numbers(travel)?[..] {
@@ -63,16 +65,11 @@ impl Travel {
                 max: [d, e, f],
             },
             _ => {
-                return Err(
-                    "--travel takes 3 numbers (the length of X, Y and Z) or 6 (the lowest and the highest machine positions)"
-                        .into(),
-                );
+                return Err(catalog::t("travel.travel_takes_numbers_length").into());
             }
         };
         if (0..3).any(|k| machine.length(k) <= 0.0) {
-            return Err(format!(
-                "--travel {travel}: each axis needs a travel above 0"
-            ));
+            return Err(tr!("travel.travel_each_axis_needs", travel = travel));
         }
         let mut t = Travel {
             machine,
@@ -82,18 +79,18 @@ impl Travel {
         for s in offsets {
             let (name, at) = s
                 .split_once('=')
-                .ok_or(format!("--work-offset `{s}`: write G54=X,Y,Z"))?;
+                .ok_or(tr!("travel.work_offset_form", given = s))?;
             let at = match numbers(at)?[..] {
                 [x, y] => [Some(x), Some(y), None],
                 [x, y, z] => [Some(x), Some(y), Some(z)],
-                _ => return Err(format!("--work-offset `{s}`: write G54=X,Y,Z or G54=X,Y")),
+                _ => return Err(tr!("travel.work_offset_numbers", given = s)),
             };
             if t.offsets.insert(offset_name(name)?, at).is_some() {
-                return Err(format!("--work-offset {name} is given twice"));
+                return Err(tr!("travel.work_offset_given_twice", name = name));
             }
         }
         for s in lengths {
-            let bad = || format!("--tool-length `{s}`: write T1=100");
+            let bad = || tr!("travel.tool_length_write_t1", given = s);
             let (tool, length) = s.split_once('=').ok_or_else(bad)?;
             let tool = tool.trim().trim_start_matches(['T', 't']);
             let tool: u32 = tool.parse().map_err(|_| bad())?;
@@ -101,17 +98,14 @@ impl Travel {
                 return Err(bad());
             };
             if t.lengths.insert(tool, length).is_some() {
-                return Err(format!("--tool-length T{tool} is given twice"));
+                return Err(tr!("travel.tool_length_given_twice", tool = tool));
             }
         }
         if !t.offsets.is_empty() && matches!(machine, Machine::Size(_)) {
-            return Err(
-                "--work-offset needs --travel with 6 numbers: from the length alone, it is not known where machine zero is"
-                    .into(),
-            );
+            return Err(catalog::t("travel.work_offset_needs_travel").into());
         }
         if !t.lengths.is_empty() && t.offsets.values().all(|o| o[2].is_none()) {
-            return Err("--tool-length needs a --work-offset with a Z".into());
+            return Err(catalog::t("travel.tool_length_needs_work").into());
         }
         Ok(Some(t))
     }
@@ -156,30 +150,29 @@ fn numbers(s: &str) -> Result<Vec<f64>, String> {
     s.split(',')
         .map(|v| match v.trim().parse::<f64>() {
             Ok(n) if n.is_finite() => Ok(n),
-            _ => Err(format!("bad number `{v}` in `{s}`")),
+            _ => Err(tr!("travel.bad_number", number = v, given = s)),
         })
         .collect()
 }
 
 /// The work offset of the moves before the first G15 on Okuma: the control keeps the one used last
 /// (ncfacts `okuma-osp-p200m`, G15), so it cannot be given.
-pub(crate) const BEFORE_G15: &str = "the offset before the first G15";
+pub(crate) const BEFORE_G15: &str = "travel.offset_before_first_g15";
 
 /// The work offset in force at the start of a program.
 pub(crate) fn start(c: Control) -> &'static str {
     match c {
-        Control::Okuma => BEFORE_G15,
+        Control::Okuma => catalog::t(BEFORE_G15),
         _ => "G54",
     }
 }
 
 /// How to give the machine position of a work offset that is not given.
 pub(crate) fn to_give(name: &str) -> String {
-    if name == BEFORE_G15 {
-        "write G15 H1 or higher before the first move: the control keeps the offset used last"
-            .into()
+    if name == catalog::t(BEFORE_G15) {
+        catalog::t("travel.write_g15_h1_higher").into()
     } else {
-        format!("give --work-offset \"{name}=X,Y,Z\"")
+        tr!("travel.give_work_offset", name = name)
     }
 }
 
@@ -187,11 +180,7 @@ pub(crate) fn to_give(name: &str) -> String {
 /// `G54.1 P3`, `G54 P3`, and on Okuma `G15 H3` (G16 H3 is the same offset for one block; H1 to
 /// H200 as the Okuma reader takes them, H0 is machine positions).
 fn offset_name(s: &str) -> Result<String, String> {
-    let bad = || {
-        format!(
-            "work offset `{s}`: use G54 to G59, G59.1 to G59.3, or G54.1 P1 and up (G54 P1 where the control has it); on Okuma G15 H1 to G15 H200"
-        )
-    };
+    let bad = || tr!("travel.work_offset_use_g54", given = s);
     let s: String = s.split_whitespace().collect();
     let s = s.to_ascii_uppercase();
     if let Some(h) = s.strip_prefix("G15H") {
@@ -241,13 +230,13 @@ mod tests {
         assert_eq!(t.shift("G54.1 P3", 1, 1), Some(-2.0));
         assert_eq!(t.shift("G54.1 P3", 2, 1), None);
         assert_eq!(t.shift("G15 H200", 0, 1), Some(-5.0));
-        assert!(!t.has_offset(BEFORE_G15));
+        assert!(!t.has_offset(catalog::t(BEFORE_G15)));
         assert_eq!(Travel::parse(None, &[], &[]), Ok(None));
     }
 
     #[test]
     fn refuses_what_it_cannot_use() {
-        let before = format!("{BEFORE_G15}=1,2,3");
+        let before = format!("{}=1,2,3", catalog::t(BEFORE_G15));
         for (travel, offsets, lengths) in [
             ("1,2", vec![], vec![]),
             ("1,2,0", vec![], vec![]),

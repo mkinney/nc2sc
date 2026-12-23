@@ -6,6 +6,7 @@
 
 use crate::geom::{Elem, P, add, cross, dist, dot, left, mul, seg_cross};
 use crate::read::{Comp, Item};
+use gcode_sim::catalog::{f3, t, tr};
 
 /// Turns smaller than this (radians) are taken as smooth.
 const SMOOTH: f64 = 1e-3;
@@ -77,10 +78,7 @@ pub fn apply(items: &[Item], chord: f64) -> (Vec<Option<Path>>, Vec<(usize, Stri
                 .and_then(|p| p.pts.last().copied());
             if let (Some(end), Some(next)) = (end, out[moves[k]].as_mut()) {
                 if matches!(elems[moves[k]], Some(Elem::Arc { .. })) {
-                    bad.push((
-                        next.line,
-                        "the first move after G40 (or a new G41 or G42) is an arc: the control needs a line".into(),
-                    ));
+                    bad.push((next.line, t("sheet.comp.first_move_after_g40").into()));
                 }
                 next.pts[0] = end;
             }
@@ -103,18 +101,15 @@ fn offset_run(
         if n == 0 {
             // The first move goes from the plain path to a place beside its end.
             let Elem::Line { a, b } = e else {
-                return Err((
-                    line(i),
-                    "the first move with G41 or G42 on is an arc: the control needs a line".into(),
-                ));
+                return Err((line(i), t("sheet.comp.first_move_g41_g42").into()));
             };
             if dist(a, b) < by.abs() - 1e-9 {
                 return Err((
                     line(i),
-                    format!(
-                        "the first move with G41 or G42 on is {:.3} mm long, less than the offset ({:.3} mm)",
-                        dist(a, b),
-                        by.abs()
+                    tr!(
+                        "sheet.comp.first_move_g41_g42_long",
+                        length = f3(dist(a, b)),
+                        by = f3(by.abs())
                     ),
                 ));
             }
@@ -124,10 +119,7 @@ fn offset_run(
         let Some(moved) = e.offset(by) else {
             return Err((
                 line(i),
-                format!(
-                    "an arc of a radius under the offset ({:.3} mm): the kerf cuts into the edge",
-                    by.abs()
-                ),
+                tr!("sheet.comp.arc_radius_under_offset", by = f3(by.abs())),
             ));
         };
         polys.push(moved.points(chord));
@@ -162,10 +154,7 @@ fn offset_run(
         } else {
             let (a, b) = (&polys[n - 1], &polys[n]);
             let Some((i, j, p)) = meet(a, b) else {
-                return Err((
-                    line(run[n]),
-                    "the kerf does not fit in this inside corner: the control stops here, or the kerf cuts into the edge".into(),
-                ));
+                return Err((line(run[n]), t("sheet.comp.kerf_does_not_fit").into()));
             };
             let tail: Vec<P> = std::iter::once(p)
                 .chain(b[j + 1..].iter().copied())

@@ -2,6 +2,7 @@
 //! flutes and the holder above the stick-out, each a cylinder on the tool axis.
 //! Provenance: our own geometry and our own table format.
 
+use crate::catalog::{f3, t, tr};
 use crate::comments::quote;
 
 /// What does not cut of one tool, in millimetres from the tip up.
@@ -34,7 +35,11 @@ impl Body {
     pub fn set(&mut self, key: &str, value: &str, scale: f64) -> Result<bool, String> {
         let num = |s: &str| match s.parse::<f64>() {
             Ok(v) if v.is_finite() && v > 0.0 && (v * scale).is_finite() => Ok(v * scale),
-            _ => Err(format!("{key}: `{}` is not a number above 0", quote(value))),
+            _ => Err(tr!(
+                "body.not_number_above",
+                key = key,
+                value = quote(value)
+            )),
         };
         let slot = match key {
             "flute" => &mut self.flute,
@@ -42,14 +47,11 @@ impl Body {
             "stickout" => &mut self.stickout,
             "holder" => {
                 if !self.holder.is_empty() {
-                    return Err("holder= is given twice".into());
+                    return Err(t("body.holder_given_twice").into());
                 }
                 for c in value.split(',') {
                     let (d, l) = c.split_once(['x', 'X']).ok_or_else(|| {
-                        format!(
-                            "holder: `{}` is not <diameter>x<length>[,<diameter>x<length>...]",
-                            quote(value)
-                        )
+                        tr!("body.holder_not_diameter_length", value = quote(value))
                     })?;
                     self.holder.push((num(d)?, num(l)?));
                 }
@@ -58,7 +60,7 @@ impl Body {
             _ => return Ok(false),
         };
         if slot.is_some() {
-            return Err(format!("{key}= is given twice"));
+            return Err(tr!("body.given_twice", key = key));
         }
         *slot = Some(num(value)?);
         Ok(true)
@@ -69,19 +71,17 @@ impl Body {
     /// user does not take it for a check.
     pub fn check(&self, point: f64) -> Result<(), String> {
         if self.shank.is_some() && self.flute.is_none() {
-            return Err("shank= needs flute=<cutting length>".into());
+            return Err(t("body.shank_needs_flute_cutting").into());
         }
         if self.stickout.is_some() == self.holder.is_empty() {
-            return Err("stickout= and holder= are given together or not at all".into());
+            return Err(t("body.stickout_holder_given_together").into());
         }
         let bottom = self.flute.unwrap_or(point);
         if bottom < point - 1e-9 {
-            return Err(format!(
-                "flute= is less than the height of the cutting end, {point:.3} mm"
-            ));
+            return Err(tr!("body.flute_less_height_cutting", point = f3(point)));
         }
         if self.stickout.is_some_and(|s| s < bottom - 1e-9) {
-            return Err("stickout= is less than the cutting length".into());
+            return Err(t("body.stickout_less_cutting_length").into());
         }
         Ok(())
     }

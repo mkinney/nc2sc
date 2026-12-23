@@ -3,6 +3,7 @@
 //! hole. `solidcraft-cli run <script> --save part.sc --out part.step` makes the design.
 //! Provenance: our own code; the commands as SolidCraft 0.58.0 documents them.
 
+use crate::catalog::{t, tr};
 use serde_json::{Value, json};
 
 use super::holes::Hole;
@@ -80,9 +81,9 @@ fn floor(f: &Floor, name: &str, s: &Stock) -> Vec<Value> {
             "operation": "cut", "targets": [BODY], "name": name
         }})];
     }
-    let sketch = format!("{name} sketch");
+    let sketch = tr!("rebuild.script.sketch", name = name);
     let mut out = vec![json!({ "command": "sketch.create", "params": {
-        "plane": "XY", "offset": format!("{top} mm"), "name": sketch
+        "plane": "XY", "offset": tr!("rebuild.script.top_mm", top = top), "name": sketch
     }})];
     out.extend(ring(&f.outline));
     out.extend(f.islands.iter().flat_map(|i| ring(i)));
@@ -115,7 +116,7 @@ fn hole(h: &Hole, name: &str, s: &Stock) -> Vec<Value> {
         out.push(json!({ "command": "solid.cone", "params": {
             "diameter": r6(h.diameter), "top_diameter": 0, "height": r6(h.tip - h.shoulder),
             "base": [x, y, r6(h.shoulder)],
-            "operation": "cut", "targets": [BODY], "name": format!("{name} point")
+            "operation": "cut", "targets": [BODY], "name": tr!("rebuild.script.point", name = name)
         }}));
     }
     out
@@ -127,39 +128,46 @@ pub fn script(report: &Report, r: &Rebuilt) -> Value {
     let size = [0, 1, 2].map(|k| r6(s.max[k] - s.min[k]));
     let mut cmds = vec![json!({ "command": "solid.box", "params": {
         "length": size[0], "width": size[1], "height": size[2], "corner": s.min.map(r6),
-        "body_name": BODY, "name": "Stock"
+        "body_name": BODY, "name": t("rebuild.script.stock")
     }})];
     for (i, f) in r.floors.iter().enumerate() {
-        let name = format!(
-            "{} {} (lines {}-{})",
-            f.kind.name(),
-            i + 1,
-            f.lines[0],
-            f.lines[1]
+        let name = tr!(
+            "rebuild.script.lines",
+            kind = f.kind.name(),
+            number = i + 1,
+            from = f.lines[0],
+            to = f.lines[1]
         );
         cmds.extend(floor(f, &name, s));
     }
     for (i, h) in r.holes.iter().enumerate() {
-        let name = format!("Hole {} D{} (line {})", i + 1, r6(h.diameter), h.line);
+        let name = tr!(
+            "rebuild.script.hole_line",
+            number = i + 1,
+            diameter = r6(h.diameter),
+            line = h.line
+        );
         cmds.extend(hole(h, &name, s));
     }
-    let mut note = format!(
-        "CamCraftLabs#668: the part that {} cuts on {}, rebuilt by gcode-sim {} from the program. Make the design with: solidcraft-cli run <this file> --save part.sc --out part.step.",
-        report.program, report.control, report.version
+    let mut note = tr!(
+        "rebuild.script.camcraftlabs_part_cuts_rebuilt",
+        program = report.program,
+        control = report.control,
+        version = report.version
     );
     if report.errors > 0 {
-        note.push_str(&format!(
-            " The simulation found {} errors in the program: do not trust this model.",
-            report.errors
+        note.push_str(&tr!(
+            "rebuild.script.simulation_found_errors_program",
+            errors = report.errors
         ));
     }
     if !r.matches {
-        note.push_str(" The model is not the whole cut; not rebuilt: ");
+        note.push_str(t("rebuild.script.model_not_whole_cut"));
         note.push_str(&r.check.not_rebuilt.join("; "));
         note.push('.');
     }
     if !r.check.not_compared.is_empty() {
-        note.push_str(" Not compared with the simulation: ");
+        note.push_str(t("rebuild.script.not_compared_with_simulation"));
         note.push_str(&r.check.not_compared.join("; "));
         note.push('.');
     }

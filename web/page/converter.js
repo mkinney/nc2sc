@@ -1,5 +1,7 @@
 // The page's side of the worker: starts it, asks it, and stops it. Original code.
 
+import { text } from "./text.js";
+
 async function compile(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
@@ -36,11 +38,11 @@ export class Converter {
         this.#waiting.delete(data.id);
         if (data.broken === undefined) ok?.(data.reply);
         else {
-          fail?.(new Error(`The converter stopped: ${data.broken}`));
+          fail?.(new Error(text("converter.stopped", { error: data.broken })));
           if (this.#worker === worker) this.stop();
         }
       });
-      worker.addEventListener("error", () => this.stop("The converter could not start."));
+      worker.addEventListener("error", () => this.stop(text("converter.no_start")));
       this.#worker = worker;
       first = { module };
     }
@@ -53,7 +55,7 @@ export class Converter {
   }
 
   // Ends the worker and what it was doing, and gives its memory back.
-  stop(why = "Cancelled.") {
+  stop(why = text("cancelled")) {
     this.#worker?.terminate();
     this.#worker = null;
     for (const { fail } of this.#waiting.values()) fail(new Error(why));

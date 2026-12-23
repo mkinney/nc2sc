@@ -6,6 +6,7 @@
 use super::Floor;
 use super::check::cut;
 use super::holes::Hole;
+use crate::catalog::{f2, f3, tr};
 use crate::dexel::Dexel;
 use crate::sim::start;
 use crate::{Config, Outcome};
@@ -80,10 +81,14 @@ pub fn not_compared(out: &Outcome, cfg: &Config, floors: &[Floor], holes: &[Hole
         let deepest = left.iter().map(|k| made.h[*k] - real.h[*k]);
         let origin = [sim.x0, sim.y0][axis];
         let wide = sim.far[axis] - (origin + (inside as f64 - 0.5) * sim.cell);
-        said.push(format!(
-            "the {name} side of the stock, lines {a} to {b}: a cut up to {:.3} mm deep and {:.2} mm long that the model does not have. The cell does not divide the stock, so a cut less than {wide:.3} mm in from this side is not in the check: use a finer --res that divides the stock (the check is as coarse as its cell, and does not see a cut that is in no column)",
-            deepest.fold(0.0, f64::max),
-            left.len() as f64 * sim.cell
+        said.push(tr!(
+            "rebuild.sides.cut_not_in_model",
+            side = name,
+            from = a,
+            to = b,
+            deep = f3(deepest.fold(0.0, f64::max)),
+            long = f2(left.len() as f64 * sim.cell),
+            wide = f3(wide)
         ));
     }
     said
