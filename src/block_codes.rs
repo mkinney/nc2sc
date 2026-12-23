@@ -3,6 +3,7 @@
 //! Provenance: our own code; the control facts are ncfacts claims, in our own words, with their
 //! pages at each function.
 
+use crate::catalog::{t, tr};
 use nc_lint::token::Block;
 
 use crate::cycles::CycleState;
@@ -91,9 +92,10 @@ pub(crate) fn offset_takes_p(d: &Dialect, b: &Block) -> Result<bool, String> {
     if p.value.is_some_and(good) {
         return Ok(true);
     }
-    Err(format!(
-        "the P beside G{} is not the number of a work offset of this control: a whole number from 1 to {last}",
-        fmt_code(g)
+    Err(tr!(
+        "block_codes.not_offset_number",
+        code = fmt_code(g),
+        last = last
     ))
 }
 
@@ -115,17 +117,11 @@ pub(crate) fn start_fault(c: Control, b: &Block, g: i64, gs: &[i64]) -> Result<(
     if let Some(off) = place(cancel) {
         let last_wins = c == Control::Fanuc && g != 511 && place(g) > Some(off);
         if !last_wins {
-            return Err(format!(
-                "with G{}, which ends it, in one block: write one of them",
-                fmt_code(cancel)
-            ));
+            return Err(tr!("block_codes.start_and_cancel", code = fmt_code(cancel)));
         }
     }
     if g == 510 && b.has('Z') && gs.iter().any(|x| matches!(x, 430 | 440)) {
-        return Err(
-            "with G43 or G44 and a Z in its block: the Z may be a move or the centre of the scaling"
-                .into(),
-        );
+        return Err(t("block_codes.z_of_g43_or_centre").into());
     }
     Ok(())
 }
@@ -166,23 +162,21 @@ impl Interp<'_> {
         };
         let (c, one) = (self.d.control, fmt_code(first));
         let why = match c {
-            Control::LinuxCnc | Control::Tormach => format!(
-                "G{one} and G80 in one block: this control takes one motion code in a block, and G80 is one; the block is not run; write G80 in a block of its own before it"
-            ),
+            Control::LinuxCnc | Control::Tormach => {
+                tr!("block_codes.one_motion_code", code = one)
+            }
             _ if g80_has_own_group(c) && own.len() > 1 => {
                 let codes: Vec<String> = own.iter().map(|&g| format!("G{}", fmt_code(g))).collect();
-                format!(
-                    "{} in one block with G80: no fact says which motion mode is in force after it, so the block is not run; write one of them",
-                    codes.join(" and ")
-                )
+                let codes = codes.join(t("block_codes.and"));
+                tr!("block_codes.two_motion_codes", codes = codes)
             }
-            Control::Haas | Control::Mazak if is_other_motion(first) => format!(
-                "G{one} and G80 in one block are of one modal group, and no fact lets this control run both; the block is not run; write G80 in a block of its own before it"
-            ),
+            Control::Haas | Control::Mazak if is_other_motion(first) => {
+                tr!("block_codes.one_modal_group", code = one)
+            }
             Control::Mach3 | Control::Mach4 => {
                 // No motion is left when the G80 is the last of them.
                 if self.st.motion.is_some() {
-                    let text = "a motion code after G80 in one block is run as if G80 were in a block before it: write G80 on its own line, to be sure that the control does so";
+                    let text = t("block_codes.g80_not_alone");
                     self.once(b.line, Severity::Warning, "g80-not-alone", text.into());
                 }
                 return false;
@@ -213,13 +207,8 @@ impl Interp<'_> {
         let own = gs.iter().copied().find(|&g| is_motion(g));
         let before = self.st.said.ended;
         let why = match own.filter(|_| gs.contains(&800)).or(before) {
-            Some(g) => format!(
-                "G{} and G80 in one block leave no motion mode in force on this control: the move is not simulated; write G80 in a block of its own before it",
-                fmt_code(g)
-            ),
-            None => {
-                "axis words with no motion mode in force: the move is not simulated".to_string()
-            }
+            Some(g) => tr!("block_codes.g80_left_no_motion", code = fmt_code(g)),
+            None => t("block_codes.axis_words_no_motion").into(),
         };
         self.issue(b.line, Severity::Error, "no-motion-mode", why);
     }

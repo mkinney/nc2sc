@@ -2,6 +2,7 @@
 //! because its count is 0 (#117).
 //! Provenance: ncfacts claims, in our own words, with their pages at each function; our own code.
 
+use crate::catalog::{t, tr};
 use nc_lint::token::{Block, Word};
 
 use crate::dialect::Control;
@@ -31,37 +32,35 @@ impl Interp<'_> {
         let is_one = |w: &Word| w.value == Some(1.0) && whole(&w.raw);
         // grblHAL's own document marks its L as uncertain (p.12).
         if c == Control::GrblHal && b.word(l).is_some_and(|w| !is_one(w)) {
-            return Err(
-                "L (repeat) in a cycle not simulated: the grblHAL document is not sure of it"
-                    .into(),
-            );
+            return Err(t("cycle_hold.repeat_not_sure").into());
         }
         if let Some(o) = other
             && b.word(o).is_some_and(|w| !is_one(w))
         {
-            return Err(format!(
-                "{o} in G{}: no fact says what it does on this control, whose repeat count is {l}",
-                fmt_code(m)
+            return Err(tr!(
+                "cycle_hold.no_repeat_word",
+                word = o,
+                code = fmt_code(m),
+                count = l
             ));
         }
         // The text is read too: L1.00000000000000001 is 1 as a floating-point number.
         let written = b.word(l);
         let count = written.and_then(|w| w.value).unwrap_or(1.0);
         if count < 0.0 || count.fract() != 0.0 || written.is_some_and(|w| !whole(&w.raw)) {
-            return Err(format!(
-                "the repeat count {l} is not a whole number from zero up"
-            ));
+            return Err(tr!("cycle_hold.not_whole", word = l));
         }
         if count == 0.0 {
             match c {
                 Control::LinuxCnc | Control::Tormach => {
-                    return Err(format!(
-                        "a repeat count of 0 ({l}0): {} does not allow it",
-                        self.d.name
+                    return Err(tr!(
+                        "cycle_hold.zero_not_allowed",
+                        word = l,
+                        control = self.d.name
                     ));
                 }
                 Control::Centroid => {
-                    return Err("K0 in a cycle: no fact says what it does on this control".into());
+                    return Err(t("cycle_hold.k0_not_known").into());
                 }
                 _ => {}
             }
@@ -109,7 +108,7 @@ impl Interp<'_> {
         let [x, y] = self.cycle_xy(b, polar, scale);
         for (l, to) in AXES.into_iter().zip([x, y]) {
             if b.has(l) && to.is_none() {
-                let text = format!("incremental {l} from an unknown position");
+                let text = tr!("cycle_hold.incremental_from_unknown", axis = l);
                 self.issue(b.line, Severity::Error, "cycle", text);
             }
         }
@@ -151,13 +150,11 @@ impl Interp<'_> {
             return false;
         };
         let what = if b.has(l) {
-            format!("the {l} of this hole is incremental")
+            tr!("cycle_hold.hole_incremental", axis = l)
         } else {
-            format!("this hole has no {l}")
+            tr!("cycle_hold.hole_without", axis = l)
         };
-        let text = format!(
-            "{what}, and the {l} before it is in a block with a repeat count of 0: no fact says if the control keeps it; give {l} in this block, in G90"
-        );
+        let text = tr!("cycle_hold.axis_of_zero_count", what = what, axis = l);
         self.issue(b.line, Severity::Error, "cycle", text);
         (0..2).for_each(|axis| self.forget(axis));
         true

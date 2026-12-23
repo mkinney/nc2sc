@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use gcode_sim::catalog::{t, tr};
 use gcode_sim::issue::{Issue, Severity};
 use serde_json::{Value, json};
 
@@ -49,21 +50,31 @@ pub fn issue_items(issues: &[Issue]) -> Vec<Value> {
             continue;
         }
         let (severity, title) = match i.severity {
-            Severity::Error => ("degraded", "Errors in the program"),
-            Severity::Warning => ("info", "Warnings about the program"),
-            Severity::Note => ("info", "What the simulation assumed"),
+            Severity::Error => ("degraded", t("convert.report.errors_program")),
+            Severity::Warning => ("info", t("convert.report.warnings_about_program")),
+            Severity::Note => ("info", t("convert.report.simulation_assumed")),
         };
         let subject = if i.line == 0 {
-            "whole program".to_string()
+            t("convert.report.whole_program").to_string()
         } else {
-            format!("line {}", i.line)
+            tr!("convert.report.line", line = i.line)
         };
         out.push(item(severity, title, &subject, &i.text, i.rule));
     }
     for (rule, n) in seen {
         if n > PER_RULE {
-            let text = format!("{n} findings of this rule; the first {PER_RULE} are listed");
-            out.push(item("info", "Findings not listed", rule, &text, rule));
+            let text = tr!(
+                "convert.report.findings_rule_first_listed",
+                count = n,
+                per_rule = PER_RULE
+            );
+            out.push(item(
+                "info",
+                t("convert.report.findings_not_listed"),
+                rule,
+                &text,
+                rule,
+            ));
         }
     }
     out

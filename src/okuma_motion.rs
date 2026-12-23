@@ -2,6 +2,7 @@
 //! positions, and the words of an arc. Provenance: ncfacts `okuma-osp-p300` and `okuma-osp-p200m`
 //! (the pages are in [`crate::okuma_sources`]) and our own code.
 
+use crate::catalog::{t, tr};
 use nc_lint::token::Block;
 
 use crate::dialect::RadiusRule;
@@ -47,10 +48,7 @@ impl Interp<'_> {
         modes: &mut Modes,
     ) -> Result<(), Refusal> {
         let Some(motion) = self.st.motion else {
-            return refusal(
-                "no-motion-mode",
-                "axis words with no G0, G1, G2 or G3 in force: a parameter decides the move",
-            );
+            return refusal("no-motion-mode", t("okuma_motion.axis_words_no_g0"));
         };
         if !matches!(motion, 0 | 10 | 20 | 30) {
             // Under a tapping code that is not run: already an error.
@@ -58,7 +56,7 @@ impl Interp<'_> {
             return Ok(());
         }
         if !modes.distance_set {
-            let text = "no G90 or G91 before the first move: a parameter decides, G90 taken";
+            let text = t("okuma_motion.no_g90_g91_before");
             self.once(b.line, Severity::Error, "distance-unset", text.into());
         }
         let one_shot = gs.contains(&160);
@@ -71,30 +69,28 @@ impl Interp<'_> {
         if (first || one_shot || machine) && !self.st.absolute {
             return refusal(
                 "work-offset",
-                "an incremental move right after G15, with G16 or in machine coordinates",
+                t("okuma_motion.incremental_move_right_after"),
             );
         }
         if machine {
             if motion != 0 {
-                return refusal(
-                    "work-offset",
-                    "a feed move or an arc in machine coordinates (H0): its path is not known",
-                );
+                return refusal("work-offset", t("okuma_motion.feed_move_arc_machine"));
             }
             self.home_or_machine(b, 530);
             return Ok(());
         }
         if !one_shot && !modes.offset_set {
-            let text = "no G15 before the first move: the control keeps the offset used last";
+            let text = t("okuma_motion.no_g15_before_first");
             self.once(b.line, Severity::Warning, "work-offset-unset", text.into());
         }
         // An arc in G18 or G19 moves Z with no Z word too (a full circle).
         let moves_z = b.has('Z') || (motion >= 20 && self.st.plane != 17);
         if moves_z && modes.length.is_none() {
-            let tool = self.st.tool.map_or("the tool".into(), |t| format!("T{t}"));
-            let text = format!(
-                "{tool} moves in Z with no tool length offset (G56 H1 or higher) since the start, G53 or its tool change"
-            );
+            let tool = self
+                .st
+                .tool
+                .map_or(t("okuma_motion.tool").into(), |t| format!("T{t}"));
+            let text = tr!("okuma_motion.moves_no_tool_length", tool = tool);
             self.once(b.line, Severity::Error, "tool-length", text);
         }
         // G16 Hn is work offset n for its own block only (Programming Manual p.56).
@@ -117,7 +113,7 @@ impl Interp<'_> {
             return Ok(());
         }
         if !modes.plane_set {
-            let text = "no G17, G18 or G19 before the first arc: a parameter decides, G17 taken";
+            let text = t("okuma_motion.no_g17_g18_g19");
             self.once(b.line, Severity::Error, "plane-unset", text.into());
         }
         // Before the words are read: that takes the end as one of the work offset in force.
@@ -142,15 +138,19 @@ impl Interp<'_> {
         };
         let axes = ['X', 'Y', 'Z'];
         if b.has('R') && has_centre(b) {
-            return Err("R together with I, J or K: the control refuses it".into());
+            return Err(t("okuma_motion.together_control_refuses").into());
         }
         if b.has(across_centre) {
-            return Err(format!("{across_centre} is not in the plane of the arc"));
+            return Err(tr!(
+                "okuma_motion.not_plane_arc",
+                across_centre = across_centre
+            ));
         }
         if b.has(axes[u]) != b.has(axes[v]) {
-            return Err(format!(
-                "only one of {} and {} is given: a parameter decides if the control keeps or computes the other",
-                axes[u], axes[v]
+            return Err(tr!(
+                "okuma_motion.only_given_parameter_decides",
+                first = axes[u],
+                second = axes[v]
             ));
         }
         let n = 3 - u - v;
@@ -163,10 +163,10 @@ impl Interp<'_> {
         let (Some(u0), Some(v0), Some(u1), Some(v1)) =
             (self.st.pos[u], self.st.pos[v], end[u], end[v])
         else {
-            return Err("arc from or to a position that is not known".into());
+            return Err(t("okuma_motion.arc_from_position_not").into());
         };
         if b.word('R').is_some_and(|w| w.value == Some(0.0)) {
-            return Err("R0: an arc has no zero radius".into());
+            return Err(t("okuma_motion.r0_arc_no_zero").into());
         }
         let chord = (u1 - u0).hypot(v1 - v0);
         let size = [u0, v0, u1, v1]
@@ -185,20 +185,17 @@ impl Interp<'_> {
             let end = [u1 - u0 - centre[0], v1 - v0 - centre[1]];
             if same_direction(start, end, size) {
                 if same {
-                    return Err(format!(
-                        "a full turn with {across}, whose number was written with another work offset or tool length offset: it may be a helix, which must be less than one turn; move {across} in a block before the arc"
-                    ));
+                    return Err(tr!("okuma_motion.full_turn_other_offset", across = across));
                 }
-                return Err(format!(
-                    "a full turn with {across}: a helix must be less than one turn"
-                ));
+                return Err(tr!("okuma_motion.full_turn_helix_must", across = across));
             }
         }
         if let Some(r) = b.word('R').and_then(|w| w.value) {
             let short = chord / 2.0 - r.abs() * scale;
             if short > r_rounding(size) {
-                return Err(format!(
-                    "R is {short:.2e} mm less than half the distance to the end point"
+                return Err(tr!(
+                    "okuma_motion.less_half_distance_end",
+                    short = format_args!("{:.2e}", short)
                 ));
             }
         }

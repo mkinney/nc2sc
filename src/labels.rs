@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 
+use crate::catalog::{t, tr};
 use nc_lint::token::Block;
 
 use crate::calls::{Cursor, Target, label, read};
@@ -46,17 +47,18 @@ pub(crate) fn faults(text: &str, d: &Dialect) -> Vec<(usize, String)> {
         at = next;
         let (digits, defined) = labels(&b, tormach);
         if tormach && long.is_none() && digits > MAX_DIGITS {
-            let text = "an O label of more than five digits, leading zeros included: PathPilot does not take it";
+            let text = t("labels.label_more_five_digits");
             long = Some((b.line, text.to_string()));
         }
         let Some(t) = defined.filter(|_| twice.is_none()) else {
             continue;
         };
         if seen.contains(&t) {
-            twice = Some((b.line, format!("{t} is defined twice in this program")));
+            twice = Some((b.line, tr!("labels.defined_twice_program", label = t)));
         } else if seen.len() == MAX_LABELS {
-            let text = format!(
-                "the program defines more than {MAX_LABELS} O labels, the most that are read"
+            let text = tr!(
+                "labels.program_defines_more_labels",
+                max_labels = MAX_LABELS
             );
             twice = Some((b.line, text));
         } else {

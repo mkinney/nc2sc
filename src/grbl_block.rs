@@ -3,6 +3,7 @@
 //! Provenance: ncfacts claims (data/ncfacts/grbl.jsonl, page-checked; the errors are on p.27), and
 //! for the modal groups and one word per letter NIST RS274NGC v3 (public), in our own words.
 
+use crate::catalog::{t, tr};
 use nc_lint::token::Block;
 
 use crate::interp::{Interp, fmt_code};
@@ -77,24 +78,22 @@ impl Interp<'_> {
         let takers = TAKES_AXES.iter().chain(MOTION).filter(|g| has(**g));
         let takers: Vec<String> = takers.map(|g| format!("G{}", fmt_code(*g))).collect();
         if takers.len() > 1 {
-            let codes = takers.join(" and ");
-            return Some(format!(
-                "{codes} both take the axis words of the block (error 24)"
-            ));
+            let codes = takers.join(t("grbl_block.and"));
+            return Some(tr!("grbl_block.both_take_axis_words", codes = codes));
         }
         if let Some(g) = taker {
             if matches!(g, 100 | 431 | 920) && !axis {
-                return Some(format!("G{} has no axis word (error 26)", fmt_code(g)));
+                return Some(tr!("grbl_block.no_axis_word_error", code = fmt_code(g)));
             }
             if g == 431 && (b.has('X') || b.has('Y')) {
-                return Some("G43.1 takes only Z (error 37)".into());
+                return Some(t("grbl_block.g43_1_takes_only_error").into());
             }
             if g == 490 && axis {
-                return Some("G49 takes no axis word".into());
+                return Some(t("grbl_block.g49_takes_no_axis").into());
             }
         }
         if (has(40) || has(100)) && !b.has('P') || has(100) && !b.has('L') {
-            return Some("a P or L word is missing (error 28)".into());
+            return Some(t("grbl_block.word_missing_error").into());
         }
         let motion = match motion_code {
             None if has(800) => None,
@@ -102,16 +101,16 @@ impl Interp<'_> {
             some => some,
         };
         if axis && taker.is_none() && motion.is_none() {
-            return Some("axis words with no motion mode in force (error 31 after G80)".into());
+            return Some(t("grbl_block.axis_words_no_motion").into());
         }
         if has(530) && !matches!(motion, Some(0 | 10)) {
-            return Some("G53 needs G0 or G1 (error 30)".into());
+            return Some(t("grbl_block.g53_needs_g0_g1").into());
         }
         // The block commands a motion: a motion code, or axis words that no other code takes.
         let runs = motion_code.is_some() || (axis && taker.is_none());
         let arc = runs && matches!(motion, Some(20 | 30));
         if runs && matches!(motion, Some(10 | 20 | 30)) && !self.st.feed.holds(b) {
-            return Some("a feed move with no feed rate F (error 22)".into());
+            return Some(t("grbl_block.feed_move_no_feed").into());
         }
         if arc && let Some(fault) = self.arc_fault(b) {
             return Some(fault);
@@ -125,7 +124,7 @@ impl Interp<'_> {
         };
         let word = b.words.iter().find(|w| unused(w.letter))?;
         let l = word.letter;
-        Some(format!("no code of the block uses the word {l} (error 36)"))
+        Some(tr!("grbl_block.no_code_block_uses", letter = l))
     }
 
     /// An arc needs an end word in its plane, and R or a centre word in its plane.
@@ -139,13 +138,11 @@ impl Interp<'_> {
         };
         if !ends.iter().any(|l| b.has(*l)) {
             let [a, c] = ends;
-            return Some(format!(
-                "the arc has no {a} or {c}, its end in the plane (error 26 or 32)"
-            ));
+            return Some(tr!("grbl_block.arc_no_end_plane", first = a, second = c));
         }
         if !b.has('R') && !centres.iter().any(|l| b.has(*l)) {
             let [a, c] = centres;
-            return Some(format!("the arc has no R and no {a} or {c} (error 35)"));
+            return Some(tr!("grbl_block.arc_no_no_error", first = a, second = c));
         }
         None
     }
@@ -158,17 +155,17 @@ fn word_fault(b: &Block) -> Option<String> {
         let Some(v) = w.value else { continue };
         let tenths = v * 10.0;
         if matches!(w.letter, 'G' | 'M') && (tenths - tenths.round()).abs() > 1e-6 {
-            return Some(format!("{} is not a code (error 23)", w.raw));
+            return Some(tr!("grbl_block.not_code_error", raw = w.raw));
         }
         if matches!(w.letter, 'F' | 'N' | 'P' | 'S' | 'T') && v < 0.0 {
-            return Some(format!("{} is negative (error 4)", w.raw));
+            return Some(tr!("grbl_block.negative_error", raw = w.raw));
         }
         if w.letter == 'N' && v > MAX_N {
-            return Some(format!("{} is too large (error 27)", w.raw));
+            return Some(tr!("grbl_block.too_large_error", raw = w.raw));
         }
     }
     if let Some(fault) = group_fault(b, G_GROUPS, M_GROUPS) {
-        return Some(format!("{fault} (error 21)"));
+        return Some(tr!("grbl_block.fault_error_21", fault = fault));
     }
     word_twice(b)
 }
@@ -178,7 +175,7 @@ pub(crate) fn word_twice(b: &Block) -> Option<String> {
     let twice = b.words.iter().enumerate().find(|(i, w)| {
         !matches!(w.letter, 'G' | 'M') && b.words[..*i].iter().any(|o| o.letter == w.letter)
     });
-    twice.map(|(_, w)| format!("the word {} is there twice", w.letter))
+    twice.map(|(_, w)| tr!("grbl_block.word_twice", letter = w.letter))
 }
 
 /// Two codes of the block that are of one modal group of the control.
@@ -190,7 +187,10 @@ pub(crate) fn group_fault(b: &Block, g: &[&[i64]], m: &[&[i64]]) -> Option<Strin
                 .map(|c| format!("{letter}{}", fmt_code(c.1)))
                 .collect();
             if named.len() > 1 {
-                return Some(format!("{} are of one modal group", named.join(" and ")));
+                return Some(tr!(
+                    "grbl_block.modal_group",
+                    named = named.join(t("grbl_block.and"))
+                ));
             }
         }
     }

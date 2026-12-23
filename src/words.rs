@@ -3,6 +3,7 @@
 //! Provenance: RS-274/NGC distance modes (NIST RS274NGC v3, public) and the ncfacts claims named
 //! below, in our own words.
 
+use crate::catalog::{names, t, tr};
 use nc_lint::token::{Block, Code, Word};
 
 use crate::comments::quote;
@@ -34,12 +35,12 @@ impl Interp<'_> {
             Some(u) => (
                 u,
                 Severity::Note,
-                format!("no {codes} before the first move: {u:?} assumed (--units)"),
+                tr!("words.unit_assumed", codes = codes, units = names::units(u)),
             ),
             None => (
                 Units::Mm,
                 Severity::Error,
-                format!("no {codes} before the first move and no --units: mm assumed"),
+                tr!("words.mm_assumed", codes = codes),
             ),
         };
         self.set_units(u);
@@ -63,7 +64,11 @@ impl Interp<'_> {
                 b.line,
                 Severity::Error,
                 "word-format",
-                format!("{what:?} in `{}`: not simulated", quote(raw)),
+                tr!(
+                    "words.not_simulated",
+                    what = names::format_issue(*what),
+                    raw = quote(raw)
+                ),
             );
         }
         for w in &b.words {
@@ -73,10 +78,10 @@ impl Interp<'_> {
                     b.line,
                     Severity::Error,
                     "axis-not-simulated",
-                    format!(
-                        "{} axis word `{}` is not simulated (3 axes only)",
-                        w.letter,
-                        quote(&w.raw)
+                    tr!(
+                        "words.axis_word_not_simulated",
+                        letter = w.letter,
+                        raw = quote(&w.raw)
                     ),
                 );
             }
@@ -107,7 +112,7 @@ impl Interp<'_> {
         let mut ps = b.words.iter().filter(|w| w.letter == 'P');
         let shared = (with_p && other) || (g == 541 && scaled);
         if shared && self.reach.is_on() && ps.any(|w| w.value.is_some_and(whole)) {
-            let text = "the P may be of the work offset or of the dwell, cycle, call, scaling (G51) or contour control (G8) in the same block, so the travel is not checked for sure: write the work offset in a block of its own";
+            let text = t("words.may_work_offset_dwell");
             self.issue(b.line, Severity::Error, "travel-work-offset", text.into());
         }
         if extended {
@@ -127,17 +132,13 @@ impl Interp<'_> {
         // M97, M98 and M99 are in `subprogram.rs`, but for a control with no rules; M198 calls a file.
         let no_rules = crate::calls::rules(self.d.control).is_none();
         if ms.contains(&1980) || no_rules && ms.iter().any(|m| matches!(m, 970 | 980 | 990)) {
-            let text = "subprogram call or return (M97/M98/M99/M198) not simulated".into();
+            let text = t("words.subprogram_call_return_m97").into();
             self.issue(b.line, Severity::Error, "subprogram", text);
         }
         // M72 restores the units and modes that M70 saved (LinuxCNC p.985).
         if self.d.linuxcnc_codes() && ms.contains(&720) {
-            self.issue(
-                b.line,
-                Severity::Error,
-                "not-simulated",
-                "M72 (restore modal state) not simulated: later moves may be wrong".into(),
-            );
+            let text = t("words.m72_restore_modal_state").into();
+            self.issue(b.line, Severity::Error, "not-simulated", text);
         }
     }
 
@@ -176,7 +177,7 @@ impl Interp<'_> {
                 match self.st.pos[i] {
                     Some(p) => Some(p + v * scale),
                     None if zero_stays && v == 0.0 => None,
-                    None => return Err(format!("incremental {l} from an unknown position")),
+                    None => return Err(tr!("words.incremental_from_unknown_position", axis = l)),
                 }
             };
         }
@@ -194,10 +195,11 @@ impl Interp<'_> {
             .filter(|c| !known.contains(c))
             .collect();
         for (l, n) in missing {
-            let text = format!(
-                "{l}{} is not in the ncfacts of {}",
-                fmt_code(n),
-                self.d.facts_id
+            let text = tr!(
+                "words.not_ncfacts",
+                letter = l,
+                code = fmt_code(n),
+                facts_id = self.d.facts_id
             );
             self.once(b.line, Severity::Warning, "code-not-in-facts", text);
         }
@@ -223,9 +225,7 @@ impl Interp<'_> {
             let named = (self.st.absolute && b.has(l)) || (self.st.arc_absolute && b.has(centre));
             let known = self.st.pos[axis].is_some();
             if named && known && self.reach.of_another(axis, self.st.tool) {
-                return Err(format!(
-                    "the arc starts at a {l} of another work offset, so its path is not known and its travel is not checked: move {l} in the new work offset before the arc"
-                ));
+                return Err(tr!("words.arc_starts_another_work", axis = l));
             }
         }
         Ok(())
@@ -264,10 +264,10 @@ impl Interp<'_> {
             .map(|w| w.raw.as_str())
             .collect();
         if !bad.is_empty() {
-            let text = format!(
-                "no decimal point in {}: {} may read it in the smallest unit (0.001 mm or 0.0001 inch), gcode-sim took whole units; write the decimal point",
-                quote(&bad.join(" ")),
-                self.d.name
+            let text = tr!(
+                "words.no_decimal_point_may",
+                words = quote(&bad.join(" ")),
+                control = self.d.name
             );
             self.issue(b.line, Severity::Error, "no-decimal-point", text);
         }
@@ -320,11 +320,11 @@ impl Interp<'_> {
     pub(crate) fn dwell_with_x(&mut self, b: &Block) -> bool {
         let dwell = self.x_is_dwell_time(b);
         if dwell && (b.has('Y') || b.has('Z')) {
-            let text = "Y or Z in a dwell block (G4): not simulated, it may move the tool".into();
+            let text = t("words.dwell_block_g4_not").into();
             self.issue(b.line, Severity::Error, "not-simulated", text);
             self.unknown_axes(b);
         } else if self.mach4_dwell(b) && b.codes('G').count() > 1 {
-            let text = "G4 with another G code in its block: mach4 does not allow it (p.17), and gcode-sim runs no move of it";
+            let text = t("words.g4_another_code_block");
             self.issue(b.line, Severity::Error, "not-simulated", text.into());
             self.unknown_axes(b);
         }
