@@ -3,6 +3,7 @@
 //! lower envelope. Exact for flat tools and level moves; a convex minimisation along the move for
 //! the others. Provenance: our own code; the Z-map / dexel idea is public textbook knowledge.
 
+use crate::catalog::{t, tr};
 use serde::Serialize;
 
 use crate::tools::Tool;
@@ -60,17 +61,20 @@ pub struct Cut {
 impl Dexel {
     pub fn new(stock: &Stock, cell: f64) -> Result<Dexel, String> {
         if !(cell.is_finite() && cell > 0.0) {
-            return Err("the resolution must be above 0".into());
+            return Err(t("dexel.resolution_must_above").into());
         }
         let size = [0, 1, 2].map(|i| stock.max[i] - stock.min[i]);
         if size.iter().any(|s| !(s.is_finite() && *s > 0.0)) {
-            return Err("the stock must have a size above 0 in X, Y and Z".into());
+            return Err(t("dexel.stock_must_size_above").into());
         }
         let nx = (size[0] / cell).ceil() as usize;
         let ny = (size[1] / cell).ceil() as usize;
         if nx.saturating_mul(ny) > MAX_CELLS {
-            return Err(format!(
-                "{nx} x {ny} cells is more than {MAX_CELLS}: use a coarser --res"
+            return Err(tr!(
+                "dexel.cells_more_use_coarser",
+                nx = nx,
+                ny = ny,
+                max_cells = MAX_CELLS
             ));
         }
         let mut dexel = Dexel {
@@ -91,8 +95,10 @@ impl Dexel {
         };
         let finest = 8.0 * dexel.stl_step();
         if finest.is_nan() || cell < finest {
-            return Err(format!(
-                "cells of {cell} mm are too fine for a stock this far from zero in X or Y, as the numbers of an STL file are coarse there: use a --res of {finest} or more, or a work zero nearer the stock"
+            return Err(tr!(
+                "dexel.cells_too_fine_stock",
+                cell = cell,
+                finest = finest
             ));
         }
         dexel.h = vec![stock.max[2]; nx * ny];

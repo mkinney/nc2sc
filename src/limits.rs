@@ -5,6 +5,7 @@
 use std::io::Read;
 use std::path::Path;
 
+use crate::catalog::{t, tr};
 use crate::interp::Program;
 use crate::issue::{Issue, Severity};
 
@@ -22,24 +23,26 @@ pub fn check_size(what: &str, len: usize, max: usize) -> Result<(), String> {
     if len <= max {
         return Ok(());
     }
-    Err(format!(
-        "{what} is larger than {} MiB, the most that is read",
-        max >> 20
+    Err(tr!(
+        "limits.larger_mib_most_read",
+        what = what,
+        mib = max >> 20
     ))
 }
 
 /// Each line of a program is within [`MAX_LINE_BYTES`], and has no carriage return inside
 /// it (#131). That is checked first: a program with CR line ends only is one long line.
 pub fn check_lines(text: &str) -> Result<(), String> {
-    crate::line_ends::check("the program", text)?;
+    crate::line_ends::check(t("limits.program"), text)?;
     check_lengths(text)
 }
 
 fn check_lengths(text: &str) -> Result<(), String> {
     match text.lines().position(|l| l.len() > MAX_LINE_BYTES) {
-        Some(i) => Err(format!(
-            "line {} of the program is longer than {MAX_LINE_BYTES} bytes, the most that is read",
-            i + 1
+        Some(i) => Err(tr!(
+            "limits.line_program_longer_bytes",
+            line = i + 1,
+            max_line_bytes = MAX_LINE_BYTES
         )),
         None => Ok(()),
     }
@@ -50,16 +53,17 @@ pub const MAX_MOVES: usize = 4_000_000;
 
 /// A program is within [`MAX_PROGRAM_BYTES`], and each of its lines within [`MAX_LINE_BYTES`].
 pub fn check_program(text: &str) -> Result<(), String> {
-    check_size("the program", text.len(), MAX_PROGRAM_BYTES)?;
+    check_size(t("limits.program"), text.len(), MAX_PROGRAM_BYTES)?;
     check_lines(text)
 }
 
 /// For a program over the limits, what the interpreter gives instead of reading it: one error,
 /// `too-large` (or `line-ends`, #131), and no moves.
 pub(crate) fn refuse_program(text: &str) -> Option<Program> {
-    let (rule, text) = if let Err(e) = check_size("the program", text.len(), MAX_PROGRAM_BYTES) {
+    let what = t("limits.program");
+    let (rule, text) = if let Err(e) = check_size(what, text.len(), MAX_PROGRAM_BYTES) {
         ("too-large", e)
-    } else if let Err(e) = crate::line_ends::check("the program", text) {
+    } else if let Err(e) = crate::line_ends::check(what, text) {
         ("line-ends", e)
     } else {
         ("too-large", check_lengths(text).err()?)
@@ -91,7 +95,7 @@ pub fn read(path: &Path, what: &str, max: usize) -> Result<Vec<u8>, String> {
 /// [`read`] for a text file (UTF-8).
 pub fn read_text(path: &Path, what: &str, max: usize) -> Result<String, String> {
     String::from_utf8(read(path, what, max)?)
-        .map_err(|_| format!("{}: {what} is not UTF-8 text", path.display()))
+        .map_err(|_| tr!("limits.not_utf_text", path = path.display(), what = what))
 }
 
 #[cfg(test)]
