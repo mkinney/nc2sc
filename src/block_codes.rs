@@ -69,8 +69,8 @@ pub(crate) fn own_motion(c: Control, gs: &[i64], back: Option<i64>) -> Option<i6
 /// The P of the block is the number of a work offset, not of the arc beside it: G54.1 (FANUC
 /// D74F-0210-PB11/02.1 p.106, Mazak H740PB0041E p.316), Centroid's G54 (CNC12 mill manual p.253) and
 /// Haas G154 (96-8210 p.441). No Haas fact names G54.1: gcode-sim reads it there as on FANUC (#112).
-/// LinuxCNC and PathPilot have a P on an arc and no G54.1. With two P words one is not explained.
-/// On Mach3 and Mach4 it is the number of G59 (Mach3 p.128) or G54.1 (Mach4 p.45), which
+/// LinuxCNC has a P on an arc and no G54.1; PathPilot has both ([`turns_or_offset`]). With two P
+/// words one is not explained. On Mach3 and Mach4 it is the number of G59 (Mach3 p.128) or G54.1 (Mach4 p.45), which
 /// `mach_modes.rs` has checked. The P of a Centroid G64 is a preset (p.254), of no arc either.
 ///
 /// `Err` when the number is not one of an offset: a whole number from 1 to 12 on Centroid (p.253), to
@@ -105,6 +105,12 @@ pub(crate) fn offset_takes_p(d: &Dialect, b: &Block) -> Result<bool, String> {
         code = fmt_code(g),
         last = last
     ))
+}
+
+/// PathPilot: a P that the G54.1 (P1 to P500, KB Programming 1100MX p.13) and the arc of a block may
+/// both claim. No fact says which gets it. With P1 the path is one turn for both.
+pub(crate) fn turns_or_offset(d: &Dialect, b: &Block, p: f64) -> bool {
+    d.control == Control::Tormach && b.has_code(('G', 541)) && p != 1.0
 }
 
 /// Why the transform code `g` cannot start in its block (#117).

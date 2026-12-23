@@ -26,11 +26,19 @@ impl Interp<'_> {
         self.centroid() && b.has_code(('G', 640))
     }
 
-    /// Another code of the block may take the P: a dwell, G8, a cycle, a smoothing or a call.
+    /// A good number of an offset is in doubt beside a G30, whose P is the number of its reference
+    /// point and may be left out (p.247; FANUC D74F-0210-PB11/02.1 p.153), and beside any cycle code.
+    pub(crate) fn p_in_doubt(&self, b: &Block) -> bool {
+        b.codes('G')
+            .any(|c| matches!(c.1, 300 | 730..=790 | 810..=890))
+    }
+
+    /// Another code of the block may take the P: a dwell, G8, a cycle, a smoothing or a call (the P of
+    /// G65 is its macro: lathe manual, G and M code chapters, p.11).
     pub(crate) fn p_of_another(&self, b: &Block) -> bool {
         self.smoothing(b)
             || b.codes('G')
-                .any(|c| matches!(c.1, 40 | 80) || self.cycle_may_take_p(c.1))
+                .any(|c| matches!(c.1, 40 | 80 | 650) || self.cycle_may_take_p(c.1))
             || b.codes('M').any(|c| matches!(c.1, 970 | 980 | 1980))
     }
 
@@ -39,13 +47,14 @@ impl Interp<'_> {
         p >= 1.0 && p.fract() == 0.0 && !(self.centroid() && p > 12.0)
     }
 
-    /// Centroid: a P that can be the number of G54, beside a G64 or a cycle code that has no P, or
+    /// Centroid: a P that can be the number of G54, beside a G64, a G30 or a cycle code that has no P, or
     /// while a cycle that may take a P is in force (`kept`). No fact says which of them gets it, and
     /// beside G81 it may be meant as a dwell. With a travel to check it is an error already.
     pub(crate) fn warn_shared_p(&mut self, b: &Block, g: i64, kept: bool) {
         let smooth = self.smoothing(b);
         let no_p = b.codes('G').any(|c| matches!(c.1, 730 | 810 | 830));
-        let doubt = smooth || kept || no_p;
+        let home = b.has_code(('G', 300));
+        let doubt = smooth || kept || no_p || home;
         if !self.centroid() || g != 540 || !doubt || self.reach.is_on() {
             return;
         }
@@ -57,6 +66,8 @@ impl Interp<'_> {
             t("block_codes.smoothing")
         } else if kept {
             t("block_codes.kept_cycle")
+        } else if home {
+            t("block_codes.home")
         } else {
             t("block_codes.own_cycle")
         };

@@ -39,6 +39,19 @@ fn same_direction(start: [f64; 2], end: [f64; 2], size: f64) -> bool {
     dot > 0.0 && cross.abs() < r_rounding(size).max(2e-12 * radius) * radius
 }
 
+impl Modes {
+    /// Before a move under another tool length offset than the one that a Z was written with. No fact
+    /// says if such a move, with a Z in G91 or with no Z, takes the new length up. So the place of that
+    /// Z is open from here on, also after a return to its own length, until another Z settles it.
+    fn unsettle(&mut self) {
+        for z in &mut self.z_length {
+            if *z != self.length {
+                *z = None;
+            }
+        }
+    }
+}
+
 impl Interp<'_> {
     /// The move of a block with an axis word, or of an arc block with only a centre or an R.
     pub(crate) fn okuma_move(
@@ -59,6 +72,7 @@ impl Interp<'_> {
             let text = t("okuma_motion.no_g90_g91_before");
             self.once(b.line, Severity::Error, "distance-unset", text.into());
         }
+        modes.unsettle();
         let one_shot = gs.contains(&160);
         let machine = if one_shot {
             whole(b, 'H', 0, 0).is_some()

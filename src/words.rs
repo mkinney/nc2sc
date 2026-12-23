@@ -104,8 +104,8 @@ impl Interp<'_> {
         // The P of a G51 is its factor, and the P of G8 sets AI contour control (#11).
         let scaled = b.has_code(('G', 510)) && runs(self.d.control, 510);
         let taken = kept || scaled || self.p_of_another(b);
-        // A wrong number is an error beside a cycle with no P too, but a good one is in doubt there.
-        let other = taken || b.codes('G').any(|c| matches!(c.1, 730..=790 | 810..=890));
+        // A wrong number is an error beside G30 or a cycle with no P too, but a good one is in doubt.
+        let other = taken || self.p_in_doubt(b);
         // G59 P on Mach3 and Mach4 (ncfacts `mach3` and `mach4`, G59).
         let extended = g == 541 || (g == 590 && self.mach()) || (with_p && !other);
         let whole = |p: f64| self.may_be_offset_number(p);

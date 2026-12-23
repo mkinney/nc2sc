@@ -8,6 +8,8 @@ pub const ENTRIES: Entries = &[
     ("block_codes.p_of_g54_or_other", "the P beside G54 may be the number of the work offset or a word of the {what}, and no fact says which: gcode-sim took plain G54; write the work offset in a block of its own"),
     ("block_codes.smoothing", "smoothing (G64) in its block"),
     ("block_codes.kept_cycle", "cycle in force"),
+    ("block_codes.home", "move to a reference point (G30) in its block"),
+    ("block_codes.p_of_g54_1_or_arc", "the P may be the number of the work offset of G54.1 or the count of turns of the arc, and no fact says which: write G54.1 in a block of its own"),
     ("block_codes.own_cycle", "cycle in its block"),
     ("block_codes.start_and_cancel", "with G{code}, which ends it, in one block: write one of them"),
     ("block_codes.z_of_g43_or_centre", "with G43 or G44 and a Z in its block: the Z may be a move or the centre of the scaling"),

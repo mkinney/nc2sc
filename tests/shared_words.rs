@@ -51,6 +51,40 @@ fn the_p_of_a_centroid_g64_is_not_a_wrong_work_offset() {
     assert_eq!(errors(&read("centroid", "G54.1 G64 P20")), ["work-offset"]);
 }
 
+/// CNC12 mill manual p.247: the P of G30 is the number of its reference point. G65 is not run (p.255).
+#[test]
+fn the_p_of_a_centroid_g30_or_g65_is_not_taken_as_a_work_offset() {
+    let p = read("centroid", "G54 G30 P2 Z20.");
+    assert_eq!((errors(&p), offset_warnings(&p)), (vec![], 1));
+    assert!(p.work_offsets.contains("G54") && !p.work_offsets.contains("G54 P2"));
+    // No number of an offset.
+    let p = read("centroid", "G54 G30 P13 Z20.");
+    assert_eq!(errors(&p), ["work-offset"]);
+    let p = read("centroid", "G54 G65 P9100");
+    assert_eq!(errors(&p), ["code-not-interpreted"]);
+}
+
+/// G54.1 takes P1 to P500 (Tormach KB Programming 1100MX p.13), and an arc a P that counts its turns.
+#[test]
+fn a_pathpilot_g54_1_p_beside_an_arc_is_an_error() {
+    let arc = "G3 X-10. Y0. Z-1. I-10. F100.";
+    for body in [
+        format!("G54.1 P3 {arc}"),
+        format!("{arc} G54.1 P3"),
+        "G3 F100.\nG54.1 P3 X-10. Y0. Z-1. I-10.".into(),
+    ] {
+        assert_eq!(errors(&read("tormach", &body)), ["arc-turns"], "{body}");
+    }
+    // One turn, whichever code has the P; an offset in a block of its own; turns with no offset.
+    let plain = read("tormach", arc);
+    for body in [format!("G54.1 P1 {arc}"), format!("G54.1 P3\n{arc}")] {
+        let p = read("tormach", &body);
+        assert_eq!(errors(&p), [""; 0], "{body}");
+        assert_eq!(p.arcs[0].sweep, plain.arcs[0].sweep, "{body}");
+    }
+    assert_eq!(errors(&read("tormach", &format!("G54 {arc} P3"))), [""; 0]);
+}
+
 /// G81 has no P (p.263), so the P is of G54, which has 1 to 12 (p.253).
 #[test]
 fn a_wrong_g54_p_under_a_centroid_cycle_is_an_error() {
