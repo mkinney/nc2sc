@@ -8,6 +8,7 @@ use std::fmt;
 use nc_lint::token::{Block, Word, tokenize};
 
 use crate::dialect::{Control, Dialect};
+use crate::mach::plain_comments;
 use crate::oword::{Keyword, OWord, oword};
 
 /// Most different subprograms that one program may call. A bound of the simulation (it keeps the
@@ -33,11 +34,13 @@ impl Cursor {
 
 /// The block at `c` and the start of the next line. One line at a time: the words of a whole
 /// program take many times the memory of its text (#39).
-pub(crate) fn read(text: &str, c: Cursor) -> Option<(Block, Cursor)> {
+/// On Mach3 a `//` or `%` comment is read as one (`plain_comments`).
+pub(crate) fn read(text: &str, c: Cursor, d: &Dialect) -> Option<(Block, Cursor)> {
     let rest = text.get(c.at..).filter(|r| !r.is_empty())?;
     let end = rest.find('\n').map_or(rest.len(), |i| i + 1);
     let line = rest[..end].lines().next().unwrap_or_default();
-    let block = tokenize(line).into_iter().next().unwrap_or_default();
+    let block = tokenize(&plain_comments(d, line)).into_iter().next();
+    let block = block.unwrap_or_default();
     let next = Cursor {
         at: c.at + end,
         line: c.line + 1,
@@ -133,7 +136,13 @@ pub(crate) fn rules(c: Control) -> Option<Rules> {
             order: Order::Passed,
             source: "Centroid CNC12 Milling Machine Operators Manual p.286: M98 P9100 to P9999, L0 skips the call; T-Series manual p.35: a subprogram in the program is before its call, up to 20 levels",
         },
-        Control::Grbl | Control::GrblHal | Control::Mazak => return None,
+        Control::Grbl
+        | Control::GrblHal
+        | Control::Mach3
+        | Control::Mach4
+        | Control::Mazak
+        | Control::Okuma
+        | Control::Sinumerik => return None,
     })
 }
 
@@ -309,7 +318,7 @@ impl Index {
         let mut index = Index::default();
         let mut called = HashSet::new();
         let mut scope = 0;
-        each(text, |b, at| {
+        each(text, d, |b, at| {
             if label(b).is_some() {
                 scope = at.line;
             }
@@ -330,7 +339,7 @@ impl Index {
             ));
         }
         scope = 0;
-        each(text, |b, at| {
+        each(text, d, |b, at| {
             if label(b).is_some() {
                 scope = at.line;
             }
@@ -356,9 +365,9 @@ impl Index {
 }
 
 /// Calls `f` with each block and its place, until it is false or the closing `%` comes.
-fn each(text: &str, mut f: impl FnMut(&Block, Cursor) -> bool) {
+fn each(text: &str, d: &Dialect, mut f: impl FnMut(&Block, Cursor) -> bool) {
     let (mut at, mut started) = (Cursor::START, false);
-    while let Some((b, next)) = read(text, at) {
+    while let Some((b, next)) = read(text, at, d) {
         if (b.is_percent && started) || !f(&b, at) {
             return;
         }

@@ -156,7 +156,7 @@ impl Interp<'_> {
         self.st.tool_sel = t.or(self.st.tool_sel);
         if change {
             self.st.tool = self.st.tool_sel;
-            self.st.pos[2] = None;
+            self.forget(2);
         } else if self.d.control == Control::Grbl
             && let Some(t) = t
         {

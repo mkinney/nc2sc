@@ -1,13 +1,15 @@
 //! Runs the interpreted moves over the dexel stock with their tools and reports the moves that
 //! cut where they must not: a rapid that removes stock, a cut with the spindle stopped, and a
 //! steep feed plunge into stock with a tool that is not a drill, and the tools whose point angle
-//! was assumed (#54). Provenance: our own checks.
+//! was assumed (#54). The shank, the holder and the fixtures are in collision.rs. Provenance: our own checks.
 
 use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use crate::collision::Checker;
 use crate::dexel::Dexel;
+use crate::fixture::Fixture;
 use crate::interp::{Move, MoveKind, Program};
 use crate::issue::{Issue, Severity};
 use crate::thread_check::{Checks, Thread};
@@ -32,6 +34,11 @@ pub struct RunSummary {
     pub rapid_into_stock: usize,
     pub feed_plunges: usize,
     pub cut_with_spindle_off: usize,
+    /// Program lines where the shank or the holder of a tool goes into stock, or any part of it
+    /// into a fixture (#17), once for each tool, part and fixture.
+    pub shank_into_stock: usize,
+    pub holder_into_stock: usize,
+    pub fixture_hits: usize,
     /// Tools the program used, with where their shape came from.
     pub tools: BTreeMap<u32, String>,
     /// Moves not simulated because their tool has no shape.
@@ -99,6 +106,48 @@ fn assumed_issue(all: &[AssumedAngle]) -> Option<Issue> {
     })
 }
 
+/// What was not checked, once the user gave a holder, a flute length or a fixture (#17): a used
+/// tool without them must not look checked.
+fn unchecked(
+    prog: &Program,
+    table: &BTreeMap<u32, Tool>,
+    fixtures: &[Fixture],
+    used: &BTreeMap<u32, String>,
+) -> Vec<Issue> {
+    if fixtures.is_empty() && table.values().all(|t| t.body == Default::default()) {
+        return Vec::new();
+    }
+    let without = |has: fn(&Tool) -> bool| {
+        let tools = used.keys().filter(|n| {
+            let tool = table.get(n).or_else(|| prog.comment_tools.get(n));
+            !tool.is_some_and(has)
+        });
+        tools.map(|n| format!("T{n}")).collect::<Vec<_>>()
+    };
+    let holder = without(|t| !t.body.holder.is_empty());
+    let flute = without(|t| t.body.flute.is_some());
+    [
+        (
+            "holder-not-checked",
+            "holder (stickout= and holder=)",
+            holder,
+        ),
+        ("shank-not-checked", "flute length (flute=)", flute),
+    ]
+    .into_iter()
+    .filter(|(_, _, tools)| !tools.is_empty())
+    .map(|(rule, what, tools)| Issue {
+        line: 0,
+        severity: Severity::Note,
+        rule,
+        text: format!(
+            "the tools list gives no {what}, so it is not checked, for: {}",
+            tools.join(", ")
+        ),
+    })
+    .collect()
+}
+
 impl Program {
     /// The shape of the tool of a move: from the table, or from the program's comments.
     pub fn tool_of<'a>(&'a self, m: &Move, table: &'a BTreeMap<u32, Tool>) -> Option<&'a Tool> {
@@ -121,6 +170,16 @@ pub fn run(
     table: &BTreeMap<u32, Tool>,
     dex: &mut Dexel,
 ) -> (RunSummary, Vec<Issue>) {
+    run_with_fixtures(prog, table, &[], dex)
+}
+
+/// [`run`], with boxes that no part of a tool may go into (#17).
+pub fn run_with_fixtures(
+    prog: &Program,
+    table: &BTreeMap<u32, Tool>,
+    fixtures: &[Fixture],
+    dex: &mut Dexel,
+) -> (RunSummary, Vec<Issue>) {
     let mut sum = RunSummary {
         moves: prog.moves.len(),
         assumed_angles: assumed_angles(prog, table),
@@ -137,10 +196,13 @@ pub fn run(
             });
         };
     let mut missing: BTreeMap<Option<u32>, usize> = BTreeMap::new();
+    let mut checker = Checker::new(dex, fixtures);
+    // Where a tool of unknown height is taken to be: above the stock and the fixtures.
+    let above = fixtures.iter().map(Fixture::top).fold(dex.top, f64::max);
     let mut threads = Checks::new(prog);
     for (i, m) in prog.moves.iter().enumerate() {
         let tool = prog.tool_of(m, table);
-        let from = start(m, dex.top);
+        let from = start(m, above);
         let threaded = threads.step(i, [from, m.to], tool, dex, &mut sum);
         let Some(tool) = tool else {
             *missing.entry(m.tool).or_insert(0) += 1;
@@ -151,14 +213,16 @@ pub fn run(
             .entry(tool.number)
             .or_insert_with(|| tool.origin.clone());
         if threaded {
+            // A thread removes nothing, but its shank, holder and fixtures are still checked.
+            checker.pass(dex, tool, from, m.to, m.line);
             continue;
         }
-        let cut = dex.sweep(tool, from, m.to, m.line as u32);
+        let (cut, again) = checker.sweep(dex, tool, from, m.to, m.line);
         if cut.depth <= TOUCH_MM {
             continue;
         }
         sum.cutting_moves += 1;
-        sum.removed_mm3 += cut.volume;
+        sum.removed_mm3 += cut.volume - again;
         let what = format!(
             "T{} removes {:.3} mm3, up to {:.3} mm deep at X{:.3} Y{:.3} Z{:.3} (mm)",
             tool.number, cut.volume, cut.depth, cut.at[0], cut.at[1], cut.at[2]
@@ -198,18 +262,25 @@ pub fn run(
         }
     }
     issues.extend(threads.finish());
+    issues.extend(checker.finish(&mut sum));
+    issues.extend(unchecked(prog, table, fixtures, &sum.tools));
+    let top = if above > dex.top {
+        "fixture top"
+    } else {
+        "stock top"
+    };
     for &(line, z) in &prog.blind_z {
-        if z < dex.top {
+        if z < above {
             let text = format!(
-                "Z{z:.3} (below the stock top) at an XY that is not known (after G28, G30 or G53): not simulated"
+                "Z{z:.3} (below the {top}) at an XY that is not known (after G28, G30 or G53): not simulated"
             );
             add(&mut issues, "unknown-xy", Severity::Error, line, text);
         }
     }
     for &(line, z) in &prog.low_home {
-        if z < dex.top - TOUCH_MM {
+        if z < above - TOUCH_MM {
             let text = format!(
-                "X or Y goes to a machine position (G28, G30 or G53) with Z at {z:.3}, below the stock top: the tool may go through the part; raise Z in a block before it"
+                "X or Y goes to a machine position (G28, G30 or G53) with Z at {z:.3}, below the {top}: the tool may go through the part; raise Z in a block before it"
             );
             add(&mut issues, "low-home-move", Severity::Error, line, text);
         }

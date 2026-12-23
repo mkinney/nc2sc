@@ -10,7 +10,7 @@ use nc_lint::token::Block;
 
 use crate::cycles::CycleState;
 use crate::dialect::Control;
-use crate::interp::{Interp, MoveKind, State};
+use crate::interp::{Interp, MoveKind};
 use crate::issue::{Severity, Units};
 use crate::words::has_axis;
 
@@ -145,19 +145,6 @@ impl Rates {
     /// p.995, PathPilot 1100MX programming p.20).
     pub(crate) fn has_speed(&self) -> bool {
         self.speed.is_some_and(|s| s > 0.0)
-    }
-}
-
-/// The spindle, the rates and the tool that a move is cut with.
-pub(crate) type Drive = (bool, Rates, Option<u32>);
-
-impl State {
-    pub(crate) fn drive(&self) -> Drive {
-        (self.spindle_on, self.rates.clone(), self.tool)
-    }
-
-    pub(crate) fn set_drive(&mut self, drive: Drive) {
-        (self.spindle_on, self.rates, self.tool) = drive;
     }
 }
 

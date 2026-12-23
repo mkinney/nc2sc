@@ -310,14 +310,13 @@ impl Interp<'_> {
         self.seen.held_cycle = !why.is_empty();
         self.check_whole_numbers(b);
         let scale = self.scale(b.line);
-        let z = self.st.pos[2];
+        self.start_cycle();
         let cycle = &mut self.st.cycle;
         cycle.z = value(b, 'Z').map(|v| v * scale).or(cycle.z);
         cycle.r = value(b, 'R').map(|v| v * scale).or(cycle.r);
-        cycle.initial.get_or_insert(z);
         for (i, l) in ['X', 'Y'].into_iter().enumerate() {
             if b.has(l) {
-                self.st.pos[i] = None;
+                self.forget(i);
             }
         }
         b.words

@@ -5,6 +5,8 @@
 
 use std::collections::BTreeMap;
 
+pub use crate::angles::{AssumedAngles, angle, is_spot};
+use crate::body::Body;
 use crate::comments::quote;
 use crate::limits::{MAX_TABLE_BYTES, check_size};
 
@@ -25,54 +27,6 @@ pub enum Shape {
     ThreadMill(f64),
 }
 
-/// The point angles to use for a drill or a spot drill whose comments give a diameter and no
-/// angle (#54). `None` assumes nothing: the tool has no shape, an error. An angle in the comment
-/// or in the tool table always wins, and each tool cut with an assumed angle is a warning.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct AssumedAngles {
-    pub drill: Option<f64>,
-    pub spot: Option<f64>,
-}
-
-impl AssumedAngles {
-    /// Each angle that is given is above 0 and below 180 degrees. The engine checks this itself
-    /// ([`crate::run`]), so every caller gets the same refusal.
-    pub fn check(&self) -> Result<(), String> {
-        let each = [("drill angle", self.drill), ("spot drill angle", self.spot)];
-        for (what, a) in each {
-            if let Some(a) = a {
-                angle(what, a)?;
-            }
-        }
-        Ok(())
-    }
-}
-
-/// An included angle (degrees) as an option gives it: above 0 and below 180.
-pub fn angle(what: &str, v: f64) -> Result<f64, String> {
-    if v.is_finite() && v > 0.0 && v < 180.0 {
-        Ok(v)
-    } else {
-        Err(format!(
-            "{what}: the angle must be above 0 and below 180 degrees"
-        ))
-    }
-}
-
-/// A drill is a spot drill when its comment has the word `spot` (in any case; words are split at
-/// each character that is not a letter or a digit), as in `1/4 spot drill` or `SPOT-DRILL`. Any
-/// other text, `drill` or `spotface` too, is a plain drill: when it is not clear, it is a drill.
-pub fn is_spot(text: &str) -> bool {
-    has_word(text, "spot")
-}
-
-/// `text` has `word` in any case, with words split at each character that is not a letter or a
-/// digit.
-fn has_word(text: &str, word: &str) -> bool {
-    text.split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|w| w.eq_ignore_ascii_case(word))
-}
-
 /// One cutter, in millimetres.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tool {
@@ -83,6 +37,8 @@ pub struct Tool {
     pub origin: String,
     /// The point angle was assumed (`"drill"` or `"spot drill"`), not given (#54).
     pub assumed: Option<&'static str>,
+    /// The shank and the holder, when the table gives them (#17).
+    pub body: Body,
     /// The radius (mm) that G41/G42 offset by when D names this tool, where the table gives a
     /// `comp=` diameter or a `wear=`; `None` is half the diameter (#1).
     pub comp: Option<f64>,
@@ -143,18 +99,22 @@ fn check(t: &Tool) -> Result<(), String> {
         Shape::Tap(p) | Shape::ThreadMill(p) if !(p > 0.0 && t.core_radius() > 0.0) => {
             bad("the pitch must be above 0 and fit the diameter")
         }
-        _ => Ok(()),
+        _ => {
+            let point = t.profile(t.radius()).unwrap_or(0.0);
+            t.body.check(point).or_else(|e| bad(&e))
+        }
     }
 }
 
 /// Reads a tool table. One tool per line: `<T> <kind> <diameter> [r=<corner>] [angle=<deg>]
-/// [pitch=<pitch>|tpi=<threads per inch>] [comp=<diameter>] [wear=<radius>]`, kinds `flat`, `ball`,
-/// `bull`, `drill`, `chamfer`, `tap`, `threadmill`. A line `units mm` or `units inch` sets the unit
-/// of the lines after it (mm by default). `#` starts a comment. `comp` and `wear` are for G41/G42
-/// with this number as D (#1): `comp` is the diameter in the D register (Centroid offsets by half
-/// the D diameter, CNC12 mill manual p.247), `wear` is added to half the tool diameter and may be
-/// negative. One of them at most; the cut itself always has the tool diameter. A table over
-/// [`MAX_TABLE_BYTES`] is an error (#39).
+/// [pitch=<pitch>|tpi=<threads per inch>] [comp=<diameter>] [wear=<radius>] [flute=<length>]
+/// [shank=<diameter>] [stickout=<length> holder=<diameter>x<length>[,...]]`, kinds `flat`, `ball`,
+/// `bull`, `drill`, `chamfer`, `tap`, `threadmill`; the last four fields are in [`Body`]. A line
+/// `units mm` or `units inch` sets the unit of the lines after it (mm by default). `#` starts a
+/// comment. `comp` and `wear` are for G41/G42 with this number as D (#1): `comp` is the diameter in
+/// the D register (Centroid offsets by half the D diameter, CNC12 mill manual p.247), `wear` is
+/// added to half the tool diameter and may be negative. One of them at most; the cut itself always
+/// has the tool diameter. A table over [`MAX_TABLE_BYTES`] is an error (#39).
 pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
     check_size("the tool table", text.len(), MAX_TABLE_BYTES)?;
     let mut scale = 1.0;
@@ -189,6 +149,7 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
         };
         let diameter = num(f[2])? * scale;
         let (mut corner, mut angle, mut pitch, mut comp) = (None, None, None, None::<f64>);
+        let mut body = Body::default();
         for kv in &f[3..] {
             match kv.split_once('=') {
                 Some(("r", v)) => corner = Some(num(v)? * scale),
@@ -200,6 +161,7 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
                 }
                 Some(("comp", v)) => comp = Some(num(v)? * scale / 2.0),
                 Some(("wear", v)) => comp = Some(diameter / 2.0 + num(v)? * scale),
+                Some((k, v)) if body.set(k, v, scale).map_err(at)? => {}
                 _ => return Err(at(format!("unknown field `{}`", quote(kv)))),
             }
             if comp.is_some_and(|r| !(r.is_finite() && r >= 0.0)) {
@@ -233,6 +195,7 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
             diameter,
             origin: format!("tool table line {}", i + 1),
             assumed: None,
+            body,
             comp,
         };
         check(&tool).map_err(at)?;
@@ -303,6 +266,7 @@ impl Said {
             diameter,
             origin,
             assumed,
+            body: Body::default(),
             comp: None,
         };
         check(&tool).ok().map(|()| tool)
@@ -376,6 +340,7 @@ fn said(inner: &str, name: &str, spec: &str, scale: f64) -> Option<Said> {
         diameter: d,
         origin: String::new(),
         assumed: None,
+        body: Body::default(),
         comp: None,
     };
     check(&tool).ok()?;

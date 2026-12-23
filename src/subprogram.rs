@@ -73,7 +73,7 @@ impl Interp<'_> {
             from: (0, 0),
         };
         let mut ended = false;
-        while !ended && let Some((b, next)) = read(text, r.at) {
+        while !ended && let Some((b, next)) = read(text, r.at, self.d) {
             let here = std::mem::replace(&mut r.at, next);
             if !r.frames.is_empty() {
                 r.spent += next.at - here.at;

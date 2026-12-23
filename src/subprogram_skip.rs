@@ -19,7 +19,7 @@ impl Interp<'_> {
         if b.has_code(('M', 990)) {
             return true;
         }
-        while let Some((s, next)) = read(r.text, r.at) {
+        while let Some((s, next)) = read(r.text, r.at, self.d) {
             if s.is_percent || label(&s).is_some() {
                 break;
             }
@@ -35,7 +35,7 @@ impl Interp<'_> {
 
     /// The main program passes the definition of a subroutine and does not run it.
     pub(super) fn skip_sub(&mut self, r: &mut Runner, line: usize, target: &Target) -> bool {
-        while let Some((b, next)) = read(r.text, r.at) {
+        while let Some((b, next)) = read(r.text, r.at, self.d) {
             if b.is_percent {
                 break;
             }
@@ -62,7 +62,7 @@ impl Interp<'_> {
     /// would else drop the moves below it in silence. Comments about tools count there too (#54).
     pub(super) fn after_end(&mut self, r: &mut Runner, b: &Block) {
         self.read_comments(b);
-        while let Some((s, next)) = read(r.text, r.at) {
+        while let Some((s, next)) = read(r.text, r.at, self.d) {
             r.at = next;
             self.read_comments(&s);
             if s.is_macro || !s.words.is_empty() {
