@@ -5,7 +5,7 @@
 
 use serde::Serialize;
 
-use crate::sim::TOUCH_MM;
+use crate::edges::{Edge, Edges};
 use crate::tools::Tool;
 
 /// A box of stock in work coordinates (mm).
@@ -36,6 +36,11 @@ pub struct Dexel {
     pub h: Vec<f64>,
     /// The program line that last cut the column (0: never cut).
     pub line: Vec<u32>,
+    /// The columns at exactly the radius of a proper cut (#119).
+    pub(crate) edges: Edges,
+    /// The sweeps from now on are proper cuts: at feed, with the spindle on. Only these fill
+    /// `edges`; the run sets it before each move.
+    pub(crate) proper: bool,
 }
 
 /// A cell centre this near a limit (in cells) is on it: the rounding of `(v - origin) / cell`.
@@ -59,8 +64,8 @@ pub struct Cut {
     pub depth: f64,
     /// Where the deepest cut of the sweep is (cell centre, new top).
     pub at: [f64; 3],
-    /// The part of `volume` that is only the rounding of a wall that was there: `depth` leaves it
-    /// out ([`Dexel::on_wall`]).
+    /// The part of `volume` that is only the rounding of a wall that a proper cut made: `depth`
+    /// leaves it out ([`Edges::has`]).
     pub wall: f64,
 }
 
@@ -95,6 +100,8 @@ impl Dexel {
             top: stock.max[2],
             h: Vec::new(),
             line: Vec::new(),
+            edges: Edges::default(),
+            proper: false,
         };
         let finest = 8.0 * dexel.stl_step();
         if finest.is_nan() || cell < finest {
@@ -227,13 +234,22 @@ impl Dexel {
                         continue;
                     }
                     let (x, y) = self.centre(i, j);
+                    let edge = || Edge::of(tool, [q0, q1], (x, y), self.bottom);
                     let Some(f) = lowest(tool, q0, q1, x, y) else {
+                        if line.is_some()
+                            && self.proper
+                            && let Some(edge) = edge()
+                        {
+                            self.edges.keep(k, edge);
+                        }
                         continue;
                     };
                     let new = f.max(self.bottom);
                     if new < old - 1e-9 {
                         let volume = (old - new) * self.cell * self.cell;
-                        let wall = line.is_some() && self.on_wall([q0, q1], r, [i, j], new);
+                        let wall = line.is_some()
+                            && self.edges.at(k)
+                            && edge().is_some_and(|e| self.edges.has(k, &e));
                         if let Some(line) = line {
                             self.h[k] = new;
                             self.line[k] = line;
@@ -250,40 +266,6 @@ impl Dexel {
             }
         }
         cut
-    }
-
-    /// The column is at exactly the radius `r` of a tool that moves from `q0` to `q1`, and the next
-    /// column towards the axis is already down to `new`: the tool runs along a wall, and only the
-    /// rounding of the distance decides if it takes the column. So the way back along a slot can take
-    /// what the way out left, which is no cut (#119). At the edge of the grid there is no next column,
-    /// so what a tool takes of the raw side of the stock is a cut.
-    fn on_wall(&self, [q0, q1]: [[f64; 3]; 2], r: f64, [i, j]: [usize; 2], new: f64) -> bool {
-        let (x, y) = self.centre(i, j);
-        let (ux, uy) = (q1[0] - q0[0], q1[1] - q0[1]);
-        let uu = ux * ux + uy * uy;
-        let s = if uu < 1e-18 {
-            0.0
-        } else {
-            (((x - q0[0]) * ux + (y - q0[1]) * uy) / uu).clamp(0.0, 1.0)
-        };
-        let (dx, dy) = (q0[0] + s * ux - x, q0[1] + s * uy - y);
-        if dx.hypot(dy) < r - ON_RADIUS {
-            return false;
-        }
-        let step = |v: f64, k: usize| {
-            if v > 0.0 {
-                k.checked_add(1)
-            } else {
-                k.checked_sub(1)
-            }
-        };
-        let next = if dx.abs() >= dy.abs() {
-            step(dx, i).map(|i| (i, j))
-        } else {
-            step(dy, j).map(|j| (i, j))
-        };
-        next.filter(|&(i, j)| i < self.nx && j < self.ny)
-            .is_some_and(|(i, j)| self.h[j * self.nx + i] <= new + TOUCH_MM)
     }
 }
 

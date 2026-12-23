@@ -4,7 +4,7 @@
 
 Contacts at exactly a radius (#119):
 
-- A column within 1e-9 mm of a tool's radius (`dexel::ON_RADIUS`) is taken or left by the rounding of its distance, so a way back along the same slot could take a column that the way out had left: a false `rapid-into-stock`. The tool still takes it, but it is no cut to report when the next column towards the tool's axis is already down: the wall is there, and it is only known to half a cell. At the raw side of the stock there is no such column, so a rapid that takes it there stays an error.
+- A column within 1e-9 mm of a tool's radius (`dexel::ON_RADIUS`) is taken or left by the rounding of its distance, so a way back along the same slot could take a column that the way out had left: a false `rapid-into-stock`. The tool still takes it, but it is no cut to report when an earlier proper cut (at feed, with the spindle on) had this same column at exactly its own radius, from the same side and as deep, and left it (`src/edges.rs`). Everything else that a rapid takes stays an error: a wall that an earlier pass left short of the column, the raw side of the stock, a thin wall reached from its other side, and what only a rapid or a stopped tool reached before.
 - A side contact of exactly 0.01 mm is touching, as the text of the check says.
 - A tool that goes straight up from a graze (contact of up to 0.01 mm) does cut with its flutes what stands beside them on the way. That is no finding, and only what the flutes do not reach stays remembered. This corrects [17-holder-fixture.md](17-holder-fixture.md), which kept all of it, so that one retract in one block or in two gave different findings.
 
@@ -17,7 +17,7 @@ Threads (#118):
 
 Travel (#120):
 
-- With a travel given, one tool used with two length offsets (H; on Okuma the H of G56) is an error (`travel-tool-length`), once for each tool: `--tool-length` has one length for it. H0 is no offset. G43 with no H is the tool's own offset on LinuxCNC, PathPilot and grblHAL. An H that is not the T number stays allowed. A bare H counts on FANUC, Haas and Centroid only.
+- With a travel given, one tool used with two length offsets (H; on Okuma the H of G56) is an error (`travel-tool-length`), once for each tool: `--tool-length` has one length for it. H0 is no offset, but on LinuxCNC it is the offset of the tool in the spindle (LinuxCNC 2.9.7, p.952, for a nonrandom tool changer), as G43 with no H is there and on PathPilot and grblHAL. No source here says what H0 is on PathPilot and grblHAL, so it is read as on LinuxCNC there: a second offset is then an error and not silence. An H that is not the T number stays allowed. A bare H counts on FANUC, Haas and Centroid only.
 - When an arc on Grbl starts at a position of another work offset, it is not known if Grbl refuses the block, and with it the work offset that the block selects. The error now says that the travel of the lines after it is not checked for sure. The block is taken as run.
 - The chords of an arc are counted at the size that is cut, also when G51 makes it smaller, with the factor of the plane of the arc only. Each chord still stays within `--chord` of the arc.
 
@@ -26,6 +26,7 @@ Travel (#120):
 **Dropped.**
 
 - To take each column at exactly the radius, or to leave each: the way back agrees then, but each wall on a column moves by half a cell. Taking them made the removed volume of the LinuxCNC and Haas test parts 0.39% too large at a 0.05 mm grid (0.007% without), and the rebuild lane fails over 0.2%. Leaving them would also hide a rapid into the raw side of the stock.
+- To excuse a column at exactly the radius when the next column towards the axis is already down (the first version of this change). That is true beside every wall, also one that stopped up to a whole cell short, so rapids that each took a cell off the wall passed with nothing said.
 - To take F on Mazak as a feed when F over S fits the pitch of the tool, and as the pitch when F does: then the program is checked against a reading that was chosen to fit it.
 - To make `--tool-length` take H numbers: a new format of the option, and the simple rule (one offset for each tool) covers ordinary programs.
 - To read the grid finer under a small tool: `--res` is the user's choice, and the memory grows with it.

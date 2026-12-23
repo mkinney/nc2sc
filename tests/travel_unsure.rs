@@ -87,6 +87,17 @@ fn a_g43_with_no_h_is_the_offset_of_the_tool_on_linuxcnc() {
     let two = |h: &str| lengths("linuxcnc", &format!("G43\nG0 Z50.\nG43 {h}\nG0 Z60.\n"));
     assert_eq!(errors(&two("H1"), RULE), NONE);
     assert_eq!(errors(&two("H2"), RULE), [7]);
+    // H0 is the tool in the spindle there, not an offset of none.
+    for control in ["linuxcnc", "tormach", "grblhal"] {
+        let zero = |h: &str| {
+            let body = format!("G43 H0\nG0 Z50.\nG43 {h}\nG0 Z60.\n");
+            errors(&lengths(control, &body), RULE)
+        };
+        for same in ["H1", "H0", ""] {
+            assert_eq!(zero(same), NONE, "{control} {same}");
+        }
+        assert_eq!(zero("H2"), [7], "{control}");
+    }
 }
 
 #[test]

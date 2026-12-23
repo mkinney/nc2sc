@@ -18,6 +18,7 @@ pub mod cycles;
 pub mod deviation;
 pub mod dexel;
 pub mod dialect;
+mod edges;
 pub mod fixture;
 mod grbl;
 mod grbl_block;

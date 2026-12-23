@@ -1,9 +1,10 @@
 //! A tool with two length offsets (#120). The H of a program is not used as a length: `--tool-length`
 //! gives one length for each tool, so when a program uses one tool with two H numbers, its Z cannot
 //! be checked against the travel for both. An H that is not the T number is allowed.
-//! Provenance: our own check. H0 cancels the offset (Centroid CNC12 mill manual p.250, Mach3 p.127);
-//! G43 with no H takes the offset of the tool in the spindle on LinuxCNC (2.9.7 p.952) and grblHAL
-//! (p.9); on Okuma G56 has the H of the length and G15 one of a work offset (`okuma.rs`).
+//! Provenance: our own check. H0 cancels the offset (Centroid CNC12 mill manual p.250, Mach3 p.127),
+//! but on LinuxCNC it is the offset of the tool in the spindle (2.9.7 p.952, nonrandom tool changer),
+//! as G43 with no H is there and on grblHAL (p.9); on Okuma G56 has the H of the length and G15
+//! one of a work offset (`okuma.rs`).
 
 use std::collections::BTreeMap;
 
@@ -43,10 +44,13 @@ impl Interp<'_> {
             return;
         }
         let tool = self.st.tool.unwrap_or(0);
-        let own = on && self.d.linuxcnc_codes() && !b.has('H');
+        // What H0 is on PathPilot and grblHAL is in no source here, so it is read as on LinuxCNC:
+        // that hides no second offset.
+        let own = on && self.d.linuxcnc_codes();
         let h = match b.word('H').and_then(|w| w.value) {
             Some(h) if h > 0.0 && h.fract() == 0.0 => h as u32,
-            None if own => tool,
+            Some(0.0) if own => tool,
+            None if own && !b.has('H') => tool,
             _ => return,
         };
         let first = (self.lengths.0).entry(tool).or_insert((h, b.line, false));

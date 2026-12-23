@@ -220,6 +220,7 @@ pub fn run_with_fixtures(
             checker.pass(dex, tool, from, m.to, m.line);
             continue;
         }
+        dex.proper = m.kind != MoveKind::Rapid && m.spindle_on;
         let (cut, again) = checker.sweep(dex, tool, from, m.to, m.line);
         if cut.depth <= TOUCH_MM {
             sum.removed_mm3 += cut.wall;

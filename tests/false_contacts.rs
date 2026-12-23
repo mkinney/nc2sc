@@ -61,6 +61,62 @@ fn a_rapid_that_reaches_a_column_at_exactly_its_radius_is_an_error() {
     }
 }
 
+/// A slot along X at `y0` in 40 x 40 x 10 mm, `then`, and `n` passes by `code`, each `step` further
+/// into the wall: the first of them is lines 8 and 9.
+fn widen(tool: &str, [res, y0, step]: [f64; 3], n: usize, then: &str, code: &str) -> Outcome {
+    let mut program =
+        format!("G21 G90 G17\nT4 M6\nS8000 M3\nG0 X-40 Y{y0} Z30\nG1 Z-8 F100\nG1 X40\n{then}\n");
+    for k in 1..=n {
+        let (y, x) = (y0 + step * k as f64, if k % 2 == 1 { -40 } else { 40 });
+        program += &format!("{code} Y{y:.3}\n{code} X{x}\n");
+    }
+    program += "G0 Z30\nM30\n";
+    go([40.0, 40.0, 10.0], res, tool, &program)
+}
+
+#[test]
+fn a_pass_that_takes_stock_off_a_wall_is_not_excused() {
+    // Each edge is exactly on the next column, and the column before it is down already.
+    let all = |rule: &'static str| (0..20).map(|k| (rule, 9 + 2 * k)).collect::<Vec<_>>();
+    let o = widen("4 flat 10", [0.5, 0.25, 0.5], 20, "", "G0");
+    assert_eq!(errors(&o), all("rapid-into-stock"));
+    let o = widen("4 flat 10", [0.5, 0.25, 0.5], 20, "M5", "G1");
+    assert_eq!(errors(&o), all("cut-spindle-off"));
+}
+
+#[test]
+fn a_rapid_along_a_wall_that_stopped_short_of_its_edge_is_an_error() {
+    let size = [40.0, 40.0, 10.0];
+    let start =
+        |y: &str| format!("G21 G90 G17\nT4 M6\nS8000 M3\nG0 X-40 Y{y} Z30\nG1 Z-8 F100\nG1 X40\n");
+    let half = "G0 Y0.75\nG0 X-40\nG0 Y1.25\nG0 X40\nG0 Y1.75\nG0 X-40\nG0 Z30\nM30\n";
+    let o = go(size, 0.5, "4 flat 10", &(start("0.25") + half));
+    assert_eq!(errors(&o), [8, 10, 12].map(|l| ("rapid-into-stock", l)));
+    // 0.08 mm at the default grid.
+    let o = go(
+        size,
+        0.1,
+        "4 flat 8.5",
+        &(start("-0.08") + "G0 Y0\nG0 X-40\nG0 Z30\nM30\n"),
+    );
+    assert_eq!(errors(&o), [("rapid-into-stock", 8)]);
+}
+
+#[test]
+fn a_wall_that_only_a_wrong_pass_reached_is_not_excused() {
+    // The way out has the spindle stopped, so it is no proper cut. As before #119, the way back is
+    // an error where the rounding left it a column to take.
+    let back = |y: f64| {
+        let program = format!(
+            "G21 G90 G17\nT4 M6\nM5\nG0 X-9 Y{y:.1} Z30\nG1 Z-8 F100\nG1 X9 F100\nG0 X-8\nG0 Z30\n"
+        );
+        let o = go(CUBE, 0.2, "4 flat 6", &program);
+        errors(&o).contains(&("rapid-into-stock", 7))
+    };
+    let found = (-40..=40).filter(|&k| back(f64::from(k) / 10.0)).count();
+    assert!(found > 0);
+}
+
 /// T1 grazes the X- side up to Y0.05 and goes up by `retract`; then T2 comes down beside it.
 fn retract(retract: &str, shank: &str) -> Vec<&'static str> {
     let program = format!(
