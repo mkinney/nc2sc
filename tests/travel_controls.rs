@@ -29,6 +29,14 @@ fn found(o: &Outcome) -> Vec<(&'static str, usize)> {
     of_travel.map(|i| (i.rule, i.line)).collect()
 }
 
+/// The lines of the errors of rule `arc`.
+fn arc_errors(o: &Outcome) -> Vec<usize> {
+    let arcs = o.report.issues.iter().filter(|i| i.rule == "arc");
+    arcs.filter(|i| i.severity == Severity::Error)
+        .map(|i| i.line)
+        .collect()
+}
+
 /// The work offsets whose positions were checked against the limits.
 fn by_position(o: &Outcome) -> Vec<String> {
     let travel = o.report.travel.as_ref().expect("a travel report");
@@ -129,4 +137,26 @@ fn haas_g154_and_g110_are_refused_not_taken_as_g54() {
         });
         assert!(refused, "{code}: {:?}", o.report.issues);
     }
+}
+
+/// The arc of the PR 89 triage: on the machine it goes from (0, 30) to (90, 30) with R45 and
+/// reaches Y-15, past the limit. Its start is a position of H1 and its end one of H2: refused.
+#[test]
+fn okuma_arc_first_after_a_work_offset_change_is_refused() {
+    let offsets = ["G15 H1=0,30", "G15 H2=80,30"];
+    let head = "G21 G90 G17\nT1 M6\nG56 H1\nM3 S1000\nG15 H1\nG0 X0. Y0. Z5.\n";
+    // (the lines from the change of work offset to the arc, the line of the arc)
+    for (change, line) in [
+        ("G15 H2\nG3 X10. Y0. R45. F100\n", 8),
+        ("G16 H2 G3 X10. Y0. R45. F100\n", 7),
+    ] {
+        let program = format!("{head}{change}G0 X10. Y0.\nM2\n");
+        let o = run("okuma", &program, &offsets);
+        assert!(!o.report.pass, "{change}: {:?}", o.report.issues);
+        assert_eq!(arc_errors(&o), [line], "{change}: {:?}", o.report.issues);
+    }
+    // A move in H2 before the arc gives its start in H2: nothing to refuse.
+    let program = format!("{head}G15 H2\nG0 X0. Y0.\nG3 X10. Y0. R45. F100\nG0 X10. Y0.\nM2\n");
+    let o = run("okuma", &program, &offsets);
+    assert!(arc_errors(&o).is_empty(), "{:?}", o.report.issues);
 }

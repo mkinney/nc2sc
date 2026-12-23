@@ -118,6 +118,10 @@ impl Interp<'_> {
             let text = "no G17, G18 or G19 before the first arc: a parameter decides, G17 taken";
             self.once(b.line, Severity::Error, "plane-unset", text.into());
         }
+        // Before the words are read: that takes the end as one of the work offset in force.
+        if let Err(text) = self.check_arc_start(b) {
+            return refusal("arc", text);
+        }
         if let Err(text) = self.okuma_arc_words(b) {
             return refusal("arc", text);
         }
