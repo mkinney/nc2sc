@@ -81,7 +81,7 @@ pub(crate) fn is_cycle(g: i64) -> bool {
 /// The motion of a block with these codes, after `before`.
 pub(crate) fn motion_after(before: Option<i64>, gs: &[i64]) -> Option<i64> {
     gs.iter().fold(before, |m, &g| match g {
-        800 => after_g80(Control::Mazak, gs),
+        800 => after_g80(Control::Mazak, gs, None),
         g if is_motion(g) => Some(g),
         _ => m,
     })

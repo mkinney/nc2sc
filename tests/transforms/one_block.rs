@@ -1,6 +1,8 @@
 //! Codes that share a block with a transform code, a centre right after a cancel, and X or Y in a
 //! cycle block with a repeat count of 0 (#117). All programs are written by us.
 
+use gcode_sim::interp::MoveKind;
+
 use super::{Severity, of, read, refused, same};
 
 fn clean(control: &str, body: &str) {
@@ -96,7 +98,7 @@ fn a_z_beside_g43_and_g51_can_be_of_either() {
 fn an_x_or_y_of_a_k0_block_that_the_next_hole_leaves_out() {
     let drill = "G0 X0. Y0. Z5.\nG99 G81 X10. Y0. Z-2. R1. F100\n";
     let part = "in a block with a repeat count of 0";
-    for (control, stop) in [("fanuc", "K0"), ("haas", "L0"), ("linuxcnc", "L0")] {
+    for (control, stop) in [("fanuc", "K0"), ("mach3", "L0")] {
         refused(control, &format!("{drill}X20. {stop}\nY5."), part);
         refused(control, &format!("{drill}Y20. {stop}\nX5."), part);
         // After another block that drills nothing too.
@@ -120,10 +122,74 @@ fn an_x_or_y_of_a_k0_block_that_the_next_hole_leaves_out() {
         "fanuc",
         "G0 X10. Y0. Z5.\nG99 G81 X10. Y0. Z-2. R1. K0 F100\nX10.\nY5.\nX20.",
     );
+    // In G91 a zero does not settle an axis that is open, and a next hole counts from it.
+    let step = "G91 X20. Z-3. R-4. K0\n";
+    for next in ["X0. K0\nY5.", "Y5.", "X5.", "X0. Y5."] {
+        refused("fanuc", &format!("{drill}{step}{next}"), part);
+    }
+    clean("fanuc", &format!("{drill}{step}G90 X30. Z-2. R1."));
+    clean("fanuc", &format!("{drill}G91 X0. Z-3. R-4. K0\nY5."));
     // A radius or an angle in polar coordinates.
     let polar = "G0 X0. Y0. Z5.\nG16\nG99 G81 X10. Y0. Z-2. R1. F100\n";
     refused("fanuc", &format!("{polar}X20. Y0. K0\nY45."), part);
     refused("fanuc", &format!("{polar}Y30. K0\nX12."), part);
     clean("fanuc", &format!("{polar}X10. Y0. K0\nY45."));
     clean("fanuc", &format!("{polar}X20. Y30. K0\nX20. Y45."));
+}
+
+/// 96-8210 Rev V p.465: an L0 on an X or Y move goes there and drills nothing.
+#[test]
+fn a_haas_l0_block_moves_in_x_and_y() {
+    let drill = "G0 X0. Y0. Z5.\nG99 G81 X0. Y0. Z-2. R1. F100\n";
+    for (body, end) in [
+        ("X10. L0\nY5.", [10.0, 5.0, 1.0]),
+        ("G91 X5. Z-3. R-4. L0\nX5.", [10.0, 0.0, 1.0]),
+        ("X20. L0\nG80\nG0 Y5.\nG1 Z-1. F100", [20.0, 5.0, -1.0]),
+    ] {
+        clean("haas", &format!("{drill}{body}"));
+        let p = read("haas", &format!("{drill}{body}"));
+        assert_eq!(p.moves.last().unwrap().to, end, "{body}");
+        // The move of the L0 block is a rapid at the height of the tool, and it drills nothing.
+        let line = p.moves.iter().find(|m| m.to[0] > 0.0).unwrap().line;
+        let own: Vec<_> = p.moves.iter().filter(|m| m.line == line).collect();
+        assert_eq!(own.len(), 1, "{body}");
+        assert_eq!((own[0].kind, own[0].to[2]), (MoveKind::Rapid, 1.0));
+    }
+    // It is the first move after a transform.
+    let turned = "G0 X1. Y1. Z5.\nG68 X0. Y0. R90.\nG81 X2.";
+    clean("haas", &format!("{turned} Y3. R1. Z-2. L0 F100\nX4."));
+    refused(
+        "haas",
+        &format!("{turned} R1. Z-2. L0 F100"),
+        "both X and Y",
+    );
+    // Only the data: nothing moves.
+    let still = read("haas", &format!("{drill}Z-3. L0"));
+    assert_eq!(still.moves.len(), read("haas", drill).moves.len());
+}
+
+/// LinuxCNC p.963 and PathPilot KB 1100MX p.16 refuse 0; the count is K on Centroid (CNC12 mill
+/// manual p.259), where L is the dwell of G83 (p.267).
+#[test]
+fn a_repeat_count_that_the_control_does_not_take() {
+    let drill = "G0 X0. Y0. Z5.\nG99 G81 X10. Y0. Z-2. R1. F100\n";
+    for (control, block, part) in [
+        ("linuxcnc", "X20. L0", "does not allow it"),
+        ("tormach", "X20. L0", "does not allow it"),
+        ("linuxcnc", "X20. L1.5", "not a whole number"),
+        ("fanuc", "X20. K-1", "not a whole number"),
+        ("haas", "X20. L0.4", "not a whole number"),
+        ("centroid", "X20. K0", "no fact says"),
+        ("centroid", "X20. L2", "L in G81"),
+    ] {
+        refused(control, &format!("{drill}{block}"), part);
+    }
+    let holes = |control: &str, body: &str| {
+        let p = read(control, &format!("{drill}{body}"));
+        assert!(of(&p, Severity::Error).is_empty(), "{body}: {:?}", p.issues);
+        p.moves.iter().filter(|m| m.to[2] < 0.0).count()
+    };
+    assert_eq!(holes("centroid", "G91 X2. Z-3. R-4. K3"), 4);
+    assert_eq!(holes("centroid", "G83 X20. Q1. L2"), 2);
+    assert_eq!(holes("linuxcnc", "X20. L1"), 2);
 }

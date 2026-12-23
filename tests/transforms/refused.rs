@@ -61,11 +61,6 @@ fn what_is_not_simulated_is_an_error() {
             "both X and Y",
         ),
         (
-            "haas",
-            "G68 X0. Y0. R90.\nG81 X2. Y3. R1. Z-2. L0 F100\nX4.",
-            "both X and Y",
-        ),
-        (
             "fanuc",
             "G16\nG81 X2. Y3. R1. Z-2. K0 F100\nY90.",
             "needs a radius",

@@ -81,6 +81,8 @@ pub(crate) struct State {
     pub arc_absolute: bool,
     pub plane: u8,
     pub motion: Option<i64>,
+    /// The last G0 to G3, which a G80 of Centroid goes back to (`block_codes.rs`).
+    pub path: Option<i64>,
     /// Programmed coordinates; `transform` gives the place of the tool.
     pub pos: [Option<f64>; 3],
     pub transform: Transform,
@@ -182,6 +184,7 @@ fn run<'a>(
             plane: 17,
             // Grbl starts in G0 (wiki p.2).
             motion: (d.control == Control::Grbl).then_some(0),
+            path: None,
             pos: [None; 3],
             transform: Transform::default(),
             spindle_on: false,
@@ -308,9 +311,10 @@ impl Interp<'_> {
                 730 | 740 | 760 | 810..=890 if !self.d.runs_cycle(g) => {
                     self.tapping_not_run(b.line, g)
                 }
-                0 | 10 | 20 | 30 | 730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
+                730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
+                0 | 10 | 20 | 30 => (self.st.motion, self.st.path) = (Some(g), Some(g)),
                 800 => {
-                    self.st.motion = block_codes::after_g80(self.d.control, &gs);
+                    self.st.motion = block_codes::after_g80(self.d.control, &gs, self.st.path);
                     self.st.cycle = CycleState::default();
                 }
                 382..=385 => {

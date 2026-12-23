@@ -4,8 +4,9 @@ Also #114, #61 and #117. This file corrects some sentences of [8-okuma-osp.md](8
 
 **Decided.** What is accepted now, and was an error:
 
-- **G54.1 P in the block of an arc** (FANUC, Haas, Centroid, Mazak; on Centroid also `G54 P`). The P is the number of the offset, not a count of turns. A `G54 P` on FANUC (no fact says what it does), a second P, and a P with no such code stay `arc-turns`.
-- **G80 after G0 to G3 in one block** (FANUC, Haas, Centroid, Mazak). G80 is of the group of the cycles and G0 to G3 of another one, so the motion stays in either order. With a cycle code or two motion codes in the block it does not. On LinuxCNC, PathPilot, Mach3 and Mach4 it is still an error, which now names the two codes.
+- **G54.1 P in the block of an arc** (FANUC, Haas, Centroid, Mazak; on Centroid also `G54 P`, on Haas also `G154 P`, 96-8210 p.441). The P is the number of the offset, not a count of turns. No Haas fact names G54.1: gcode-sim read it there before #112 and still does. G154 itself is still `code-not-interpreted`. A `G54 P` on FANUC (no fact says what it does), a second P, and a P with no such code stay `arc-turns`.
+- **G80 after G0 to G3 in one block** (FANUC, Haas, Centroid, Mazak). G80 is of the group of the cycles and G0 to G3 of another one, so the motion stays in either order. With a cycle code or two motion codes in the block it does not, and the error names the two. On LinuxCNC, PathPilot, Mach3 and Mach4 it is still an error, which now names the two codes.
+- **G80 alone on Centroid** goes back to the G0 to G3 that was in force before the cycle (CNC12 mill manual p.260), so `G80`, `X20` is a move. No fact says so for the others: there it stays `no-motion-mode`.
 - **Okuma: a full circle whose block names the third axis where it already is.** The manual limits a helix to less than 360 degrees (5228-E-R9 p.40, PDF p.52), and this is no helix. No fact says that the control refuses the word.
 - **Okuma: a helix whose end is only just off the line of a full turn.** The allowance is float rounding (1e-10 mm, more for coordinates over 56 m or a radius over 50 mm), not 1e-6 mm. In steps of 0.001 mm, an end that is off the line is so by at least 0.000001 / radius mm, so up to a radius of 700 mm no such helix is refused.
 - **Okuma: `N1 /G0`, `/1`, `/2`, `/3`.** Read as `/G0`, with its `block-skip` warning. Any other number after the slash is an error.
@@ -17,7 +18,12 @@ What is an error now, and passed:
 - **A start code and its cancel in one block** (`G68 ... G69`). FANUC runs the last code of a group (D74F-0210-PB11/02.1 p.115), so there a cancel before the start is read; not for the mirror, whose two codes both take X and Y.
 - **G68 or G51 with no centre right after a cancel.** The facts say "current position" (Haas 96-8210 p.398) and "last commanded position" (p.388), not which value that is then.
 - **A Z in a block with G43 or G44 and G51.** It may be the move or the centre.
-- **A hole that leaves out an X or Y (a radius or an angle under G16) that only a K0 or L0 block before it gave.** The fact says that K0 stores the cycle and drills nothing (D74F-0210-PB11/02.1 p.180), not whether the control keeps the position. It is no error when the word changes nothing. In G91, a next hole that names the axis is measured from where the tool is, as before.
+- **A hole that leaves out an X or Y (a radius or an angle under G16) that only a K0 or L0 block before it gave** (FANUC, Mach3, Mach4). The fact says that K0 stores the cycle and drills nothing (D74F-0210-PB11/02.1 p.180), not whether the control keeps the position. It is no error when the word changes nothing. In G91 a next hole that names the axis is an error too, because it is measured from that position, and a zero in a second K0 block settles nothing.
+- **A repeat count that the control does not take.** LinuxCNC (p.963) and PathPilot (KB 1100MX p.16) refuse 0. On Centroid the word is K (CNC12 mill manual p.259), not L as before: K0 and an L other than 1 are errors, because no fact explains them, but the L of G83 is a dwell (p.267). On every control a count that is not a whole number from zero up is an error; before, it was rounded.
+
+What moves now, and did not:
+
+- **Haas: X and Y in a block with L0.** The control goes there without the Z operation, and the cycle stays in force (96-8210 Rev V p.465). It is run as a rapid at the Z where the tool is, so it is checked as a rapid, and the next hole, G91 word or move starts from there.
 
 What the simulation does with a code that it refuses:
 
@@ -27,6 +33,8 @@ What the simulation does with a code that it refuses:
 **Correction of #11.** "An arc as first move is an error" holds for a rotation, a mirror and a scaling. After G16 it is allowed: polar coordinates leave no axis open, and a first block with only a radius or only an angle is an error.
 
 **Why.** A false error teaches the user to ignore the errors, and a silent choice between two readings can pass a bad program. The pages are those of the page-checked records in `data/ncfacts`, and for Okuma also those that #114 gives.
+
+**Not covered.** On FANUC, after `X20. K0`, `G80`, a move that leaves out X is run from where the tool was, with no message: K0 is taken to store data and move nothing.
 
 **Left to the owner.** #117 item 1: whether an axis that a scaling moved stays open until a G90 move names it. Now a first move without it is a warning, and the axis then counts as known.
 

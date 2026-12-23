@@ -42,6 +42,10 @@ fn the_p_of_a_work_offset_is_no_count_of_turns() {
     }
     same("mazak", &format!("G54.1 {arc}"), arc); // the check adds a P1
     same("centroid", &format!("G54 P3 {arc}"), arc);
+    // Haas G154 has its own error, and no second one about turns.
+    let p = read("haas", &format!("G154 P3 {arc}"));
+    let found: Vec<_> = errors(&p).iter().map(|e| e.0).collect();
+    assert_eq!(found, ["code-not-interpreted"]);
     // No fact says that the P is of G54 on FANUC; one of two P words is not explained.
     for body in [format!("G54 P3 {arc}"), format!("G54.1 P7 {arc} P2")] {
         let p = read("fanuc", &body);
@@ -71,10 +75,11 @@ fn g80_after_a_motion_code_does_not_end_it_where_the_groups_differ() {
             &format!("{drill}G0 G80 X5."),
             &format!("{drill}G80\nG0 X5."),
         );
-        // Alone, or after a cycle code, it leaves no motion.
+        // Alone, or after a cycle code, it leaves no motion (alone on Centroid: the next test).
         for body in ["G80\nX0.", "G0 G81 G80 X0."] {
             let p = read(control, body);
-            assert!(!errors(&p).is_empty(), "{control} {body}");
+            let back = control == "centroid" && body.starts_with("G80");
+            assert_eq!(errors(&p).is_empty(), back, "{control} {body}");
         }
     }
     for control in ["linuxcnc", "tormach"] {
@@ -82,6 +87,47 @@ fn g80_after_a_motion_code_does_not_end_it_where_the_groups_differ() {
         let found = errors(&p);
         assert_eq!(found[0].0, "no-motion-mode", "{control}");
         assert!(found[0].1.contains("G0 and G80 in one block"), "{found:?}");
+    }
+}
+
+/// CNC12 mill manual p.260: G80 gives back the G0 to G3 that was in force before the cycle.
+#[test]
+fn g80_alone_goes_back_to_the_motion_before_the_cycle_on_centroid() {
+    let drill = "G99 G81 X0 Y0 Z-2 R1 F100\n";
+    for (start, motion) in [("", "G0"), ("G1 X9 F100\n", "G1")] {
+        for end in ["G80\nX20", "G80 X20"] {
+            same(
+                "centroid",
+                &format!("{start}{drill}{end}"),
+                &format!("{start}{drill}G80\n{motion} X20"),
+            );
+        }
+    }
+    // An arc needs its centre again.
+    let p = read(
+        "centroid",
+        &format!("G2 X0 Y-10 I-10 J0 F100\n{drill}G80\nX20"),
+    );
+    assert!(!errors(&p).is_empty());
+    let p = read(
+        "fanuc",
+        &format!(
+            "{}G80\nX20.",
+            drill.replace(' ', ". ").replace("G99. G81.", "G99 G81")
+        ),
+    );
+    assert_eq!(errors(&p).last().unwrap().0, "no-motion-mode");
+}
+
+#[test]
+fn two_motion_codes_beside_g80_are_named() {
+    for control in ["fanuc", "haas", "centroid"] {
+        let p = read(control, "G0 G1 G80 X10. F100.");
+        let found = errors(&p);
+        assert!(
+            found[0].1.starts_with("G0 and G1 in one block"),
+            "{found:?}"
+        );
     }
 }
 

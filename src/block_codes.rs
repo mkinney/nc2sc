@@ -19,19 +19,35 @@ fn is_other_motion(g: i64) -> bool {
     matches!(g, 331 | 382..=385 | 730 | 740 | 760 | 810..=890)
 }
 
+fn is_motion(g: i64) -> bool {
+    is_path(g) || is_other_motion(g)
+}
+
+/// G80 is not of the group of G0 to G3 (the pages are at [`after_g80`]).
+fn g80_has_own_group(c: Control) -> bool {
+    matches!(
+        c,
+        Control::Fanuc | Control::Haas | Control::Centroid | Control::Mazak
+    )
+}
+
 /// The motion in force after a block with G80 (and no motion code after it). On FANUC, Haas,
 /// Centroid and Mazak, G80 is of the group of the canned cycles and G0 to G3 of another one, so one
 /// of these in the block stays, before or after the G80 (D74F-0210-PB11/02.1 p.124 and p.127; Haas
 /// 96-8210 p.351 and p.353; Centroid CNC12 mill manual p.239 and p.240; for Mazak H740PB0041E p.33
 /// gives group 09 to G80, the group of its cycles). With two motion codes no fact says so (#100).
-/// grblHAL goes back to G1 (p.13).
-pub(crate) fn after_g80(c: Control, gs: &[i64]) -> Option<i64> {
+/// With none in the block, Centroid goes back to `path`, the G0 to G3 before the cycle (p.260); no
+/// fact says so for the others. grblHAL goes back to G1 (p.13).
+pub(crate) fn after_g80(c: Control, gs: &[i64], path: Option<i64>) -> Option<i64> {
     match c {
         Control::GrblHal => Some(10),
-        Control::Fanuc | Control::Haas | Control::Centroid | Control::Mazak => {
-            let mut path = gs.iter().copied().filter(|&g| is_path(g));
-            let one = path.next().filter(|_| path.next().is_none());
-            one.filter(|_| !gs.iter().any(|&g| is_other_motion(g)))
+        _ if g80_has_own_group(c) => {
+            let mut own = gs.iter().copied().filter(|&g| is_motion(g));
+            match (own.next(), own.next()) {
+                (None, _) => path.filter(|_| c == Control::Centroid),
+                (one, None) => one.filter(|&g| is_path(g)),
+                _ => None,
+            }
         }
         _ => None,
     }
@@ -39,20 +55,22 @@ pub(crate) fn after_g80(c: Control, gs: &[i64]) -> Option<i64> {
 
 /// The last motion code of a block that the transform codes look at, G80 (800) included when it
 /// leaves no motion in force.
-pub(crate) fn own_motion(c: Control, gs: &[i64]) -> Option<i64> {
+pub(crate) fn own_motion(c: Control, gs: &[i64], path: Option<i64>) -> Option<i64> {
     let mut found = gs.iter().copied();
     let last = found.rfind(|&g| is_path(g) || g == 800 || crate::mazak::is_cycle(g))?;
-    let kept = after_g80(c, gs).filter(|_| last == 800);
+    let kept = after_g80(c, gs, path).filter(|_| last == 800);
     Some(kept.unwrap_or(last))
 }
 
 /// The P of the block is the number of a work offset, not of the arc beside it: G54.1 (FANUC
-/// D74F-0210-PB11/02.1 p.106, Mazak H740PB0041E p.316) and Centroid's G54 (CNC12 mill manual p.253).
+/// D74F-0210-PB11/02.1 p.106, Mazak H740PB0041E p.316), Centroid's G54 (CNC12 mill manual p.253) and
+/// Haas G154 (96-8210 p.441). No Haas fact names G54.1: gcode-sim reads it there as on FANUC (#112).
 /// LinuxCNC and PathPilot have a P on an arc and no G54.1. With two P words one is not explained.
 pub(crate) fn offset_takes_p(d: &Dialect, b: &Block) -> bool {
     let offset = match d.control {
         Control::Centroid => b.has_code(('G', 541)) || b.has_code(('G', 540)),
-        Control::Fanuc | Control::Haas | Control::Mazak => b.has_code(('G', 541)),
+        Control::Haas => b.has_code(('G', 541)) || b.has_code(('G', 1540)),
+        Control::Fanuc | Control::Mazak => b.has_code(('G', 541)),
         _ => false,
     };
     offset && b.words.iter().filter(|w| w.letter == 'P').count() == 1
@@ -96,8 +114,15 @@ impl Interp<'_> {
     /// facts do not say that the motion stays (LinuxCNC p.920 and PathPilot KB 1100MX p.4: one code
     /// of a modal group in a block; Mach4 p.58: G80 on its own line).
     pub(crate) fn no_motion(&mut self, b: &Block, gs: &[i64]) {
-        let own = gs.iter().find(|&&g| is_path(g) || is_other_motion(g));
-        let why = match own.filter(|_| gs.contains(&800)) {
+        let own: Vec<i64> = gs.iter().copied().filter(|&g| is_motion(g)).collect();
+        let why = match own.first().filter(|_| gs.contains(&800)) {
+            Some(_) if own.len() > 1 && g80_has_own_group(self.d.control) => {
+                let codes: Vec<String> = own.iter().map(|&g| format!("G{}", fmt_code(g))).collect();
+                format!(
+                    "{} in one block with G80: no fact says which motion mode is in force after it, so the move is not simulated; write one of them",
+                    codes.join(" and ")
+                )
+            }
             Some(&g) => format!(
                 "G{} and G80 in one block leave no motion mode in force on this control: the move is not simulated; write G80 in a block of its own before it",
                 fmt_code(g)
@@ -136,18 +161,25 @@ mod tests {
             Control::Centroid,
             Control::Mazak,
         ] {
-            assert_eq!(after_g80(c, &[0, 800]), Some(0));
-            assert_eq!(after_g80(c, &[800, 10]), Some(10));
+            assert_eq!(after_g80(c, &[0, 800], None), Some(0));
+            assert_eq!(after_g80(c, &[800, 10], None), Some(10));
             for gs in [&[800][..], &[0, 10, 800], &[0, 810, 800], &[810, 800]] {
-                assert_eq!(after_g80(c, gs), None, "{gs:?}");
+                assert_eq!(after_g80(c, gs, None), None, "{gs:?}");
             }
-            assert_eq!(own_motion(c, &[20, 800]), Some(20));
-            assert_eq!(own_motion(c, &[810, 800]), Some(800));
-            assert_eq!(own_motion(c, &[800, 810]), Some(810));
+            assert_eq!(own_motion(c, &[20, 800], None), Some(20));
+            assert_eq!(own_motion(c, &[810, 800], None), Some(800));
+            assert_eq!(own_motion(c, &[800, 810], None), Some(810));
         }
         for c in [Control::LinuxCnc, Control::Tormach, Control::Mach4] {
-            assert_eq!(after_g80(c, &[0, 800]), None);
+            assert_eq!(after_g80(c, &[0, 800], None), None);
         }
-        assert_eq!(after_g80(Control::GrblHal, &[800]), Some(10));
+        // Only Centroid goes back to the motion before the cycle, and only with no other code.
+        let back = |c, gs: &[i64]| after_g80(c, gs, Some(10));
+        assert_eq!(back(Control::Centroid, &[800]), Some(10));
+        assert_eq!(own_motion(Control::Centroid, &[800], Some(20)), Some(20));
+        assert_eq!(back(Control::Centroid, &[0, 800]), Some(0));
+        assert_eq!(back(Control::Centroid, &[0, 810, 800]), None);
+        assert_eq!(back(Control::Fanuc, &[800]), None);
+        assert_eq!(after_g80(Control::GrblHal, &[800], None), Some(10));
     }
 }
