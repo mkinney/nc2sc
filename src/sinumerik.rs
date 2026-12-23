@@ -159,7 +159,7 @@ impl Interp<'_> {
     /// One block; false ends the run. A refused block is not run: the state before it is put back.
     fn sinumerik_block(&mut self, modes: &mut Modes, line: usize, b: &Line) -> bool {
         let gs = b.numbers("G");
-        let (state, was) = (self.st.clone(), *modes);
+        let (state, was, mark) = (self.st.clone(), *modes, self.reach.mark());
         // The unit of a block holds for the whole block, its comment included. The comments that
         // wait for a unit are read after it (`set_units`), when the block is not refused.
         let units = gs.iter().copied().filter_map(unit).next_back();
@@ -173,9 +173,11 @@ impl Interp<'_> {
         if let Some(&t) = b.numbers("T").first() {
             self.st.tool_sel = u32::try_from(t).ok();
         }
-        for m in b.numbers("M") {
+        let ms = b.numbers("M");
+        for &m in &ms {
             self.m_code(line, m, &mut does);
         }
+        self.sinumerik_spindle(line, b, &ms, does.dwell);
         match b.numbers("D").first() {
             Some(0) => modes.no_length = true,
             Some(1) => modes.no_length = false,
@@ -200,11 +202,13 @@ impl Interp<'_> {
                 ..state
             };
             *modes = was;
+            self.reach.back_to(mark);
             does.end = false;
         } else {
             if let Some(u) = units {
                 self.set_units(u);
             }
+            self.program_stop(line, &ms.iter().map(|m| m * 10).collect::<Vec<_>>());
             let offsets = gs.iter().filter(|g| matches!(g, 54..=57 | 505..=599));
             self.out
                 .work_offsets
@@ -303,8 +307,10 @@ impl Interp<'_> {
                 t("sinumerik.cutter_compensation_g41_g42").into(),
             ),
             53 | 153 => does.machine = true,
-            54..=57 | 505..=599 => modes.no_offset = false,
-            500 => modes.no_offset = true,
+            54..=57 | 500 | 505..=599 => {
+                modes.no_offset = g == 500;
+                self.reach.select(&format!("G{g}"));
+            }
             58 | 59 => {
                 let text = tr!("sinumerik.not_simulated_selects_work", g = g);
                 self.error(line, "not-simulated", text);
