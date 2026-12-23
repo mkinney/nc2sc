@@ -1,6 +1,7 @@
 //! Canned drilling cycles (G73, G74, G76, G81 to G89) in the XY plane: the hole positions, the
 //! R level and the bottom in absolute or incremental mode, sticky Z and R, G98/G99 return.
 //! The pecks and dwells change no material, so each hole is cut as one feed to the bottom.
+//! A control may run fewer of them ([`crate::dialect::Dialect::runs_cycle`]).
 //! Provenance: RS-274/NGC canned cycles (NIST RS274NGC v3, public) and the dialect facts.
 
 use nc_lint::token::Block;
@@ -19,6 +20,10 @@ pub(crate) struct CycleState {
     pub initial: Option<Option<f64>>,
     pub z: Option<f64>,
     pub r: Option<f64>,
+    /// The cycle code that the words are of, its peck Q and its dwell P. Kept for grblHAL only.
+    pub code: Option<i64>,
+    pub q: Option<f64>,
+    pub p: Option<f64>,
 }
 
 impl Interp<'_> {
@@ -33,7 +38,24 @@ impl Interp<'_> {
             return;
         }
         let scale = self.scale(b.line);
+        let before = self.st.transform;
+        let polar = match self
+            .settle_loose(b, true, false)
+            .and_then(|()| self.polar_xy(b, scale))
+        {
+            Ok(xy) => xy,
+            Err(e) => {
+                self.issue(b.line, Severity::Error, "cycle", e);
+                self.st.pos = [None; 3];
+                return;
+            }
+        };
         let word = |l: char| b.word(l).and_then(|w| w.value);
+        if let Some(fault) = self.hal_cycle_fault(b, m) {
+            self.issue(b.line, Severity::Error, "cycle", fault);
+            self.unknown_axes(b);
+            return;
+        }
         if let Some(z) = word('Z') {
             self.st.cycle.z = Some(z * scale);
         }
@@ -54,13 +76,21 @@ impl Interp<'_> {
         }
         let initial = self.st.cycle.initial.flatten();
         // The repeat count is K on FANUC (0i-F Plus MC manual p.48), L on the others
-        // (LinuxCNC p.966, Haas NGC p.412; no fact yet for Tormach and Centroid); Haas K on G83
+        // (LinuxCNC p.966, Haas NGC p.412, Mazak MATRIX EIA/ISO p.202; no fact yet for Tormach and Centroid); Haas K on G83
         // is a peck depth.
         let rep = if self.d.control == Control::Fanuc {
             word('K').or(word('L'))
         } else {
             word('L')
         };
+        // grblHAL's own document marks its L as uncertain (p.12).
+        if self.d.control == Control::GrblHal && rep.is_some_and(|l| l != 1.0) {
+            let text =
+                "L (repeat) in a cycle not simulated: the grblHAL document is not sure of it";
+            self.issue(b.line, Severity::Error, "cycle", text.into());
+            self.unknown_axes(b);
+            return;
+        }
         let repeats = match rep {
             Some(l) if l >= 0.0 => l.round() as usize,
             Some(_) => 0,
@@ -107,11 +137,18 @@ impl Interp<'_> {
             );
             return;
         }
+        if repeats == 0 {
+            // Nothing moves, so the next move is still the first one after a transform.
+            self.st.transform = before;
+            return;
+        }
         let feed_out = matches!(m, 740 | 840 | 850 | 890);
         for _ in 0..repeats {
             let mut xy = [self.st.pos[0], self.st.pos[1]];
             for (i, l) in ['X', 'Y'].into_iter().enumerate() {
-                if let Some(v) = word(l) {
+                if let Some(p) = polar {
+                    xy[i] = Some(p[i]);
+                } else if let Some(v) = word(l) {
                     xy[i] = if self.st.absolute {
                         Some(v * scale)
                     } else {
@@ -132,6 +169,10 @@ impl Interp<'_> {
             if let Some(z) = self.st.pos[2]
                 && z < r
             {
+                if self.d.control == Control::Mazak {
+                    let text = "the cycle starts below R: no fact says that this control first goes up to R";
+                    self.once(b.line, Severity::Error, "cycle", text.into());
+                }
                 self.emit(
                     b.line,
                     MoveKind::Rapid,

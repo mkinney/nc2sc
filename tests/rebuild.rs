@@ -309,8 +309,42 @@ fn a_ball_tool_is_reported_and_not_rebuilt() {
 }
 
 #[test]
+fn a_subprogram_line_that_two_tools_ran_names_both() {
+    // The ball (T2) and then the flat tool (T1) run the slot of O9. Only the ball's cut is left
+    // out, but a column knows its line alone, so neither tool may be named as the one that cut it.
+    let p = "O1\nG21 G90 G17\nT2 M6\nS8000 M3\nG0 X-5. Y-10. Z5.\nM98 P9\nT1 M6\nM3\nG0 X-5. Y10.\nM98 P9\nM30\nO9\nG1 Z-2. F100\nX5.\nG0 Z5.\nM99\n";
+    let (r, _) = go(p, &config("fanuc"));
+    let said = &r.check.not_rebuilt;
+    assert!(!r.matches && said.len() == 1, "{said:?}");
+    let both = "T1 Flat D6.000 or T2 Ball D6.000, lines ";
+    assert!(said[0].starts_with(both), "{said:?}");
+}
+
+#[test]
 fn a_program_with_errors_says_so_in_the_script() {
     let p = format!("{HEAD}G0 X0 Y0\nG0 Z-2\nG0 Z5\nM30\n");
     let (_, s) = go(&p, &config("linuxcnc"));
     assert!(s["note"].as_str().unwrap().contains("do not trust"));
+}
+
+#[test]
+fn a_grbl_program_with_a_refused_arc_rebuilds_only_the_arc_that_runs() {
+    // Grbl (#3): T1 with no M6, one circle of 8 mm radius, and an arc that Grbl refuses whole.
+    let circle = "G21 G90 G17\nT1\nS8000 M3\nG0 Z5\nG0 X8 Y0\nG1 Z-2 F200\nG2 X8 Y0 I-8 J0\n";
+    let cfg = config("grbl");
+    let arcs = |refused: &str| {
+        let p = format!("{circle}{refused}G0 Z5\nM30\n");
+        let o = gcode_sim::run(&p, "t.nc", None, &cfg).unwrap();
+        let errors = o.report.errors;
+        (errors, rebuild(&o, &cfg).unwrap())
+    };
+    let (errors, clean) = arcs("");
+    assert_eq!(errors, 0);
+    assert!(clean.matches, "{:?}", clean.check);
+    for refused in ["G2 X0 Y0 R1\n", "G2 X0 Y5 I-8 J0\n"] {
+        let (errors, r) = arcs(refused);
+        assert_eq!(errors, 1, "{refused}");
+        assert!(r.matches, "{refused}: {:?}", r.check);
+        assert_eq!(r.floors.len(), clean.floors.len(), "{refused}");
+    }
 }
