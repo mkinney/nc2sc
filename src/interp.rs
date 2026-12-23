@@ -118,6 +118,7 @@ pub(crate) struct Interp<'a> {
     pub max_moves: usize,
     pub full: bool,
     pub reach: Reach,
+    pub lengths: crate::length_offsets::LengthOffsets,
 }
 
 pub use crate::limits::MAX_MOVES;
@@ -206,6 +207,7 @@ fn run<'a>(
         max_moves,
         full: false,
         reach,
+        lengths: Default::default(),
     };
     it.note_once(0, "assume-high", t("interp.tool_taken_above_stock").into());
     match d.control {
@@ -349,6 +351,7 @@ impl Interp<'_> {
             }
         }
         self.note_cycle(b, &gs);
+        self.note_tap_h(b);
         self.mach_lost_motion(b, &gs);
         let axes = !self.dwell_with_x(b);
         if axes {

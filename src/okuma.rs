@@ -265,6 +265,7 @@ impl Interp<'_> {
             let text = t("okuma.m0_m1_can_stop");
             self.note_once(b.line, "program-stop", text.into());
         }
+        self.note_length_offset(b); // of the tool before the change
         if ms.contains(&60) {
             (self.st.rates.spindle).note(control, b.line, None, true, false);
             self.st.tool = self.st.tool_sel;
