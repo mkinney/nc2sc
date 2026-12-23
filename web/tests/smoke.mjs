@@ -105,6 +105,9 @@ try {
   await click("save-design");
   const design = JSON.parse(await downloaded("part4-cut.sc"));
   assert.equal(design.timeline_groups.length, 26);
+  await run(`${id("time")}.scrollIntoView()`);
+  await sleep(200);
+  await picture("demo-time");
 
   // A file of the user's: first without a control, then with one. Its name is shown (beside the
   // button and in the status) and must stay text: the markup is seen as text, and makes no element.
@@ -146,6 +149,9 @@ try {
   await run(`${id("view")}.scrollIntoView()`);
   await sleep(200);
   await picture("phone");
+  await run(`${id("time")}.scrollIntoView()`);
+  await sleep(200);
+  await picture("phone-time");
 
   // Nothing was blocked so far, every request was a GET of the page's own files with no body, and
   // the policy stops a request to another site.
