@@ -4,6 +4,8 @@ See what a CNC program cuts before any metal is cut. `gcode-sim` reads a posted 
 
 **[Try it in your browser](https://mkinney.github.io/nc2sc/)**: drop a program, see the part and the toolpath, save both for SolidCraft. Nothing is uploaded ([more](docs/web-page.md)).
 
+**Download `gcode-sim`** for Windows, macOS or Linux from the [releases](https://github.com/mkinney/nc2sc/releases) (from version 0.1.0 on; each release says how to start it, and [CHANGELOG.md](CHANGELOG.md) what it can do). **Is a program judged wrongly?** [Tell us](#reporting-a-problem), above all when a bad program passes.
+
 ## What can I do with my old G-code?
 
 You have programs from prior jobs, and the models are gone. With only the program you can:
