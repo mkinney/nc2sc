@@ -142,10 +142,20 @@ fn the_f_field_is_for_taps_only() {
 
 /// A hole of 10.2 mm to Z-8, then `lines` with a thread mill of 10 mm (M12x1.75), from line 13.
 fn milled(lines: &str) -> Outcome {
+    milled_at(config("linuxcnc").chord, lines)
+}
+
+/// [`milled`] with the chords of its arcs this near to them (mm).
+fn milled_at(chord: f64, lines: &str) -> Outcome {
     let text = format!(
         "G21 G90 G17\nT1 M6\nS5000 M3\nG0 X0 Y0 Z5\nG1 Z-8 F200\nG1 X2.04\nG3 I-2.04\nG1 X0\nG0 Z5\nT6 M6\nS3000 M3\nG0 X0 Y0 Z5\n{lines}\nG0 Z5\nM30\n"
     );
-    run("linuxcnc", "1 flat 6.12\n6 threadmill 10 pitch=1.75", &text)
+    let c = Config {
+        tools: tools::parse_table("1 flat 6.12\n6 threadmill 10 pitch=1.75").unwrap(),
+        chord,
+        ..config("linuxcnc")
+    };
+    gcode_sim::run(&text, "threads.nc", None, &c).unwrap()
 }
 
 const TURN: &str = "G3 Z-4.25 I-0.975\nG1 X0";
@@ -177,6 +187,30 @@ fn a_straight_way_from_wall_to_wall_is_seen_at_its_nearest_point() {
     let near = "G1 Z-6 F300\nG1 X0.9428 Y0.2486\nG1 X0.975 Y0";
     let o = milled(&format!("{near}\n{TURN}"));
     assert!(o.report.pass, "{:?}", o.report.issues);
+}
+
+#[test]
+fn an_arc_from_wall_to_wall_is_seen_at_its_nearest_point() {
+    // The arc comes 0.0126 mm nearer to the axis between its ends, with chords of every size.
+    for chord in [0.0002, 0.002, 0.05] {
+        let go = |way: &str| {
+            let lines = format!("G1 Z-6 F300\nG1 X0.9318 Y0.287\n{way}\n{TURN}");
+            errors(&milled_at(chord, &lines))
+        };
+        assert_eq!(go("G3 X0.975 Y0 R6"), [("thread-pitch", 14)], "{chord}");
+        // This one bends around the axis: it stays at one wall, also where its chord comes nearer.
+        assert_eq!(go("G2 X0.975 Y0 R1.1"), [], "{chord}");
+    }
+}
+
+#[test]
+fn an_arc_to_another_wall_after_the_thread_is_seen_too() {
+    let go = |way: &str| {
+        let lines = format!("G1 Z-6 F300\nG1 X0.975\nG3 Z-4.25 I-0.975\n{way}\nG1 X0 Y0");
+        errors(&milled(&lines))
+    };
+    assert_eq!(go("G2 X0.9318 Y0.287 R6"), [("thread-pitch", 16)]);
+    assert_eq!(go("G3 X0.9318 Y0.287 R1.1"), []);
 }
 
 #[test]

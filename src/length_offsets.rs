@@ -14,21 +14,33 @@ use crate::catalog::tr;
 use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::Severity;
+use crate::transform_codes::runs;
+use crate::words::NO_GEOMETRY;
 
 /// The first length offset of each tool, its line, and whether a second one was reported.
 #[derive(Debug, Default)]
-pub(crate) struct LengthOffsets(BTreeMap<u32, (u32, usize, bool)>);
+pub(crate) struct LengthOffsets(BTreeMap<u32, (String, usize, bool)>);
 
-/// Codes that give an H of their block no other meaning than a length offset. The facts of FANUC,
-/// Haas and Centroid name no H for them, also not for G4, G9 and G60 to G64 (dwell and stops), G50
-/// to G52, G68 and G69. Not here: G10, G37 and G65 have an H of their own, and G28, G30 and G53 go to
-/// places of the machine.
-fn plain(b: &Block) -> bool {
+/// Codes that give an H of their block no other meaning than a length offset: the facts of FANUC,
+/// Haas and Centroid name no H for them. Each code that passes with nothing said is one: those that
+/// change nothing in the simulation ([`NO_GEOMETRY`], such as the Haas G103 and G187), G5.1, and the
+/// transforms that are run. G28, G30 and G53 count too: no fact says what an H does there, so a
+/// second one is an error and not silence. Not here: G10, G37 and G65 have an H of their own.
+fn plain(b: &Block, control: Control) -> bool {
     let plain_g = |g| {
-        matches!(g, 0..=30 | 40 | 90 | 170..=210 | 400..=440 | 500..=520 | 540..=640 | 680..=690)
-            || matches!(g, 730..=990)
+        matches!(g, 0..=30 | 280 | 300 | 530 | 40 | 90 | 170..=210 | 400..=440 | 500..=520 | 540..=640 | 680..=690)
+            || matches!(g, 51 | 730..=990)
+            || NO_GEOMETRY.contains(&g)
+            || runs(control, g)
     };
     b.codes('G').all(|c| plain_g(c.1)) && !b.codes('M').any(|c| matches!(c.1, 970..=990))
+}
+
+/// The offset that a G43.1 gives, by its axis words.
+fn given(b: &Block) -> String {
+    let words = "XYZABCUVWIK".chars();
+    let words = words.filter_map(|l| Some((l, b.word(l)?.value?)));
+    words.fold("G43.1".to_string(), |all, (l, v)| format!("{all} {l}{v}"))
 }
 
 impl Interp<'_> {
@@ -44,7 +56,10 @@ impl Interp<'_> {
             Control::Okuma => has(&[560]),
             // H stays in force and needs no G43 in its block. On Mazak it has a use in a tapping
             // cycle too, and the others are only known to take it with G43.
-            Control::Fanuc | Control::Haas | Control::Centroid => on || plain(b),
+            Control::Fanuc | Control::Haas | Control::Centroid => on || plain(b, self.d.control),
+            // G43.1 gives the length itself, in place of the one in force (LinuxCNC 2.9.7 p.952).
+            // grblHAL refuses one that is not zero.
+            Control::LinuxCnc | Control::Tormach => on || has(&[431]),
             _ => on,
         };
         if !takes {
@@ -55,17 +70,17 @@ impl Interp<'_> {
         // that hides no second offset.
         let own = on && self.d.linuxcnc_codes();
         let h = match b.word('H').and_then(|w| w.value) {
-            Some(h) if h > 0.0 && h.fract() == 0.0 => h as u32,
-            Some(0.0) if own => tool,
-            None if own && !b.has('H') => tool,
+            _ if !on && self.d.linuxcnc_family() => given(b),
+            Some(h) if h > 0.0 && h.fract() == 0.0 => format!("H{h}"),
+            Some(0.0) if own => format!("H{tool}"),
+            None if own && !b.has('H') => format!("H{tool}"),
             _ => return,
         };
-        let first = (self.lengths.0).entry(tool).or_insert((h, b.line, false));
-        let (h1, line, said) = *first;
-        if h == h1 || said {
+        let first = (self.lengths.0.entry(tool)).or_insert_with(|| (h.clone(), b.line, false));
+        if h == first.0 || std::mem::replace(&mut first.2, true) {
             return;
         }
-        first.2 = true;
+        let (h1, line) = (first.0.clone(), first.1);
         let text = tr!(
             "length_offsets.two_length_offsets",
             tool = tool,

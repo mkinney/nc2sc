@@ -192,3 +192,22 @@ fn a_tool_that_the_grid_cannot_see_may_move_where_there_is_no_stock() {
         assert_eq!(coarse("8 flat 5", 5.0, body), [], "{body}");
     }
 }
+
+#[test]
+fn a_tool_that_the_grid_cannot_see_may_pass_a_corner_of_the_stock() {
+    let at = |body: &str| coarse("8 flat 5", 5.0, body);
+    // The corner is at X20 Y20: 2.828 mm from X22 Y22, and 2.404 mm from X21.7 Y21.7.
+    let plunge = |xy: &str| at(&format!("G0 {xy}\nG1 Z-6. F500.\nG0 Z5.\n"));
+    assert_eq!(plunge("X22. Y22."), []);
+    assert_eq!(plunge("X-22. Y22."), []);
+    assert_eq!(plunge("X21.7 Y21.7"), [("grid-too-coarse", 6)]);
+    assert_eq!(plunge("X22."), [("grid-too-coarse", 6)]);
+    // Past the corner on a slant: 2.828 mm from it, and 2.121 mm.
+    let slant = |far: &str| {
+        at(&format!(
+            "G0 X{far} Y15.\nG1 Z-6. F500.\nG1 X15. Y{far}\nG0 Z5.\n"
+        ))
+    };
+    assert_eq!(slant("29."), []);
+    assert_eq!(slant("28."), [("grid-too-coarse", 7)]);
+}

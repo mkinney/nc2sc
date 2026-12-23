@@ -80,6 +80,65 @@ fn an_h_beside_a_stop_or_a_transform_code_is_a_length_offset_too() {
 }
 
 #[test]
+fn an_h_beside_a_code_that_changes_no_length_is_a_length_offset_too() {
+    // Each code passes on its control, and none has an H of its own (ncfacts).
+    for (control, code) in [
+        ("haas", "G187 P2"),
+        ("haas", "G187 P1 E0.01"),
+        ("haas", "G103 P1"),
+        ("fanuc", "G5.1 Q1"),
+        ("fanuc", "G8 P1"),
+        ("fanuc", "G15"),
+        // No fact says what an H does here, so a second one is not silent.
+        ("fanuc", "G91 G28 Z0"),
+        ("haas", "G53 G0 Z0."),
+    ] {
+        let two = |h: &str| {
+            lengths(
+                control,
+                &format!("G43 H1 G0 Z50.\n{code} {h}\nG90 G0 Z90.\n"),
+            )
+        };
+        assert_eq!(errors(&two("H2"), RULE), [6], "{control} {code}");
+        for same in ["H1", ""] {
+            let o = two(same);
+            assert_eq!(errors(&o, RULE), NONE, "{control} {code} {same}");
+        }
+    }
+    // This one has an H of its own, and H0 on the way home is no second length.
+    for code in ["G10 L10 P2 R5. H2", "G91 G28 Z0. H0"] {
+        let o = lengths("haas", &format!("G43 H1 G0 Z50.\n{code}\n"));
+        assert_eq!(errors(&o, RULE), NONE, "{code}");
+    }
+}
+
+#[test]
+fn a_length_given_with_g43_1_is_a_second_length_offset() {
+    let to = "G0 Z60.";
+    for control in ["linuxcnc", "tormach"] {
+        let found = |body: &str| errors(&lengths(control, body), RULE);
+        for (one, two) in [
+            ("G43 H1", "G43.1 Z20."),
+            ("G43.1 Z20.", "G43 H1"),
+            ("G43.1 Z20.", "G43.1 Z30."),
+        ] {
+            let body = format!("{one}\n{to}\n{two}\n{to}\n");
+            assert_eq!(found(&body), [7], "{control} {one} {two}");
+        }
+        // One length, given twice in one way.
+        let same = format!("G43.1 Z20.\n{to}\nG43.1 Z20.0\n{to}\n");
+        assert_eq!(found(&same), NONE, "{control}");
+    }
+    let o = lengths("linuxcnc", "G43 H1\nG43.1 Z20.\nG0 Z90.\n");
+    let found = o.report.issues.iter().find(|i| i.rule == RULE).unwrap();
+    let text = &found.text;
+    assert!(
+        text.contains("H1 (line 5)") && text.contains("G43.1 Z20"),
+        "{text}"
+    );
+}
+
+#[test]
 fn one_length_offset_for_each_tool_passes() {
     for body in [
         // The H need not be the T, and may come again; H0 and G49 cancel.
