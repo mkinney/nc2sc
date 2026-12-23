@@ -8,8 +8,9 @@ use std::ops::Range;
 
 use nc_lint::token::Block;
 
+use crate::cycles::CycleState;
 use crate::dialect::Control;
-use crate::interp::{CycleState, Interp, MoveKind};
+use crate::interp::{Interp, MoveKind, State};
 use crate::issue::{Severity, Units};
 use crate::words::has_axis;
 
@@ -142,6 +143,19 @@ impl Rates {
     }
 }
 
+/// The spindle, the rates and the tool that a move is cut with.
+pub(crate) type Drive = (bool, Rates, Option<u32>);
+
+impl State {
+    pub(crate) fn drive(&self) -> Drive {
+        (self.spindle_on, self.rates.clone(), self.tool)
+    }
+
+    pub(crate) fn set_drive(&mut self, drive: Drive) {
+        (self.spindle_on, self.rates, self.tool) = drive;
+    }
+}
+
 impl Interp<'_> {
     /// Notes the F, S and feed mode of a block. A new feed mode needs a new F (LinuxCNC p.975), so
     /// the old one is dropped on every control: the pitch is then not known, never wrong.
@@ -191,7 +205,9 @@ impl Interp<'_> {
 
     /// The pitch (mm) that a block of a tapping cycle cuts: F over S in feed per minute (LinuxCNC p.972,
     /// Haas Mill Programming Workbook 2015 p.88 and p.89), F itself in feed per turn (FANUC America
-    /// p.187), or on Centroid the thread lead Q of rigid tapping (CNC12 mill manual p.259).
+    /// p.187), or on Centroid the thread lead Q of rigid tapping (CNC12 mill manual p.259). On Mazak
+    /// F is a feed or the pitch, by H and a parameter (H740PB0041E p.208, p.216, p.220 and p.221), and
+    /// a parameter sets G94 or G95 at power-on (p.34). Only after a G95 is F the pitch in each case.
     fn cycle_pitch(&mut self, b: &Block) -> Option<f64> {
         let scale = self.scale(b.line);
         let lead = b.word('Q').and_then(|w| w.value);
@@ -203,6 +219,7 @@ impl Interp<'_> {
             let f = f * units.map_or(scale, |u| u.scale());
             match r.mode {
                 FeedMode::PerTurn => f,
+                _ if self.d.control == Control::Mazak => return None,
                 FeedMode::PerMinute if !r.surface_speed => f / r.speed?,
                 _ => return None,
             }
@@ -319,13 +336,25 @@ impl Interp<'_> {
         Ok(())
     }
 
-    /// Notes an arc of the XY plane, joined to the one before it when it goes on from there.
-    pub(crate) fn note_helix(&mut self, mut h: Helix) {
-        if h.moves.is_empty() {
+    /// Notes an arc of the XY plane, as programmed or as cutter compensation offset it: the moves
+    /// from `first` on. It is joined to the one before it when it goes on from there.
+    pub(crate) fn note_helix(&mut self, first: usize, centre: [f64; 2], radius: f64, turn: f64) {
+        let moves = first..self.out.moves.len();
+        let (Some(start), Some(end)) = (self.out.moves.get(first), self.out.moves.last()) else {
             return;
-        }
+        };
         let inch = self.st.units.is_some_and(|u| u.scale() > 1.0);
-        h.round = if inch { 0.000_1 * 25.4 } else { 0.001 };
+        let mut h = Helix {
+            line: start.line,
+            tool: start.tool,
+            centre,
+            radius,
+            z: [start.from[2].unwrap_or(end.to[2]), end.to[2]],
+            turn,
+            moves,
+            arcs: Vec::new(),
+            round: if inch { 0.000_1 * 25.4 } else { 0.001 },
+        };
         h.arcs = vec![Arc {
             line: h.line,
             turn: h.turn.abs(),

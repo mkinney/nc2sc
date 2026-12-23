@@ -6,10 +6,11 @@ use std::f64::consts::TAU;
 
 use nc_lint::token::Block;
 
+use crate::comp::Path;
+use crate::cycles::CycleState;
 use crate::dialect::Control;
-use crate::interp::{CycleState, Interp, Move};
+use crate::interp::{Interp, Move};
 use crate::issue::Severity;
-use crate::threads::Helix;
 use crate::words::has_axis;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +38,17 @@ pub const MAX_COORD_MM: f64 = 1e6;
 /// The coordinate is a number, and within [`MAX_COORD_MM`].
 fn in_range(v: f64) -> bool {
     v.abs() <= MAX_COORD_MM
+}
+
+/// The number of chords for `sweep` (rad) of an arc of radius `r` (mm), each at most `chord_mm`
+/// from the arc.
+pub(crate) fn chords(sweep: f64, r: f64, chord_mm: f64) -> usize {
+    let step = if r <= chord_mm {
+        TAU / 8.0
+    } else {
+        2.0 * (1.0 - chord_mm / r).acos()
+    };
+    ((sweep / step).ceil() as usize).clamp(1, 100_000)
 }
 
 impl Interp<'_> {
@@ -118,6 +130,28 @@ impl Interp<'_> {
         });
     }
 
+    /// Keeps an arc of the XY plane whole, from the parameter `span.0` to `span.1` of `path`; its
+    /// chords are the moves from `first` on. A line is no arc. It is noted as a helix too (#16).
+    pub(crate) fn keep_arc(&mut self, first: usize, path: &Path, span: (f64, f64)) {
+        if let Path::Arc {
+            c: centre,
+            r0,
+            r1,
+            a0,
+            sweep,
+        } = *path
+        {
+            self.out.arcs.push(Arc {
+                moves: first..self.out.moves.len(),
+                centre,
+                radius: (r0 + r1) / 2.0,
+                start: a0 + sweep * span.0,
+                sweep: sweep * (span.1 - span.0),
+            });
+            self.note_helix(first, centre, r0, sweep * (span.1 - span.0));
+        }
+    }
+
     pub(crate) fn linear(&mut self, b: &Block, m: i64) {
         self.st.cycle = CycleState::default();
         match self.target(b) {
@@ -127,7 +161,9 @@ impl Interp<'_> {
                 } else {
                     MoveKind::Feed
                 };
-                self.emit(b.line, kind, t, false);
+                if !self.comp_move(b, kind, None, t) {
+                    self.emit(b.line, kind, t, false);
+                }
             }
             Err(e) => {
                 self.issue(b.line, Severity::Error, "position", e);
@@ -165,15 +201,24 @@ impl Interp<'_> {
         }
     }
 
-    pub(crate) fn arc(&mut self, b: &Block, ccw: bool) {
+    /// False: Grbl refuses the arc, and with it the whole block (wiki p.25 and p.27).
+    pub(crate) fn arc(&mut self, b: &Block, ccw: bool) -> bool {
         self.st.cycle = CycleState::default();
-        if let Err(e) = self.arc_inner(b, ccw) {
-            self.issue(b.line, Severity::Error, "arc", e);
-            self.unknown_axes(b);
+        // From a known position, an arc that fails before its first chord is one that cannot be made.
+        let known = self.st.pos.iter().all(Option::is_some);
+        let moves = self.out.moves.len();
+        match self.arc_inner(b, ccw) {
+            Ok(cut) => cut,
+            Err(e) => {
+                self.issue(b.line, Severity::Error, "arc", e);
+                self.unknown_axes(b);
+                self.d.control != Control::Grbl || !known || self.out.moves.len() > moves
+            }
         }
     }
 
-    fn arc_inner(&mut self, b: &Block, ccw: bool) -> Result<(), String> {
+    /// False: the radius check refuses the arc on Grbl, and nothing is cut.
+    fn arc_inner(&mut self, b: &Block, ccw: bool) -> Result<bool, String> {
         let scale = self.scale(b.line);
         let end = self.target(b)?;
         let (Some(sx), Some(sy), Some(sz)) = (self.st.pos[0], self.st.pos[1], self.st.pos[2])
@@ -195,7 +240,12 @@ impl Interp<'_> {
         let offs = [word('I'), word('J'), word('K')];
         let mut c = [0.0; 3];
         let full;
-        if let Some(r) = word('R') {
+        // Mazak: a block that ends at its start, with a centre, is a full circle, and its R is
+        // ignored (ncfacts `mazak-eia-iso`, G02, p.52).
+        let closed = (0..3).all(|i| (e[i] - start[i]).abs() < 1e-9);
+        let centred = offs[a].is_some() || offs[bb].is_some();
+        let no_r = self.d.control == Control::Mazak && closed && centred;
+        if let Some(r) = word('R').filter(|_| !no_r) {
             let r = r * scale;
             let (dx, dy) = (e[a] - start[a], e[bb] - start[bb]);
             let chord = dx.hypot(dy);
@@ -251,6 +301,9 @@ impl Interp<'_> {
                 self.d.name
             );
             self.issue(b.line, Severity::Error, "arc-radius", text);
+            if self.d.control == Control::Grbl {
+                return Ok(false);
+            }
         }
         let a0 = (start[bb] - c[bb]).atan2(start[a] - c[a]);
         let a1 = (e[bb] - c[bb]).atan2(e[a] - c[a]);
@@ -260,7 +313,9 @@ impl Interp<'_> {
             sweep = TAU;
         }
         if let Some(p) = word('P') {
-            if self.d.arc_centre_modes && p >= 1.0 {
+            // On grblHAL P is a count of full turns (p.4), and no fact says if the arc itself is
+            // one of them: an error.
+            if self.d.linuxcnc_family() && p >= 1.0 {
                 sweep += TAU * (p.round() - 1.0);
             } else {
                 self.issue(
@@ -280,13 +335,17 @@ impl Interp<'_> {
             );
         }
         let signed = if ccw { sweep } else { -sweep };
-        let rmax = r0.max(r1);
-        let step = if rmax <= self.o.chord_mm {
-            TAU / 8.0
-        } else {
-            2.0 * (1.0 - self.o.chord_mm / rmax).acos()
+        let round = Path::Arc {
+            c: [c[0], c[1]],
+            r0,
+            r1,
+            a0,
+            sweep: signed,
         };
-        let count = ((sweep / step).ceil() as usize).clamp(1, 100_000);
+        if self.comp_move(b, MoveKind::Feed, Some(round), end) {
+            return Ok(true);
+        }
+        let count = chords(sweep, r0.max(r1), self.o.chord_mm);
         let first = self.out.moves.len();
         for k in 1..=count {
             let f = k as f64 / count as f64;
@@ -307,55 +366,12 @@ impl Interp<'_> {
             self.emit(b.line, MoveKind::Feed, p.map(Some), false);
         }
         if n == 2 {
-            let moves = first..self.out.moves.len();
-            self.out.arcs.push(Arc {
-                moves: moves.clone(),
-                centre: [c[0], c[1]],
-                radius: (r0 + r1) / 2.0,
-                start: a0,
-                sweep: signed,
-            });
-            self.note_helix(Helix {
-                line: b.line,
-                tool: self.st.tool,
-                centre: [c[0], c[1]],
-                radius: r0,
-                z: [start[2], e[2]],
-                turn: signed,
-                moves,
-                arcs: Vec::new(),
-                round: 0.0,
-            });
+            self.keep_arc(first, &round, (0.0, 1.0));
         }
-        Ok(())
+        Ok(true)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::dialect::Dialect;
-    use crate::interp::{Options, interpret, interpret_up_to};
-    use crate::issue::Severity;
-
-    #[test]
-    fn too_many_moves_is_one_error_and_ends_the_run() {
-        let d = Dialect::by_name("linuxcnc").unwrap();
-        let o = Options {
-            chord_mm: 0.002,
-            ..Options::default()
-        };
-        let text = "G21 G90 G17\nG0 X10 Y0 Z5\nG2 I-10 J0 F100\nG2 I-10 J0\nG1 X0\nM30\n";
-        let whole = interpret(text, &d, &o);
-        assert!(whole.issues.iter().all(|i| i.severity != Severity::Error));
-        let n = whole.moves.len();
-        assert_eq!(interpret_up_to(text, &d, &o, n).issues, whole.issues);
-        // One less than the program needs: the last move is missing, and the run says so.
-        for (max, line) in [(n - 1, 5), (10, 3)] {
-            let cut = interpret_up_to(text, &d, &o, max);
-            assert_eq!(cut.moves.len(), max);
-            let found = cut.issues.iter().filter(|i| i.rule == "too-many-moves");
-            let found: Vec<_> = found.map(|i| (i.severity, i.line)).collect();
-            assert_eq!(found, [(Severity::Error, line)]);
-        }
-    }
-}
+#[path = "motion_tests.rs"]
+mod tests;

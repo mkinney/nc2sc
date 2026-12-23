@@ -215,6 +215,7 @@ pub fn cut(
         chord_mm: CHORD_MM,
         known_codes: Some(known),
         assumed: opts.assumed,
+        tools: opts.tools.clone(),
     };
     let mut prog = interpret_up_to(text, &dialect, &o, MAX_MOVES);
     let (ops, ops_merged) = operations(text, &prog);

@@ -1,7 +1,7 @@
 //! Compares the rebuilt features with the simulated stock, column by column, and names the tools
 //! and the program lines of what the features leave out. Provenance: our own check.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
@@ -153,22 +153,26 @@ pub fn compare(
     Ok(c)
 }
 
-/// One text for each tool that cut the columns that are off, from the columns of each line.
+/// One text for each tool that cut the columns that are off, from the columns of each line. More
+/// than one tool can run a line of a subprogram (#9): the text then names each of them.
 fn by_tool(out: &Outcome, cfg: &Config, lines: &BTreeMap<u32, usize>) -> Vec<String> {
     let prog = &out.program;
     let mut tools: BTreeMap<String, (u32, u32, usize)> = BTreeMap::new();
-    let names: BTreeMap<u32, String> = prog
-        .moves
-        .iter()
-        .filter(|m| lines.contains_key(&(m.line as u32)))
-        .filter_map(|m| {
-            let t = prog.tool_of(m, &cfg.tools)?;
+    let mut names: BTreeMap<u32, BTreeSet<String>> = BTreeMap::new();
+    for m in &prog.moves {
+        let line = m.line as u32;
+        if lines.contains_key(&line)
+            && let Some(t) = prog.tool_of(m, &cfg.tools)
+        {
             let name = format!("T{} {:?} D{:.3}", t.number, t.shape, t.diameter);
-            Some((m.line as u32, name))
-        })
-        .collect();
+            names.entry(line).or_default().insert(name);
+        }
+    }
     for (line, n) in lines {
-        let name = names.get(line).cloned().unwrap_or("uncut stock".into());
+        let name = names.get(line).map_or("uncut stock".into(), |all| {
+            let all: Vec<&str> = all.iter().map(String::as_str).collect();
+            all.join(" or ")
+        });
         let e = tools.entry(name).or_insert((*line, *line, 0));
         *e = (e.0.min(*line), e.1.max(*line), e.2 + n);
     }
