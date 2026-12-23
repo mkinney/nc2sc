@@ -81,7 +81,7 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 | `abrasive-without-water` | warning | Waterjet: the abrasive starts before the water or stops after it |
 | `kerf-width` | warning | D of G41.1 or G42.1 is not the kerf width |
 | `kerf-offset` | error | An offset that the control refuses, or whose width is not known |
-| `feed-with-head-off`, `rapid-with-head-on` | error | A cutting move with the torch off, a rapid with it on (also one in Z only) |
+| `feed-with-head-off`, `rapid-with-head-on` | error | A cutting move with the torch off, a rapid with it on (also one in Z only). Laser: one or two straight feed moves with the beam off, to or from a contour that is whole, are a warning |
 | `head-in-sheet`, `head-on-at-end`, `head-on-twice` | error | Z below the sheet with the torch on; no torch-off code. Waterjet: Z below zero with the water on is a warning, once, since no code says that Z0 is the top of the sheet |
 | `off-sheet` | error | A closed path leaves the sheet, or is all off it. Its leads do not hide it. One lead may be off the sheet; two leads that meet within a kerf off the sheet count as a closed path |
 | `arc`, `arc-radius` | error | An arc with no centre or radius, or with both R and I or J; radii that differ by more than the control allows |
@@ -93,11 +93,11 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 ## Limits
 
 - The kerf is a slot of one width with upright walls: no taper, no wider pierce hole, and no rounding of corners by the control.
-- A cut that goes on in a part that it let go itself counts from one kerf squared of material; less is taken as the roughness of the grid. The path is followed in steps of half a kerf, and the place where it closes can split a step, so up to about one and a half kerfs squared is not reported. The last side of a contour can meet the kerf of its own lead-in (an arc that leaves the contour slowly) before its end: what it still takes from the part's edge up to its end does not count.
+- A cut that goes on in a part that it let go itself counts from one kerf squared of material; less is taken as the roughness of the grid. The path is followed in steps of half a kerf, and the place where it closes can split a step, so up to about one and a half kerfs squared is not reported. The last side of a contour can meet the kerf of its own lead-in (an arc that leaves the contour slowly) before its end: what it still takes from the part's edge up to its end does not count. Beside the first side of the contour it does count.
 - Edges are placed to within a twentieth of the grid step, sharp corners to within one step.
 - Not read yet, each an error: lasers other than Grbl v1.1 (LinuxCNC, grblHAL, Cincinnati, Mazak), waterjets with a language of their own (MatCam, FlowCUT, Hypertherm), gas and frequency codes, low-pressure pierce codes, `G4 X`, and settings lines such as `$32=1` in the program.
 - Taper compensation, jet lag and the depth of a mark are not modelled. A contour in several cuts with tabs between them gives an `open-cut` warning for each; with `--tabs`, their leads and the holes inside are checked as for a contour that closes. Without `--tabs`, what falls out of a hole in such a part is taken for a part.
-- A Grbl feed move under M5 is an error, also when it is only a slow way to the next cut.
+- A Grbl feed move under M5 that is only a slow way to or from a whole contour is a warning when it is one or two straight moves. A longer way is an error.
 - Feeds, power, gas, heights and pierce values are listed, not checked.
 - Work offsets are one zero; a second one in a program is an error. Subprograms, macros, G10, G52, G68 and G92 are errors.
 - The relay codes M64 and M65 (CamCraft's corner dwell) and the marking head's M110 and M111 are not read yet, so a program with them does not pass ([#27](https://github.com/mkinney/nc2sc/issues/27)).

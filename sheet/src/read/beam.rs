@@ -120,7 +120,7 @@ impl Reader<'_> {
                 self.burns_in_place();
             }
             self.pierce_time("pierce_delay_s", p);
-        } else if armed && !(self.lit && self.open.moved) {
+        } else if armed && p > 0.0 && !(self.lit && self.open.moved) {
             let text = if steady {
                 "a dwell with M3 in the motion mode G0: the beam is off, so it pierces nothing (G1 must come before the dwell)"
             } else {

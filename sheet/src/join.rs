@@ -274,7 +274,7 @@ impl Join {
             beside.retain(|r| self.points[*r as usize] >= sliver);
             // Step by step from its end, and count the points in a part that hangs on nothing.
             let lines = f.steps_of(&list[k]);
-            let mut own = Own::new(&lines, list[k].kerf);
+            let mut own = Own::new(&lines, &list[k]);
             for step in of[k].chunk_by(|a, b| a.0 == b.0).rev() {
                 for (s, n) in step {
                     let id = self.id(f, *n);

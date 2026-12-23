@@ -83,8 +83,9 @@ fn is_mouth(p: &[P], i: usize, j: usize, [at, to]: [P; 2]) -> bool {
 
 /// Where the cut stops before its own path, not farther than `reach`. The leads are no part of the
 /// contour, so the gap can lie at any point of the path; but what lies before and after the contour
-/// is not longer than the contour.
-fn own(c: &Cut, reach: f64) -> Option<Gap> {
+/// is not longer than the contour. `parts`: the cut parts a piece, so only leads that cross in front
+/// of the gap are looked for. Both sides of such a gap end at a point of the program.
+fn own(c: &Cut, reach: f64, parts: bool) -> Option<Gap> {
     let p = &c.pts;
     let mut along = vec![0.0];
     for (k, w) in p.windows(2).enumerate() {
@@ -105,6 +106,10 @@ fn own(c: &Cut, reach: f64) -> Option<Gap> {
             if !gap || way <= 3.0 * c.kerf || total - way > way || is_mouth(p, i, j, [at, to]) {
                 continue;
             }
+            let point = |q: P, k: usize| dist(q, p[k]).min(dist(q, p[k + 1])) <= c.kerf / 4.0;
+            if parts && !(point(to, i) && point(at, j)) {
+                continue;
+            }
             if let Some(score) = runs_on(at, out, to, back)
                 && better(&best.get(), score, wide)
             {
@@ -114,15 +119,28 @@ fn own(c: &Cut, reach: f64) -> Option<Gap> {
         false
     });
     let (score, wide, (i, j, [at, to])) = best.get()?;
-    let ring = [to]
+    let ring: Vec<P> = [to]
         .into_iter()
         .chain(p[i + 1..=j].iter().copied())
-        .chain([at, to]);
+        .chain([at, to])
+        .collect();
+    if parts && closes_past(c, [i, j], area(&ring).abs() + 4.0 * wide * wide) {
+        return None;
+    }
     Some(Gap {
         wide,
-        ring: ring.collect(),
+        ring,
         ends: [at, to],
         score,
+    })
+}
+
+/// A point of the path before the segment `i` is a point after the segment `j`, and more than `most`
+/// (mm2) lies between them: the contour closes there, and the gap is a narrow place in it.
+fn closes_past(c: &Cut, [i, j]: [usize; 2], most: f64) -> bool {
+    (0..=i).any(|a| {
+        (j + 1..c.pts.len())
+            .any(|b| dist(c.pts[a], c.pts[b]) <= c.kerf / 4.0 && area(&c.pts[a..=b]).abs() > most)
     })
 }
 
@@ -171,7 +189,7 @@ pub fn held(cuts: &[Cut], effects: &[Effect], tab: f64) -> Held {
         if e.nothing || c.values.mark || c.kerf <= 0.0 || c.pts.len() < 2 {
             continue;
         }
-        if let Some(g) = own(c, tab + c.kerf) {
+        if let Some(g) = own(c, tab + c.kerf, e.parts) {
             let list = if e.parts {
                 &mut out.crossed
             } else {

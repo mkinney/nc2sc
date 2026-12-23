@@ -5,8 +5,9 @@
 use gcode_sim::issue::{Issue, Severity};
 
 use crate::comp::Path;
-use crate::geom::{P, area, dist, seg_dist};
+use crate::geom::{Elem, P, area, dist, seg_dist};
 use crate::read::{Item, Values};
+use crate::travel::Dry;
 
 /// One cut.
 #[derive(Debug, Clone, PartialEq)]
@@ -76,44 +77,46 @@ fn error(line: usize, rule: &'static str, text: String) -> Issue {
     }
 }
 
-/// The lines `first` to `last`, as text.
-fn span(first: usize, last: usize) -> String {
-    if first == last {
-        format!("line {first}")
-    } else {
-        format!("lines {first} to {last}")
-    }
-}
-
-/// Puts the moves of the kerf's middle into cuts.
-pub fn cuts(items: &[Item], paths: &[Option<Path>], issues: &mut Vec<Issue>) -> Vec<Cut> {
+/// Puts the moves of the kerf's middle into cuts, and the feed moves with the cutting off into runs.
+pub fn cuts(
+    items: &[Item],
+    paths: &[Option<Path>],
+    issues: &mut Vec<Issue>,
+) -> (Vec<Cut>, Vec<Dry>) {
     let mut out = Vec::new();
     let mut open: Option<Cut> = None;
     let mut at: Option<P> = None;
-    // The feed moves in a row with the cutting off, first and last line.
-    let mut dry: Option<(usize, usize)> = None;
+    let mut runs: Vec<Dry> = Vec::new();
+    let mut dry: Option<Dry> = None;
+    // The cut that ended where the head still is.
+    let mut left: Option<usize> = None;
     let mut no_kerf = false;
-    let end_dry = |dry: &mut Option<(usize, usize)>, issues: &mut Vec<Issue>| {
-        if let Some((a, b)) = dry.take() {
-            let text = format!(
-                "feed moves with the cutting off ({}): nothing is cut",
-                span(a, b)
-            );
-            issues.push(error(a, "feed-with-head-off", text));
-        }
-    };
     for (it, path) in items.iter().zip(paths) {
         match (it, path) {
-            (Item::Move { line, rapid, .. }, Some(p)) => {
+            (
+                Item::Move {
+                    line, rapid, elem, ..
+                },
+                Some(p),
+            ) => {
                 let (Some(first), Some(last)) = (p.pts.first(), p.pts.last()) else {
                     continue;
                 };
                 at = Some(*last);
                 let Some(cut) = &mut open else {
                     if *rapid {
-                        end_dry(&mut dry, issues);
+                        runs.extend(dry.take());
+                        left = None;
                     } else {
-                        dry = Some((dry.map_or(*line, |d| d.0), *line));
+                        let d = dry.get_or_insert(Dry {
+                            lines: [*line; 2],
+                            moves: 0,
+                            arc: false,
+                            beside: [left, None],
+                        });
+                        d.lines[1] = *line;
+                        d.moves += 1;
+                        d.arc |= matches!(elem, Elem::Arc { .. });
                     }
                     continue;
                 };
@@ -141,7 +144,10 @@ pub fn cuts(items: &[Item], paths: &[Option<Path>], issues: &mut Vec<Issue>) -> 
                 },
                 _,
             ) => {
-                end_dry(&mut dry, issues);
+                if let Some(mut d) = dry.take() {
+                    d.beside[1] = Some(out.len());
+                    runs.push(d);
+                }
                 if kerf.is_none() && !no_kerf {
                     no_kerf = true;
                     let text = "the kerf width is not known: give --kerf, or a tool comment (T1 ... - KERF 1.5)";
@@ -157,25 +163,27 @@ pub fn cuts(items: &[Item], paths: &[Option<Path>], issues: &mut Vec<Issue>) -> 
                 });
             }
             (Item::Jump { to }, _) => {
-                end_dry(&mut dry, issues);
+                runs.extend(dry.take());
+                left = None;
                 at = Some(*to);
             }
             (Item::Off { line }, _) => {
                 if let Some(mut c) = open.take() {
                     c.lines[1] = *line;
+                    left = Some(out.len());
                     out.push(c);
                 }
             }
             _ => {}
         }
     }
-    end_dry(&mut dry, issues);
+    runs.extend(dry.take());
     // A program that ends with the cutting on (an error of the reader) has one more cut.
     if let Some(mut c) = open {
         c.lines[1] = items.iter().map(line_of).max().unwrap_or(c.lines[0]);
         out.push(c);
     }
-    out
+    (out, runs)
 }
 
 fn line_of(i: &Item) -> usize {

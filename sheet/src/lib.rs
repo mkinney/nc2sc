@@ -21,12 +21,14 @@ pub mod script;
 pub mod start;
 pub mod svg;
 pub mod tabs;
+pub mod travel;
 
 use std::collections::BTreeMap;
 
 use gcode_sim::issue::{Issue, Severity, Units};
 use serde::Serialize;
 
+use crate::codes::Process;
 use crate::cuts::Cut;
 use crate::field::{Field, Sheet};
 use crate::geom::P;
@@ -224,7 +226,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         rule: "kerf-offset",
         text,
     }));
-    let cuts = cuts::cuts(&read.items, &paths, &mut issues);
+    let (cuts, dry) = cuts::cuts(&read.items, &paths, &mut issues);
     drop(paths);
     if cuts.len() > MAX_CUTS || cuts.iter().map(|c| c.pts.len()).sum::<usize>() > MAX_POINTS {
         return Err(format!(
@@ -306,6 +308,8 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
             }
         }
     }
+    let laser = table.process == Process::Laser;
+    issues.extend(travel::check(&dry, &cuts, &effects, &held, laser));
     issues.extend(checks::check(
         &cuts,
         &beside,
