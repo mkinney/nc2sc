@@ -2,6 +2,7 @@
 //! Provenance: RS-274/NGC words (NIST RS274NGC v3, public); the dwell from ncfacts claims
 //! (`data/ncfacts/tormach-pathpilot.jsonl`, qualifier `plasma`, Tormach UM10770 p.128).
 
+use gcode_sim::catalog::{t, tr};
 use nc_lint::token::{Block, Code};
 
 use super::Reader;
@@ -43,7 +44,10 @@ impl Reader<'_> {
                 _ => false,
             };
             if !read {
-                let text = format!("the {} word is not interpreted in this block", w.letter);
+                let text = tr!(
+                    "sheet.read.words.word_not_interpreted_block",
+                    letter = w.letter
+                );
                 self.error(b.line, "not-interpreted", text);
             }
         }
@@ -52,9 +56,13 @@ impl Reader<'_> {
     /// G4: it stops the head for a time and moves nothing, so the rest of its block is read.
     pub(super) fn dwell(&mut self, b: &Block) {
         match self.word(b, 'P') {
-            None => self.error(b.line, "missing-word", "G4 needs a P word"),
+            None => self.error(b.line, "missing-word", t("sheet.read.words.g4_needs_word")),
             Some(p) if p < 0.0 => {
-                self.error(b.line, "bad-word", "G4 with P below zero is an alarm");
+                self.error(
+                    b.line,
+                    "bad-word",
+                    t("sheet.read.words.g4_below_zero_alarm"),
+                );
             }
             Some(_) => {}
         }

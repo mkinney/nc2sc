@@ -3,6 +3,7 @@
 
 use std::fmt::Write as _;
 
+use gcode_sim::catalog::tr;
 use serde_json::Value;
 
 use crate::limits::{FLUSH_BYTES, MAX_DESIGN_BYTES, WRITE_BYTES};
@@ -80,9 +81,9 @@ impl<'h> Writer<'h> {
         }
         self.written += self.buf.len() as u64;
         if self.written > MAX_DESIGN_BYTES {
-            return Err(Refusal::Unsupported(format!(
-                "the design would be larger than SolidCraft takes from an importer ({} MiB)",
-                MAX_DESIGN_BYTES >> 20
+            return Err(Refusal::Unsupported(tr!(
+                "convert.json.design_would_larger_solidcraft",
+                max_design_bytes = MAX_DESIGN_BYTES >> 20
             )));
         }
         for piece in self.buf.as_bytes().chunks(WRITE_BYTES) {

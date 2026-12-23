@@ -35,3 +35,30 @@ jobs:
             echo "$long" >&2
             exit 1
           fi
+
+  # A fresh clone as a Windows user has it (#131): git's default autocrlf, and a space in the path
+  # of the clone and of the temp folder, as with a user name of two words.
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: nc2sc clone
+    steps:
+      - name: Git changes line ends, as by default on Windows
+        run: git config --global core.autocrlf true
+        working-directory: .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: nc2sc clone
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch, 2026-12-10
+      - run: cargo build --workspace
+      - name: Tests, with a space in the temp folder
+        shell: pwsh
+        run: |
+          $temp = Join-Path $env:RUNNER_TEMP 'two words'
+          New-Item -ItemType Directory -Force $temp | Out-Null
+          $env:TEMP = $temp
+          $env:TMP = $temp
+          cargo test --workspace --no-fail-fast
+          exit $LASTEXITCODE

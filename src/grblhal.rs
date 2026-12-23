@@ -3,6 +3,7 @@
 //! Provenance: ncfacts claims (data/ncfacts/grblhal.jsonl, page-checked; the pages are named below),
 //! and for the words that a repeated cycle keeps NIST RS274NGC v3 (public), in our own words.
 
+use crate::catalog::{t, tr};
 use nc_lint::token::Block;
 
 use crate::cycles::CycleState;
@@ -51,10 +52,7 @@ impl Interp<'_> {
             }
         }
         if !bad.is_empty() {
-            let text = format!(
-                "the grblHAL document does not give {} to a mill without a plugin: the control may refuse it, or do something that is not simulated",
-                bad.join(", ")
-            );
+            let text = tr!("grblhal.grblhal_document_does_not", codes = bad.join(", "));
             self.issue(b.line, Severity::Error, "not-on-control", text);
         }
         // G0 to G3 cancel a cycle, also with no axis word (p.13), so its words do not stay.
@@ -65,7 +63,7 @@ impl Interp<'_> {
         let starts = |g: &i64| self.d.runs_cycle(*g) && self.st.cycle.code != Some(*g);
         let cycle = b.codes('G').map(|c| c.1).find(starts);
         if let Some(g) = cycle.filter(|_| !has_axis(b)) {
-            let text = format!("G{} needs Z and R on grblHAL", fmt_code(g));
+            let text = tr!("grblhal.needs_z_and_r", code = fmt_code(g));
             self.issue(b.line, Severity::Error, "cycle", text);
         }
         if b.has_code(('G', 530)) {
@@ -75,7 +73,7 @@ impl Interp<'_> {
                 .filter(|g| MOTION.contains(g))
                 .collect();
             if !matches!(motion.as_slice(), [0 | 10]) || !has_axis(b) {
-                let text = "G53 must be with G0 or G1 and an axis word in its block on grblHAL";
+                let text = t("grblhal.g53_must_g0_g1");
                 self.issue(b.line, Severity::Error, "not-on-control", text.into());
             }
         }
@@ -97,10 +95,10 @@ impl Interp<'_> {
         c.q = word('Q').or(c.q);
         c.p = word('P').or(c.p);
         let need = match m {
-            730 | 830 if !c.q.is_some_and(|q| q > 0.0) => "a peck depth Q above zero",
-            820 | 890 if !c.p.is_some_and(|p| p >= 0.0) => "a dwell time P",
+            730 | 830 if !c.q.is_some_and(|q| q > 0.0) => t("grblhal.peck_depth_above_zero"),
+            820 | 890 if !c.p.is_some_and(|p| p >= 0.0) => t("grblhal.dwell_time"),
             _ => return None,
         };
-        Some(format!("G{} needs {need} on grblHAL", fmt_code(m)))
+        Some(tr!("grblhal.cycle_needs", code = fmt_code(m), need = need))
     }
 }

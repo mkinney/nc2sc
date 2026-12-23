@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
+use crate::catalog::{names, tr};
 use nc_lint::token::Block;
 
 use crate::dialect;
@@ -126,7 +127,7 @@ fn disagreement(n: u32, seen: &[(usize, Rc<str>, Said)]) -> String {
         let mut texts = BTreeSet::new();
         let list: Vec<String> = (seen.iter())
             .filter(|(_, text, s)| keep(s) && texts.insert(&**text))
-            .map(|(l, text, _)| format!("line {l} `{}`", quote(text)))
+            .map(|(l, text, _)| tr!("comments.line", line = l, text = quote(text)))
             .collect();
         list.join(", ")
     };
@@ -134,15 +135,17 @@ fn disagreement(n: u32, seen: &[(usize, Rc<str>, Said)]) -> String {
     let mut tools = seen.iter().map(|(_, _, s)| s).filter(|s| read(s));
     let first = tools.next();
     if first.is_some_and(|f| tools.all(|s| s.agrees(f))) {
-        format!(
-            "T{n}: gcode-sim cannot tell what tool this comment means: {}. So it does not use what it can read: {}.",
-            quoted(&|s| !read(s)),
-            quoted(&read)
+        tr!(
+            "comments.cannot_tell_tool_comment",
+            tool = n,
+            unread = quoted(&|s| !read(s)),
+            read = quoted(&read)
         )
     } else {
-        format!(
-            "T{n}: the program's comments do not all say the same tool (kind, diameter and angle): {}. None is used.",
-            quoted(&|_| true)
+        tr!(
+            "comments.program_comments_do_not",
+            tool = n,
+            comments = quoted(&|_| true)
         )
     }
 }
@@ -181,10 +184,7 @@ impl Interp<'_> {
     /// ([`dialect::one_block_tapping`]), it becomes the motion in force, as a canned cycle does, so
     /// the moves under it are not run as the motion before it, and [`Self::note_cycle`] sees them.
     pub(crate) fn tapping_not_run(&mut self, line: usize, g: i64) {
-        let text = format!(
-            "G{} is not interpreted by gcode-sim: it may move the tool",
-            fmt_code(g)
-        );
+        let text = tr!("comments.not_interpreted_may_move", code = fmt_code(g));
         self.once(line, Severity::Error, "code-not-interpreted", text);
         if !dialect::one_block_tapping(self.d.control).contains(&g) {
             self.st.motion = Some(g);
@@ -259,8 +259,12 @@ impl Interp<'_> {
             if let (Some(kind), Some((l, g))) = (tapping, self.tapping.get(&n)) {
                 findings.push((
                     "assumed-angle-tapping",
-                    format!(
-                        "T{n} is used in a tapping cycle ({g}, line {l}), and its comments name a {kind} without an angle: no angle is assumed for a tool that taps."
+                    tr!(
+                        "comments.used_tapping_cycle_line",
+                        tool = n,
+                        code = g,
+                        line = l,
+                        kind = names::drill(kind)
                     ),
                 ));
             }

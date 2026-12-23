@@ -3,6 +3,7 @@
 //! `solidcraft-cli run <script> --save sheet.sc --out sheet.step` makes the design.
 //! Provenance: our own code; the commands as SolidCraft 0.67.0 (MIT OR Apache-2.0) documents them.
 
+use gcode_sim::catalog::tr;
 use serde_json::{Value, json};
 
 use crate::Report;
@@ -28,7 +29,7 @@ fn ring(p: &[P]) -> Value {
 pub fn script(r: &Report) -> Value {
     let mut cmds = Vec::new();
     for p in r.pieces.iter().filter(|p| p.kind != Kind::Scrap) {
-        let sketch = format!("{} outline", p.name);
+        let sketch = tr!("sheet.script.outline", piece = p.name);
         cmds.push(json!({ "command": "sketch.create", "params": {
             "plane": "XY", "name": sketch
         }}));
@@ -37,17 +38,19 @@ pub fn script(r: &Report) -> Value {
         cmds.push(json!({ "command": "sketch.finish", "params": {} }));
         cmds.push(json!({ "command": "solid.extrude", "params": {
             "sketch": sketch, "distance": r4(r.thickness_mm), "direction": "negative",
-            "operation": "new", "name": format!("{} plate", p.name), "body_name": p.name
+            "operation": "new", "name": tr!("sheet.script.plate", piece = p.name), "body_name": p.name
         }}));
     }
-    let mut note = format!(
-        "What {} cuts from the sheet on {}, made by sheet-sim {}. Make the design with: solidcraft-cli run <this file> --save sheet.sc --out sheet.step.",
-        r.program, r.control, r.version
+    let mut note = tr!(
+        "sheet.script.cuts_from_sheet_made",
+        program = r.program,
+        control = r.control,
+        version = r.version
     );
     if r.errors > 0 {
-        note.push_str(&format!(
-            " The check found {} errors in the program: do not trust this model.",
-            r.errors
+        note.push_str(&tr!(
+            "sheet.script.check_found_errors_program",
+            errors = r.errors
         ));
     }
     json!({ "note": note, "commands": cmds })

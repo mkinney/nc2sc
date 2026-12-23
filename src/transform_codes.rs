@@ -3,6 +3,8 @@
 //! Provenance: our own code; the control facts are ncfacts claims, with their pages in
 //! `transform.rs`.
 
+use crate::catalog;
+use crate::catalog::tr;
 use nc_lint::token::Block;
 
 use crate::dialect::Control;
@@ -37,11 +39,11 @@ fn is_cycle(g: i64) -> bool {
     matches!(g, 730 | 740 | 760 | 810..=890)
 }
 
-const IN_CYCLE: &str = "with a canned cycle in force";
+const IN_CYCLE: &str = "transform_codes.canned_cycle_force";
 
 impl Interp<'_> {
     fn no_transform(&mut self, b: &Block, text: String) {
-        let text = format!("{text}: not simulated, later moves may be wrong");
+        let text = tr!("transform_codes.not_simulated_later_moves", text = text);
         self.issue(b.line, Severity::Error, "not-simulated", text);
     }
 
@@ -76,7 +78,10 @@ impl Interp<'_> {
             if takes_axes(self.d.control, g)
                 && let Some(what) = lost_move(b, g, motion.copied(), self.st.motion)
             {
-                self.no_transform(b, format!("G{} with {what}", fmt_code(g)));
+                self.no_transform(
+                    b,
+                    tr!("transform_codes.with_what", code = fmt_code(g), what = what),
+                );
             }
             match (g, self.st.transform.kind) {
                 (690, Kind::Rotate { .. }) | (150, Kind::Polar { .. }) => {
@@ -89,19 +94,25 @@ impl Interp<'_> {
                     },
                 ) => {
                     if by[2] != 1.0 && self.in_cycle() {
-                        self.no_transform(b, "G50 with a canned cycle in force".into());
+                        self.no_transform(
+                            b,
+                            catalog::t("transform_codes.g50_canned_cycle_force").into(),
+                        );
                     }
                     self.set_transform(Kind::Off);
                 }
                 (501, _) if self.d.control == Control::Fanuc => {
                     words_used = true;
                     if let Some(other) = takes_words(gs) {
-                        let text =
-                            format!("G{} with G{} in its block", fmt_code(g), fmt_code(other));
+                        let text = tr!(
+                            "transform_codes.with_code_in_block",
+                            code = fmt_code(g),
+                            other = fmt_code(other)
+                        );
                         self.no_transform(b, text);
                     }
                     if cycle {
-                        self.no_transform(b, format!("G{} {IN_CYCLE}", fmt_code(g)));
+                        self.no_transform(b, format!("G{} {}", fmt_code(g), catalog::t(IN_CYCLE)));
                     }
                     self.mirror_off(b, g);
                 }
@@ -109,7 +120,7 @@ impl Interp<'_> {
                     words_used = true;
                     self.alone(b, gs, g);
                     if cycle {
-                        self.no_transform(b, format!("G{} {IN_CYCLE}", fmt_code(g)));
+                        self.no_transform(b, format!("G{} {}", fmt_code(g), catalog::t(IN_CYCLE)));
                     }
                     self.mirror_off(b, g);
                 }
@@ -132,7 +143,14 @@ impl Interp<'_> {
                 _ => matches!(g, 530 | 280 | 300 | 540..=599),
             };
             if refused {
-                self.no_transform(b, format!("G{} under {}", fmt_code(g), t.name()));
+                self.no_transform(
+                    b,
+                    tr!(
+                        "transform_codes.under",
+                        code = fmt_code(g),
+                        transform = t.name()
+                    ),
+                );
             }
         }
         words_used
@@ -143,7 +161,7 @@ impl Interp<'_> {
         if gs.len() > 1 {
             self.no_transform(
                 b,
-                format!("G{} with another G code in its block", fmt_code(g)),
+                tr!("transform_codes.another_code_block", code = fmt_code(g)),
             );
         }
     }
@@ -158,7 +176,7 @@ impl Interp<'_> {
             return;
         };
         if !(b.has('X') || b.has('Y')) {
-            self.no_transform(b, format!("G{} with no X or Y to cancel", fmt_code(g)));
+            self.no_transform(b, tr!("transform_codes.no_cancel", code = fmt_code(g)));
             by = [1.0; 3];
         }
         for (i, l) in ['X', 'Y'].into_iter().enumerate() {
@@ -191,8 +209,7 @@ impl Interp<'_> {
                 self.alone(b, gs, g);
             }
             if self.comp.engaged() {
-                let why =
-                    "a transform starts while compensation is on, or before the move after G40";
+                let why = catalog::t("transform_codes.transform_starts_while_compensation");
                 self.comp_fail(b.line, format!("G{}: {why}", fmt_code(g)));
             }
             let started = self.may_start(g, gs).and_then(|()| match g {
@@ -231,7 +248,7 @@ impl Interp<'_> {
             let on = b.word(l).and_then(|w| w.value) != Some(0.0);
             self.st.transform.ai_contour = on;
             if on && matches!(self.st.transform.kind, Kind::Polar { .. }) {
-                let text = "AI contour control under polar coordinates (G16)";
+                let text = catalog::t("transform_codes.ai_contour_control_under");
                 self.no_transform(b, format!("G{}: {text}", fmt_code(g)));
             }
         }
@@ -239,26 +256,29 @@ impl Interp<'_> {
 
     fn may_start(&self, g: i64, gs: &[i64]) -> Result<(), String> {
         if let Some(other) = takes_words(gs) {
-            return Err(format!("with G{} in its block", fmt_code(other)));
+            return Err(tr!("transform_codes.with_code", code = fmt_code(other)));
         }
         // The cycle drills on the same words. G16 takes none, so the cycle goes on under it.
         if g != 160 && self.in_cycle() {
-            return Err(IN_CYCLE.into());
+            return Err(catalog::t(IN_CYCLE).into());
         }
         if g == 160 && self.st.transform.ai_contour {
-            return Err("while AI contour control is on (G5.1 or G8)".into());
+            return Err(catalog::t("transform_codes.while_ai_contour_control").into());
         }
         if !self.st.absolute {
-            return Err("in G91".into());
+            return Err(catalog::t("transform_codes.in_g91").into());
         }
         let t = self.st.transform;
         let another_axis =
             matches!(g, 511 | 1010) && matches!(t.kind, Kind::Scale { mirror: true, .. });
         if t.kind != Kind::Off && !another_axis {
-            return Err(format!("while {} is in force (one at a time)", t.name()));
+            return Err(tr!(
+                "transform_codes.while_force_time",
+                transform = t.name()
+            ));
         }
         if matches!(g, 160 | 680) && self.st.plane != 17 {
-            return Err("outside the XY plane (G17)".into());
+            return Err(catalog::t("transform_codes.outside_xy_plane_g17").into());
         }
         Ok(())
     }
@@ -273,8 +293,10 @@ impl Interp<'_> {
         };
         // Far from zero, a turn or a scaling loses the digits of the path.
         if !in_range(at) {
-            return Err(format!(
-                "with {l} of its centre more than {MAX_COORD_MM} mm from zero"
+            return Err(tr!(
+                "transform_codes.centre_more_from_zero",
+                axis = l,
+                max_coord_mm = MAX_COORD_MM
             ));
         }
         Ok(at)
@@ -282,10 +304,10 @@ impl Interp<'_> {
 
     fn rotation(&mut self, b: &Block) -> Result<Kind, String> {
         if ['Z', 'I', 'J', 'K'].into_iter().any(|l| b.has(l)) {
-            return Err("with Z, I, J or K (a rotation in space)".into());
+            return Err(catalog::t("transform_codes.rotation_space").into());
         }
         let Some(deg) = b.word('R').and_then(|w| w.value) else {
-            return Err("with no R (the angle is then a setting of the control)".into());
+            return Err(catalog::t("transform_codes.no_angle_setting_control").into());
         };
         let most = if matches!(self.d.control, Control::Haas | Control::Centroid) {
             360.0
@@ -293,7 +315,7 @@ impl Interp<'_> {
             360_000.0
         };
         if deg.abs() > most {
-            return Err(format!("with an angle over {most} degrees"));
+            return Err(tr!("transform_codes.angle_over_degrees", most = most));
         }
         self.needs_centre(b)?;
         let centre = [self.centre(b, 0)?, self.centre(b, 1)?];
@@ -305,27 +327,25 @@ impl Interp<'_> {
         let mut by = [1.0; 3];
         if self.d.control == Control::Centroid {
             if b.has('P') {
-                return Err("with P (the factors are I, J and K)".into());
+                return Err(catalog::t("transform_codes.factors").into());
             }
             for (k, l) in by.iter_mut().zip(['I', 'J', 'K']) {
                 *k = b.word(l).and_then(|w| w.value).unwrap_or(1.0);
             }
         } else {
             if ['I', 'J', 'K'].into_iter().any(|l| b.has(l)) {
-                return Err("with I, J or K (their meaning is a setting of the control)".into());
+                return Err(catalog::t("transform_codes.their_meaning_setting_control").into());
             }
             let p = b
                 .word('P')
-                .ok_or("with no P (the factor is then a setting of the control)")?;
+                .ok_or(catalog::t("transform_codes.no_factor_setting_control"))?;
             if !p.has_decimal {
-                return Err("with no decimal point in P (its unit is then not known)".into());
+                return Err(catalog::t("transform_codes.no_decimal_point_unit").into());
             }
             by = [p.value.unwrap_or(0.0); 3];
         }
         if !by.iter().all(|k| (0.001..=999.999).contains(&k.abs())) || by[2] < 0.0 {
-            return Err(
-                "with a factor outside 0.001 to 999.999 (only X and Y can be negative)".into(),
-            );
+            return Err(catalog::t("transform_codes.factor_outside_only_can").into());
         }
         let mut centre = [0.0; 3];
         for axis in 0..3 {
@@ -333,12 +353,12 @@ impl Interp<'_> {
                 continue;
             }
             if self.d.control == Control::Fanuc && !b.has(['X', 'Y', 'Z'][axis]) {
-                return Err("without all of X, Y and Z (no fact gives the centre)".into());
+                return Err(catalog::t("transform_codes.without_all_no_fact").into());
             }
             centre[axis] = self.centre(b, axis)?;
         }
         if self.d.control == Control::Fanuc {
-            let text = "G51: X, Y and Z are all taken to be scaled; a parameter of the control (5401) sets it for each axis";
+            let text = catalog::t("transform_codes.g51_all_taken_scaled");
             self.once(b.line, Severity::Warning, "transform", text.into());
         }
         Ok(Kind::Scale {
@@ -350,7 +370,7 @@ impl Interp<'_> {
 
     fn mirror(&mut self, b: &Block, g: i64) -> Result<Kind, String> {
         if b.has('Z') || !(b.has('X') || b.has('Y')) {
-            return Err("with Z, or with no X or Y".into());
+            return Err(catalog::t("transform_codes.with_z_or_no_xy").into());
         }
         let (mut centre, mut by) = match self.st.transform.kind {
             Kind::Scale { centre, by, .. } => (centre, by),
@@ -361,14 +381,12 @@ impl Interp<'_> {
                 continue;
             }
             if by[i] != 1.0 {
-                return Err(format!("for {l}, which is mirrored already"));
+                return Err(tr!("transform_codes.mirrored_already", axis = l));
             }
             centre[i] = self.centre(b, i)?;
             by[i] = -1.0;
             if g == 1010 && centre[i] != 0.0 {
-                return Err(format!(
-                    "with {l} not zero (the manual gives the value as the mirror point on p.261, and work zero as the mirror point on p.423)"
-                ));
+                return Err(tr!("transform_codes.not_zero_manual_gives", axis = l));
             }
         }
         Ok(Kind::Scale {
@@ -376,24 +394,5 @@ impl Interp<'_> {
             by,
             mirror: true,
         })
-    }
-
-    /// Says in the report what is applied.
-    fn tell(&mut self, b: &Block, g: i64) {
-        let what = match self.st.transform.kind {
-            Kind::Off => return,
-            Kind::Rotate { centre, sin, cos } => format!(
-                "the path is turned by {:.3} degrees about X{:.4} Y{:.4} mm",
-                sin.atan2(cos).to_degrees(),
-                centre[0],
-                centre[1]
-            ),
-            Kind::Scale { centre, by, .. } => format!(
-                "the path is scaled by {by:?} (X, Y, Z; -1 is a mirror) about {centre:?} mm"
-            ),
-            Kind::Polar { .. } => "X is a radius from work zero and Y an angle in degrees".into(),
-        };
-        let text = format!("G{}: {what}", fmt_code(g));
-        self.note_once(b.line, "transform", text);
     }
 }
