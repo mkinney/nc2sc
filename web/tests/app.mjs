@@ -89,6 +89,14 @@ const fetched = async () => {
 const held = [];
 let converted = null;
 let sent = null; // the options of the last conversion asked for
+const NO_TIME = {
+  machine: { rapid_mm_min: [1, 1, 1], rapid_assumed: true, tool_change_s: 1, tool_change_assumed: true },
+  total: { total_s: 0, feed_no_shape_s: 0 },
+  by_tool: [],
+  by_operation: [],
+  longest: [],
+  notes: [],
+};
 globalThis.Worker = class {
   #listeners = [];
   #dead = false;
@@ -131,6 +139,7 @@ function report(name) {
     errors: 0,
     warnings: 0,
   };
+  details.time = NO_TIME;
   return { details, items: [] };
 }
 
@@ -336,4 +345,25 @@ test("an angle field is checked as the converter checks it, and empty assumes no
   await release();
   assert.deepEqual([sent.drill_angle, sent.spot_angle], [null, null]);
   assert.match(status(), /^Converted part4-cut\.nc/);
+});
+
+// The machine times (#21).
+test("the machine times go to the converter, and a changed one discards the result", async () => {
+  assert.equal($("result").hidden, false);
+  $("rapid").value = "9000,9000,5000";
+  $("rapid").fire("input");
+  assert.equal($("result").hidden, true);
+  $("tool-change").value = "-1";
+  $("convert").fire("click");
+  await settle();
+  assert.match(status(), /^Not converted\. Tool change: give 0 or more seconds/);
+  $("tool-change").value = "0";
+  $("convert").fire("click");
+  await release();
+  assert.deepEqual([sent.rapid, sent.tool_change_s], ["9000,9000,5000", 0]);
+  $("tool-change").value = "";
+  $("tool-change").fire("input");
+  $("convert").fire("click");
+  await release();
+  assert.equal(sent.tool_change_s, null);
 });

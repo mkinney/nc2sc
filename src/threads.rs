@@ -138,6 +138,8 @@ pub(crate) struct Rates {
     /// No M3 or M4 since the last M6. M6 stops the spindle (LinuxCNC p.606 and p.979, Haas 96-8210
     /// p.471). The facts of the other controls do not say it, and nothing there says that it turns.
     pub(crate) after_change: bool,
+    /// The words that give the time of a feed move (#21).
+    pub(crate) words: crate::pace::FeedWords,
 }
 
 impl Rates {
@@ -246,10 +248,12 @@ impl Interp<'_> {
         pitch: Option<f64>,
     ) {
         let first = self.out.moves.len();
+        self.st.rates.words.turn = Some(pitch);
         for z in [bottom, top] {
             let to = [Some(at[0]), Some(at[1]), Some(z)];
             self.emit(line, MoveKind::Feed, to, true);
         }
+        self.st.rates.words.turn = None;
         // Where the transform in force puts the hole, as it does the moves.
         if let [down, up] = &self.out.moves[first..] {
             let hole = Tapped {

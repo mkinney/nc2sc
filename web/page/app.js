@@ -5,6 +5,7 @@ import { PLUGIN_URL } from "./config.js";
 import { Converter } from "./converter.js";
 import { DESIGN, STL } from "./glue.js";
 import { element, showReport } from "./report.js";
+import { showTime } from "./time.js";
 import { View } from "./view.js";
 
 const $ = (id) => document.getElementById(id);
@@ -81,6 +82,15 @@ function forget() {
   view?.clear();
 }
 
+// The tool change field: empty takes the assumed time (null), else 0 or more seconds.
+export function toolChange(text) {
+  const t = text.trim();
+  if (!t) return null;
+  const v = Number(t);
+  if (!Number.isFinite(v) || v < 0) throw new Error("Tool change: give 0 or more seconds, or leave it empty.");
+  return v;
+}
+
 // An angle field, checked as the converter checks it: empty assumes nothing (null), else a number
 // above 0 and below 180. Throws with what is wrong.
 export function angle(text, name) {
@@ -95,6 +105,8 @@ function options() {
   const o = { control: $("control").value, units: $("units").value, stock: $("stock").value };
   o.tools = $("tools").value;
   o.cell_mm = Number($("cell").value);
+  o.rapid = $("rapid").value;
+  o.tool_change_s = toolChange($("tool-change").value);
   for (const [key, [id, name]] of Object.entries(ANGLES)) o[key] = angle($(id).value, name);
   return o;
 }
@@ -144,6 +156,7 @@ function show(done, name) {
   shown = name;
   $("result").hidden = false;
   showReport($("report"), done.report);
+  showTime($("time"), done.report.details);
   const stock = done.report.details.stock_mm;
   view?.set({ part: done.part, path: done.path, feeds: done.feed_vertices, stock });
 }
@@ -247,7 +260,7 @@ function listen() {
     const [file] = e.dataTransfer.files;
     if (file) open(file);
   });
-  for (const setting of ["control", "units", "stock", "tools", "cell", "drill-angle", "spot-angle"]) {
+  for (const setting of ["control", "units", "stock", "tools", "cell", "drill-angle", "spot-angle", "rapid", "tool-change"]) {
     for (const event of ["input", "change"]) $(setting).addEventListener(event, changed);
   }
   $("convert").addEventListener("click", convert);

@@ -13,6 +13,9 @@ pub mod comments;
 pub mod comp;
 mod comp_run;
 mod comp_words;
+pub mod cycle_time;
+mod cycle_time_notes;
+pub mod cycle_time_text;
 pub mod cycles;
 pub mod deviation;
 pub mod dexel;
@@ -39,8 +42,10 @@ pub mod motion;
 mod okuma;
 mod okuma_motion;
 mod okuma_sources;
+pub mod operations;
 mod options;
 mod oword;
+pub mod pace;
 pub mod plain_drill;
 pub mod reach;
 pub mod rebuild;
@@ -68,6 +73,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
+use crate::cycle_time::CycleTime;
 use crate::deviation::{Deviation, Region};
 use crate::dexel::{Dexel, Stock};
 use crate::dialect::Dialect;
@@ -149,6 +155,9 @@ pub struct Report {
     /// The rebuilt model (`--rebuild`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rebuild: Option<rebuild::Rebuilt>,
+    /// Where the program spends its time (#21), from the command line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time: Option<CycleTime>,
     pub limits: Vec<&'static str>,
 }
 
@@ -165,6 +174,7 @@ pub const LIMITS: &[&str] = &[
     "FANUC, Haas, Mazak and Okuma may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",
     "the shank, the flute length and the holder are checked only for a tool whose line in the tools list gives them, and fixtures only as the boxes given; a holder has no upper end",
     "feeds and speeds are not checked",
+    "the cycle time is an estimate: rapids and tool changes take the times that you give, or assumed ones, and acceleration, the spindle and the pecks of a drilling cycle have no time",
     "machine travel is checked only when it is given (--travel); rotary axes, the tool changer and what is on the table are not part of it",
     "threads are not drawn: a tap or a thread mill (tools list) is checked against its hole and pitch, 60 degree profile, and removes nothing; the hand of the thread and the spindle direction are not checked",
     "the stock bottom and the sides below the cut are not compared with the model",
@@ -323,6 +333,7 @@ pub fn run_with_fixtures(
         deviation: deviation.clone(),
         pass,
         rebuild: None,
+        time: None,
         limits: LIMITS.to_vec(),
     };
     Ok(Outcome {

@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use gcode_sim::cycle_time::cycle_time;
 use gcode_sim::dexel::{Dexel, Stock};
 use gcode_sim::dialect::Dialect;
 use gcode_sim::guess::guess_stock;
@@ -257,6 +258,9 @@ pub fn cut(
         .take(LISTED)
         .map(|op| json!({"name": op.name, "tool": op.tool, "first_line": op.first_line, "moves": op.moves.len()}))
         .collect();
+    let mut time = cycle_time(&prog, &s.run.met, &ops, &opts.machine, errors);
+    time.by_tool.truncate(LISTED);
+    time.by_operation.truncate(LISTED);
     let guess_note = if guessed { " (guessed)" } else { "" };
     let description = format!(
         "Opened by nc2sc {VERSION} from {file_name}, read for a {} control: the cut result simulated on a {} stock{guess_note} with a {} mm grid, and the toolpath. {errors} errors. A simulation, not a model: check it before you cut.",
@@ -298,6 +302,7 @@ pub fn cut(
             "moves_stopped_at_line": moves_cut, "operations_merged": ops_merged,
             "operations": ops_list, "tools": tools_list,
             "operations_count": ops.len(), "tools_count": tools.len(),
+            "time": time,
         }
     });
     let tool_names = tools.values().map(|t| (t.number, tool_name(t))).collect();

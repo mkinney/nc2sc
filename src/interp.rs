@@ -71,6 +71,8 @@ pub struct Program {
     pub travel: Option<TravelReport>,
     /// The moves of each call of the main program, and the line of that call (#9).
     pub subs: Vec<(Range<usize>, usize)>,
+    /// The feeds, the dwells and the tool changes (#21).
+    pub clock: crate::pace::Clock,
 }
 
 #[derive(Debug, Clone)]
@@ -265,6 +267,7 @@ impl Interp<'_> {
             return true;
         }
         self.note_rates(b);
+        self.note_times(b);
         self.check_hal_codes(b);
         let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
         self.select_tool(b, ms.contains(&60));

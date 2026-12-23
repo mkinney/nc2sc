@@ -260,3 +260,31 @@ fn every_tool_whose_comments_disagree_is_in_the_report() {
         assert!(named, "T{n}: {report}");
     }
 }
+
+/// #21: the report has the cycle time, with the machine times of the options.
+#[test]
+fn the_details_have_the_cycle_time() {
+    let text = "G21 G90 G94\nT1 M6\nS1000 M3\nG0 X-30. Y0. Z5.\nG1 Z-1. F600.\nX30.\nM30\n";
+    let base = json!({"control": "haas", "tools": "1 flat 6", "stock": "40,40,10"});
+    let time = |more: Value| {
+        let mut params = base.clone();
+        for (k, v) in more.as_object().unwrap() {
+            params[k] = v.clone();
+        }
+        convert(text, params).unwrap().report["details"]["time"].clone()
+    };
+    let t = time(json!({"rapid": "9000", "tool_change_s": 4}));
+    assert_eq!(t["total"]["cutting_s"].as_f64().unwrap().round(), 6.0);
+    assert_eq!(t["total"]["tool_change_s"], 4.0);
+    assert_eq!(
+        t["machine"]["rapid_mm_min"],
+        json!([9000.0, 9000.0, 9000.0])
+    );
+    assert_eq!(t["machine"]["rapid_assumed"], false);
+    assert_eq!(t["by_operation"][0]["name"], "T1");
+    assert_eq!(t["longest"][0]["what"], "cutting");
+    assert_eq!(t["longest"][0]["first_line"], 6);
+    let t = time(json!({"rapid": " ", "tool_change_s": null}));
+    assert_eq!(t["machine"]["rapid_assumed"], true);
+    assert_eq!(t["machine"]["tool_change_assumed"], true);
+}

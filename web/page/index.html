@@ -51,6 +51,16 @@
 <input id="cell" type="number" min="0.01" max="10" step="0.01" value="0.1"></p>
 </div>
 </details>
+<details>
+<summary>Machine times</summary>
+<div class="fields">
+<p><label for="rapid">Rapid (mm/min)</label>
+<input id="rapid" type="text" autocomplete="off" spellcheck="false" placeholder="empty: 10000 is assumed" aria-describedby="times-help"></p>
+<p><label for="tool-change">Tool change (seconds)</label>
+<input id="tool-change" type="text" inputmode="decimal" autocomplete="off" placeholder="empty: 10 is assumed" aria-describedby="times-help"></p>
+</div>
+<p id="times-help" class="help">Only for the estimated time, not for the part. Take them from your machine's manual, or measure them. One rapid rate is for every axis; <code>X,Y,Z</code> gives each its own.</p>
+</details>
 <p class="buttons">
 <button id="convert" type="button" disabled>Convert</button>
 <button id="cancel" type="button" hidden>Cancel</button>
@@ -79,6 +89,7 @@
 </p>
 <p class="help">The design has the machined part as a mesh and the toolpath as sketches, one timeline group for each operation. It has no editable features.</p>
 <div id="report"></div>
+<div id="time"></div>
 </section>
 
 <section aria-labelledby="limits-title">

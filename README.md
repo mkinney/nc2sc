@@ -13,6 +13,7 @@ You have programs from prior jobs, and the models are gone. With only the progra
 - **Check it before you run it again.** Units, rapids into the stock, the stock that it needs, and what is different on another control. [before-you-rerun](examples/before-you-rerun/README.md)
 - **Compare two versions of a program.** Run both and compare the parts and the pages. (No demo yet.)
 - **Get the tool list before you load the machine.** Each page has it: shape, size, deepest cut, first line. (No demo yet.)
+- **See where the time goes.** Cutting, air cutting, rapids, tool changes and dwells for each tool and operation, and the ten longest stretches with their lines: `--time`, or the web page. [How](docs/usage.md#cycle-time)
 - **See how much metal comes off, for a quote.** Each page has the stock, the chips and the part in cm3. (No demo yet.)
 
 ## Gallery
@@ -112,7 +113,8 @@ These are known limits of this version.
 - **Comparison:** the stock bottom, and the sides below the cut, are not compared with the model.
 - **Holder, shank and fixtures: only what you describe.** The shank, the flute length and the holder are checked against the stock for a tool whose `--tools` line gives them, and vise jaws and clamps are checked as the boxes given with `--fixture` ([usage](docs/usage.md)). The web page takes the holder in its tool list and has no field for fixtures.
 - **Machine travel is checked only when you give it** (`--travel`, command line only). With the travel alone, the program's extent is compared with it. With the machine position of each work offset too (`--work-offset`, `--tool-length`), each move is checked. No machine is built in. Rotary axes, the tool changer and what is on the table are not part of the check. On SINUMERIK there is no travel check yet: `--travel` is an error.
-- **Not checked:** the spindle head, feeds and speeds, and cycle time.
+- **The cycle time is an estimate** ([how](docs/usage.md#cycle-time)): rapids and tool changes take the times that you give, or assumed ones that are named. Acceleration, the pecks of a drilling cycle, and moves to a machine position have no time.
+- **Not checked:** the spindle head, and feeds and speeds.
 
 **A pass is not a safety certificate.** Check every program with the control's own graphics and an air cut before you cut a part.
 

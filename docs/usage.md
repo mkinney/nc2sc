@@ -31,6 +31,7 @@ cargo run --release --features step -- part.nc --control haas --stock model,2,0.
 - `--facts`: the ncfacts folder; a G or M code that the control's facts do not name is reported.
 - `--other-setup xmin,ymin,xmax,ymax` (mm, repeatable): another setup removes the uncut stock in this rectangle. See below.
 - `--travel`, `--work-offset`, `--tool-length`: check the program against the travel of the machine. See [Machine travel](#machine-travel).
+- `--time`, `--rapid`, `--tool-change`: where the program spends its time. See [Cycle time](#cycle-time).
 - `--probe X,Y`: prints the top of that column and the program line that last cut it.
 
 Exit status 0: no error and the deviation within tolerance; 1: an error or out of tolerance, or a rebuilt model that is not the whole cut; 2: a usage or input error.
@@ -154,6 +155,23 @@ The stock is a Z-dexel grid: one material column for each XY cell. For each colu
 The stock must hold the model: when the model reaches out of it by more than the tolerance, the run fails (`model-outside-stock`). Check `--stock` and `--model-offset` then.
 
 Material over the model that the program never cut fails the run, because a missing operation looks exactly like that. When another setup removes it, name its rectangle with `--other-setup`; the report lists each rectangle and how many columns it excused (`uncut_columns_excluded`). Inside a rectangle, an over-cut and material left by a cut of this program still fail.
+
+## Cycle time
+
+```sh
+gcode-sim part.nc --control haas --stock 100,80,20 --format brief --time \
+    --rapid 15000,15000,8000 --tool-change 6
+```
+
+`--time` prints, in the brief output, how long the program takes and where: a table for each tool and each operation, and the ten longest stretches with their lines. The JSON report always has it (`time`). It is an estimate, it changes no verdict, and it gives no advice on feeds or speeds.
+
+- **Cutting** is a feed move that removes metal or cuts a thread. **Air** is a feed move that removes nothing: an approach, a retract at feed, or a pass over metal that is already gone. A move that cuts for a part of its length counts as cutting. The feed of a tool with no shape has a column of its own.
+- `--rapid <mm/min>` or `--rapid X,Y,Z`: the rapid rate of the machine. The axis that takes longest gives the time of a move. `--tool-change <s>`: the time of one tool change. Take both from the machine's manual, or measure them. Without them, 10,000 mm/min and 10 s are assumed. They are round numbers, not those of a machine, and the output says `assumed`.
+- An operation starts at a tool change or at an `(OPERATION: ...)` comment. A tool change belongs to the operation that it starts.
+- A stretch is a run of moves of one kind, with one tool, in one operation. A dwell is one too; a tool change is not.
+- G94, G95 (with S) and G93 are followed, and a tapping feed is the pitch times S. The time of a G4, and of the P of a cycle that dwells, is in the unit of the control: for example, on Haas `P500` is 0.5 s and `P2.` is 2 s.
+
+What has no time is listed under the tables with its count and its first line: a feed move with no feed in force, a dwell whose unit no fact settles (every G4 on Mach3 and Mazak), the way out and back of each peck of G73 and G83, moves to a machine position, M0 and M1. Acceleration, corners, the start and stop of the spindle and overrides are never in it, so the machine is usually slower. The reasons are in the [decision](decisions/21-cycle-time.md).
 
 ## Machine travel
 

@@ -25,6 +25,8 @@ pub(crate) struct CycleState {
     pub code: Option<i64>,
     pub q: Option<f64>,
     pub p: Option<f64>,
+    /// The P word in force, which is the dwell of some cycles (#21).
+    pub dwell: Option<nc_lint::token::Word>,
 }
 
 impl Interp<'_> {
@@ -65,6 +67,9 @@ impl Interp<'_> {
         }
         if let Some(r) = word('R') {
             self.st.cycle.r = Some(r * scale);
+        }
+        if let Some(p) = b.word('P') {
+            self.st.cycle.dwell = Some(p.clone());
         }
         let (Some(zw), Some(rw)) = (self.st.cycle.z, self.st.cycle.r) else {
             self.issue(
@@ -209,6 +214,7 @@ impl Interp<'_> {
                 self.emit(b.line, MoveKind::Feed, down, true);
                 self.emit(b.line, kind, [Some(x), Some(y), Some(r)], true);
             }
+            self.note_hole(b.line, m);
             let back = if self.st.retract_r {
                 Some(r)
             } else if self.d.g98_higher_of_initial_and_r {

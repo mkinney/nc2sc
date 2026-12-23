@@ -346,6 +346,7 @@ impl Interp<'_> {
             5 => self.st.spindle_on = false,
             6 => {
                 does.tool_change = true;
+                self.note_change(line, self.st.tool_sel);
                 self.st.tool = self.st.tool_sel;
                 self.st.pos[2] = None;
             }

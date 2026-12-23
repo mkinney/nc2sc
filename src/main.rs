@@ -5,13 +5,15 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use gcode_sim::cycle_time::{self, Machine};
 use gcode_sim::deviation::Region;
 use gcode_sim::dexel::Stock;
 use gcode_sim::fixture::Fixture;
 use gcode_sim::issue::Units;
 use gcode_sim::tools::AssumedAngles;
 use gcode_sim::travel::Travel;
-use gcode_sim::{Config, StockSpec, limits, mesh, model, rebuild, tools, write};
+use gcode_sim::{Config, StockSpec, cycle_time_text, limits, mesh, model, operations};
+use gcode_sim::{rebuild, tools, write};
 
 const USAGE: &str = "usage:
   gcode-sim <program.nc> --control <linuxcnc|tormach|fanuc|centroid|haas|grbl|grblhal|mach3|mach4|mazak|okuma|sinumerik>
@@ -22,6 +24,7 @@ const USAGE: &str = "usage:
             [--drill-angle <deg>] [--spot-angle <deg>] [--rebuild]
             [--travel <spec>] [--work-offset G54=X,Y[,Z]]... [--tool-length T1=<mm>]...
             [--fixture xmin,ymin,zmin,xmax,ymax,zmax]...
+            [--time] [--rapid <mm/min>|X,Y,Z] [--tool-change <s>]
 
 --stock: X,Y,Z (a size in mm, centred on X0 Y0, top at Z0), or xmin,ymin,zmin,xmax,ymax,zmax
 (mm), or model[,XY,TOP] (the model's box grown by XY mm on each side and TOP mm on top).
@@ -39,6 +42,8 @@ the limits; needs --travel with 6 numbers. On Okuma the name is G15 H1 to G15 H2
 also give the --tool-length (the length offset, mm) of each tool; T0 is before the first tool
 change. Without a Z, Z is checked by size.
 --fixture: a box (mm, work coordinates), such as a vise jaw, that no part of a tool may go into.
+--time: with --format brief, also print where the program spends its time. The JSON report always
+has it (`time`). --rapid and --tool-change are your machine's; without them assumed numbers are used.
 --other-setup: a rectangle (mm) whose uncut stock another setup removes; without it, stock over
 the model that the program never cut fails the run.
 A STEP model is meshed to within a tenth of --tol; an STL model is compared as it is.
@@ -61,6 +66,8 @@ struct Args {
     probes: Vec<[f64; 2]>,
     fixtures: Vec<Fixture>,
     rebuild: bool,
+    time: bool,
+    machine: Machine,
 }
 
 fn nums(s: &str) -> Result<Vec<f64>, String> {
@@ -130,6 +137,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
         probes: Vec::new(),
         fixtures: Vec::new(),
         rebuild: false,
+        time: false,
+        machine: Machine::default(),
     };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -185,6 +194,12 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 _ => return Err("--fixture takes xmin,ymin,zmin,xmax,ymax,zmax (mm)".into()),
             },
             "--rebuild" => a.rebuild = true,
+            "--time" => a.time = true,
+            "--rapid" => (a.machine.set_rapid(&val()?)).map_err(|e| format!("{arg}: {e}"))?,
+            "--tool-change" => {
+                let s = num(val()?)?;
+                (a.machine.set_tool_change(s)).map_err(|e| format!("{arg}: {e}"))?;
+            }
             "-h" | "--help" => return Err(String::new()),
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             s => program = Some(PathBuf::from(s)),
@@ -293,6 +308,10 @@ fn go(a: &Args) -> Result<bool, String> {
         save(&a.out, format!("{stem}.solidcraft.json"), script.as_bytes())?;
         out.report.rebuild = Some(r);
     }
+    let (ops, _) = operations::operations(&text, &out.program, usize::MAX);
+    let (met, errors) = (&out.report.run.met, out.report.errors);
+    let time = cycle_time::cycle_time(&out.program, met, &ops, &a.machine, errors);
+    out.report.time = Some(time);
     let json = serde_json::to_string_pretty(&out.report).map_err(|e| e.to_string())?;
     save(&a.out, format!("{stem}.report.json"), json.as_bytes())?;
     for [x, y] in &a.probes {
@@ -340,6 +359,9 @@ fn go(a: &Args) -> Result<bool, String> {
         }
         if let Some(b) = &r.rebuild {
             println!("{}", b.brief());
+        }
+        if let Some(t) = r.time.as_ref().filter(|_| a.time) {
+            print!("{}", cycle_time_text::text(t));
         }
         // An assumed angle is never cut (#54): it comes first, then the first 20 other findings.
         let (assumed, rest): (Vec<_>, Vec<_>) =

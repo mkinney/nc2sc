@@ -259,6 +259,7 @@ impl Interp<'_> {
             self.once(b.line, Severity::Warning, "block-skip", text.into());
         }
         self.okuma_modes(b, &gs, modes);
+        self.note_times(b);
         self.note_cycle(b, &gs);
         if let Some(t) = whole(b, 'T', 1, 9999) {
             self.st.tool_sel = Some(t);
@@ -285,6 +286,7 @@ impl Interp<'_> {
             self.note_once(b.line, "program-stop", text.into());
         }
         if ms.contains(&60) {
+            self.note_change(b.line, self.st.tool_sel);
             self.st.tool = self.st.tool_sel;
             self.forget(2);
             modes.length = false;
