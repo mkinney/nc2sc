@@ -136,6 +136,8 @@ pub(crate) struct Rates {
     /// FANUC M29 is in force: G74 and G84 turn the spindle themselves, with no M3 or M4 (FANUC
     /// America D74F-0210-PB11/02.1 p.189).
     rigid: bool,
+    /// The G74 or G84 in force began or went on with M29. M5 and M6 do not end it.
+    rigid_cycle: bool,
     /// No M3 or M4 since the last M6. M6 stops the spindle (LinuxCNC p.606 and p.979, Haas 96-8210
     /// p.471). The facts of the other controls do not say it, and nothing there says that it turns.
     pub(crate) after_change: bool,
@@ -158,9 +160,12 @@ impl Interp<'_> {
         let units = self.st.units;
         let r = &mut self.st.rates;
         // G80, or a code of group 01, cancels the cycle, and with rigid tapping its S (FANUC
-        // B-64694EN-2/01 p.80 and p.89).
+        // B-64694EN-2/01 p.80 and p.89). The next cycle is rigid only with a new M29.
         let ends = |c: (char, i64)| matches!(c.1, 0 | 10 | 20 | 30 | 800);
-        if r.rigid && matches!(self.st.motion, Some(740 | 840)) && b.codes('G').any(ends) {
+        let taps = matches!(self.st.motion, Some(740 | 840));
+        r.rigid_cycle = taps && (r.rigid || r.rigid_cycle);
+        if r.rigid_cycle && b.codes('G').any(ends) {
+            (r.rigid, r.rigid_cycle) = (false, false);
             r.speed = Some(0.0);
             r.spindle.clear_speed();
         }

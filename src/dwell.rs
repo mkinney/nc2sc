@@ -82,7 +82,10 @@ impl Interp<'_> {
             let text = format!("G4 without a time ({}) on {control:?}", names.join(" or "));
             self.issue(b.line, severity, "dwell", text);
         }
-        for (severity, text) in times().filter_map(|w| check(control, w)) {
+        // Centroid reads X only when there is no P (p.244).
+        let p_only = control == Control::Centroid && b.has('P');
+        let read = times().filter(|w| !p_only || w.letter == 'P');
+        for (severity, text) in read.filter_map(|w| check(control, w)) {
             self.issue(b.line, severity, "dwell", format!("G4: {text}"));
         }
     }

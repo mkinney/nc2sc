@@ -54,6 +54,15 @@ fn a_dwell_with_a_negative_time() {
 }
 
 #[test]
+fn centroid_reads_x_only_without_p() {
+    // CNC12 mill manual p.244.
+    for block in ["G4 P1. X-1.", "G4 X-1. P1.", "G4 P1. X328."] {
+        assert_eq!(dwell("centroid", block), [], "{block}");
+    }
+    assert_eq!(dwell("centroid", "G4 P-1. X1."), [Severity::Error]);
+}
+
+#[test]
 fn a_time_outside_the_range_of_the_control_is_a_warning() {
     // Haas: 0.001 to 1000 s (workbook p.32); without a decimal point it is in ms (p.366).
     for block in ["G4 P0", "G4 P0.0005", "G4 P1000.5", "G4 P1000001"] {

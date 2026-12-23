@@ -207,6 +207,42 @@ fn fanuc_clears_s_when_rigid_tapping_ends() {
 }
 
 #[test]
+fn m5_or_m6_does_not_hide_the_end_of_rigid_tapping() {
+    let p = |stop: &str, end: &str, start: &str| {
+        format!(
+            "G21 G90 G17 G94\nT1 M6\nG0 X10. Y10. Z5.\nM29 S500\nG84 Z-1. R2. F500.\n{stop}\n{end}\n{start}\nG1 X12. Z-2. F90.\nG0 Z5.\nM30\n"
+        )
+    };
+    for (stop, end) in [
+        ("M5", "G80"),
+        ("M5", "G0 Z5."),
+        ("T5 M6", "G80"),
+        ("T5 M6", "G0 Z5."),
+        ("M5\nT5 M6", "G80"),
+    ] {
+        let line = 8 + stop.lines().count();
+        let o = run("fanuc", &p(stop, end, "M3"), None);
+        assert_eq!(spindle(&o), [(OFF, line)], "{stop} / {end}");
+        let o = run("fanuc", &p(stop, end, "S900 M3"), None);
+        assert_eq!(spindle(&o), [], "{stop} / {end}");
+    }
+}
+
+#[test]
+fn g0_ends_rigid_tapping_as_g80_does() {
+    // The second G84 has no M29, so its end leaves the S alone.
+    for end in ["G80", "G0 Z5."] {
+        let p = format!(
+            "G21 G90 G17 G94\nT1 M6\nG0 X10. Y10. Z5.\nM29 S500\nG84 Z-1. R2. F500.\n{end}\nS900 M3\nG84 X20. Z-1. R2. F900.\nG80\nG1 X22. Z-2. F90.\nG0 Z5.\nM30\n"
+        );
+        assert_eq!(spindle(&run("fanuc", &p, None)), [], "{end}");
+    }
+    // An M29 before the G0 to the first hole stays in force.
+    let p = "G21 G90 G17 G94\nT1 M6\nM29 S500\nG0 X10. Y10. Z5.\nG84 Z-1. R2. F500.\nG80\nM30\n";
+    assert_eq!(spindle(&run("fanuc", p, None)), []);
+}
+
+#[test]
 fn a_compensated_cut_keeps_the_state_of_its_own_block() {
     let p = |before: &str, after: &str| {
         format!(
