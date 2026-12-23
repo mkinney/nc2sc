@@ -7,6 +7,6 @@
   },
   "expect": {
     "error": "invalid_input",
-    "message": "stock"
+    "message": "stock: 3 numbers"
   }
 }

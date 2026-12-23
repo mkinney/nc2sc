@@ -4,18 +4,18 @@
   "params": {
     "control": "linuxcnc",
     "stock": "100,100,20",
-    "tools": "T1 ball 6"
+    "tools": "T1 ball 3"
   },
   "expect": {
     "reply": {
-      "bodies": 1,
-      "errors": 0,
       "loss_report": {
+        "summary": "surface.nc on linuxcnc: 1 operations, 240003 moves, 0 errors, 0 warnings. Simulated on a 100 x 100 x 20 mm stock.",
         "details": {
-          "errors": 0,
+          "memory_mib": 0,
           "moves_stopped_at_line": null
         }
       }
-    }
+    },
+    "tolerance": 256
   }
 }

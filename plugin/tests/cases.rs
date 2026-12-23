@@ -239,3 +239,31 @@ fn comments_in_another_encoding_do_not_stop_the_import() {
     let (r, _) = report(&old, OPTIONS);
     assert_eq!(r["details"]["errors"], 0);
 }
+
+/// A program like ci/surface.sh, without SolidCraft: how long the import takes, and that nothing of
+/// it is left out.
+#[test]
+#[ignore = "240,000 moves: for a release build (cargo test --release -- --ignored)"]
+fn a_long_surface_is_cut_in_full() {
+    let mut p = String::from(
+        "G21 G90 G17\nG54\nT1 M6\nS12000 M3\nG0 X-54. Y-50.\nG43 Z10. H1\nG1 Z-3. F1000.\n",
+    );
+    for row in 0..400 {
+        let y = -50.0 + f64::from(row) * 0.25;
+        for k in 0..600 {
+            let k = if row % 2 == 1 { 599 - k } else { k };
+            let x = -54.0 + f64::from(k) * 108.0 / 599.0;
+            let z = -3.0 + 2.0 * (x / 8.0_f64).sin() * (y / 8.0_f64).cos();
+            p += &format!("G1 X{x:.3} Y{y:.3} Z{z:.3}\n");
+        }
+    }
+    p += "G0 Z10.\nM5\nM30\n";
+    let started = std::time::Instant::now();
+    let options = r#"{"control":"linuxcnc","stock":"100,100,20","tools":"T1 ball 3"}"#;
+    let (r, m) = report(p.as_bytes(), options);
+    let took = started.elapsed();
+    println!("{took:?}, {} bytes of design", m.design.len());
+    println!("{}, cell {}", r["summary"], r["details"]["cell_mm"]);
+    assert_eq!(r["details"]["errors"], 0);
+    assert!(r["details"]["moves_stopped_at_line"].is_null());
+}

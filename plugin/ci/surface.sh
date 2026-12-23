@@ -1,6 +1,7 @@
 #!/bin/sh
-# Prints a long finishing program: a 6 mm ball nose over a wavy surface of 100 x 100 mm, 400 rows of
-# 600 points, so 240,000 feed moves (nc2sc takes 250,000). For the memory that one import uses (#19).
+# Prints a long finishing program: a 3 mm ball nose over a wavy surface of 100 x 100 mm, 400 rows of
+# 600 points, so 240,000 feed moves (nc2sc takes 250,000). For the memory that one import uses (#19):
+# surface.json allows 256 MiB (it expects 0, and its tolerance is absolute below 1).
 # Provenance: our own program, from the sine of its own formula.
 awk 'BEGIN {
   print "(LONG SURFACING PROGRAM, MADE BY plugin/ci/surface.sh)"

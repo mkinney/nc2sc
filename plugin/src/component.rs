@@ -47,6 +47,11 @@ impl Files for Import {
     fn read(&mut self, offset: u64, len: u32) -> Result<Vec<u8>, Refusal> {
         source::read("", offset, len).map_err(|e| self.refuse(e))
     }
+
+    /// Memory only grows, so its size now is the most that was used (64 KiB a page).
+    fn memory_mib(&self) -> Option<usize> {
+        Some(core::arch::wasm32::memory_size(0) / 16)
+    }
 }
 
 fn invalid(field: &str, reason: String) -> PluginError {
@@ -69,12 +74,14 @@ impl Guest for Plugin {
         }
         let mut import = Import { failed: None };
         let done = open(&mut import, &file.name, file.size, &options);
-        // Memory only grows, so its size now is the most that this import used (64 KiB a page).
-        let mib = core::arch::wasm32::memory_size(0) / 16;
-        log::log(Level::Info, &tr!("plugin.component.memory", mib = mib));
+        if let Some(mib) = import.memory_mib() {
+            log::log(Level::Info, &tr!("plugin.component.memory", mib = mib));
+        }
+        // SolidCraft shows the reason and not the field, so the reason names the field too.
+        let said = done.as_ref().err().map(ToString::to_string);
         done.map_err(|refusal| match (import.failed.take(), refusal) {
             (Some(own), _) => own,
-            (None, Refusal::Invalid { field, reason }) => invalid(&field, reason),
+            (None, Refusal::Invalid { field, reason }) => invalid(&field, said.unwrap_or(reason)),
             (None, Refusal::Unsupported(why)) => PluginError::Unsupported(why),
             (None, Refusal::Host(why)) => PluginError::Trap(why),
             (None, Refusal::Cancelled) => PluginError::Cancelled,

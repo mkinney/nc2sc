@@ -16,6 +16,10 @@ pub const READ_BYTES: u32 = 1 << 20;
 pub trait Files: Host {
     /// At most `len` bytes of the program from `offset`; empty at its end.
     fn read(&mut self, offset: u64, len: u32) -> Result<Vec<u8>, Refusal>;
+    /// The memory of this import so far (MiB), where it is known.
+    fn memory_mib(&self) -> Option<usize> {
+        None
+    }
 }
 
 /// The options of the dialog. The control has no default: the wrong one reads a program wrongly, and
@@ -100,6 +104,9 @@ pub fn open(
         ));
     }
     report["details"]["not_simulated"] = json!(gcode_sim::limits_text());
+    if let Some(mib) = files.memory_mib() {
+        report["details"]["memory_mib"] = json!(mib);
+    }
     Ok(report.to_string())
 }
 
