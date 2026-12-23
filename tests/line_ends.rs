@@ -1,5 +1,5 @@
-//! A program with Windows line ends (CR LF) reads the same as with LF, on every control, and a
-//! carriage return in the middle of a line is refused (#131). Provenance: our own code.
+//! A program with Windows line ends (CR LF), or with LF CR CR, reads the same as with LF, on every
+//! control, and a carriage return in the middle of a line is refused (#131). Provenance: our own code.
 
 mod common;
 
@@ -52,17 +52,19 @@ fn the_stored_programs_have_lf_line_ends_in_the_work_tree() {
 }
 
 #[test]
-fn every_stored_program_reads_the_same_with_crlf_on_every_control() {
+fn every_stored_program_reads_the_same_with_other_line_ends_on_every_control() {
     let o = Options {
         tools: tools::parse_table(TABLE).unwrap(),
         ..Options::default()
     };
     for (path, text) in programs() {
-        let windows = crlf(&text);
-        for name in NAMES.split(", ") {
+        // LF CR CR is a line end that a control can write (the review of PR #135).
+        let ends = ["\r\n", "\n\r\r"];
+        for (name, end) in NAMES.split(", ").flat_map(|n| ends.map(|e| (n, e))) {
             let d = Dialect::by_name(name).unwrap();
-            let (a, b) = (interpret(&text, &d, &o), interpret(&windows, &d, &o));
-            let at = format!("{} on {name}", path.display());
+            let other = text.replace('\n', end);
+            let (a, b) = (interpret(&text, &d, &o), interpret(&other, &d, &o));
+            let at = format!("{} on {name} with {end:?}", path.display());
             assert_eq!(a.issues, b.issues, "{at}");
             assert!(a.moves == b.moves, "{at}: the moves differ");
             assert_eq!(a.units, b.units, "{at}");
@@ -76,6 +78,44 @@ fn every_stored_program_reads_the_same_with_crlf_on_every_control() {
 fn a_tool_table_reads_the_same_with_crlf() {
     let tools = |t: &str| format!("{:?}", tools::parse_table(t).unwrap());
     assert_eq!(tools(TABLE), tools(&crlf(TABLE)));
+    assert_eq!(tools(TABLE), tools(&TABLE.replace('\n', "\n\r\r")));
+}
+
+#[test]
+fn a_carriage_return_inside_a_line_of_a_tool_table_is_refused() {
+    // The unit would be a part of the comment: the tool would be 0.25 mm wide, not 0.25 in.
+    let table = "units mm\n# now inch\runits inch\nT1 flat 0.25\n";
+    let e = tools::parse_table(table).unwrap_err();
+    assert!(e.contains("line 2 of the tool table has a carriage"), "{e}");
+}
+
+#[test]
+fn a_long_program_with_cr_line_ends_is_refused_for_its_line_ends() {
+    // It is one line, longer than the longest that is read; the message names the cause.
+    let program = format!("{CUT}{}M30\n", "G1 Z-1 F300\n".repeat(6000)).replace('\n', "\r");
+    let e = gcode_sim::run(&program, "test.nc", None, &config("linuxcnc"));
+    let e = e.err().unwrap();
+    assert!(e.contains("carriage return"), "{e}");
+    let d = Dialect::by_name("linuxcnc").unwrap();
+    let p = interpret(&program, &d, &Options::default());
+    assert_eq!(p.issues[0].rule, "line-ends");
+}
+
+#[test]
+fn a_line_that_starts_with_carriage_returns_reads_the_same() {
+    // The characters that count at the start of a line: %, / and a comment.
+    for text in [
+        format!("%\n{CUT}/G1 Z-1 F300\n;note\n(note)\nG1 X5\nM30\n%\n"),
+        format!("%a note G1 Z-9\n{CUT}//a note\nN10 G1 Z-1 F300\nM30\n"),
+    ] {
+        for name in NAMES.split(", ") {
+            let d = Dialect::by_name(name).unwrap();
+            let read = |t: &str| interpret(t, &d, &Options::default());
+            let (a, b) = (read(&text), read(&text.replace('\n', "\n\r\r")));
+            assert_eq!(a.issues, b.issues, "{name}: {text}");
+            assert!(a.moves == b.moves, "{name}: {text}");
+        }
+    }
 }
 
 #[test]
@@ -99,10 +139,10 @@ fn a_carriage_return_inside_a_line_is_refused() {
 }
 
 #[test]
-fn carriage_returns_at_the_end_of_a_line_are_read() {
+fn carriage_returns_beside_the_end_of_a_line_are_read() {
     // CR CR LF is what a Windows program in text mode makes of CR LF; the last line has no LF.
     let text = format!("{CUT}G1 Z-1 F300 ;cut\nM30");
-    for end in ["\r\n", "\r\r\n"] {
+    for end in ["\r\n", "\r\r\n", "\n\r\r", "\n\r"] {
         let program = format!("{}\r", text.replace('\n', end));
         let o = common::run("linuxcnc", &program, None);
         assert_eq!(o.report.errors, 0, "{:?}", o.report.issues);

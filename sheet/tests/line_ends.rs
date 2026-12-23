@@ -7,13 +7,17 @@ use common::{config, hole, outline, program};
 use nc2sc_sheet::run;
 
 #[test]
-fn a_program_reads_the_same_with_crlf() {
-    let text = program(&[hole(), outline()]);
+fn a_program_reads_the_same_with_other_line_ends() {
+    // A block that starts with / has its own warning.
+    let text = program(&[hole(), outline()]).replacen("G16\n", "/G16\n", 1);
+    assert!(text.contains("/G16"));
     let report = |t: &str| {
         let o = run(t, "test.nc", &config()).unwrap();
         serde_json::to_string(&o.report).unwrap()
     };
-    assert_eq!(report(&text), report(&text.replace('\n', "\r\n")));
+    for end in ["\r\n", "\n\r\r"] {
+        assert_eq!(report(&text), report(&text.replace('\n', end)), "{end:?}");
+    }
 }
 
 #[test]
