@@ -1,0 +1,132 @@
+//! The path of a cut with the way along it and the area that it turns round, up to each point, and
+//! the places where it comes back near itself.
+//! Provenance: a sweep along X over the boxes of the segments, elementary; our own code.
+
+use crate::geom::{P, cross, dist, dot, seg_cross, sub};
+
+/// The point of the segment `a`-`b` nearest to `p`.
+fn nearest(p: P, a: P, b: P) -> P {
+    let d = sub(b, a);
+    let l2 = dot(d, d);
+    let t = if l2 > 0.0 {
+        (dot(sub(p, a), d) / l2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    [a[0] + d[0] * t, a[1] + d[1] * t]
+}
+
+/// Where the segments `a` and `b` are nearest to each other: a point on each.
+fn approach(a: [P; 2], b: [P; 2]) -> [P; 2] {
+    if let Some(p) = seg_cross(a[0], a[1], b[0], b[1]) {
+        return [p, p];
+    }
+    let mut best = [a[0], nearest(a[0], b[0], b[1])];
+    for pair in [
+        [a[1], nearest(a[1], b[0], b[1])],
+        [nearest(b[0], a[0], a[1]), b[0]],
+        [nearest(b[1], a[0], a[1]), b[1]],
+    ] {
+        if dist(pair[0], pair[1]) < dist(best[0], best[1]) {
+            best = pair;
+        }
+    }
+    best
+}
+
+/// Two places of the path that are near each other.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Return {
+    /// The earlier and the later place.
+    pub at: [P; 2],
+    pub gap: f64,
+    /// The way along the path from its start to the earlier place, and from there to the later one.
+    pub from: f64,
+    pub way: f64,
+    /// The area inside of the path between the two places, closed by the line between them.
+    pub area: f64,
+}
+
+pub struct Trail<'a> {
+    pts: &'a [P],
+    /// Up to each point: the way along the path, and twice the area seen from the first point.
+    along: Vec<f64>,
+    twice: Vec<f64>,
+}
+
+impl Trail<'_> {
+    pub fn new(pts: &[P]) -> Trail<'_> {
+        let (mut along, mut twice) = (vec![0.0], vec![0.0]);
+        for (k, w) in pts.windows(2).enumerate() {
+            along.push(along[k] + dist(w[0], w[1]));
+            twice.push(twice[k] + cross(sub(w[0], pts[0]), sub(w[1], pts[0])));
+        }
+        Trail { pts, along, twice }
+    }
+
+    /// The nearest places of the segments `i` and `j`, `i` before `j`.
+    fn between(&self, i: usize, j: usize) -> Return {
+        let pts = self.pts;
+        let turn = |a: P, b: P| cross(sub(a, pts[0]), sub(b, pts[0]));
+        let [p, q] = approach([pts[i], pts[i + 1]], [pts[j], pts[j + 1]]);
+        let from = self.along[i] + dist(pts[i], p);
+        let ends = turn(p, pts[i + 1]) + turn(pts[j], q) + turn(q, p);
+        Return {
+            at: [p, q],
+            gap: dist(p, q),
+            from,
+            way: self.along[j] + dist(pts[j], q) - from,
+            area: (ends + self.twice[j] - self.twice[i + 1]).abs() / 2.0,
+        }
+    }
+
+    /// Goes through the places where the path is within `reach` of an earlier place more than
+    /// `apart` back along it, with the numbers of both segments, until `found` says true.
+    pub fn any_return(
+        &self,
+        reach: f64,
+        apart: f64,
+        mut found: impl FnMut(usize, usize, Return) -> bool,
+    ) -> bool {
+        let span = |k: usize, axis: usize| {
+            let (a, b) = (self.pts[k][axis], self.pts[k + 1][axis]);
+            (a.min(b), a.max(b))
+        };
+        let mut order: Vec<usize> = (0..self.pts.len().saturating_sub(1)).collect();
+        order.sort_by(|a, b| span(*a, 0).0.total_cmp(&span(*b, 0).0));
+        let mut near: Vec<usize> = Vec::new();
+        for s in order {
+            let (x, y) = (span(s, 0).0, span(s, 1));
+            near.retain(|k| span(*k, 0).1 + reach >= x);
+            for &k in &near {
+                let (v, i, j) = (span(k, 1), k.min(s), k.max(s));
+                let far = v.0 > y.1 + reach || y.0 > v.1 + reach;
+                if far || self.along[j + 1] - self.along[i] <= apart {
+                    continue;
+                }
+                let r = self.between(i, j);
+                if r.gap <= reach && r.way > apart && found(i, j, r) {
+                    return true;
+                }
+            }
+            near.push(s);
+        }
+        false
+    }
+
+    /// The place `way` along the path, when the path is that long.
+    pub fn place(&self, way: f64) -> Option<P> {
+        if way < 0.0 || way > *self.along.last()? {
+            return None;
+        }
+        let j = self.along.partition_point(|a| *a < way).max(1);
+        let (a, b) = (*self.pts.get(j - 1)?, *self.pts.get(j)?);
+        let l = self.along[j] - self.along[j - 1];
+        let t = if l > 0.0 {
+            (way - self.along[j - 1]) / l
+        } else {
+            0.0
+        };
+        Some([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+    }
+}

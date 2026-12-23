@@ -8,6 +8,7 @@ pub mod holes;
 pub mod outline;
 pub mod path;
 pub mod script;
+pub mod sides;
 pub mod trace;
 
 use serde::Serialize;
@@ -30,6 +31,13 @@ const SAME_Z: f64 = 1e-3;
 const NOISE: f64 = 1e-6;
 /// A floor needs at least this many cells.
 const MIN_CELLS: usize = 4;
+/// Most steps of the search for the floors, over all levels (#96): 500 levels that each take the
+/// whole of the largest grid. A step is one cell looked at, about 12 ns, so this is about 4
+/// minutes. A bound of the run time, not of the result.
+pub const MAX_STEPS: u64 = 20_000_000_000;
+/// The steps that one tool path costs at each level, and at each edge point that it is near to.
+const PATH_STEPS: u64 = 20;
+const EDGE_STEPS: u64 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -97,6 +105,9 @@ impl Rebuilt {
         for n in &c.not_rebuilt {
             s.push_str(&format!("\n  not rebuilt: {n}"));
         }
+        for n in &c.not_compared {
+            s.push_str(&format!("\n  WARNING, not compared: {n}"));
+        }
         s
     }
 }
@@ -123,6 +134,25 @@ fn role(tool: &Tool, from: [f64; 3], to: [f64; 3]) -> Role {
 
 /// One floor level: its lowest and its highest programmed Z.
 type Level = [f64; 2];
+
+/// Stops the search for the floors after `max` steps.
+struct Budget {
+    left: u64,
+    max: u64,
+}
+
+impl Budget {
+    fn take(&mut self, count: usize, each: u64) -> Result<(), String> {
+        let steps = (count as u64).saturating_mul(each);
+        self.left = self.left.checked_sub(steps).ok_or_else(|| {
+            format!(
+                "--rebuild stops: the floor levels of this program on this grid need more than {} steps of work, the most that is done; use a coarser --res",
+                self.max
+            )
+        })?;
+        Ok(())
+    }
+}
 
 struct Job<'a> {
     stock: &'a Stock,
@@ -184,8 +214,9 @@ fn mill(prog: &Program, cfg: &Config, stock: &Stock) -> Result<(Dexel, Vec<Cutte
 }
 
 impl Job<'_> {
-    /// The floor levels, the highest first: the ends of the cuts that some columns end at.
-    fn levels(&self) -> Vec<Level> {
+    /// The floor levels, the highest first: the ends of the cuts that some columns end at, with
+    /// these columns.
+    fn levels(&self) -> Vec<(Level, Vec<u32>)> {
         let (bottom, top) = (self.mill.bottom, self.mill.top);
         let mut z: Vec<f64> = self
             .cutters
@@ -194,26 +225,24 @@ impl Job<'_> {
             .filter(|z| *z < top - TOUCH_MM)
             .collect();
         z.sort_by(|a, b| b.total_cmp(a));
-        let mut out: Vec<(Level, usize)> = Vec::new();
+        let mut out: Vec<(Level, Vec<u32>)> = Vec::new();
         for z in z {
             match out.last_mut() {
                 Some((l, _)) if l[1] - z <= SAME_Z => l[0] = z,
-                _ => out.push(([z, z], 0)),
+                _ => out.push(([z, z], Vec::new())),
             }
         }
-        for h in &self.mill.h {
+        for (k, h) in self.mill.h.iter().enumerate() {
             // The first level whose lowest Z is at or under the column.
             let n = out.partition_point(|(l, _)| l[0] > h + NOISE);
-            if let Some((l, count)) = out.get_mut(n)
+            if let Some((l, cells)) = out.get_mut(n)
                 && *h <= l[1] + NOISE
             {
-                *count += 1;
+                cells.push(k as u32);
             }
         }
-        out.into_iter()
-            .filter(|(_, n)| *n >= MIN_CELLS)
-            .map(|(l, _)| l)
-            .collect()
+        out.retain(|(_, cells)| cells.len() >= MIN_CELLS);
+        out
     }
 
     /// The edge point of one side of a cell, with its curve.
@@ -235,37 +264,47 @@ impl Job<'_> {
         Some((side.project(inside), side))
     }
 
-    /// The floors of one level. `deeper` is what the next level covers: its feature cuts that
-    /// part from the top, so a region with no floor of its own outside it is left out.
-    fn floors(&self, level: Level, area: &Area, deeper: Option<&Area>) -> Vec<Floor> {
+    /// The floors of one level, whose own columns are `cells`. `deeper` is what the next level
+    /// covers: its feature cuts that part from the top, so a region with no floor of its own
+    /// outside it is left out.
+    fn floors(
+        &self,
+        (level, mut cells): (Level, Vec<u32>),
+        area: &Area,
+        deeper: Option<&Area>,
+        regions: &mut Regions,
+        budget: &mut Budget,
+    ) -> Result<Vec<Floor>, String> {
         let m = &self.mill;
-        let regions = Regions::new(m.nx, m.ny, |k| m.h[k] <= level[1] + NOISE);
-        let count = regions.count as usize;
+        let centre = |k: usize| -> P { m.centre(k % m.nx, k / m.nx).into() };
+        if let Some(d) = deeper {
+            let tries = cells.iter().map(|k| d.load(centre(*k as usize)));
+            budget.take(tries.sum(), 1)?;
+            cells.retain(|k| !d.covers(centre(*k as usize), self.fit));
+        }
+        regions.find(&cells, |k| m.h[k] <= level[1] + NOISE);
+        budget.take(regions.size(), 1)?;
+        let count = regions.runs.len();
         let mut own = vec![0usize; count];
         let mut lines = vec![[u32::MAX, 0u32]; count];
-        for (k, id) in regions.id.iter().enumerate() {
-            let Some(n) = (*id as usize).checked_sub(1) else {
-                continue;
-            };
-            let (x, y) = m.centre(k % m.nx, k / m.nx);
-            if m.h[k] < level[0] - NOISE || deeper.is_some_and(|d| d.covers([x, y], self.fit)) {
-                continue;
+        for k in cells.into_iter().map(|k| k as usize) {
+            if let Some(n) = regions.of(k) {
+                own[n] += 1;
+                lines[n] = [lines[n][0].min(m.line[k]), lines[n][1].max(m.line[k])];
             }
-            own[n] += 1;
-            lines[n] = [lines[n][0].min(m.line[k]), lines[n][1].max(m.line[k])];
         }
-        let middles = regions.middles();
         let mut out = Vec::new();
-        for (n, loops) in regions.loops().into_iter().enumerate() {
-            if own[n] < MIN_CELLS {
-                continue;
-            }
+        for n in (0..count).filter(|n| own[*n] >= MIN_CELLS) {
+            let loops = regions.loops(n);
+            let tries = loops.iter().flatten();
+            let tries = tries.map(|s| area.load(m.centre(s.i, s.j).into()));
+            budget.take(tries.sum(), EDGE_STEPS)?;
             let mut rings = Vec::new();
             let mut sides = 0u8;
             for (at, l) in loops.iter().enumerate() {
                 let points: Vec<(P, Curve)> = l
                     .iter()
-                    .filter_map(|s| self.edge(area, &regions, *s))
+                    .filter_map(|s| self.edge(area, regions, *s))
                     .collect();
                 if at == 0 {
                     for s in l.iter().filter(|s| regions.step(s.i, s.j, s.dir).is_none()) {
@@ -286,23 +325,27 @@ impl Job<'_> {
                 (_, 0) => Kind::Pocket,
                 _ => Kind::Step,
             };
-            let (x, y) = m.centre(middles[n] % m.nx, middles[n] / m.nx);
             out.push(Floor {
                 kind,
                 z: level[0],
                 through: level[0] <= m.bottom + NOISE,
                 outline: outer,
                 islands,
-                inside: [x, y],
+                inside: centre(regions.middle(n)),
                 lines: lines[n],
             });
         }
-        out
+        Ok(out)
     }
 }
 
 /// Rebuilds the part of a run as features and checks them against its simulation.
 pub fn rebuild(out: &Outcome, cfg: &Config) -> Result<Rebuilt, String> {
+    rebuild_up_to(out, cfg, MAX_STEPS)
+}
+
+/// [`rebuild`] with at most `max` steps of the search for the floors; more is an error.
+pub fn rebuild_up_to(out: &Outcome, cfg: &Config, max: u64) -> Result<Rebuilt, String> {
     check::same_grid(&out.dexel, cfg)?;
     let stock = &out.report.stock_mm;
     let (mill, cutters) = mill(&out.program, cfg, stock)?;
@@ -316,9 +359,14 @@ pub fn rebuild(out: &Outcome, cfg: &Config) -> Result<Rebuilt, String> {
     let margin = 1.5 * cfg.resolution + job.fit;
     let mut floors = Vec::new();
     let mut deeper: Option<Area> = None;
+    let mut regions = Regions::new(job.mill.nx, job.mill.ny);
+    let mut budget = Budget { left: max, max };
     for level in job.levels().into_iter().rev() {
-        let area = Area::new(&job.cutters, level[1] + NOISE, stock, margin);
-        floors.extend(job.floors(level, &area, deeper.as_ref()));
+        budget.take(job.cutters.len(), PATH_STEPS)?;
+        let area = Area::new(&job.cutters, level.0[1] + NOISE, stock, margin);
+        let kept = area.buckets.iter().map(|b| b.len() + 1);
+        budget.take(kept.sum(), 1)?;
+        floors.extend(job.floors(level, &area, deeper.as_ref(), &mut regions, &mut budget)?);
         deeper = Some(area);
     }
     floors.reverse();

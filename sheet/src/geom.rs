@@ -9,6 +9,12 @@ pub type P = [f64; 2];
 /// Arcs become chords that are at most this far from them (mm).
 pub const CHORD_MM: f64 = 0.002;
 
+/// How far chords may be from their arc in a grid of this step (mm): a hundredth of it, as the
+/// outline takes most of the twentieth that an edge may be off (#121).
+pub fn chord(step: f64) -> f64 {
+    (0.01 * step).min(CHORD_MM)
+}
+
 pub fn add(a: P, b: P) -> P {
     [a[0] + b[0], a[1] + b[1]]
 }
@@ -175,8 +181,8 @@ impl Elem {
         }
     }
 
-    /// The element as points, its start and end included.
-    pub fn points(&self) -> Vec<P> {
+    /// The element as points, its start and end included; an arc's chords are within `chord` of it.
+    pub fn points(&self, chord: f64) -> Vec<P> {
         match *self {
             Elem::Line { a, b } => vec![a, b],
             Elem::Arc {
@@ -187,10 +193,10 @@ impl Elem {
                 sweep,
             } => {
                 let r = r0.max(r1);
-                let step = if r <= CHORD_MM {
+                let step = if r <= chord {
                     TAU / 8.0
                 } else {
-                    2.0 * (1.0 - CHORD_MM / r).acos()
+                    2.0 * (1.0 - chord / r).acos()
                 };
                 let n = ((sweep.abs() / step).ceil() as usize).clamp(1, 100_000);
                 (0..=n)
@@ -261,7 +267,7 @@ mod tests {
     fn arcs_by_centre_and_by_radius_agree() {
         let by_c = arc([10.0, 0.0], [0.0, 10.0], Centre::At([0.0, 0.0]), true).unwrap();
         let by_r = arc([10.0, 0.0], [0.0, 10.0], Centre::R(10.0), true).unwrap();
-        for (p, q) in by_c.points().iter().zip(by_r.points()) {
+        for (p, q) in by_c.points(CHORD_MM).iter().zip(by_r.points(CHORD_MM)) {
             assert!(dist(*p, q) < 1e-9);
         }
         let long = arc([10.0, 0.0], [0.0, 10.0], Centre::R(-10.0), true).unwrap();
@@ -273,7 +279,7 @@ mod tests {
     #[test]
     fn a_circle_goes_round_and_its_offset_is_on_the_left() {
         let c = arc([10.0, 0.0], [10.0, 0.0], Centre::At([0.0, 0.0]), true).unwrap();
-        assert!((area(&c.points()) - 100.0 * TAU / 2.0).abs() < 0.2);
+        assert!((area(&c.points(CHORD_MM)) - 100.0 * TAU / 2.0).abs() < 0.2);
         let Some(Elem::Arc { r0, .. }) = c.offset(1.0) else {
             panic!("no offset")
         };

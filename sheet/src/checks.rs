@@ -9,7 +9,8 @@ use std::f64::consts::TAU;
 use gcode_sim::issue::{Issue, Severity};
 
 use crate::cuts::Cut;
-use crate::field::{Field, Sheet};
+use crate::field::Field;
+use crate::gap::bridge;
 use crate::geom::{P, add, dist, left, mul, unit};
 use crate::join::{Effect, Join};
 use crate::pieces::{Kind, Piece};
@@ -114,12 +115,12 @@ pub fn look(f: &Field, join: &mut Join, pieces: &[Piece], cuts: &[Cut]) -> Vec<B
         .collect()
 }
 
-/// The rules. `offset_path`: the caller says that the program's path is the middle of the kerf.
+/// The rules. `f` is the last state of the sheet. `offset_path`: the caller says that the program's path is the middle of the kerf.
 pub fn check(
     cuts: &[Cut],
     beside: &[Beside],
     effects: &[Effect],
-    sheet: &Sheet,
+    f: &Field,
     offset_path: bool,
 ) -> Vec<Issue> {
     let mut out = Vec::new();
@@ -155,7 +156,7 @@ pub fn check(
             say(Severity::Error, on, "cut-after-drop", text);
         }
         let back = c.closest_return();
-        let gone = leaves_sheet(&c.pts, c.kerf, sheet);
+        let gone = leaves_sheet(&c.pts, c.kerf, &f.sheet);
         if gone {
             let what = if e.nothing {
                 "is a closed path off the sheet: it cuts no piece"
@@ -175,11 +176,18 @@ pub fn check(
         let closed = gone || back.is_some_and(|(d, _)| d <= c.kerf) && c.encloses();
         if !e.parts && !closed {
             // Nearly back at its own path: a piece was meant to come out, and it does not.
-            let near = back.filter(|(d, along)| *d <= 5.0 * c.kerf && *d < 0.25 * along);
+            let end = back.filter(|(d, along)| *d <= 5.0 * c.kerf && *d < 0.25 * along);
+            // With leads the ends are far from the outline: then any two places of the path.
+            let near = end
+                .map(|(d, _)| ("its end is", d, "from its path"))
+                .or_else(|| {
+                    let d = bridge(&c.pts, c.kerf, |p| f.material(f.nearest(p)))?;
+                    Some(("its path comes back to", d, "from itself"))
+                });
             match near {
-                Some((d, _)) => {
+                Some((what, d, from)) => {
                     let text = format!(
-                        "cut {n} does not close: its end is {d:.3} mm from its path and the kerf is {:.3} mm wide, so the piece stays on the sheet",
+                        "cut {n} does not close: {what} {d:.3} mm {from} and the kerf is {:.3} mm wide, so the piece stays on the sheet",
                         c.kerf
                     );
                     say(Severity::Error, off, "not-closed", text);

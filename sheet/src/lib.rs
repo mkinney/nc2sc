@@ -8,6 +8,7 @@ pub mod codes;
 pub mod comp;
 pub mod cuts;
 pub mod field;
+pub mod gap;
 pub mod geom;
 pub mod join;
 pub mod outline;
@@ -16,6 +17,7 @@ pub mod read;
 pub mod ring;
 pub mod script;
 pub mod svg;
+pub mod trail;
 
 use std::collections::BTreeMap;
 
@@ -28,6 +30,7 @@ use crate::field::{Field, Sheet};
 use crate::geom::P;
 use crate::join::Join;
 use crate::pieces::{Kind, Piece};
+use crate::read::Item;
 
 /// What the run needs besides the program.
 #[derive(Debug, Clone)]
@@ -199,7 +202,16 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
     let table = Table::by_name(&cfg.control)?;
     let read = read::read(program, &table, cfg.kerf);
     let mut issues = read.issues;
-    let (paths, bad) = comp::apply(&read.items);
+    let kerfs = read.items.iter().filter_map(|i| match i {
+        Item::On { kerf, .. } => *kerf,
+        _ => None,
+    });
+    let thin = kerfs
+        .filter(|k| *k > 0.0)
+        .min_by(f64::total_cmp)
+        .unwrap_or(1.0);
+    let chord = geom::chord(cfg.resolution.unwrap_or(thin / 10.0));
+    let (paths, bad) = comp::apply(&read.items, chord);
     issues.extend(bad.into_iter().map(|(line, text)| Issue {
         line,
         severity: Severity::Error,
@@ -241,12 +253,6 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
             s
         }
     };
-    let thin = cuts
-        .iter()
-        .map(|c| c.kerf)
-        .filter(|k| *k > 0.0)
-        .min_by(f64::total_cmp)
-        .unwrap_or(1.0);
     if cfg.resolution.is_some_and(|r| r > thin / 3.0) {
         return Err(format!(
             "the resolution must be at most a third of the kerf ({:.3} mm)",
@@ -286,7 +292,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         &cuts,
         &beside,
         &effects,
-        &sheet,
+        &field,
         cfg.offset_path,
     ));
     issues.sort_by_key(|i| (i.severity, i.line));

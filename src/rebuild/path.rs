@@ -226,6 +226,11 @@ impl Foot {
     fn bounds(&self) -> [P; 2] {
         // A 32nd of a circle rises at most 0.5 % of its radius over its chord.
         let (n, rise) = match self.path {
+            // A full turn or more (a P word): the points could all be at a few places (#95).
+            Path::Arc { c, r, sweep, .. } if sweep.abs() >= TAU => {
+                let m = r + self.radius;
+                return [c.map(|v| v - m), c.map(|v| v + m)];
+            }
             Path::Arc { r, .. } => (32, 0.005 * r),
             Path::Seg { .. } => (1, 0.0),
         };
@@ -255,7 +260,7 @@ pub struct Area {
     bucket: f64,
     nx: usize,
     ny: usize,
-    buckets: Vec<Vec<u32>>,
+    pub buckets: Vec<Vec<u32>>,
 }
 
 impl Area {
@@ -306,6 +311,12 @@ impl Area {
         self.buckets[j * self.nx + i]
             .iter()
             .filter_map(|&n| self.feet.get(n as usize))
+    }
+
+    /// How many areas [`Area::covers`] may look at for `q`.
+    pub fn load(&self, q: P) -> usize {
+        let (i, j) = self.bucket(q);
+        self.buckets[j * self.nx + i].len()
     }
 
     /// `q` is covered, or within `by` of what is covered.

@@ -19,9 +19,9 @@ pub struct Path {
     pub comp: Option<Comp>,
 }
 
-/// The program's items with each move as the path of the middle of the kerf. The issues are
-/// `(line, text)`, each an error.
-pub fn apply(items: &[Item]) -> (Vec<Option<Path>>, Vec<(usize, String)>) {
+/// The program's items with each move as the path of the middle of the kerf, its arcs as chords
+/// within `chord` of them (mm). The issues are `(line, text)`, each an error.
+pub fn apply(items: &[Item], chord: f64) -> (Vec<Option<Path>>, Vec<(usize, String)>) {
     let mut bad = Vec::new();
     // One entry for each item; `None` for the ones that are no move.
     let mut out: Vec<Option<Path>> = Vec::with_capacity(items.len());
@@ -37,7 +37,7 @@ pub fn apply(items: &[Item]) -> (Vec<Option<Path>>, Vec<(usize, String)>) {
                 out.push(Some(Path {
                     line: *line,
                     rapid: *rapid,
-                    pts: elem.points(),
+                    pts: elem.points(chord),
                     comp: *comp,
                 }));
                 elems.push(Some(*elem));
@@ -65,7 +65,7 @@ pub fn apply(items: &[Item]) -> (Vec<Option<Path>>, Vec<(usize, String)>) {
             })
             .count();
         let run = &moves[k..k + same];
-        if let Err(e) = offset_run(&mut out, &elems, run, c.by) {
+        if let Err(e) = offset_run(&mut out, &elems, run, c.by, chord) {
             bad.push(e);
         }
         k += same;
@@ -94,6 +94,7 @@ fn offset_run(
     elems: &[Option<Elem>],
     run: &[usize],
     by: f64,
+    chord: f64,
 ) -> Result<(), (usize, String)> {
     let line = |i: usize| out[i].as_ref().map_or(0, |p| p.line);
     let mut polys: Vec<Vec<P>> = Vec::with_capacity(run.len());
@@ -129,7 +130,7 @@ fn offset_run(
                 ),
             ));
         };
-        polys.push(moved.points());
+        polys.push(moved.points(chord));
     }
     for n in 1..polys.len() {
         let (Some(e0), Some(e1)) = (elems[run[n - 1]], elems[run[n]]) else {
@@ -155,7 +156,7 @@ fn offset_run(
                 },
                 sweep: turn,
             };
-            let mut pts = round.points();
+            let mut pts = round.points(chord);
             pts.append(&mut polys[n]);
             polys[n] = pts;
         } else {
