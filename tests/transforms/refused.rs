@@ -196,3 +196,50 @@ fn a_transform_code_under_a_canned_cycle_is_an_error() {
     let p = read("fanuc", &format!("{drill}G16\nX2. Y90."));
     assert!(of(&p, Severity::Error).is_empty(), "{:?}", p.issues);
 }
+
+/// A word that may be a move, in the block of a code that takes its X and Y: an error, or the move
+/// would be missing with nothing said.
+#[test]
+fn a_move_in_the_block_of_a_mirror_or_scaling_code_is_an_error() {
+    let go = "G0 X5. Y0. Z5.\n";
+    let (word, arc) = ("may be a move", "words of an arc");
+    let mut passed = Vec::new();
+    for (control, body, part) in [
+        // G50.1 names its axes with zeros (D74F-0210-PB11/02.1 p.161).
+        ("fanuc", "G1 G50.1 X0. Y0. Z-2. F100", word),
+        ("fanuc", "G1 G50.1 X0. Y0. Z0. F100", word),
+        ("fanuc", "G50.1 X0. Z50.", word),
+        ("fanuc", "G0 G50.1 X0. Y0. Z50.", word),
+        ("fanuc", "G0 G43 H1 Z5. G50.1 X0. Y0.", word),
+        ("fanuc", "G51.1 X0.\nG0 X5. Y0. Z5.\nG50.1 X0. Z-2.", word),
+        ("fanuc", "G50.1 X7.", word),
+        ("fanuc", "G50.1 X0. Y7.", word),
+        // An arc, by its centre or its R, also with the G2 of an earlier block.
+        ("fanuc", "G2 G50.1 X0. Y0. I5. J0. F100", arc),
+        ("fanuc", "G3 G50.1 X0. Y0. R5. F100", arc),
+        ("fanuc", "G2 G51.1 X0. I5. J0. F100", arc),
+        ("fanuc", "G2 G51.1 X0. Y0. R5. F100", arc),
+        ("fanuc", "G2 G51 X0. Y0. Z0. P2. R5. F100", arc),
+        ("haas", "G2 G51 X0. Y0. Z0. P2. R5. F100", arc),
+        ("centroid", "G2 G51 X0 Y0 I2 J2 R5 F100", arc),
+        ("fanuc", "G2 X6. Y1. R1. F100\nG50.1 X0. I5.", arc),
+        ("fanuc", "G2 X6. Y1. R1. F100\nG51.1 X0. R5.", arc),
+    ] {
+        let p = read(control, &format!("{go}{body}"));
+        if !of(&p, Severity::Error).iter().any(|t| t.contains(part)) {
+            passed.push((control, body, p.issues));
+        }
+    }
+    assert!(passed.is_empty(), "{passed:#?}");
+    // Zeros alone name the axes, and an R with no arc in force is no move.
+    for body in [
+        "G50.1 X0. Y0. Z0.",
+        "G80 G50.1 X0. Y0. Z0.",
+        "G0 G50.1 X0.",
+        "G51.1 X0.\nG50.1 X0.",
+        "G51.1 X0. R5.",
+    ] {
+        let p = read("fanuc", &format!("{go}{body}\nG0 X1. Y1. Z5."));
+        assert!(of(&p, Severity::Error).is_empty(), "{body}: {:?}", p.issues);
+    }
+}

@@ -9,7 +9,7 @@ use crate::dialect::Control;
 use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
 use crate::motion::{MAX_COORD_MM, in_range};
-use crate::transform::{Kind, Transform, sin_cos};
+use crate::transform::{Kind, Transform, lost_move, sin_cos};
 
 /// The codes of a control that this module runs. Any other transform code is an error, as before.
 /// G15, G50, G50.1 and G69 are not here: with nothing in force they change nothing on any control.
@@ -73,6 +73,11 @@ impl Interp<'_> {
             .rfind(|g| matches!(g, 0 | 10 | 20 | 30 | 800) || is_cycle(**g));
         let cycle = motion.map_or(self.in_cycle(), |g| is_cycle(*g));
         for &g in gs {
+            if takes_axes(self.d.control, g)
+                && let Some(what) = lost_move(b, g, motion.copied(), self.st.motion)
+            {
+                self.no_transform(b, format!("G{} with {what}", fmt_code(g)));
+            }
             match (g, self.st.transform.kind) {
                 (690, Kind::Rotate { .. }) | (150, Kind::Polar { .. }) => {
                     self.set_transform(Kind::Off);

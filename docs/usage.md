@@ -115,6 +115,8 @@ Each of these is an error, so the run cannot pass:
 - a word that the control would take from a setting: `G68` with no R, `G51` with no P, a P with no decimal point;
 - G28, G30, G53 and a work offset under a rotation, mirror or scaling;
 - G4, G28, G30 or G53 in the block of a start code, or of a mirror cancel, because both take the words of the block;
+- on FANUC, a `G50.1` block with X, Y or Z not zero, or with any Z beside a motion code (`G1 G50.1 X0. Z0.`), because the word may be a move: write the move in its own block;
+- while G2 or G3 is in force, R in the block of a `G51`, and R, I, J or K in the block of a `G51.1` or `G50.1`, because they are the words of an arc;
 - a start code other than G16, or a mirror cancel, while a canned cycle is in force (write `G80` first), because the cycle drills on the same words;
 - cutter compensation (G41, G42) together with any of these, in either order;
 - on FANUC, polar coordinates together with AI contour control (`G5.1 Q1`, `G8 P1`);

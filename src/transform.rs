@@ -14,6 +14,31 @@ use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::Severity;
 use crate::motion::Arc;
+use crate::words::has_centre;
+
+/// Words that a mirror or scaling code would take from a move of its block, so that the move would be
+/// missing with nothing said. `own` is the last motion code of the block, `modal` the one in force.
+pub(crate) fn lost_move(
+    b: &Block,
+    g: i64,
+    own: Option<i64>,
+    modal: Option<i64>,
+) -> Option<&'static str> {
+    // G50.1 names its axes with zeros (D74F-0210-PB11/02.1 p.161).
+    let moves = |l: char| b.word(l).is_some_and(|w| w.value != Some(0.0));
+    let z = b.has('Z') && own.is_some_and(|m| m != 800);
+    if g == 501 && (z || ['X', 'Y', 'Z'].into_iter().any(moves)) {
+        return Some("an axis word that may be a move");
+    }
+    // I, J and K on a G51 are its factors, or an error already. The R of a G68 is its angle, and a Haas
+    // G100 or G101 block makes no move (96-8210 p.423).
+    let arc = match g {
+        501 | 511 => b.has('R') || has_centre(b),
+        510 => b.has('R'),
+        _ => false,
+    };
+    (arc && matches!(own.or(modal), Some(20 | 30))).then_some("the words of an arc")
+}
 
 /// A point; an axis that is not known is `None`.
 type Point = [Option<f64>; 3];
