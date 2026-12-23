@@ -7,6 +7,7 @@ use std::path::Path;
 
 use nc_lint::token::{Code, parse_code};
 
+use crate::grbl;
 use crate::mach;
 
 /// A control that gcode-sim reads programs for.
@@ -17,6 +18,8 @@ pub enum Control {
     Fanuc,
     Centroid,
     Haas,
+    Grbl,
+    GrblHal,
     Mach3,
     Mach4,
 }
@@ -99,7 +102,7 @@ pub(crate) const LCNC_RADIUS: RadiusRule = RadiusRule {
 };
 
 /// The names that `--control` accepts.
-pub const NAMES: &str = "linuxcnc, tormach, fanuc, centroid, haas, mach3, mach4";
+pub const NAMES: &str = "linuxcnc, tormach, fanuc, centroid, haas, grbl, grblhal, mach3, mach4";
 
 impl Dialect {
     /// LinuxCNC, and PathPilot, which is built on it.
@@ -107,12 +110,22 @@ impl Dialect {
         matches!(self.control, Control::LinuxCnc | Control::Tormach)
     }
 
-    /// The canned cycle (times ten) is one that gcode-sim runs for this control. On Mach3 and Mach4
-    /// those of the facts (p.129 to p.134, and p.59 to p.75), but not G87, back boring, which cuts
-    /// upwards (p.133, p.72). Mach4 has more: G74, and the rigid tapping of G84.2 and G84.3. Its G76
-    /// moves the tool aside before it goes up (p.68), which is not simulated.
+    /// G5.1 is a spline and M72 restores the modes, as on LinuxCNC (grblHAL documentation p.5 and
+    /// p.21).
+    pub fn linuxcnc_codes(&self) -> bool {
+        self.linuxcnc_family() || self.control == Control::GrblHal
+    }
+
+    /// The canned cycle (times ten) is one that gcode-sim runs for this control. On grblHAL those
+    /// whose words the facts give (p.12): G76 is a lathe thread there, and G74, G84, G87 and G88
+    /// have no fact that says what they do. Grbl has no cycle. On Mach3 and Mach4 those of the
+    /// facts (p.129 to p.134, and p.59 to p.75), but not G87, back boring, which cuts upwards
+    /// (p.133, p.72). Mach4 has more: G74, and the rigid tapping of G84.2 and G84.3. Its G76 moves
+    /// the tool aside before it goes up (p.68), which is not simulated.
     pub fn runs_cycle(&self, g: i64) -> bool {
         match self.control {
+            Control::Grbl => false,
+            Control::GrblHal => matches!(g, 730 | 810 | 820 | 830 | 850 | 860 | 890),
             Control::Mach4 if matches!(g, 740 | 842 | 843) => true,
             Control::Mach3 | Control::Mach4 => {
                 matches!(g, 730 | 810 | 820 | 830 | 840 | 850 | 860 | 880 | 890)
@@ -141,6 +154,9 @@ impl Dialect {
                     ),
                     format!("{LCNC_DOC} p.976: G98 returns to the higher of the start level and R"),
                     format!("{LCNC_DOC} p.937: an R arc cannot be a full circle"),
+                    format!(
+                        "{LCNC_DOC} p.950-951: G41/G42 without D take the loaded tool; D is a tool of the tool table; not while compensation is on; the lead-in is at least the tool radius long, and the straight move after G40 at least the tool diameter"
+                    ),
                 ],
             },
             "tormach" | "pathpilot" => Dialect {
@@ -167,6 +183,9 @@ impl Dialect {
                     format!(
                         "{TORMACH_24R} p.183: G98 returns to the start level if it is above R, else to R"
                     ),
+                    format!(
+                        "{TORMACH_KB} p.12: G41/G42 without D take the loaded tool; D0, or G41/G42 while compensation is on, is an alarm; the move after G40 is straight and at least twice the tool radius long"
+                    ),
                 ],
             },
             "fanuc" => Dialect {
@@ -185,6 +204,9 @@ impl Dialect {
                         "{FANUC_0IF} p.42: in a canned cycle, R is measured from the initial level in G91"
                     ),
                     format!("{FANUC_0IF} p.40: G98 returns to the initial level after the hole"),
+                    format!(
+                        "{FANUC_0IF} p.128-129: G41/G42 start and G40 ends on a straight move; only a D that is not zero starts the offset"
+                    ),
                     format!(
                         "{FANUC_HANDBOOK} p.256: parameter 3401 bit 0 sets if a number without a decimal point is in mm or in the least input increment"
                     ),
@@ -206,6 +228,9 @@ impl Dialect {
                         "{CENTROID_DOC} p.274: G98 returns to the initial level, G99 to R; G98 is the power-on default"
                     ),
                     format!("{CENTROID_DOC} p.246: G28 raises Z before it moves X and Y"),
+                    format!(
+                        "{CENTROID_DOC} p.247: G41/G42 offset by half the diameter of the D number"
+                    ),
                 ],
             },
             "haas" => Dialect {
@@ -222,11 +247,14 @@ impl Dialect {
                     ),
                     format!("{HAAS_DOC} p.259: G98 returns Z to the level before the cycle"),
                     format!("{HAAS_DOC} p.371: G28 with no axis word moves all axes together"),
+                    format!("{HAAS_DOC} p.249-252: G41/G42 need D; D0 is no offset"),
                     format!(
                         "{HAAS_WORKBOOK} p.34: the last digit of X, Y or Z without a decimal point is 0.001 mm or 0.0001 inch (gcode-sim takes I, J, K and R the same way; no fact confirms that yet)"
                     ),
                 ],
             },
+            "grbl" => grbl::grbl(),
+            "grblhal" => grbl::grblhal(),
             "mach3" => mach::mach3(),
             "mach4" => mach::mach4(),
             other => return Err(format!("unknown control `{other}`; use one of: {NAMES}")),
@@ -236,8 +264,8 @@ impl Dialect {
 }
 
 /// The tapping cycles of a control, in tenths (G84.2 is 842), from `data/ncfacts` (#54): a tool
-/// used in one of them takes no assumed angle. G74 and G84 are in every list: the interpreter
-/// runs them as cycles on every control. The facts:
+/// used in one of them takes no assumed angle. G74 and G84 are in every list but Grbl's, which has
+/// no cycle: the interpreter runs them as cycles on the other controls but grblHAL. The facts:
 /// - LinuxCNC (LinuxCNC Documentation 2.9.7): G84 floating-chuck tapping p.972, G33.1 rigid
 ///   tapping p.948, G74 p.958-959 (a floating-chuck cycle that feeds to Z, stops the spindle,
 ///   starts it clockwise and feeds out; its P is the dwell of the tapping cycle).
@@ -248,11 +276,14 @@ impl Dialect {
 /// - Centroid CNC12 mill (V5.42+): G74 p.262, G84 p.268 (rigid with Q, p.259).
 /// - Haas NGC mill (96-8210 Rev V): G84 p.258, G74 p.259, G174 and G184 rigid tapping p.447;
 ///   G155 and G164 (Haas Mill Programming Workbook 2015 p.23).
+/// - grblHAL: G33.1 and G84 are motion modes (documentation p.2); no fact says what they do, and
+///   none names G74. All three are listed anyway, they can only refuse more.
 /// - Mach3 (Using Mach3Mill): G84 p.132. No fact names G74: listed anyway, it can only refuse more.
 /// - Mach4 (Mill Programming Guide): G84 p.65, G74 p.66, G84.2 and G84.3 rigid tapping p.67.
 pub fn tapping_codes(c: Control) -> &'static [i64] {
     match c {
-        Control::LinuxCnc | Control::Tormach => &[740, 840, 331],
+        Control::LinuxCnc | Control::Tormach | Control::GrblHal => &[740, 840, 331],
+        Control::Grbl => &[],
         Control::Fanuc | Control::Mach4 => &[740, 840, 842, 843],
         Control::Centroid | Control::Mach3 => &[740, 840],
         Control::Haas => &[740, 840, 1740, 1840, 1550, 1640],

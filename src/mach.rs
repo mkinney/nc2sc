@@ -298,6 +298,18 @@ impl Interp<'_> {
             Some(format!(
                 "{cycle} in G91 not simulated: no fact says where {name} measures R from"
             ))
+        } else if b.has_code(('M', 660)) && (b.has('L') || b.has('Q')) {
+            Some(format!(
+                "M66 with L or Q in a block of {cycle}: they can be those of M66 or of the cycle"
+            ))
+        } else if b
+            .word('L')
+            .and_then(|w| w.value)
+            .is_some_and(|l| l < 0.0 || l.fract() != 0.0)
+        {
+            Some(format!(
+                "the L of {cycle} is not a whole number from zero up"
+            ))
         } else if no_peck {
             let text = "without a positive Q: the peck depth is positive on";
             Some(format!("{cycle} {text} {name}"))

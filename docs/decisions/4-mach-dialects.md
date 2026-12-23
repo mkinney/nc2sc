@@ -21,6 +21,13 @@
 - **Z and R of a cycle** are kept for the later blocks of the same cycle only (Mach3 p.129). An R with no X, Y or Z is kept for the next hole, and is an error: no fact says if the control drills on it.
 - **G59 P255 on Mach3** is an error: p.128 gives 254 as the last one, p.90 and p.113 give 255.
 - **G73 and G83:** a Q that is not positive is an error in each block of the cycle (Mach3 p.129 and p.131, Mach4 p.57). Mach3 also needs a Q by the first hole (p.129, p.131); no fact says so for Mach4. A Q is taken to hold for the later blocks of the cycle, as Z and R do: no fact says it for Q.
+- **A motion that would be left out or added** is an error:
+  - G5.1 and G43.1, with or without axis words. No fact names them, and `G5.1 X0 Y0` would run as the motion in force. Our choice.
+  - An arc with R or P and no end or centre word (Mach3 p.121, Mach4 p.15). A P that can be the P of G4, G30, G54.1, G59 or an M code is not counted.
+  - M66 with L or Q in the block of a hole: they can be those of M66 (Mach4 p.85) or of the cycle. Our choice: no fact says how the control reads the block.
+  - An L of a cycle that is below zero or not a whole number. Our choice.
+  - G2, G3 or a cycle beside G53 (Mach3 p.128: G53 needs G0 or G1), or beside G28 or G30 (our choice).
+- **G41 and G42** are errors (`cutter-comp`), and the path is simulated as programmed. Mach3 takes the diameter from P, or the loaded tool when there is no D (p.126); Mach4 takes the offset from P (p.76). The rules of #1 for the other controls read no P, and are not used here.
 - **The arc radius check** has LinuxCNC's limits. No fact gives a number, and the report says so.
 
 **Why.**
@@ -40,4 +47,4 @@
 - One `mach` dialect for both: G98, G4, the units and the tool change differ.
 - Both end points for a Mach3 arc: its facts do not ask for them.
 
-**Cost to change.** `src/mach.rs`, `Dialect::runs_cycle`, and `tests/mach.rs`. A fact for the start of a cycle in G91, or for the mode at power-on, changes one check. Subprograms (#9) replace the M98 error.
+**Cost to change.** `src/mach.rs`, `src/mach_modes.rs`, `Dialect::runs_cycle`, `tests/mach.rs` and `tests/mach_modes.rs`. A fact for the start of a cycle in G91, or for the mode at power-on, changes one check. Subprograms (#9) replace the M98 error.

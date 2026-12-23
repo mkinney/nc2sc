@@ -108,3 +108,82 @@ fn a_cycle_in_g93_is_an_error_on_mach3_and_needs_its_f_on_mach4() {
         assert_eq!(errors_of(control, after), [], "{control}");
     }
 }
+
+/// The lines give an error of this rule on their last line, on both controls.
+fn refused(rule: &'static str, lines: &[&str]) {
+    for control in BOTH {
+        for text in lines {
+            let want = (rule, 4 + text.lines().count());
+            let found = errors_of(control, text);
+            assert!(found.contains(&want), "{control} {text}: {found:?}");
+        }
+    }
+}
+
+/// The lines give no error, on both controls.
+fn accepted(lines: &[&str]) {
+    for control in BOTH {
+        for text in lines {
+            assert_eq!(errors_of(control, text), [], "{control} {text}");
+        }
+    }
+}
+
+#[test]
+fn axis_words_of_a_code_that_no_fact_names_do_not_pass_as_a_move() {
+    let bad = ["G1 Z-1 F100\nG5.1 X0 Y0", "G43.1 Z1", "G5.1 Q1"];
+    refused("code-not-interpreted", &bad);
+    accepted(&["G43 H2 Z4", "G49", "G61", "G64"]);
+}
+
+#[test]
+fn an_arc_with_r_or_p_and_no_end_is_an_error() {
+    // Mach3 p.121 and Mach4 p.15.
+    let good = "G2 X14 Y5 R5 F100";
+    let kept = format!("{good}\nR5");
+    refused("arc", &["G1 Z-1 F100\nG2 R5", "G3 R5 F100", "G2 P2", &kept]);
+    accepted(&["G2\nX14 Y5 R5 F100"]);
+    // The P or the R is that of another code.
+    for other in ["G4 P1", "G59 P7", "M66 P1 L0", "G0 R5"] {
+        accepted(&[&format!("{good}\n{other}")]);
+    }
+}
+
+#[test]
+fn a_hole_is_not_lost_through_l() {
+    let hole = "G98 G81 X5 Y5 Z-2 R1 F100";
+    for bad in ["\nX15 M66 P1 L0", " L-1", " L0.4"] {
+        refused("cycle", &[&format!("{hole}{bad}")]);
+    }
+    refused("cycle", &["G98 G83 Z-2 R1 Q1 F100\nX15 Q-1 M66 P1 L3"]);
+    for fine in ["\nM66 P1 L0\nX15", " L2", " L0", "\nX15 M66 P1"] {
+        accepted(&[&format!("{hole}{fine}")]);
+    }
+}
+
+#[test]
+fn an_arc_or_a_cycle_beside_a_machine_position_is_an_error() {
+    // Mach3 p.128: G53 needs G0 or G1.
+    let bad = [
+        "G53 G2 X14 Y5 R5 F100",
+        "G53 G81 X5 Y5 Z-2 R1 F100",
+        "G28 G81 X5 Y5 Z2 R1 F100",
+        "G28 G3 X14 Y5 R5 F100",
+        "G30 P2 G83 X5 Y5 Z2 R1 Q1 F100",
+    ];
+    refused("not-simulated", &bad);
+    accepted(&["G53 G0 Z0", "G53 G1 Z0 F100", "G91 G28 G0 Z0", "G28"]);
+    accepted(&["G30 P2", "G2 X14 Y5 R5 F100\nG30 P2"]);
+}
+
+#[test]
+fn cutter_compensation_is_an_error() {
+    // The offset can come from P (Mach3 p.126, Mach4 p.76). T1 is in the tool table, so the rules
+    // of the other controls would run this path and pass it.
+    for control in BOTH {
+        for g in ["G41 D1", "G42 D1", "G41 P6"] {
+            let lines = format!("{g}\nG1 X30 F100\nY30\nG40 X0");
+            assert_eq!(errors_of(control, &lines), [("cutter-comp", 5)], "{g}");
+        }
+    }
+}

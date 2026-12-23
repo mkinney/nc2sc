@@ -15,6 +15,8 @@ const NAMES = {
   linuxcnc: "LinuxCNC",
   tormach: "Tormach PathPilot",
   centroid: "Centroid CNC12",
+  grbl: "Grbl 1.1",
+  grblhal: "grblHAL",
   mach3: "Mach3",
   mach4: "Mach4",
 };

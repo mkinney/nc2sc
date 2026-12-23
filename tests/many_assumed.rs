@@ -82,6 +82,7 @@ fn every_one_of_101_assumed_angles_is_in_the_report_and_on_the_job_card() {
         chord_mm: 0.002,
         known_codes: None,
         assumed: USUAL,
+        tools: cfg.tools.clone(),
     };
     let prog = interpret(&text, &Dialect::by_name("linuxcnc").unwrap(), &opts);
     let tools = passes::tools(&prog, &cfg.tools);

@@ -6,8 +6,10 @@ use std::f64::consts::TAU;
 
 use nc_lint::token::Block;
 
+use crate::comp::Path;
+use crate::cycles::CycleState;
 use crate::dialect::Control;
-use crate::interp::{CycleState, Interp, Move};
+use crate::interp::{Interp, Move};
 use crate::issue::Severity;
 use crate::words::has_axis;
 
@@ -36,6 +38,17 @@ pub const MAX_COORD_MM: f64 = 1e6;
 /// The coordinate is a number, and within [`MAX_COORD_MM`].
 fn in_range(v: f64) -> bool {
     v.abs() <= MAX_COORD_MM
+}
+
+/// The number of chords for `sweep` (rad) of an arc of radius `r` (mm), each at most `chord_mm`
+/// from the arc.
+pub(crate) fn chords(sweep: f64, r: f64, chord_mm: f64) -> usize {
+    let step = if r <= chord_mm {
+        TAU / 8.0
+    } else {
+        2.0 * (1.0 - chord_mm / r).acos()
+    };
+    ((sweep / step).ceil() as usize).clamp(1, 100_000)
 }
 
 impl Interp<'_> {
@@ -115,6 +128,27 @@ impl Interp<'_> {
         });
     }
 
+    /// Keeps an arc of the XY plane whole, from the parameter `span.0` to `span.1` of `path`; its
+    /// chords are the moves from `first` on. A line is no arc.
+    pub(crate) fn keep_arc(&mut self, first: usize, path: &Path, span: (f64, f64)) {
+        if let Path::Arc {
+            c: centre,
+            r0,
+            r1,
+            a0,
+            sweep,
+        } = *path
+        {
+            self.out.arcs.push(Arc {
+                moves: first..self.out.moves.len(),
+                centre,
+                radius: (r0 + r1) / 2.0,
+                start: a0 + sweep * span.0,
+                sweep: sweep * (span.1 - span.0),
+            });
+        }
+    }
+
     pub(crate) fn linear(&mut self, b: &Block, m: i64) {
         self.st.cycle = CycleState::default();
         match self.target(b) {
@@ -124,7 +158,9 @@ impl Interp<'_> {
                 } else {
                     MoveKind::Feed
                 };
-                self.emit(b.line, kind, t, false);
+                if !self.comp_move(b, kind, None, t) {
+                    self.emit(b.line, kind, t, false);
+                }
             }
             Err(e) => {
                 self.issue(b.line, Severity::Error, "position", e);
@@ -162,15 +198,24 @@ impl Interp<'_> {
         }
     }
 
-    pub(crate) fn arc(&mut self, b: &Block, ccw: bool) {
+    /// False: Grbl refuses the arc, and with it the whole block (wiki p.25 and p.27).
+    pub(crate) fn arc(&mut self, b: &Block, ccw: bool) -> bool {
         self.st.cycle = CycleState::default();
-        if let Err(e) = self.arc_inner(b, ccw) {
-            self.issue(b.line, Severity::Error, "arc", e);
-            self.unknown_axes(b);
+        // From a known position, an arc that fails before its first chord is one that cannot be made.
+        let known = self.st.pos.iter().all(Option::is_some);
+        let moves = self.out.moves.len();
+        match self.arc_inner(b, ccw) {
+            Ok(cut) => cut,
+            Err(e) => {
+                self.issue(b.line, Severity::Error, "arc", e);
+                self.unknown_axes(b);
+                self.d.control != Control::Grbl || !known || self.out.moves.len() > moves
+            }
         }
     }
 
-    fn arc_inner(&mut self, b: &Block, ccw: bool) -> Result<(), String> {
+    /// False: the radius check refuses the arc on Grbl, and nothing is cut.
+    fn arc_inner(&mut self, b: &Block, ccw: bool) -> Result<bool, String> {
         self.mach_arc(b)?;
         let scale = self.scale(b.line);
         let end = self.target(b)?;
@@ -249,6 +294,9 @@ impl Interp<'_> {
                 self.d.name
             );
             self.issue(b.line, Severity::Error, "arc-radius", text);
+            if self.d.control == Control::Grbl {
+                return Ok(false);
+            }
         }
         let a0 = (start[bb] - c[bb]).atan2(start[a] - c[a]);
         let a1 = (e[bb] - c[bb]).atan2(e[a] - c[a]);
@@ -258,7 +306,8 @@ impl Interp<'_> {
             sweep = TAU;
         }
         if let Some(p) = word('P') {
-            // No Mach fact names P on an arc.
+            // On grblHAL P is a count of full turns (p.4), and no fact says if the arc itself is
+            // one of them: an error. No Mach fact names P on an arc.
             if self.d.linuxcnc_family() && p >= 1.0 {
                 sweep += TAU * (p.round() - 1.0);
             } else {
@@ -279,13 +328,17 @@ impl Interp<'_> {
             );
         }
         let signed = if ccw { sweep } else { -sweep };
-        let rmax = r0.max(r1);
-        let step = if rmax <= self.o.chord_mm {
-            TAU / 8.0
-        } else {
-            2.0 * (1.0 - self.o.chord_mm / rmax).acos()
+        let round = Path::Arc {
+            c: [c[0], c[1]],
+            r0,
+            r1,
+            a0,
+            sweep: signed,
         };
-        let count = ((sweep / step).ceil() as usize).clamp(1, 100_000);
+        if self.comp_move(b, MoveKind::Feed, Some(round), end) {
+            return Ok(true);
+        }
+        let count = chords(sweep, r0.max(r1), self.o.chord_mm);
         let first = self.out.moves.len();
         for k in 1..=count {
             let f = k as f64 / count as f64;
@@ -306,15 +359,9 @@ impl Interp<'_> {
             self.emit(b.line, MoveKind::Feed, p.map(Some), false);
         }
         if n == 2 {
-            self.out.arcs.push(Arc {
-                moves: first..self.out.moves.len(),
-                centre: [c[0], c[1]],
-                radius: (r0 + r1) / 2.0,
-                start: a0,
-                sweep: signed,
-            });
+            self.keep_arc(first, &round, (0.0, 1.0));
         }
-        Ok(())
+        Ok(true)
     }
 }
 

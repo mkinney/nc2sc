@@ -12,7 +12,7 @@ use gcode_sim::tools::AssumedAngles;
 use gcode_sim::{Config, StockSpec, limits, mesh, model, rebuild, tools, write};
 
 const USAGE: &str = "usage:
-  gcode-sim <program.nc> --control <linuxcnc|tormach|fanuc|centroid|haas|mach3|mach4>
+  gcode-sim <program.nc> --control <linuxcnc|tormach|fanuc|centroid|haas|grbl|grblhal|mach3|mach4>
             --stock <spec> [--tools <table>] [--model <part.stl|part.step>] [--model-units mm|inch]
             [--model-offset X,Y,Z] [--tol <mm>] [--res <mm>] [--units mm|inch]
             [--facts <ncfacts dir>] [--out <dir>] [--format json|brief] [--chord <mm>]

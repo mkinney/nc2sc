@@ -1,6 +1,6 @@
 # data/ncfacts: the control facts that gcode-sim reads
 
-These seven files are copied unchanged from [CamCraftLabs](https://github.com/mkinney/CamCraftLabs) `data/ncfacts/` at commit `290a96c359582db597227cd9b3f6ef08a7147450` (Apache-2.0). Each line is one claim about a control, in our own words, with the manual and page it comes from; the format is ncfacts v0 (CamCraftLabs `docs/ncfacts.md`).
+These nine files are copied unchanged from [CamCraftLabs](https://github.com/mkinney/CamCraftLabs) `data/ncfacts/` at commit `290a96c359582db597227cd9b3f6ef08a7147450` (Apache-2.0). Each line is one claim about a control, in our own words, with the manual and page it comes from; the format is ncfacts v0 (CamCraftLabs `docs/ncfacts.md`).
 
 | File | `--control` |
 |---|---|
@@ -9,6 +9,8 @@ These seven files are copied unchanged from [CamCraftLabs](https://github.com/mk
 | `fanuc-0if-mc.jsonl` | `fanuc` |
 | `centroid-cnc12.jsonl` | `centroid` |
 | `haas-ngc-mill.jsonl` | `haas` |
+| `grbl.jsonl` | `grbl` |
+| `grblhal.jsonl` | `grblhal` |
 | `mach3.jsonl` | `mach3` |
 | `mach4.jsonl` | `mach4` |
 
