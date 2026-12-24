@@ -1,0 +1,26 @@
+{
+  "entry": "open",
+  "file": "slots.nc",
+  "params": {
+    "control": "fanuc",
+    "stock": "-50,-30,0,50,30,12"
+  },
+  "expect": {
+    "reply": {
+      "bodies": 1,
+      "errors": 0,
+      "loss_report": {
+        "details": {
+          "errors": 0
+        }
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 65056.8
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

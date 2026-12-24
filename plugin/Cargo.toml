@@ -1,0 +1,24 @@
+[package]
+name = "nc2sc-plugin"
+description = "nc2sc as a SolidCraft importer: opens a 3-axis milling program as a design with the machined part, the toolpath and one timeline group per operation (nc2sc, #22)"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# `cdylib` is the core module that package.sh wraps as a WebAssembly component; `rlib` lets the
+# tests call the same code natively.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+gcode-sim = { path = ".." }
+nc2sc-convert = { path = "../convert" }
+serde_json = { workspace = true }
+
+# One new dependency, decided in docs/decisions/22-solidcraft-plugin.md: wit-bindgen (Apache-2.0 WITH
+# LLVM-exception OR Apache-2.0 OR MIT, Bytecode Alliance) makes the glue for SolidCraft's plugin
+# interface (wit/plugin.wit), as in the CamCraftLabs plugins. Only the WebAssembly build uses it.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = "0.64"
