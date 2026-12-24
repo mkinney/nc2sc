@@ -36,6 +36,8 @@ pub struct Beside {
     pub bridge: Option<Return>,
     /// The width of a bridge that only holds scrap: the tongue in the notch of a part that came out.
     pub scrap: Option<f64>,
+    /// The width of a bridge that can be a missed end or a shape on purpose.
+    pub doubt: Option<f64>,
     /// The way (mm) that the cut goes with one part on both of its sides.
     pub through: f64,
 }
@@ -145,6 +147,7 @@ pub fn look(
             };
             let found = bridge(&c.pts, c.kerf, half + gap, &freed, &mut metal);
             b.bridge = found.holds;
+            b.doubt = found.doubt.map(|r| r.gap);
             let t = Trail::new(&c.pts);
             let end = t.end_returns(3.0 * c.kerf);
             let end = end.min_by(|a, b| a.gap.total_cmp(&b.gap));
@@ -318,6 +321,9 @@ pub fn check(
                 (Severity::Error, text)
             };
             say(severity, off, "not-closed", text);
+        } else if let Some(gap) = b.doubt.filter(|_| e.parts) {
+            let text = tr!("sheet.checks.cut_parts_doubt", n = n, gap = f3(gap));
+            say(Severity::Warning, off, "open-cut", text);
         }
         if !c.offset() {
             plain.push(n);

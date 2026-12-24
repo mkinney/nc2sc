@@ -125,3 +125,49 @@ fn the_error_says_how_to_allow_a_tab() {
         assert!(r.issues[0].text.contains("--tabs <mm>"), "{:?}", r.issues);
     }
 }
+
+/// Two squares of 20 mm in one cut, and a third of `size` mm whose last side stops `gap` mm short.
+fn chain(size: f64, gap: f64) -> String {
+    let (right, end) = (60.0 + size, 60.0 + gap);
+    let squares =
+        "X0. Y0. F1000.\nY20.\nX20.\nY0.\nX0.\nY-8.\nX30.\nY0.\nY20.\nX50.\nY0.\nX30.\nY-8.";
+    cut(
+        "X-10. Y-10.",
+        &format!("G1 {squares}\nX60.\nY0.\nY{size:.1}\nX{right:.1}\nY0.\nX{end:.1}\nY-15."),
+    )
+}
+
+#[test]
+fn a_missed_part_in_a_chain_is_named_when_its_gap_is_wide_for_it() {
+    for (size, gap, wanted) in [
+        // Up to the average width of the part, and past it: that said nothing.
+        (12.0, 4.5, vec!["not-closed"]),
+        (8.0, 4.5, vec!["open-cut"]),
+        (7.0, 4.0, vec!["open-cut"]),
+        // It closes.
+        (8.0, 0.0, vec![]),
+        (7.0, 0.0, vec![]),
+    ] {
+        let r = check(&[chain(size, gap)]);
+        assert_eq!(rules(&r), wanted, "{size} {gap}: {:?}", r.issues);
+        assert_eq!(of(&r, Kind::Part).len(), if gap > 0.0 { 2 } else { 3 });
+        // The program can be right, so it passes.
+        assert!(r.pass);
+    }
+    let text = &check(&[chain(8.0, 4.5)]).issues[0].text;
+    assert!(text.contains("comes back to 4.500 mm"), "{text}");
+}
+
+#[test]
+fn slots_on_purpose_in_a_chain_say_nothing() {
+    // A square, and then a U and a zigzag with sides 3 mm apart in the same cut.
+    let square = "G1 X0. Y0. F1000.\nY20.\nX20.\nY0.\nX0.\nY-8.\nX40.";
+    for slot in [
+        "Y0.\nX90.\nY3.\nX40.\nX34. Y9.",
+        "Y0.\nX90.\nY3.\nX40.\nY6.\nX90.\nY9.\nX40.\nX34. Y15.",
+    ] {
+        let r = check(&[cut("X-10. Y-10.", &format!("{square}\n{slot}"))]);
+        assert_eq!(rules(&r), Vec::<&str>::new(), "{slot}: {:?}", r.issues);
+        assert_eq!(of(&r, Kind::Part).len(), 1);
+    }
+}

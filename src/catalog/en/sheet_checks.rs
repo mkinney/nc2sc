@@ -17,6 +17,7 @@ pub const ENTRIES: Entries = &[
     ("sheet.checks.cut_does_not_close_inside_stays", "cut {n} does not close: its path comes back to {gap} mm from itself and the kerf is {kerf} mm wide, so what is inside of it stays on the sheet. If this is a tab on purpose, give its width with --tabs <mm>"),
     ("sheet.checks.cut_open_cut_parts", "cut {n} is an open cut: it parts no piece from the sheet"),
     ("sheet.checks.cut_leaves_scrap", "cut {n} is an open cut: what is inside of it stays on the sheet, held by the {gap} mm where its path does not close. That is right for scrap in a notch of the part round it, and wrong for a piece that you want"),
+    ("sheet.checks.cut_parts_doubt", "cut {n} parts a piece, but its path also comes back to {gap} mm from itself, and what is inside of it there stays on the sheet. That is right for a slot, a spiral or a wide opening, and wrong for a piece that you want"),
     ("sheet.checks.cut_side_missing", "cut {n} is an open cut: only a lead comes back to its path, the outline round the rest does not close, and no piece comes out. A side can be missing"),
     ("sheet.checks.cut_pierces_lead_part", "cut {n} pierces in {pierce}: the lead-in is on the part's side of the edge"),
     ("sheet.checks.cut_pierces_edge", "cut {n} pierces on the edge of {pierce}"),
