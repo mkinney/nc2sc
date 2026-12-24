@@ -10,7 +10,8 @@ use gcode_sim::catalog::{f1, f3, t, tr};
 use gcode_sim::issue::{Issue, Severity};
 
 use crate::cuts::Cut;
-use crate::field::{Field, Sheet};
+use crate::field::Field;
+use crate::gap::{Metal, bridge};
 use crate::geom::{P, add, dist, left, mul, unit};
 use crate::held::Held;
 use crate::join::{Effect, Join};
@@ -18,6 +19,7 @@ use crate::pieces::{Kind, Piece};
 use crate::ring::leaves_sheet;
 use crate::start::{Start, on_own_corner};
 use crate::tabs;
+use crate::trail::Return;
 
 /// What lies beside one cut, read from the last state of the sheet.
 #[derive(Debug, Clone, Default)]
@@ -30,6 +32,8 @@ pub struct Beside {
     /// the reverse.
     pub wrong_side: usize,
     pub right_side: usize,
+    /// A bridge that still holds what is inside of the path; a gap that `--tabs` allows is none.
+    pub bridge: Option<Return>,
     /// The way (mm) that the cut goes with one part on both of its sides.
     pub through: f64,
 }
@@ -107,12 +111,19 @@ impl Look<'_> {
 }
 
 /// Looks at the sheet beside each cut.
-pub fn look(f: &Field, join: &mut Join, pieces: &[Piece], cuts: &[Cut]) -> Vec<Beside> {
+pub fn look(
+    f: &Field,
+    join: &mut Join,
+    pieces: &[Piece],
+    cuts: &[Cut],
+    effects: &[Effect],
+) -> Vec<Beside> {
     let of = pieces.iter().map(|p| (p.root, p)).collect();
     let mut l = Look { f, join, of };
     let gap = 2.0 * f.cell();
     cuts.iter()
-        .map(|c| {
+        .zip(effects)
+        .map(|(c, e)| {
             let half = c.kerf / 2.0;
             let mut b = Beside::default();
             let (Some(first), Some(last)) = (c.pts.first(), c.pts.last()) else {
@@ -121,6 +132,14 @@ pub fn look(f: &Field, join: &mut Join, pieces: &[Piece], cuts: &[Cut]) -> Vec<B
             b.pierce = l.around(*first, half + gap);
             b.near_pierce = l.around(*first, c.kerf.max(half + gap));
             b.end = l.around(*last, half + gap);
+            let loose = e.frees.iter().filter_map(|r| l.of.get(r));
+            let loose = loose.filter(|p| p.kind != Kind::Sheet);
+            let freed = loose.map(|p| (p.root, p.area_mm2)).collect();
+            b.bridge = bridge(&c.pts, c.kerf, half + gap, &freed, |p| {
+                let piece = l.join.piece(l.f, l.f.nearest(p))?;
+                let held = l.join.is_held(piece);
+                Some(Metal { piece, held })
+            });
             if c.kerf > 0.0 {
                 b.through = l.through(c, half + gap);
             }
@@ -145,13 +164,15 @@ pub fn look(f: &Field, join: &mut Join, pieces: &[Piece], cuts: &[Cut]) -> Vec<B
         .collect()
 }
 
-/// The rules. `offset_path`: the caller says that the program's path is the middle of the kerf.
-/// `held`: the contours that tabs hold; `beside` is then read with their gaps closed.
+/// The rules. `f` is the last state of the sheet. `offset_path`: the caller says that the program's
+/// path is the middle of the kerf. `held`: the contours that tabs hold; `beside` is then read with
+/// their gaps closed.
 pub fn check(
     cuts: &[Cut],
     beside: &[Beside],
     effects: &[Effect],
-    sheet: &Sheet,
+    pieces: &[Piece],
+    f: &Field,
     offset_path: bool,
     held: &Held,
 ) -> Vec<Issue> {
@@ -187,8 +208,8 @@ pub fn check(
         }
         let back = c.closest_return();
         let gap = held.own.get(&k);
-        let gone = leaves_sheet(&c.pts, c.kerf, sheet)
-            || gap.is_some_and(|g| leaves_sheet(&g.ring, c.kerf, sheet));
+        let gone = leaves_sheet(&c.pts, c.kerf, &f.sheet)
+            || gap.is_some_and(|g| leaves_sheet(&g.ring, c.kerf, &f.sheet));
         if gone {
             let what = if e.nothing {
                 t("sheet.checks.closed_path_off_sheet")
@@ -215,23 +236,39 @@ pub fn check(
             let text = tr!("sheet.checks.leads_cross_gap", n = n, gap = f3(g.wide));
             say(Severity::Warning, off, "leads-cross", text);
         }
+        let mut bridge = b.bridge;
         if let Some(g) = gap.filter(|_| !closed) {
             say(Severity::Note, off, "tab", tabs::text(n, g.wide - c.kerf));
         } else if !e.parts && !closed {
             let linked = held.linked.contains(&k);
             // Nearly back at its own path: a piece was meant to come out, and it does not.
-            let near = back.filter(|(d, along)| *d <= 5.0 * c.kerf && *d < 0.25 * along);
-            match near {
-                Some((d, _)) if d <= c.kerf || !linked => {
-                    let text = tr!(
+            let end = back.filter(|(d, along)| *d <= 5.0 * c.kerf && *d < 0.25 * along);
+            let end = end.filter(|(d, _)| *d <= c.kerf || !linked);
+            // With leads the ends are far from the outline: then any two places of the path.
+            let near = end
+                .map(|(d, _)| {
+                    tr!(
                         "sheet.checks.cut_does_not_close",
                         n = n,
                         gap = f3(d),
                         kerf = f3(c.kerf)
-                    );
+                    )
+                })
+                .or_else(|| {
+                    Some(tr!(
+                        "sheet.checks.cut_path_does_not_close",
+                        n = n,
+                        gap = f3(bridge?.gap),
+                        kerf = f3(c.kerf)
+                    ))
+                });
+            match near {
+                Some(text) => {
                     say(Severity::Error, off, "not-closed", text);
+                    // Said once.
+                    bridge = None;
                 }
-                _ => {
+                None => {
                     let text = tr!("sheet.checks.cut_open_cut_parts", n = n);
                     say(Severity::Warning, off, "open-cut", text);
                 }
@@ -239,6 +276,31 @@ pub fn check(
             if !linked {
                 continue;
             }
+        }
+        // It parts something, a slug at a corner for example, and a larger piece was meant to come
+        // out.
+        if let Some(r) = bridge {
+            // Only dust between the leads came off: nothing says that the cut is right.
+            let mut loose = pieces.iter().filter(|p| p.kind != Kind::Sheet);
+            let (gap, kerf) = (f3(r.gap), f3(c.kerf));
+            let (severity, text) = if loose.any(|p| e.frees.contains(&p.root)) {
+                let text = tr!(
+                    "sheet.checks.cut_parts_piece_inside_stays",
+                    n = n,
+                    gap = gap,
+                    kerf = kerf
+                );
+                (Severity::Warning, text)
+            } else {
+                let text = tr!(
+                    "sheet.checks.cut_does_not_close_inside_stays",
+                    n = n,
+                    gap = gap,
+                    kerf = kerf
+                );
+                (Severity::Error, text)
+            };
+            say(severity, off, "not-closed", text);
         }
         if !c.offset() {
             plain.push(n);

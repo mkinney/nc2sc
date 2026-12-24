@@ -8,6 +8,7 @@ pub mod codes;
 pub mod comp;
 pub mod cuts;
 pub mod field;
+pub mod gap;
 pub mod geom;
 pub mod held;
 pub mod join;
@@ -20,6 +21,7 @@ pub mod script;
 pub mod start;
 pub mod svg;
 pub mod tabs;
+pub mod trail;
 pub mod travel;
 
 use std::collections::BTreeMap;
@@ -36,6 +38,7 @@ use crate::held::Held;
 use crate::join::Join;
 use crate::pieces::{Kind, Piece};
 use crate::process::ProcessOptions;
+use crate::read::Item;
 
 /// What the run needs besides the program.
 #[derive(Debug, Clone)]
@@ -223,7 +226,16 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
     let table = cfg.process.table(&cfg.control)?;
     let read = read::read(program, &table, cfg.kerf, cfg.process.cut_power);
     let mut issues = read.issues;
-    let (paths, bad) = comp::apply(&read.items);
+    let kerfs = read.items.iter().filter_map(|i| match i {
+        Item::On { kerf, .. } => *kerf,
+        _ => None,
+    });
+    let thin = kerfs
+        .filter(|k| *k > 0.0)
+        .min_by(f64::total_cmp)
+        .unwrap_or(1.0);
+    let chord = geom::chord(cfg.resolution.unwrap_or(thin / 10.0));
+    let (paths, bad) = comp::apply(&read.items, chord);
     issues.extend(bad.into_iter().map(|(line, text)| Issue {
         line,
         severity: Severity::Error,
@@ -270,12 +282,6 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
             s
         }
     };
-    let thin = cuts
-        .iter()
-        .map(|c| c.kerf)
-        .filter(|k| *k > 0.0)
-        .min_by(f64::total_cmp)
-        .unwrap_or(1.0);
     if cfg.resolution.is_some_and(|r| r > thin / 3.0) {
         return Err(tr!(
             "sheet.lib.resolution_must_most_third",
@@ -299,17 +305,18 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
             ),
         });
     }
-    let mut beside = checks::look(&field, &mut join, &pieces, &cuts);
     let points = (dust / (field.step[0] * field.step[1])).max(1.0) as u32;
     let roots: Vec<u32> = pieces.iter().map(|p| p.root).collect();
-    let mut effects = join.undo(&field, &cuts, &roots, &parts(&pieces), points);
+    let undo = |join: Join, parts: &[u32]| join.undo(&field, &cuts, &roots, parts, points);
+    let mut effects = undo(join.clone(), &parts(&pieces));
+    let mut beside = checks::look(&field, &mut join, &pieces, &cuts, &effects);
     let mut held = Held::default();
     if let Some(tab) = cfg.process.tabs
         && let Some(mut c) = held::close(&field, &cuts, &effects, tab, (dust, points))?
     {
-        beside = checks::look(&c.field, &mut c.join, &c.pieces, &cuts);
+        beside = checks::look(&c.field, &mut c.join, &c.pieces, &cuts, &c.effects);
         if c.sort(&mut pieces) {
-            effects = Join::new(&field).undo(&field, &cuts, &roots, &parts(&pieces), points);
+            effects = undo(Join::new(&field), &parts(&pieces));
             pieces::name(&mut pieces);
         }
         held = c.held;
@@ -327,7 +334,8 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         &cuts,
         &beside,
         &effects,
-        &sheet,
+        &pieces,
+        &field,
         cfg.offset_path,
         &held,
     ));

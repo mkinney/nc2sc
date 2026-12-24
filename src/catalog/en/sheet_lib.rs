@@ -15,7 +15,7 @@ pub const ENTRIES: Entries = &[
     ("sheet.lib.resolution_must_most_third", "the resolution must be at most a third of the kerf ({thin} mm)"),
     ("sheet.lib.pieces_smaller_mm2_left", "{slivers} pieces smaller than {dust} mm2 are left out"),
     ("sheet.lib.kerf_slot_width_upright", "the kerf is a slot of one width with upright walls: no taper, no wider pierce hole, no rounding of the path by the control (G64)"),
-    ("sheet.lib.straight_edges_arcs_placed", "straight edges and arcs are placed to within a twentieth of the resolution, sharp corners to within one step of it"),
+    ("sheet.lib.straight_edges_arcs_placed", "straight edges are placed to within a twentieth of the resolution, sharp corners to within one step of it, and an arc whose edge has a radius of at least 12 times the resolution to within an eighth of it; a tighter arc is less exact"),
     ("sheet.lib.piece_part_scrap_comes", "which piece is a part and which is scrap comes from how the pieces lie in each other, not from the program"),
     ("sheet.lib.feeds_power_gas_heights", "feeds, power, gas, heights and pierce values are listed, not checked"),
     ("sheet.lib.all_work_offsets_taken", "all work offsets are taken as one zero (the program's work coordinates)"),

@@ -70,6 +70,21 @@ fn a_tab_is_seen_behind_a_lead_out() {
 }
 
 #[test]
+fn a_lead_out_does_not_hide_a_gap_that_no_tab_allows() {
+    // 2.5 mm of metal with tabs of 2 mm, and 2 mm of metal with no `--tabs` (#121).
+    let mut plain = jet();
+    plain.process.tabs = None;
+    let wide = HELD.replace("X7.", "X6.5");
+    for (sides, cfg) in [(wide.as_str(), &jet()), (HELD, &plain)] {
+        for out in ["", "Y20.\n", "X3. Y20.\n"] {
+            let r = read(&water("X10. Y20.", &format!("{sides}{out}")), cfg);
+            assert_eq!(rules(&r), ["not-closed"], "{out}: {:?}", r.issues);
+            assert!(!r.pass && !has_tab(&r), "{out}");
+        }
+    }
+}
+
+#[test]
 fn leads_that_cross_in_front_of_a_tab_are_a_warning() {
     // From behind the start and on past the end, so they meet above the gap.
     let r = read(

@@ -1,39 +1,12 @@
 //! Whether a cut goes round an area and leaves the sheet on the way. The cut can have a lead-in and
 //! a lead-out, so each place where the path comes back to itself counts, not only its ends.
-//! Provenance: a sweep along X over the boxes of the segments, elementary; our own code.
+//! Provenance: our own rule; the sweep is in trail.rs.
 
 use crate::field::Sheet;
-use crate::geom::{P, cross, dist, dot, seg_cross, sub};
+use crate::geom::{P, dist};
+use crate::trail::{Trail, approach};
 
-/// The point of the segment `a`-`b` nearest to `p`.
-pub(crate) fn nearest(p: P, a: P, b: P) -> P {
-    let d = sub(b, a);
-    let l2 = dot(d, d);
-    let t = if l2 > 0.0 {
-        (dot(sub(p, a), d) / l2).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    [a[0] + d[0] * t, a[1] + d[1] * t]
-}
-
-/// Where the segments `a` and `b` are nearest to each other: a point on each.
-fn approach(a: [P; 2], b: [P; 2]) -> [P; 2] {
-    if let Some(p) = seg_cross(a[0], a[1], b[0], b[1]) {
-        return [p, p];
-    }
-    let mut best = [a[0], nearest(a[0], b[0], b[1])];
-    for pair in [
-        [a[1], nearest(a[1], b[0], b[1])],
-        [nearest(b[0], a[0], a[1]), b[0]],
-        [nearest(b[1], a[0], a[1]), b[1]],
-    ] {
-        if dist(pair[0], pair[1]) < dist(best[0], best[1]) {
-            best = pair;
-        }
-    }
-    best
-}
+pub(crate) use crate::trail::nearest;
 
 /// A part of the path that comes back to within `kerf` of its start, after more than three kerfs,
 /// goes round an area and has a point off the sheet.
@@ -42,30 +15,16 @@ pub fn leaves_sheet(pts: &[P], kerf: f64, sheet: &Sheet) -> bool {
     if pts.len() < 3 || !pts.iter().any(|p| off(*p)) {
         return false;
     }
-    // Up to each point: the way along the path, twice the area, and the points off the sheet.
-    let from = pts[0];
-    let turn = |a: P, b: P| cross(sub(a, from), sub(b, from));
-    let (mut along, mut twice, mut outside) = (vec![0.0], vec![0.0], vec![0_usize]);
-    for (k, w) in pts.windows(2).enumerate() {
-        along.push(along[k] + dist(w[0], w[1]));
-        twice.push(twice[k] + turn(w[0], w[1]));
-        outside.push(outside[k] + usize::from(off(w[0])));
+    // How many points before each one are off the sheet.
+    let mut outside = vec![0_usize];
+    for (k, p) in pts.iter().enumerate() {
+        outside.push(outside[k] + usize::from(off(*p)));
     }
-    let closes = |i: usize, j: usize| {
-        if along[j + 1] - along[i] <= 3.0 * kerf {
-            return false;
-        }
-        let [p, q] = approach([pts[i], pts[i + 1]], [pts[j], pts[j + 1]]);
-        let way = along[j] + dist(pts[j], q) - along[i] - dist(pts[i], p);
-        if dist(p, q) > kerf || way <= 3.0 * kerf {
-            return false;
-        }
-        let round = turn(p, pts[i + 1]) + twice[j] - twice[i + 1] + turn(pts[j], q) + turn(q, p);
-        let leaves = outside[j + 1] > outside[i + 1] || off(p) || off(q);
+    Trail::new(pts).any_return(kerf, 3.0 * kerf, |i, j, r| {
+        let leaves = outside[j + 1] > outside[i + 1] || r.at.into_iter().any(off);
         // Out and back on the same line goes round nothing.
-        leaves && round.abs() / 2.0 > 0.01 * kerf * kerf
-    };
-    any_pair(pts, kerf, closes)
+        leaves && r.area > 0.01 * kerf * kerf
+    })
 }
 
 /// The closed path `pts` (its last point is its first) meets itself at another place than its

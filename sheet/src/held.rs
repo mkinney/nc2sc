@@ -256,6 +256,8 @@ pub struct Closed {
     pub field: Field,
     pub join: Join,
     pub pieces: Vec<Piece>,
+    /// What each cut did, with the pieces of this sheet; the cuts across the gaps are the last.
+    pub effects: Vec<Effect>,
 }
 
 /// Closes the gaps on a copy of the sheet; None when there are none. A gap whose closing parts no
@@ -301,6 +303,7 @@ pub fn close(
         field,
         join,
         pieces,
+        effects,
     }))
 }
 

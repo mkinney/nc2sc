@@ -214,5 +214,10 @@ pub fn script(report: &Report, r: &Rebuilt) -> Value {
         note.push_str(&r.check.not_rebuilt.join("; "));
         note.push('.');
     }
+    if !r.check.not_compared.is_empty() {
+        note.push_str(t("rebuild.script.not_compared_with_simulation"));
+        note.push_str(&r.check.not_compared.join("; "));
+        note.push('.');
+    }
     json!({ "note": note, "commands": cmds })
 }
