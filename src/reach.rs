@@ -6,8 +6,10 @@
 
 mod arc;
 mod cycle;
+mod might;
 mod past;
 
+pub(crate) use might::Sure;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::catalog::{f3, t, tr};
@@ -98,6 +100,7 @@ pub(crate) struct Reach {
     /// By work offset, axis and tool (0 for X and Y).
     spans: BTreeMap<(usize, usize, u32), Span>,
     outside: BTreeMap<usize, [Option<Past>; 3]>,
+    might: might::Might,
     /// The first G53 whose position cannot be checked.
     g53: Option<usize>,
     /// The first move of Z from a level in doubt.
@@ -123,6 +126,7 @@ impl Reach {
             last: [None; 3],
             spans: BTreeMap::new(),
             outside: BTreeMap::new(),
+            might: BTreeMap::new(),
             g53: None,
             unsure: None,
         }
@@ -377,6 +381,7 @@ impl Reach {
             let text = t("reach.moves_from_return_level");
             add(line, Severity::Error, "travel-work-offset", text.into());
         }
+        issues.extend(self.might_issues(travel));
         let report = TravelReport {
             machine_mm: *travel.machine(),
             extents_mm: extents,
