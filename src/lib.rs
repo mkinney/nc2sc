@@ -40,6 +40,7 @@ mod edges;
 mod feed_unset;
 pub mod fixture;
 mod formula;
+pub mod found;
 mod g53_mode;
 mod grbl;
 mod grbl_block;
@@ -76,6 +77,7 @@ mod okuma_skip;
 mod okuma_sources;
 pub mod operations;
 mod options;
+pub mod outputs;
 mod own_words;
 mod oword;
 pub mod pace;
@@ -85,6 +87,7 @@ pub mod reach;
 pub mod rebuild;
 mod repeat;
 mod shared_p;
+pub mod shown;
 pub mod sim;
 mod sinumerik;
 mod sinumerik_lex;
@@ -110,6 +113,7 @@ mod two_centres;
 mod unused_words;
 mod variables;
 pub mod words;
+pub mod work;
 pub mod write;
 pub mod zip;
 
@@ -124,6 +128,7 @@ use crate::deviation::{Deviation, Region};
 use crate::dexel::{Dexel, Stock};
 use crate::dialect::Dialect;
 use crate::fixture::Fixture;
+use crate::found::Findings;
 use crate::interp::{Options, Program};
 use crate::issue::{Issue, Severity, Units};
 use crate::model::Model;
@@ -236,30 +241,19 @@ pub fn limits_text() -> Vec<&'static str> {
 pub const LIST_MAX: usize = 50;
 
 /// Keeps the first [`LIST_MAX`] issues of each rule and adds a note with the full count.
-fn cap(issues: Vec<Issue>) -> Vec<Issue> {
-    let mut seen: BTreeMap<&'static str, usize> = BTreeMap::new();
-    let mut out = Vec::new();
-    for i in issues {
-        let n = seen.entry(i.rule).or_insert(0);
-        *n += 1;
-        if *n <= LIST_MAX {
-            out.push(i);
-        }
-    }
-    for (rule, n) in seen {
-        if n > LIST_MAX {
-            out.push(Issue {
-                line: 0,
-                severity: Severity::Note,
-                rule,
-                text: tr!(
-                    "lib.issues_rule_first_listed",
-                    count = n,
-                    list_max = LIST_MAX
-                ),
-            });
-        }
-    }
+fn cap(issues: &Findings) -> Vec<Issue> {
+    let (first, more) = issues.first(LIST_MAX);
+    let mut out: Vec<Issue> = first.into_iter().cloned().collect();
+    out.extend(more.into_iter().map(|(rule, n)| Issue {
+        line: 0,
+        severity: Severity::Note,
+        rule,
+        text: tr!(
+            "lib.issues_rule_first_listed",
+            count = n,
+            list_max = LIST_MAX
+        ),
+    }));
     out
 }
 
@@ -339,7 +333,7 @@ pub fn run_with_fixtures(
     let mut dexel = Dexel::new(&stock, cfg.resolution)?;
     let (summary, sim_issues) = sim::run_with_fixtures(&prog, &cfg.tools, fixtures, &mut dexel);
     let mut issues = std::mem::take(&mut prog.issues);
-    issues.extend(sim_issues);
+    issues.append(sim_issues);
     if let Some(text) = model.and_then(|m| outside_stock(m, &stock, cfg.tolerance)) {
         issues.push(Issue {
             line: 0,
@@ -348,19 +342,13 @@ pub fn run_with_fixtures(
             text,
         });
     }
-    issues.sort_by_key(|i| (i.severity, i.line));
+    issues.sort();
     let deviation = model
         .map(|m| deviation::compare(&dexel, m, cfg.tolerance, &cfg.other_setup))
         .transpose()?;
-    let errors = issues
-        .iter()
-        .filter(|i| i.severity == Severity::Error)
-        .count();
-    let warnings = issues
-        .iter()
-        .filter(|i| i.severity == Severity::Warning)
-        .count();
-    let issues = cap(issues);
+    let errors = issues.count(Severity::Error);
+    let warnings = issues.count(Severity::Warning);
+    let issues = cap(&issues);
     let pass = errors == 0 && deviation.as_ref().is_none_or(|d| d.pass);
     let report = Report {
         tool: "gcode-sim",

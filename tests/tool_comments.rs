@@ -48,7 +48,8 @@ fn disagree(comments: &[&str], cycle: &str, assumed: AssumedAngles) {
         assert_eq!(said.len(), 1, "{order:?}: {:?}", o.report.issues);
         assert!(said[0].starts_with("T8: "), "{}", said[0]);
         for c in &order {
-            assert!(said[0].contains(c), "{} does not name {c}", said[0]);
+            let shown = c.replace('\t', " ");
+            assert!(said[0].contains(&shown), "{} does not name {c}", said[0]);
         }
         assert!(o.report.errors >= 1);
         assert_eq!(count(&o, "assumed-angle"), 0, "{order:?}");

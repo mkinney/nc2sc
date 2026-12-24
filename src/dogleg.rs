@@ -92,6 +92,12 @@ impl<'a> Doglegs<'a> {
         }
     }
 
+    /// The work of the shank, the holder and the fixtures, in the units of work.rs; that of the cutter
+    /// is in the stock's own.
+    pub fn work(&self) -> u64 {
+        self.checker.work
+    }
+
     /// Looks at a move before the stock is cut by it. From a place that is not known there is no bent
     /// path to follow, and where the straight line hits already, that is the finding.
     pub fn look(&mut self, m: &Move, tool: &Tool, dex: &mut Dexel) {

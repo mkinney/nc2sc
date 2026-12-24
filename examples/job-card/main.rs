@@ -3,10 +3,14 @@
 
 mod card;
 mod measure;
+mod names;
 mod passes;
 mod picture;
 mod png;
+#[cfg(test)]
+mod tests;
 
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -14,6 +18,8 @@ use gcode_sim::dexel::{Dexel, Stock};
 use gcode_sim::dialect::{Control, Dialect};
 use gcode_sim::interp::{Options, interpret};
 use gcode_sim::issue::Units;
+use gcode_sim::outputs::Outputs;
+use gcode_sim::shown::{complain, print, shown};
 use gcode_sim::tools::AssumedAngles;
 use gcode_sim::{Config, StockSpec, limits, mesh, model, tools, write};
 
@@ -33,7 +39,9 @@ gives none (off unless given; each such tool is then a warning).
 --also: the findings that another control gives and --control does not.
 --jobs: a text file with one program and its options on each line, paths from the file's folder.
 Writes <name>.png, <name>.md and <name>.part.stl (and <name>.deviation.png with --model);
---jobs also writes index.md. Exit 0: the pages are written (read them); 2: usage or input.";
+--jobs also writes index.md. The files of an earlier run with these names are removed first; an
+output is never written over an input. A name with other characters than A-Z a-z 0-9 . _ - gets a
+number, and so does the second program of a list with the same name. Exit 0: the pages are written (read them); 2: usage or input.";
 
 #[derive(Default)]
 struct Job {
@@ -59,7 +67,8 @@ struct Args {
 }
 
 fn number(s: &str) -> Result<f64, String> {
-    s.trim().parse().map_err(|_| format!("bad number `{s}`"))
+    let v = s.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+    v.ok_or_else(|| format!("bad number `{s}`"))
 }
 
 fn stock(s: &str) -> Result<Stock, String> {
@@ -78,39 +87,59 @@ fn stock(s: &str) -> Result<Stock, String> {
 }
 
 /// Reads options; the paths of a job start at `base`.
-fn parse(args: &[String], base: &Path) -> Result<Args, String> {
+fn parse(args: &[OsString], base: &Path) -> Result<Args, String> {
     let mut a = Args {
         out: PathBuf::from("."),
         ..Args::default()
     };
+    let mut program = None;
     let mut it = args.iter();
-    while let Some(arg) = it.next() {
-        let mut val = || it.next().ok_or(format!("{arg} needs a value"));
-        match arg.as_str() {
-            "--control" => a.job.control = val()?.clone(),
-            "--also" => a.job.also.push(val()?.clone()),
-            "--stock" => a.job.stock = Some(stock(val()?)?),
-            "--tools" => a.job.tools = Some(base.join(val()?)),
-            "--model" => a.job.model = Some(base.join(val()?)),
-            "--tol" => a.job.tol = Some(number(val()?)?),
-            "--res" => a.job.res = Some(number(val()?)?),
-            "--title" => a.job.title = Some(val()?.clone()),
-            "--drill-angle" => a.job.assumed.drill = Some(tools::angle(arg, number(val()?)?)?),
-            "--spot-angle" => a.job.assumed.spot = Some(tools::angle(arg, number(val()?)?)?),
+    while let Some(given) = it.next() {
+        let arg = &*given.to_string_lossy();
+        let mut path = || it.next().ok_or(format!("{arg} needs a value"));
+        let text = |v: &OsString| {
+            let text = v.to_str().map(String::from);
+            text.ok_or_else(|| format!("{arg}: `{}` is not UTF-8 text", v.to_string_lossy()))
+        };
+        match arg {
+            "--tools" => a.job.tools = Some(base.join(path()?)),
+            "--model" => a.job.model = Some(base.join(path()?)),
+            "--jobs" => a.jobs = Some(PathBuf::from(path()?)),
+            "--facts" => a.facts = Some(PathBuf::from(path()?)),
+            "--out" => a.out = PathBuf::from(path()?),
+            "--control" => a.job.control = text(path()?)?,
+            "--also" => a.job.also.push(text(path()?)?),
+            "--stock" => a.job.stock = Some(stock(&text(path()?)?)?),
+            "--tol" => a.job.tol = Some(number(&text(path()?)?)?),
+            "--res" => a.job.res = Some(number(&text(path()?)?)?),
+            "--title" => a.job.title = Some(text(path()?)?),
+            "--drill-angle" => {
+                a.job.assumed.drill = Some(tools::angle(arg, number(&text(path()?)?)?)?);
+            }
+            "--spot-angle" => {
+                a.job.assumed.spot = Some(tools::angle(arg, number(&text(path()?)?)?)?);
+            }
             "--units" => {
-                a.job.units = Some(match val()?.as_str() {
+                a.job.units = Some(match text(path()?)?.as_str() {
                     "mm" => Units::Mm,
                     "inch" | "in" => Units::Inch,
                     u => return Err(format!("unit `{u}`: use mm or inch")),
                 });
             }
-            "--jobs" => a.jobs = Some(PathBuf::from(val()?)),
-            "--facts" => a.facts = Some(PathBuf::from(val()?)),
-            "--out" => a.out = PathBuf::from(val()?),
             "-h" | "--help" => return Err(String::new()),
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
-            s => a.job.program = base.join(s),
+            _ if program.is_none() => program = Some(base.join(given)),
+            s => {
+                return Err(format!(
+                    "one program at a time, not also `{s}` (see --jobs)"
+                ));
+            }
         }
+    }
+    match (program, &a.jobs) {
+        (Some(_), Some(_)) => return Err("give a program or --jobs, not both".into()),
+        (None, None) => return Err("no program given".into()),
+        (p, _) => a.job.program = p.unwrap_or_default(),
     }
     Ok(a)
 }
@@ -120,24 +149,38 @@ fn read(p: &Path, what: &str, max: usize) -> Result<String, String> {
     limits::read_text(p, what, max)
 }
 
-fn save(dir: &Path, file: &str, bytes: &[u8]) -> Result<(), String> {
-    let p = dir.join(file);
-    std::fs::write(&p, bytes).map_err(|e| format!("{}: {e}", p.display()))
+/// Every file that a job can write, by what follows its name; the page is written last.
+const SUFFIXES: &[&str] = &[".deviation.png", ".png", ".part.stl", ".md"];
+
+/// The files that `job` reads.
+fn inputs(job: &Job) -> impl Iterator<Item = &Path> {
+    let all = [Some(&job.program), job.tools.as_ref(), job.model.as_ref()];
+    all.into_iter().flatten().map(PathBuf::as_path)
+}
+
+fn stem(job: &Job) -> &OsStr {
+    job.program.file_stem().unwrap_or(OsStr::new("job"))
 }
 
 fn png(d: &Dexel, paint: Option<&dyn Fn(usize) -> [u8; 3]>) -> Vec<u8> {
     png::encode(picture::width(), &picture::draw(d, paint))
 }
 
-fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> {
+/// The page of one job, under the name `slug`.
+fn make(
+    job: &Job,
+    facts: Option<&PathBuf>,
+    slug: String,
+    mut files: Outputs,
+) -> Result<Card, String> {
     if job.control.is_empty() {
         return Err(format!("{}: --control is required", job.program.display()));
     }
     let text = read(&job.program, "the program", limits::MAX_PROGRAM_BYTES)?;
     // Before the program is split into words, as `gcode_sim::run` checks it.
     limits::check_lines(&text).map_err(|e| format!("{}: {e}", job.program.display()))?;
-    let part = |p: Option<&std::ffi::OsStr>| p.and_then(|s| s.to_str()).unwrap_or("job").to_owned();
-    let (name, stem) = (part(job.program.file_name()), part(job.program.file_stem()));
+    let name = job.program.file_name().unwrap_or(stem(job));
+    let name = shown(&name.to_string_lossy());
     let table = match &job.tools {
         Some(p) => tools::parse_table(&read(p, "the tool table", limits::MAX_TABLE_BYTES)?)?,
         None => Default::default(),
@@ -182,20 +225,12 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
     let passes = passes::passes(&prog, &tools, &mut again);
     if let Some(dev) = &run.deviation {
         let paint = |c: usize| mesh::colour(dev.field[c], dev.tolerance_mm);
-        save(
-            out,
-            &format!("{stem}.deviation.png"),
-            &png(&run.dexel, Some(&paint)),
-        )?;
+        files.add(".deviation.png", &png(&run.dexel, Some(&paint)))?;
     }
     let mut d = run.dexel;
     let offcuts = measure::drop_offcuts(&mut d);
-    save(out, &format!("{stem}.png"), &png(&d, None))?;
-    save(
-        out,
-        &format!("{stem}.part.stl"),
-        &write::stl(&mesh::part(&d, 0.001)),
-    )?;
+    files.add(".png", &png(&d, None))?;
+    files.add(".part.stl", &write::stl(&mesh::part(&d, 0.001)))?;
     let mut others = Vec::new();
     for c in &job.also {
         cfg.control = c.clone();
@@ -203,7 +238,10 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
         others.push((c.clone(), passes::only_there(&run.report.issues, r.issues)));
     }
     let card = Card {
-        title: job.title.clone().unwrap_or_else(|| stem.replace('-', " ")),
+        title: match &job.title {
+            Some(title) => title.clone(),
+            None => stem(job).to_string_lossy().replace('-', " "),
+        },
         guessed_stock: job.stock.is_none(),
         // SINUMERIK has no G43 and H: T and D give the length.
         length_words: match dialect.control {
@@ -213,16 +251,17 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
         regions: measure::regions(&d),
         outline: measure::outline(&d),
         part_volume: measure::volume(&d),
-        stem,
+        stem: slug,
         report: run.report,
         tools,
         passes,
         offcuts,
         others,
     };
-    save(out, &format!("{}.md", card.stem), card.page().as_bytes())?;
-    println!(
-        "{}: {} errors, {} warnings, {} passes that cut nothing, {} tool length questions",
+    files.add(".md", card.page().as_bytes())?;
+    files.finish()?;
+    let mut said = format!(
+        "{}: {} errors, {} warnings, {} passes that cut nothing, {} tool length questions\n",
         card.report.program,
         card.report.errors,
         card.report.warnings,
@@ -230,40 +269,55 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
         card.length_words.len()
     );
     if let Some(v) = card::verdict(&card.report) {
-        println!("  model: {v}");
+        said += &format!("  model: {v}\n");
     }
+    print(&said)?;
     Ok(card)
 }
 
-fn go(args: &[String]) -> Result<(), String> {
+fn go(args: &[OsString]) -> Result<(), String> {
     let a = parse(args, Path::new(""))?;
-    std::fs::create_dir_all(&a.out).map_err(|e| format!("{}: {e}", a.out.display()))?;
     let Some(list) = &a.jobs else {
-        return make(&a.job, a.facts.as_ref(), &a.out).map(|_| ());
+        let slug = names::slug(stem(&a.job));
+        let read: Vec<&Path> = inputs(&a.job).collect();
+        let files = Outputs::begin(&a.out, OsStr::new(&slug), SUFFIXES, &read)?;
+        return make(&a.job, a.facts.as_ref(), slug, files).map(|_| ());
     };
     let base = list.parent().unwrap_or(Path::new(""));
-    let mut cards = Vec::new();
+    let mut jobs = Vec::new();
     for line in read(list, "the job list", limits::MAX_TABLE_BYTES)?.lines() {
         let line = line.split('#').next().unwrap_or("").trim();
         if line.is_empty() {
             continue;
         }
-        let words: Vec<String> = line.split_whitespace().map(String::from).collect();
-        let job = parse(&words, base)?.job;
-        cards.push(make(&job, a.facts.as_ref(), &a.out)?);
+        let words: Vec<OsString> = line.split_whitespace().map(OsString::from).collect();
+        jobs.push(parse(&words, base)?.job);
     }
-    save(&a.out, "index.md", card::index(&cards).as_bytes())
+    // No output of any job is an input of another one, and when a job fails, the pages of the jobs
+    // after it are not those of an earlier run.
+    let mut all: Vec<&Path> = jobs.iter().flat_map(inputs).collect();
+    all.push(list);
+    let mut index = Outputs::begin(&a.out, OsStr::new(names::INDEX), &[".md"], &all)?;
+    let slugs = names::apart(&jobs.iter().map(stem).collect::<Vec<_>>());
+    let begin = |s: &String| Outputs::begin(&a.out, OsStr::new(s), SUFFIXES, &all);
+    let files = slugs.iter().map(begin).collect::<Result<Vec<_>, _>>()?;
+    let mut cards = Vec::new();
+    for ((job, slug), files) in jobs.iter().zip(slugs).zip(files) {
+        cards.push(make(job, a.facts.as_ref(), slug, files)?);
+    }
+    index.add(".md", card::index(&cards).as_bytes())?;
+    index.finish()
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     match go(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             if !e.is_empty() {
-                eprintln!("job-card: {e}");
+                complain(&format!("job-card: {}", shown(&e)));
             }
-            eprintln!("{USAGE}");
+            complain(USAGE);
             ExitCode::from(2)
         }
     }

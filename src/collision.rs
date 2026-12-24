@@ -12,6 +12,7 @@ use crate::fixture::Fixture;
 use crate::issue::{Issue, Severity};
 use crate::sim::{RunSummary, TOUCH_MM};
 use crate::tools::Tool;
+use crate::work::{SEARCHED, TESTED};
 
 /// A side contact up to this (mm) is touching: a shank as wide as its cutter runs along the wall
 /// that the cutter made, and arcs are cut as chords.
@@ -58,6 +59,7 @@ pub struct Checker<'a> {
     /// it as cut. When a tool goes further in, also in many small moves, or a wider part of a tool
     /// goes there, it is a hit.
     missed: BTreeMap<usize, Vec<[f64; 2]>>,
+    pub(crate) work: u64, // in the units of work.rs
 }
 
 impl<'a> Checker<'a> {
@@ -69,6 +71,7 @@ impl<'a> Checker<'a> {
             tiles_x,
             hits: BTreeMap::new(),
             missed: BTreeMap::new(),
+            work: 0,
         }
     }
 
@@ -161,6 +164,7 @@ impl<'a> Checker<'a> {
         let lift = q1[2] > q0[2] && (q1[0] - q0[0]).hypot(q1[1] - q0[1]) < 1e-9;
         let along = |k: usize| dex.span(q0[k].min(q1[k]) - r, q0[k].max(q1[k]) + r, k);
         let (columns, rows) = (along(0), along(1));
+        self.work += (columns.len() * rows.len()) as u64;
         for j in rows {
             for i in columns.clone() {
                 let k = j * dex.nx + i;
@@ -168,6 +172,7 @@ impl<'a> Checker<'a> {
                 if !kept && dex.h[k] <= floor {
                     continue;
                 }
+                self.work += SEARCHED;
                 let (x, y) = dex.centre(i, j);
                 let reach = within(q0, q1, [x, y], r);
                 let (Some((c, d)), Some(low)) = (reach, lowest(tool, q0, q1, x, y)) else {
@@ -233,12 +238,9 @@ impl<'a> Checker<'a> {
             let r = side(part.radius).max(side(tool.radius()));
             // A column that is cut down to the stock bottom has no material left.
             let floor = (q0[2].min(q1[2]) + part.up).max(dex.bottom) + TOUCH_MM;
-            if floor >= dex.top {
-                continue;
-            }
             let along = |k: usize| dex.span(q0[k].min(q1[k]) - r, q0[k].max(q1[k]) + r, k);
             let (columns, rows) = (along(0), along(1));
-            if columns.is_empty() || rows.is_empty() {
+            if floor >= dex.top || columns.is_empty() || rows.is_empty() {
                 continue;
             }
             let mut worst: Option<Hit> = None;
@@ -262,6 +264,7 @@ impl<'a> Checker<'a> {
                     let row = j * dex.nx;
                     for (&k, stands) in (self.missed).range(row + columns.start..row + columns.end)
                     {
+                        self.work += TESTED;
                         if let Some(&[_, h]) = stands.last() {
                             look(k - row, j, h);
                         }
@@ -271,9 +274,11 @@ impl<'a> Checker<'a> {
             for tj in rows.start / TILE..=(rows.end - 1) / TILE {
                 for ti in columns.start / TILE..=(columns.end - 1) / TILE {
                     let t = tj * self.tiles_x + ti;
+                    self.work += 1;
                     if self.tiles[t] <= floor {
                         continue;
                     }
+                    self.work += TESTED * (TILE * TILE) as u64;
                     let mut top = f64::NEG_INFINITY;
                     for j in tj * TILE..((tj + 1) * TILE).min(dex.ny) {
                         for i in ti * TILE..((ti + 1) * TILE).min(dex.nx) {
