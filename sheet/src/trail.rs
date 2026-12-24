@@ -1,6 +1,6 @@
 //! The path of a cut with the way along it and the area that it turns round, up to each point, and
 //! the places where it comes back near itself.
-//! Provenance: a sweep along X over the boxes of the segments, elementary; our own code.
+//! Provenance: a sweep along X or Y over the boxes of the segments, elementary; our own code.
 
 use crate::geom::{P, add, cross, dist, dot, left, mul, seg_cross, sub, unit};
 
@@ -96,14 +96,21 @@ impl Trail<'_> {
             let (a, b) = (self.pts[k][axis], self.pts[k + 1][axis]);
             (a.min(b), a.max(b))
         };
+        // Along the longer side of the path, so that few segments are near each other on the way: a
+        // long straight cut in Y would else have all of its segments near at each step.
+        let wide = |axis: usize| {
+            let on = |f: fn(f64, f64) -> f64, from| self.pts.iter().map(|p| p[axis]).fold(from, f);
+            on(f64::max, f64::MIN) - on(f64::min, f64::MAX)
+        };
+        let (go, other) = if wide(1) > wide(0) { (1, 0) } else { (0, 1) };
         let mut order: Vec<usize> = (0..self.pts.len().saturating_sub(1)).collect();
-        order.sort_by(|a, b| span(*a, 0).0.total_cmp(&span(*b, 0).0));
+        order.sort_by(|a, b| span(*a, go).0.total_cmp(&span(*b, go).0));
         let mut near: Vec<usize> = Vec::new();
         for s in order {
-            let (x, y) = (span(s, 0).0, span(s, 1));
-            near.retain(|k| span(*k, 0).1 + reach >= x);
+            let (x, y) = (span(s, go).0, span(s, other));
+            near.retain(|k| span(*k, go).1 + reach >= x);
             for &k in &near {
-                let (v, i, j) = (span(k, 1), k.min(s), k.max(s));
+                let (v, i, j) = (span(k, other), k.min(s), k.max(s));
                 let far = v.0 > y.1 + reach || y.0 > v.1 + reach;
                 if far || self.along[j + 1] - self.along[i] <= apart {
                     continue;

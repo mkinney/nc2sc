@@ -11,8 +11,8 @@ pub type P = [f64; 2];
 /// Arcs become chords that are at most this far from them (mm).
 pub const CHORD_MM: f64 = 0.002;
 
-/// How far chords may be from their arc in a grid of this step (mm): a hundredth of it, as the
-/// outline takes most of the twentieth that an edge may be off (#121).
+/// How far chords may be from their arc in a grid of this step (mm): a hundredth of it, so
+/// that the chords add little to what the outline itself may be off (#121).
 pub fn chord(step: f64) -> f64 {
     (0.01 * step).min(CHORD_MM)
 }

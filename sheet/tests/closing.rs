@@ -249,36 +249,57 @@ fn a_lead_in_near_a_different_side_of_a_closed_path_says_nothing() {
     }
 }
 
-/// `docs/sheet.md`: an edge is placed to within a twentieth of the grid step, an arc too.
+/// How far the outline of a disc, its sides too, is from the circle at most, and the grid step.
+fn disc(radius: f64, kerf: f64, resolution: Option<f64>, at: [f64; 2]) -> [f64; 2] {
+    let cfg = Config {
+        sheet: None,
+        kerf: Some(kerf),
+        resolution,
+        ..moved()
+    };
+    let [x, y] = at;
+    let circle = cut(
+        &format!("X{:.4} Y{y:.4}", x + radius + 1.0),
+        &format!("G1 X{:.4} F500.\nG3 I-{radius:.4} J0.", x + radius),
+    );
+    let r = go_with(&[circle], &cfg).report;
+    let outer = &of(&r, Kind::Part)[0].outer;
+    let mut worst: f64 = 0.0;
+    for (k, a) in outer.iter().enumerate() {
+        let b = outer[(k + 1) % outer.len()];
+        for i in 0..=20 {
+            let p = [0, 1].map(|n| a[n] + (b[n] - a[n]) * f64::from(i) / 20.0 - at[n]);
+            worst = worst.max((p[0].hypot(p[1]) - (radius - kerf / 2.0)).abs());
+        }
+    }
+    [worst, r.resolution_mm]
+}
+
+/// `docs/sheet.md`: an arc whose edge has a radius of 12 steps or more is placed to within an eighth
+/// of a step, between the points of the outline too. The report says it.
 #[test]
-fn an_arc_is_as_exact_as_a_line_at_each_kerf() {
-    for kerf in [0.1, 0.2, 0.4, 1.0, 1.5] {
-        for radius in [2.0, 5.0] {
-            let cfg = Config {
-                sheet: None,
-                kerf: Some(kerf),
-                resolution: None,
-                ..moved()
-            };
-            let circle = cut(
-                &format!("X{} Y0.", radius + 1.0),
-                &format!("G1 X{radius:.1} F500.\nG3 I-{radius:.1} J0."),
-            );
-            let r = go_with(&[circle], &cfg).report;
-            let part = of(&r, Kind::Part)[0];
-            let promised = r.resolution_mm / 20.0;
-            let exact = radius - kerf / 2.0;
-            for p in &part.outer {
-                let off = (p[0].hypot(p[1]) - exact).abs();
-                assert!(off <= promised, "kerf {kerf}, R{radius}: {off} at {p:?}");
-            }
-            for side in part.box_mm.iter().flatten() {
-                let off = (side.abs() - exact).abs();
-                assert!(
-                    off <= promised,
-                    "kerf {kerf}, R{radius}: {off}, not {promised}"
-                );
+fn an_arc_is_as_exact_as_the_limits_say_at_each_kerf() {
+    for kerf in [0.1, 0.4, 1.5] {
+        for part in [10.0, 4.0] {
+            for steps in [12.0, 25.0, 100.0] {
+                let step = kerf / part;
+                let radius: f64 = steps * step + kerf / 2.0;
+                for shift in [0.0, 0.3, 0.7] {
+                    let at = [shift * step, 0.4 * shift * step];
+                    let [off, step] = disc(radius.max(kerf), kerf, Some(step), at);
+                    let said = format!("kerf {kerf}, step {step}, R{radius}: {off}");
+                    assert!(off <= step / 8.0, "{said}");
+                }
             }
         }
     }
+    // The disc of the issue, 0.0023 mm off before.
+    assert!(disc(2.0, 0.1, None, [0.0; 2])[0] <= 0.01 / 8.0);
+    // Tighter arcs, for which only "less exact" is said: more than a twentieth of a step.
+    for (radius, resolution) in [(0.13, None), (0.12, Some(0.03))] {
+        let [off, step] = disc(radius, 0.1, resolution, [0.0; 2]);
+        assert!((step / 20.0..step / 4.0).contains(&off), "{off}, {step}");
+    }
+    let limits = check(&[]).limits.join("\n");
+    assert!(limits.contains("at least 12 times"), "{limits}");
 }

@@ -59,7 +59,7 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 
 - The kerf is a slot of one width with upright walls: no taper, no wider pierce hole, and no rounding of corners by the control.
 - A cut that goes on in a part that it let go itself counts from one kerf squared of material; less is taken as the roughness of the grid. The path is followed in steps of half a kerf, and the place where it closes can split a step, so up to about one and a half kerfs squared is not reported.
-- Edges, arcs too, are placed to within a twentieth of the grid step, sharp corners to within one step.
+- Straight edges are placed to within a twentieth of the grid step, sharp corners to within one step. An arc whose edge has a radius of at least 12 steps is placed to within an eighth of a step; a tighter arc is less exact (a finer `--res` helps).
 - Feeds, power, gas, heights and pierce values are listed, not checked.
 - Work offsets are one zero; a second one in a program is an error. Subprograms, macros, G10, G52, G68 and G92 are errors.
 - The relay codes M64 and M65 (CamCraft's corner dwell) and the marking head's M110 and M111 are not read yet, so a program with them does not pass ([#27](https://github.com/mkinney/nc2sc/issues/27)).

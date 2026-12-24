@@ -89,6 +89,11 @@ pub fn not_compared(out: &Outcome, cfg: &Config, floors: &[Floor], holes: &[Hole
         let (Some(a), Some(b)) = (lines.clone().min(), lines.max()) else {
             continue;
         };
+        // A column stands for the cell round it, the two at the ends for what is inside the stock.
+        let ends =
+            (left.first() == Some(&0)) as u8 + (left.last() == Some(&(made.h.len() - 1))) as u8;
+        let long =
+            left.len() as f64 * made.cell + f64::from(ends) * (IN * sim.cell - 0.5 * made.cell);
         let deepest = left.iter().map(|k| made.h[*k] - real.h[*k]);
         let origin = [sim.x0, sim.y0][axis];
         let wide = sim.far[axis] - (origin + (inside as f64 - 0.5) * sim.cell);
@@ -98,7 +103,7 @@ pub fn not_compared(out: &Outcome, cfg: &Config, floors: &[Floor], holes: &[Hole
             from = a,
             to = b,
             deep = f3(deepest.fold(0.0, f64::max)),
-            long = f2(left.len() as f64 * made.cell),
+            long = f2(long),
             wide = f3(wide)
         ));
     }

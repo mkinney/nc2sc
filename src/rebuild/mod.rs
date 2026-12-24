@@ -4,6 +4,7 @@
 //! against the simulation, so what they leave out (3D surfaces, chamfers) is reported.
 //! Provenance: our own method.
 
+pub mod buckets;
 pub mod check;
 pub mod holes;
 pub mod outline;
@@ -155,8 +156,8 @@ struct Budget {
 }
 
 impl Budget {
-    fn take(&mut self, count: usize, each: u64) -> Result<(), String> {
-        let steps = (count as u64).saturating_mul(each);
+    fn take(&mut self, count: u64, each: u64) -> Result<(), String> {
+        let steps = count.saturating_mul(each);
         self.left = self
             .left
             .checked_sub(steps)
@@ -289,12 +290,12 @@ impl Job<'_> {
         let m = &self.mill;
         let centre = |k: usize| -> P { m.centre(k % m.nx, k / m.nx).into() };
         if let Some(d) = deeper {
-            let tries = cells.iter().map(|k| d.load(centre(*k as usize)));
+            let tries = cells.iter().map(|k| d.load(centre(*k as usize)) as u64);
             budget.take(tries.sum(), 1)?;
             cells.retain(|k| !d.covers(centre(*k as usize), self.fit));
         }
         regions.find(&cells, |k| m.h[k] <= level[1] + NOISE);
-        budget.take(regions.size(), 1)?;
+        budget.take(regions.size() as u64, 1)?;
         let count = regions.runs.len();
         let mut own = vec![0usize; count];
         let mut lines = vec![[u32::MAX, 0u32]; count];
@@ -308,7 +309,7 @@ impl Job<'_> {
         for n in (0..count).filter(|n| own[*n] >= MIN_CELLS) {
             let loops = regions.loops(n);
             let tries = loops.iter().flatten();
-            let tries = tries.map(|s| area.load(m.centre(s.i, s.j).into()));
+            let tries = tries.map(|s| area.load(m.centre(s.i, s.j).into()) as u64);
             budget.take(tries.sum(), EDGE_STEPS)?;
             let mut rings = Vec::new();
             let mut sides = 0u8;
@@ -373,10 +374,9 @@ pub fn rebuild_up_to(out: &Outcome, cfg: &Config, max: u64) -> Result<Rebuilt, S
     let mut regions = Regions::new(job.mill.nx, job.mill.ny);
     let mut budget = Budget { left: max, max };
     for level in job.levels().into_iter().rev() {
-        budget.take(job.cutters.len(), PATH_STEPS)?;
-        let area = Area::new(&job.cutters, level.0[1] + NOISE, stock, margin);
-        let kept = area.buckets.iter().map(|b| b.len() + 1);
-        budget.take(kept.sum(), 1)?;
+        budget.take(job.cutters.len() as u64, PATH_STEPS)?;
+        let z = level.0[1] + NOISE;
+        let area = Area::new(&job.cutters, z, stock, margin, |n| budget.take(n, 1))?;
         floors.extend(job.floors(level, &area, deeper.as_ref(), &mut regions, &mut budget)?);
         deeper = Some(area);
     }

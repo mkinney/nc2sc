@@ -13,6 +13,7 @@ pub const ENTRIES: Entries = &[
     ("rebuild.not_rebuilt", "\n  not rebuilt: {what}"),
     ("rebuild.not_compared", "\n  WARNING, not compared: {what}"),
     ("rebuild.stops_too_many_steps", "--rebuild stops: the floor levels of this program on this grid need more than {max} steps of work, the most that is done; use a coarser --res"),
+    ("rebuild.stops_index_too_large", "--rebuild stops: at one floor level, the tool paths of this program need more than {max} entries in the search index, the most that is kept; run it without --rebuild, or split the program"),
     ("rebuild.matches", "MATCHES"),
     ("rebuild.differs", "DIFFERS"),
 ];

@@ -51,6 +51,15 @@ fn a_cut_only_in_the_last_partial_cell_is_not_silent() {
     }
 }
 
+/// The length in the warning is not more than the side.
+#[test]
+fn the_named_cut_is_as_long_as_the_side() {
+    let p = format!("{HEAD}G0 X4.3 Y-4\nG1 Z-4 F100\nG1 Y15\nG0 Z5\nM30\n");
+    let r = go(&p, &with("ball 6", 1.4, 10.0, 1.0));
+    let said = &r.check.not_compared[0];
+    assert!(said.contains("and 10.00 mm long"), "{said}");
+}
+
 /// Cuts at the side that are narrower than a cell: at its near corner, at its far one, and between
 /// two cells.
 #[test]
@@ -159,4 +168,33 @@ fn too_much_work_is_an_error_that_names_the_way_out() {
         e.contains("100000 steps") && e.contains("coarser --res"),
         "{e}"
     );
+}
+
+/// 2,500 passes from corner to corner with a tool that reaches every bucket of the index: 655 million
+/// entries in one level. That is far under the limit of the steps, and it is refused before the
+/// memory for it is taken.
+#[test]
+fn an_index_too_large_for_the_memory_is_an_error() {
+    let mut cfg = with("flat 100", 1024.0, 1024.0, 32.0);
+    let pass = "X1024 Y1024\nX0 Y0\n";
+    let p = |n| {
+        format!(
+            "{HEAD}G0 X0 Y0\nG1 Z-1 F500\n{}G0 Z5\nM30\n",
+            pass.repeat(n)
+        )
+    };
+    let o = gcode_sim::run(&p(1250), "t.nc", None, &cfg).unwrap();
+    let e = rebuild(&o, &cfg).err().unwrap();
+    assert!(
+        e.contains("500000000 entries") && e.contains("without --rebuild"),
+        "{e}"
+    );
+    // Far over both limits, the error is still the one whose advice helps.
+    let o = gcode_sim::run(&p(40_000), "t.nc", None, &cfg).unwrap();
+    let e = rebuild(&o, &cfg).err().unwrap();
+    assert!(e.contains("without --rebuild"), "{e}");
+    // Fewer passes are rebuilt as before.
+    cfg.resolution = 16.0;
+    let o = gcode_sim::run(&p(5), "t.nc", None, &cfg).unwrap();
+    assert_eq!(rebuild(&o, &cfg).unwrap().floors.len(), 1);
 }
