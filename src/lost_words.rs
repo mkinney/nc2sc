@@ -5,7 +5,8 @@
 //! in G70 and G76 (p.960) and M66 to M68 (p.982 to p.984) only; it is no word of NIST RS274NGC v3
 //! (Table 3, p.16), which refuses what it does not allow (p.15), or of Mach3Mill (p.113). On Centroid
 //! E1 to E18 select a work offset (p.192). Haas has it for G0 (96-8210 p.356), G187 and engraving
-//! (Workbook p.31).
+//! (Workbook p.31). PathPilot has it for M59 (KB G64/M59 Guide p.1). No fact gives an arc an E. The P
+//! of G54.1 is the number of the work offset: Mazak H740PB0041E p.316, PathPilot KB 1100MX p.13.
 
 use nc_lint::token::Block;
 
@@ -29,13 +30,24 @@ fn takes_nothing(c: Control, g: i64) -> bool {
     }
 }
 
+/// The P of the block is the number of a work offset. LinuxCNC has no G54.1.
+fn offset_number(b: &Block, c: Control) -> bool {
+    c != Control::LinuxCnc && b.has_code(('G', 541))
+}
+
 /// The block has an M code, or a G code that may take the word.
 fn may_be_taken(b: &Block, c: Control) -> bool {
     b.codes('M').next().is_some() || b.codes('G').any(|g| !takes_nothing(c, g.1))
 }
 
+/// The block has a G2 or G3, and else no code that may take a word.
+fn only_an_arc(b: &Block, c: Control) -> bool {
+    let arc = |g: i64| matches!(g, 20 | 30);
+    b.codes('M').next().is_none() && b.codes('G').all(|g| arc(g.1) || takes_nothing(c, g.1))
+}
+
 impl Interp<'_> {
-    /// An E word in any block.
+    /// An E word in any block. An arc takes none.
     pub(crate) fn e_word(&mut self, b: &Block) {
         let Some(w) = b.word('E') else {
             return;
@@ -51,6 +63,7 @@ impl Interp<'_> {
             {
                 return;
             }
+            Control::Tormach if has('M', &[590]) => return,
             Control::LinuxCnc | Control::Tormach | Control::Mach3 => (
                 Severity::Error,
                 tr!("lost_words.e_refused", raw = raw, control = control),
@@ -59,7 +72,7 @@ impl Interp<'_> {
             // The motion of the blocks before is still the one in force here.
             Control::Haas if has('G', &[0]) => return,
             Control::Haas if self.st.motion == Some(0) && !has('G', &[10, 20, 30]) => return,
-            _ if may_be_taken(b, c) => return,
+            _ if may_be_taken(b, c) && !only_an_arc(b, c) => return,
             _ => (
                 Severity::Warning,
                 tr!("lost_words.nothing_takes", raw = raw, control = control),
@@ -79,7 +92,12 @@ impl Interp<'_> {
             c,
             Control::Fanuc | Control::Haas | Control::Centroid | Control::Mazak
         );
-        let lost = |l: char| matches!(l, 'P' | 'Q') || (!selects && matches!(l, 'D' | 'H'));
+        let number = offset_number(b, c);
+        let lost = |l: char| match l {
+            'P' => !number,
+            'Q' => true,
+            _ => !selects && matches!(l, 'D' | 'H'),
+        };
         let words = b.words.iter().filter(|w| lost(w.letter));
         let words: Vec<&str> = words.map(|w| w.raw.as_str()).collect();
         if words.is_empty() {

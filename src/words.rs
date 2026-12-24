@@ -198,7 +198,7 @@ impl Interp<'_> {
         let missing: Vec<Code> = b
             .codes('G')
             .chain(b.codes('M'))
-            .filter(|c| !known.contains(c))
+            .filter(|c| !known.contains(c) && !(c.0 == 'M' && self.m_code_told(c.1)))
             .collect();
         for (l, n) in missing {
             let text = tr!(

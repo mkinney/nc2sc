@@ -4,7 +4,8 @@
 //! Provenance: ncfacts and manuals, in our own words; our own geometry. Haas: the axes run on their
 //! own (96-8210 p.356, Workbook p.36), and Setting 335 selects straight rapids (p.551). FANUC:
 //! parameter 1401 bit 1 (D74F-0210 p.129). A straight or coordinated line: LinuxCNC p.931, PathPilot
-//! (KB 1100MX p.5), Mach3Mill p.120. The facts of the others do not say.
+//! (KB 1100MX p.5), Mach3Mill p.120. Centroid moves Z apart, up before X and Y and down after them
+//! (CNC12 mill manual p.241). The facts of the others do not say.
 
 use std::collections::BTreeSet;
 
@@ -25,6 +26,8 @@ pub enum RapidPath {
     Straight,
     /// A setting of the control decides.
     Setting,
+    /// Z goes up before X and Y, and down after them. How X and Y go together is not known.
+    ZApart,
     #[default]
     NotKnown,
 }
@@ -33,6 +36,7 @@ pub(crate) fn rapid_path(c: Control) -> RapidPath {
     match c {
         Control::LinuxCnc | Control::Tormach | Control::Mach3 => RapidPath::Straight,
         Control::Haas | Control::Fanuc => RapidPath::Setting,
+        Control::Centroid => RapidPath::ZApart,
         _ => RapidPath::NotKnown,
     }
 }
@@ -49,6 +53,18 @@ fn corners(p0: [f64; 3], p1: [f64; 3]) -> Vec<[f64; 3]> {
     let mut path = vec![p0];
     path.extend(done.into_iter().map(at));
     path.push(p1);
+    path
+}
+
+/// As [`corners`], with X and Y at the higher Z of the two ends. With no bend in X and Y there is
+/// nothing to look at: this path is never lower than the straight line that is checked already.
+fn corners_z_apart(p0: [f64; 3], p1: [f64; 3]) -> Vec<[f64; 3]> {
+    let top = p0[2].max(p1[2]);
+    let mut path = corners([p0[0], p0[1], top], [p1[0], p1[1], top]);
+    if path.len() > 2 {
+        path.insert(0, p0);
+        path.push(p1);
+    }
     path
 }
 
@@ -89,7 +105,10 @@ impl<'a> Doglegs<'a> {
         {
             return;
         }
-        let path = corners(p0, p1);
+        let path = match self.path {
+            RapidPath::ZApart => corners_z_apart(p0, p1),
+            _ => corners(p0, p1),
+        };
         if path.len() < 3 {
             return;
         }
@@ -127,6 +146,7 @@ impl<'a> Doglegs<'a> {
 fn issue(path: RapidPath, line: usize, what: &str) -> Issue {
     let (severity, why) = match path {
         RapidPath::Setting => (Severity::Error, t("dogleg.setting")),
+        RapidPath::ZApart => (Severity::Warning, t("dogleg.z_apart")),
         _ => (Severity::Warning, t("dogleg.not_known")),
     };
     Issue {
@@ -139,7 +159,7 @@ fn issue(path: RapidPath, line: usize, what: &str) -> Issue {
 
 #[cfg(test)]
 mod tests {
-    use super::corners;
+    use super::{corners, corners_z_apart};
 
     #[test]
     fn the_axes_with_the_shorter_way_are_done_first() {
@@ -150,5 +170,15 @@ mod tests {
         for straight in [[9.0, 0.0, 0.0], [9.0, -9.0, 0.0], [0.0; 3]] {
             assert_eq!(corners(z, straight).len(), 2, "{straight:?}");
         }
+    }
+
+    #[test]
+    fn z_apart_goes_up_first_and_down_last() {
+        let (low, high) = ([0.0; 3], [40.0, -20.0, 5.0]);
+        let up = corners_z_apart(low, high);
+        assert_eq!(up[1..3], [[0.0, 0.0, 5.0], [20.0, -20.0, 5.0]]);
+        let down = corners_z_apart(high, low);
+        assert_eq!(down[2..4], [[20.0, 0.0, 5.0], [0.0, 0.0, 5.0]]);
+        assert_eq!(corners_z_apart(low, [40.0, 0.0, 5.0]).len(), 2);
     }
 }

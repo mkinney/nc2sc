@@ -108,7 +108,7 @@ The pages are in the [decision](decisions/114-feed-and-length.md).
 ## Rapids and machine positions
 
 - **A canned cycle that starts below its R.** LinuxCNC, PathPilot and Mach3 go up to R first. FANUC and Haas move in X and Y at the height where the tool is, so a tool in a slot goes through the wall: `rapid-into-stock`. On Centroid, Mach4 and grblHAL no page gives the order: the lower path is run, with a warning (`cycle`). On Mazak it is an error.
-- **A rapid in two or three axes** (`rapid-dogleg`). When each axis runs at its own rate, the tool goes at 45 degrees first and then along one axis. gcode-sim looks at that path too, when the straight line is clear, and reports it only when it meets the stock, a fixture, or the shank or holder that you described. On Haas (Setting 335) and FANUC (parameter 1401) a setting decides: an error. On LinuxCNC, PathPilot and Mach3 the line is straight: no finding. On the others no page says it: a warning. Other rates than equal ones, and the rapids of G28, G30 and G53, are not looked at.
+- **A rapid in two or three axes** (`rapid-dogleg`). When each axis runs at its own rate, the tool goes at 45 degrees first and then along one axis. gcode-sim looks at that path too, when the straight line is clear, and reports it only when it meets the stock, a fixture, or the shank or holder that you described. On Haas (Setting 335) and FANUC (parameter 1401) a setting decides: an error. On LinuxCNC, PathPilot and Mach3 the line is straight: no finding. On Centroid Z goes up before X and Y, and down after them; no page says if X and Y go straight together, so that part is looked at, at the higher Z: a warning. On the others no page says anything: a warning. Other rates than equal ones, and the rapids of G28, G30 and G53, are not looked at.
 - **G53 in G91** (`machine-move`) is an error and is not run: no page says that the control then goes to the machine position. The tool is taken to stay where it is. On Grbl and grblHAL it is a warning, and the move is run. Mazak has its own rule ([Mazak EIA/ISO](#mazak-eiaiso)). Write `G90 G53`.
 - **G53 to a machine Z other than zero** (`machine-height`) is a warning: how high that is over the part is not in the program.
 - **A feed move in X or Y at a Z that is not known** (`unknown-z`), for example after a tool change with no new Z, is an error.
@@ -122,6 +122,7 @@ The pages are in the [decision](decisions/166-false-passes.md).
 On LinuxCNC, PathPilot, FANUC, Centroid, Haas, Mach3 and Mach4 an M code gives no message only when a manual page says what it does, and it moves nothing and changes no order of blocks (coolant, chips, overrides, doors).
 
 - One that can move the tool or the part, or jump, is an error (`code-not-interpreted`). An example is the Haas `M96`.
+- One that a page names, but that gcode-sim does not follow (Haas `M95`, Centroid `M224`), is an error, and the text says so.
 - One that no page names is an error too. On FANUC the builder of the machine gives most of them, so look in the manual of your machine.
 - One that switches an output (`M62` to `M65`, on Haas `M21` to `M28`) is a warning (`m-code-unsure`): what hangs on it is not in the program. So is M19 on FANUC, Mach3 and Mach4, where no page or only a macro of the user gives it.
 
@@ -169,8 +170,8 @@ These words are an error (`word-not-read`), because the program asks for somethi
 - I, J or K in a canned cycle that does not read it (`G81 X5. I5.`). A zero is only a warning.
 - the centre word across the plane of an arc (K in G17). A zero is only a warning. Centroid and grblHAL ignore the word: a note. Mazak ignores it beside an R, but not on a full circle.
 
-- an E: an error on LinuxCNC, PathPilot and Mach3 (they refuse it, and `X1E1` is not 10), and on Centroid, where it selects a work offset. On Haas it belongs to a G0. Else a warning.
-- P, Q, D or H on a G0 or G1 move with no code that takes it: a warning.
+- an E: an error on LinuxCNC, PathPilot and Mach3 (they refuse it, and `X1E1` is not 10), and on Centroid, where it selects a work offset. On Haas it belongs to a G0, and on PathPilot to M59. Else a warning, also on an arc, but not beside an M code or a G code that may take it, such as a cycle.
+- P, Q, D or H on a G0 or G1 move with no code that takes it: a warning. The P of G54.1 is the number of the work offset.
 
 Okuma and SINUMERIK refuse each word that they do not read. The reasons are in the [decision](decisions/113-silent-words.md).
 
