@@ -57,7 +57,7 @@ impl Interp<'_> {
         let call = b.codes('M').any(|c| matches!(c.1, 970 | 980));
         let own = |l: char| match l {
             'G' | 'M' | 'S' => true,
-            'I' | 'J' | 'K' => macro_call,
+            'I'..='K' => macro_call,
             'P' | 'L' | 'O' | 'Q' => call,
             _ => false,
         };
