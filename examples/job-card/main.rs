@@ -7,14 +7,13 @@ mod passes;
 mod picture;
 mod png;
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use gcode_sim::dexel::{Dexel, Stock};
 use gcode_sim::dialect::{Control, Dialect};
 use gcode_sim::interp::{Options, interpret};
-use gcode_sim::issue::{Issue, Severity, Units};
+use gcode_sim::issue::Units;
 use gcode_sim::tools::AssumedAngles;
 use gcode_sim::{Config, StockSpec, limits, mesh, model, tools, write};
 
@@ -197,14 +196,11 @@ fn make(job: &Job, facts: Option<&PathBuf>, out: &Path) -> Result<Card, String> 
         &format!("{stem}.part.stl"),
         &write::stl(&mesh::part(&d, 0.001)),
     )?;
-    let key = |i: &Issue| (i.line, i.rule);
-    let here: BTreeSet<_> = run.report.issues.iter().map(key).collect();
     let mut others = Vec::new();
     for c in &job.also {
         cfg.control = c.clone();
         let r = gcode_sim::run(&text, &name, None, &cfg)?.report;
-        let new = |i: &Issue| i.severity != Severity::Note && !here.contains(&key(i));
-        others.push((c.clone(), r.issues.into_iter().filter(new).collect()));
+        others.push((c.clone(), passes::only_there(&run.report.issues, r.issues)));
     }
     let card = Card {
         title: job.title.clone().unwrap_or_else(|| stem.replace('-', " ")),

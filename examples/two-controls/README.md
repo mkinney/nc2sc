@@ -12,10 +12,10 @@ G3 X0. Y8.012 I-8. J0.
 
 | Control | Result | Why |
 |---|---|---|
-| FANUC | no finding | The limit is a setting of the machine: parameter 3410. Above it, the control stops with alarm PS0020 (FANUC America D74F-0210-PB11/02.1, p. 110) |
+| FANUC | a warning, line 18 | The limit is a setting of the machine: parameter 3410. Above it, the control stops with alarm PS0020 (FANUC America D74F-0210-PB11/02.1, p. 110) |
 | LinuxCNC | **refused**, line 18 | An error above 0.5 mm, or above both 0.005 mm and 0.1 % of the radius (LinuxCNC Documentation 2.9.7, PDF p. 934). Here: 0.012 mm, and 0.1 % is 0.008 mm |
 
-So "no finding" on FANUC means that the program does not decide it: **look at parameter 3410 of your machine**. If its value is under 0.012 mm, the FANUC refuses the arc too.
+So the program does not decide it on FANUC: **look at parameter 3410 of your machine**. If its value is under 0.012 mm, the FANUC refuses the arc too.
 
 The limits come from [ncfacts](../../data/ncfacts/README.md), our table of facts from the control manuals, each with its page. PathPilot is stricter still: 0.002 mm (Tormach UM10564 24R manual, p. 173).
 

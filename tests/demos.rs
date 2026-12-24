@@ -279,9 +279,23 @@ fn one_control_refuses_the_arc() {
         "fanuc",
         [-30.0, -20.0, -10.0, 30.0, 20.0, 0.0],
     );
-    assert_eq!(d.found(), vec![]);
+    // On FANUC a warning, because a parameter sets the limit (#172).
+    let severity = |d: &Demo| {
+        let o = d.run();
+        let arc = o.report.issues.iter().find(|i| i.rule == "arc-radius");
+        arc.map(|i| (i.severity, i.line))
+    };
+    assert_eq!(severity(&d), Some((Severity::Warning, 18)));
     d.cfg.control = "linuxcnc".into();
-    assert_eq!(d.found(), vec![("arc-radius", 18)]);
+    assert_eq!(severity(&d), Some((Severity::Error, 18)));
+    // The page of the two shows the error of LinuxCNC, and nothing more the other way round.
+    let there = d.run().report.issues;
+    d.cfg.control = "fanuc".into();
+    let here = d.run().report.issues;
+    let only: Vec<_> = passes::only_there(&here, there.clone());
+    assert_eq!(only.len(), 1, "{only:?}");
+    assert_eq!(only[0].rule, "arc-radius");
+    assert!(passes::only_there(&there, here).is_empty());
 }
 
 #[test]

@@ -262,7 +262,7 @@ fn m66_with_l_in_the_block_of_a_hole_is_an_error() {
     }
     // No FANUC fact names M66.
     let o = go("fanuc", &format!("{HOLE}\nX15. M66 P1 L0"));
-    assert_eq!(errors(&o), [("cycle", 6)]);
+    assert_eq!(errors(&o), [("code-not-interpreted", 6), ("cycle", 6)]);
     // M66 is a relay with no L on Haas (96-8210 p.480), so the L is that of the cycle.
     let o = go("haas", &format!("{HOLE}\nX15. M66 L1"));
     assert_eq!(errors(&o), []);

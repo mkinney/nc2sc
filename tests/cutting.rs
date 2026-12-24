@@ -79,8 +79,11 @@ fn arc_radius_mismatch_is_refused_on_linuxcnc() {
     );
     let o = run("linuxcnc", &p, None);
     assert!(rules(&o).contains(&("arc-radius", 8)));
+    // On FANUC a parameter sets the limit (#172): a warning.
     let o = run("fanuc", &p, None);
-    assert!(!rules(&o).iter().any(|r| r.0 == "arc-radius"));
+    let of_arc = |i: &&gcode_sim::issue::Issue| i.rule == "arc-radius";
+    let found = o.report.issues.iter().find(of_arc).unwrap();
+    assert_eq!(found.severity, gcode_sim::issue::Severity::Warning);
 }
 
 #[test]

@@ -133,6 +133,8 @@ impl Interp<'_> {
 
     /// The M codes that may move the tool or change the modes, and that are not run.
     pub(crate) fn report_not_run(&mut self, b: &Block, ms: &[i64]) {
+        self.check_m_codes(b, ms);
+        self.e_word(b);
         // M97, M98 and M99 are in `subprogram.rs`, but for a control with no rules; M198 calls a file.
         let no_rules = crate::calls::rules(self.d.control).is_none();
         if ms.contains(&1980) || no_rules && ms.iter().any(|m| matches!(m, 970 | 980 | 990)) {
@@ -212,6 +214,7 @@ impl Interp<'_> {
     /// The machine positions of a G53 block, for the travel check. The unit is asked for only when a
     /// number is checked and is not zero: a program can go to `G53 Z0` before its G20 or G21.
     pub(crate) fn see_g53(&mut self, b: &Block) {
+        self.g53_height(b);
         for (axis, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
             let Some(v) = b.word(l).and_then(|w| w.value) else {
                 continue;

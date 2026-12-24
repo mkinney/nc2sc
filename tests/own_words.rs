@@ -155,7 +155,9 @@ fn m61_needs_a_whole_q() {
         }
     }
     clean(&FAMILY, "M61 Q5");
-    clean(&["centroid", "haas"], "M61");
+    // A macro on Centroid (p.218), and a relay on Haas (96-8210 p.480): #170.
+    refused(&["centroid"], "code-not-interpreted", "M61");
+    warned(&["haas"], "m-code-unsure", "M61");
 }
 
 /// One lost word is one finding: `unused_words.rs` (#113) has the I, J and K beside these codes.
@@ -255,7 +257,8 @@ fn an_r_arc_with_no_end_is_an_error() {
     refused(&["linuxcnc", "fanuc", "centroid"], "arc", &with("M8"));
     refused(&FIVE, "arc", &with("M9"));
     clean(&["haas", "tormach"], &with("M8"));
-    clean(&["linuxcnc"], &with("M64"));
+    // An output, and no more (#170).
+    warned(&["linuxcnc"], "m-code-unsure", &with("M64"));
     // So does a G code: the P of G54 is an offset on Centroid only (p.253).
     for g in ["G54", "G55", "G17"] {
         let block = format!("{DOWN}{g} G2 P2");

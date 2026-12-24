@@ -77,6 +77,8 @@ pub struct Program {
     /// The moves of each call of the main program, and the line of that call (#9).
     pub subs: Vec<(Range<usize>, usize)>,
     pub clock: crate::pace::Clock,
+    /// The way of a rapid in more than one axis (#168).
+    pub rapids: crate::dogleg::RapidPath,
 }
 
 #[derive(Debug, Clone)]

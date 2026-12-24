@@ -84,7 +84,8 @@ impl Interp<'_> {
             called: BTreeSet::new(),
             passed: Passed::default(),
         };
-        let mut ended = false;
+        self.out.rapids = crate::dogleg::rapid_path(self.d.control);
+        let (mut ended, mut last) = (false, 0);
         while !ended && let Some((b, next)) = read(text, r.at, self.d) {
             let here = std::mem::replace(&mut r.at, next);
             if !r.frames.is_empty() {
@@ -100,6 +101,10 @@ impl Interp<'_> {
             }
             self.out.clock.called_at = (!r.frames.is_empty()).then_some(r.from.1);
             ended = !self.step(&mut r, &b, here) || self.full;
+            last = b.line;
+        }
+        if !ended && r.started && r.frames.is_empty() {
+            self.no_program_end(last);
         }
         if let Some(f) = r.frames.last() {
             if !ended && r.spent <= MAX_PROGRAM_BYTES {
@@ -119,6 +124,7 @@ impl Interp<'_> {
     /// One line; false ends the run.
     fn step(&mut self, r: &mut Runner, b: &Block, here: Cursor) -> bool {
         self.note_skip(r.text, b, r.at);
+        self.odd_text(b, r.text.get(r.at.at..).unwrap_or_default());
         self.text_after_percent(&mut r.passed, b);
         if self.d.linuxcnc_family()
             && b.is_macro

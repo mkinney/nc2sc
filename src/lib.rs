@@ -7,6 +7,7 @@
 mod after_end;
 mod angles;
 mod arc;
+mod arc_doubt;
 mod arc_far;
 mod arc_offset;
 mod block_codes;
@@ -25,6 +26,7 @@ mod comp_words;
 mod cycle_block;
 mod cycle_hold;
 mod cycle_level;
+mod cycle_start;
 pub mod cycle_time;
 mod cycle_time_notes;
 pub mod cycle_time_text;
@@ -32,11 +34,13 @@ pub mod cycles;
 pub mod deviation;
 pub mod dexel;
 pub mod dialect;
+pub mod dogleg;
 mod dwell;
 mod edges;
 mod feed_unset;
 pub mod fixture;
 mod formula;
+mod g53_mode;
 mod grbl;
 mod grbl_block;
 mod grblhal;
@@ -51,6 +55,8 @@ mod length_cancel;
 mod length_offsets;
 pub mod limits;
 mod line_ends;
+mod lost_words;
+mod m_codes;
 mod mach;
 mod mach_modes;
 mod macro_line;
@@ -84,6 +90,7 @@ mod sinumerik;
 mod sinumerik_lex;
 mod sinumerik_motion;
 pub mod spindle;
+mod start_modes;
 mod subprogram;
 pub mod surface;
 mod tap_comment;
@@ -210,6 +217,7 @@ pub const LIMITS: &[&str] = &[
     "lib.rotation_g68_mirror_g51_1",
     "lib.all_work_offsets_taken",
     "lib.tool_taken_above_stock",
+    "dogleg.limit",
     "lib.fanuc_haas_mazak_okuma",
     "lib.shank_flute_length_holder",
     "lib.feeds_speeds_not_checked",
