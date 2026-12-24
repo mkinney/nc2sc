@@ -5,10 +5,11 @@
 
 use gcode_sim::catalog::t;
 use gcode_sim::dexel::{Dexel, Stock};
+use gcode_sim::found::Findings;
 use gcode_sim::interp::Program;
-use gcode_sim::issue::Issue;
 use gcode_sim::sim;
 use gcode_sim::surface::Surface;
+use gcode_sim::work::Watch;
 
 use crate::budget;
 use crate::limits::{self, MAX_DESIGN_TRIANGLES, MAX_TRIANGLES, QUANT_MM};
@@ -22,7 +23,7 @@ pub struct Simulated {
     /// The part of the design, where it is not the same.
     pub in_design: Option<Dexel>,
     pub run: sim::RunSummary,
-    pub issues: Vec<Issue>,
+    pub issues: Findings,
     /// The cell that the stock was cut and checked with.
     pub cell: f64,
     /// The triangles of the part at that cell.
@@ -85,8 +86,15 @@ pub fn simulate(
     let cell = limits::cell_size(stock, opts.cell_mm);
     host.progress(0.4, t("convert.cut.cutting_stock"));
     let mut fine = Dexel::new(stock, cell).map_err(|e| Refusal::invalid("stock", e))?;
-    let (run, issues) = sim::run(prog, &opts.tools, &mut fine);
-    if host.cancelled() {
+    let mut cancelled = false;
+    let mut goes_on = |done: f64| {
+        host.progress(0.4 + 0.2 * done as f32, t("convert.cut.cutting_stock"));
+        cancelled = host.cancelled();
+        !cancelled
+    };
+    let watch = Watch::new(limits::MAX_WORK, &mut goes_on);
+    let (run, issues) = sim::run_watched(prog, &opts.tools, &[], &mut fine, watch);
+    if cancelled || host.cancelled() {
         return Err(Refusal::Cancelled);
     }
     let size = mesh(&fine);

@@ -9,6 +9,7 @@ use crate::catalog::{f3, f4, t, tr};
 use serde::Serialize;
 
 use crate::dexel::{Cut, Dexel};
+use crate::found::Findings;
 use crate::interp::{Move, MoveKind, Program};
 use crate::issue::{Issue, Severity};
 use crate::sim::{RunSummary, TOUCH_MM};
@@ -51,7 +52,7 @@ pub(crate) struct Checks<'a> {
     pub uses: BTreeMap<u32, usize>,
     /// Tools of another kind in a tapping code, with the first line and code.
     not_taps: BTreeMap<u32, (usize, &'static str)>,
-    pub issues: Vec<Issue>,
+    pub issues: Findings,
     doubts: Doubts,
 }
 
@@ -63,7 +64,7 @@ impl<'a> Checks<'a> {
             mill: Mill::default(),
             uses: BTreeMap::new(),
             not_taps: BTreeMap::new(),
-            issues: Vec::new(),
+            issues: Findings::default(),
             doubts: Doubts::default(),
         }
     }
@@ -257,7 +258,7 @@ impl<'a> Checks<'a> {
     }
 
     /// The findings that are one for each tool.
-    pub fn finish(mut self) -> Vec<Issue> {
+    pub fn finish(mut self) -> Findings {
         self.finish_mills();
         for (n, threads) in std::mem::take(&mut self.uses) {
             self.issues.push(Issue {

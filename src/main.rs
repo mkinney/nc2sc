@@ -1,19 +1,25 @@
 //! gcode-sim command line: simulate one program, write the machined part, the deviation colour
 //! map and the JSON report. Provenance: our own code.
 
+#[path = "main/brief.rs"]
+mod brief;
+
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use gcode_sim::catalog::{f4, from_command_line, names, set_language, t, tr};
+use gcode_sim::catalog::{f4, from_command_line, set_language, t, tr};
 use gcode_sim::cycle_time::{self, Machine};
 use gcode_sim::deviation::Region;
 use gcode_sim::dexel::Stock;
 use gcode_sim::fixture::Fixture;
 use gcode_sim::issue::Units;
+use gcode_sim::outputs::Outputs;
+use gcode_sim::shown::{complain, print, shown};
 use gcode_sim::tools::AssumedAngles;
 use gcode_sim::travel::Travel;
-use gcode_sim::{Config, StockSpec, cycle_time_text, limits, mesh, model, operations};
+use gcode_sim::{Config, StockSpec, limits, mesh, model, operations};
 use gcode_sim::{rebuild, tools, write};
 
 const USAGE: &str = "main.usage";
@@ -21,6 +27,7 @@ const USAGE: &str = "main.usage";
 struct Args {
     program: PathBuf,
     cfg: Config,
+    tools: Option<PathBuf>,
     model: Option<PathBuf>,
     model_scale: f64,
     model_offset: [f64; 3],
@@ -38,7 +45,9 @@ fn nums(s: &str) -> Result<Vec<f64>, String> {
         .map(|v| {
             v.trim()
                 .parse::<f64>()
-                .map_err(|_| tr!("main.bad_number_in", number = v, given = s))
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| tr!("main.bad_number_in", number = v, given = s))
         })
         .collect()
 }
@@ -73,7 +82,14 @@ fn stock(s: &str) -> Result<StockSpec, String> {
     }
 }
 
-fn parse(args: &[String]) -> Result<Args, String> {
+/// The path after the option `arg`: any name that the system takes, also one that is not UTF-8.
+fn path(arg: &str, given: Option<&OsString>) -> Result<PathBuf, String> {
+    given
+        .map(PathBuf::from)
+        .ok_or_else(|| tr!("main.needs_value", arg = arg))
+}
+
+fn parse(args: &[OsString]) -> Result<Args, String> {
     let mut program = None;
     let (mut control, mut stock_spec) = (None, None);
     let (mut travel, mut offsets, mut lengths) = (None, Vec::new(), Vec::new());
@@ -92,6 +108,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             assumed: AssumedAngles::default(),
             travel: None,
         },
+        tools: None,
         model: None,
         model_scale: 1.0,
         model_offset: [0.0; 3],
@@ -104,21 +121,22 @@ fn parse(args: &[String]) -> Result<Args, String> {
         machine: Machine::default(),
     };
     let mut it = args.iter();
-    while let Some(arg) = it.next() {
-        let mut val = || it.next().cloned().ok_or(tr!("main.needs_value", arg = arg));
-        let num = |v: String| {
-            v.parse::<f64>()
-                .map_err(|_| tr!("main.option_bad_number", arg = arg, number = v))
+    while let Some(given) = it.next() {
+        let arg = &*given.to_string_lossy();
+        let mut val = || {
+            let v = it.next().ok_or(tr!("main.needs_value", arg = arg))?;
+            let text = v.to_str().map(String::from);
+            text.ok_or_else(|| tr!("main.not_text", arg = arg, given = v.to_string_lossy()))
         };
-        match arg.as_str() {
+        let num = |v: String| {
+            let read = v.parse::<f64>().ok().filter(|v| v.is_finite());
+            read.ok_or_else(|| tr!("main.option_bad_number", arg = arg, number = v))
+        };
+        match arg {
             "--control" => control = Some(val()?),
             "--stock" => stock_spec = Some(stock(&val()?)?),
-            "--tools" => {
-                let p = PathBuf::from(val()?);
-                let text = limits::read_text(&p, t("main.tool_table"), limits::MAX_TABLE_BYTES)?;
-                a.cfg.tools = tools::parse_table(&text)?;
-            }
-            "--model" => a.model = Some(PathBuf::from(val()?)),
+            "--tools" => a.tools = Some(path(arg, it.next())?),
+            "--model" => a.model = Some(path(arg, it.next())?),
             "--model-units" => a.model_scale = units(&val()?)?.scale(),
             "--model-offset" => match nums(&val()?)?[..] {
                 [x, y, z] => a.model_offset = [x, y, z],
@@ -133,9 +151,15 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--res" => a.cfg.resolution = num(val()?)?,
             "--chord" => a.cfg.chord = num(val()?)?,
             "--units" => a.cfg.units = Some(units(&val()?)?),
-            "--facts" => a.cfg.facts_dir = Some(PathBuf::from(val()?)),
-            "--out" => a.out = PathBuf::from(val()?),
-            "--format" => a.brief = val()? == "brief",
+            "--facts" => a.cfg.facts_dir = Some(path(arg, it.next())?),
+            "--out" => a.out = path(arg, it.next())?,
+            "--format" => {
+                a.brief = match val()?.as_str() {
+                    "brief" => true,
+                    "json" => false,
+                    f => return Err(tr!("main.format_use_json_brief", given = f)),
+                }
+            }
             "--probe" => match nums(&val()?)?[..] {
                 [x, y] => a.probes.push([x, y]),
                 _ => return Err(t("main.probe_takes").into()),
@@ -167,7 +191,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--lang" => drop(val()?),
             "-h" | "--help" => return Err(String::new()),
             s if s.starts_with("--") => return Err(tr!("main.unknown_option", given = s)),
-            s => program = Some(PathBuf::from(s)),
+            _ if program.is_none() => program = Some(PathBuf::from(given)),
+            s => return Err(tr!("main.program_time_not_also", given = s)),
         }
     }
     a.program = program.ok_or(t("main.no_program_given"))?;
@@ -200,77 +225,45 @@ fn load_model(a: &Args) -> Result<Option<model::Model>, String> {
     Ok(Some(m))
 }
 
-fn save(dir: &Path, file: String, bytes: &[u8]) -> Result<(), String> {
-    let p = dir.join(file);
-    std::fs::write(&p, bytes).map_err(|e| format!("{}: {e}", p.display()))
-}
+/// Every file that a run can write, by what follows the program's name; the report is written last.
+const SUFFIXES: &[&str] = &[
+    ".part.stl",
+    ".part.3mf",
+    ".deviation.ply",
+    ".deviation.3mf",
+    ".solidcraft.json",
+    ".report.json",
+];
 
-/// The whole run passes: the simulation, and the rebuilt model when one was asked for.
-fn passes(r: &gcode_sim::Report) -> bool {
-    r.pass && r.rebuild.as_ref().is_none_or(|b| b.matches)
-}
-
-/// The run's verdict for the brief output: PASS only when the whole run passes, else what failed
-/// it (#43). With `--rebuild`, a model that is not the whole cut fails the run too (#75).
-fn verdict(r: &gcode_sim::Report) -> String {
-    if passes(r) {
-        return t("main.pass").into();
-    }
-    let mut why = Vec::new();
-    match r.errors {
-        0 => {}
-        1 => why.push(t("main.error").to_string()),
-        n => why.push(tr!("main.errors", count = n)),
-    }
-    if r.deviation.as_ref().is_some_and(|d| !d.pass) {
-        why.push(t("main.out_tolerance").into());
-    }
-    if r.rebuild.as_ref().is_some_and(|b| !b.matches) {
-        why.push(t("main.rebuilt_model_differs").into());
-    }
-    if why.is_empty() {
-        t("main.fail_only").into()
-    } else {
-        tr!("main.fail", why = why.join(", "))
-    }
-}
-
-fn go(a: &Args) -> Result<bool, String> {
+fn go(mut a: Args) -> Result<bool, String> {
+    let file = a.program.file_name().unwrap_or(a.program.as_os_str());
+    let name = shown(&file.to_string_lossy());
+    let stem = Path::new(file).file_stem().unwrap_or(file);
+    let inputs = [Some(&a.program), a.tools.as_ref(), a.model.as_ref()];
+    let inputs: Vec<&Path> = inputs.into_iter().flatten().map(PathBuf::as_path).collect();
+    let mut files = Outputs::begin(&a.out, stem, SUFFIXES, &inputs)?;
     let text = limits::read_text(&a.program, t("main.program"), limits::MAX_PROGRAM_BYTES)?;
-    let name = a
-        .program
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("program")
-        .to_string();
-    let stem = a
-        .program
-        .file_stem()
-        .and_then(|n| n.to_str())
-        .unwrap_or("program")
-        .to_string();
-    let model = load_model(a)?;
+    if let Some(p) = &a.tools {
+        let table = limits::read_text(p, t("main.tool_table"), limits::MAX_TABLE_BYTES)?;
+        a.cfg.tools = tools::parse_table(&table)?;
+    }
+    let model = load_model(&a)?;
     let mut out = gcode_sim::run_with_fixtures(&text, &name, model.as_ref(), &a.cfg, &a.fixtures)?;
-    std::fs::create_dir_all(&a.out).map_err(|e| format!("{}: {e}", a.out.display()))?;
     let part = mesh::part(&out.dexel, 0.001);
-    save(&a.out, format!("{stem}.part.stl"), &write::stl(&part))?;
-    save(&a.out, format!("{stem}.part.3mf"), &write::three_mf(&part)?)?;
+    files.add(".part.stl", &write::stl(&part))?;
+    files.add(".part.3mf", &write::three_mf(&part)?)?;
     if let Some(dev) = &out.deviation {
         let cells = out.dexel.nx * out.dexel.ny;
         let step = ((cells as f64 / 250_000.0).sqrt().ceil() as usize).max(1);
         let cmap = mesh::colour_map(&out.dexel, &dev.field, dev.tolerance_mm, step);
-        save(&a.out, format!("{stem}.deviation.ply"), &write::ply(&cmap))?;
-        save(
-            &a.out,
-            format!("{stem}.deviation.3mf"),
-            &write::three_mf(&cmap)?,
-        )?;
+        files.add(".deviation.ply", &write::ply(&cmap))?;
+        files.add(".deviation.3mf", &write::three_mf(&cmap)?)?;
     }
     if a.rebuild {
         let r = rebuild::rebuild(&out, &a.cfg)?;
         let script = serde_json::to_string_pretty(&rebuild::script::script(&out.report, &r))
             .map_err(|e| e.to_string())?;
-        save(&a.out, format!("{stem}.solidcraft.json"), script.as_bytes())?;
+        files.add(".solidcraft.json", script.as_bytes())?;
         out.report.rebuild = Some(r);
     }
     let (ops, _) = operations::operations(&text, &out.program, usize::MAX);
@@ -278,12 +271,13 @@ fn go(a: &Args) -> Result<bool, String> {
     let time = cycle_time::cycle_time(&out.program, met, &ops, &a.machine, errors);
     out.report.time = Some(time);
     let json = serde_json::to_string_pretty(&out.report).map_err(|e| e.to_string())?;
-    save(&a.out, format!("{stem}.report.json"), json.as_bytes())?;
+    files.add(".report.json", json.as_bytes())?;
+    files.finish()?;
     for [x, y] in &a.probes {
         let d = &out.dexel;
         let (i, j) = (((x - d.x0) / d.cell).floor(), ((y - d.y0) / d.cell).floor());
         if i < 0.0 || j < 0.0 || i as usize >= d.nx || j as usize >= d.ny {
-            eprintln!("{}", tr!("main.probe_outside_stock", x = x, y = y));
+            complain(&tr!("main.probe_outside_stock", x = x, y = y));
             continue;
         }
         let k = j as usize * d.nx + i as usize;
@@ -292,106 +286,52 @@ fn go(a: &Args) -> Result<bool, String> {
             .as_ref()
             .and_then(|v| v.field.get(k))
             .map_or(String::new(), |v| tr!("main.deviation", by = f4(v)));
-        eprintln!(
-            "{}",
-            tr!(
-                "main.probe_top_last_cut",
-                x = x,
-                y = y,
-                z = f4(d.h[k]),
-                line = d.line[k],
-                deviation = dev
-            )
-        );
+        complain(&tr!(
+            "main.probe_top_last_cut",
+            x = x,
+            y = y,
+            z = f4(d.h[k]),
+            line = d.line[k],
+            deviation = dev
+        ));
     }
     let r = &out.report;
     if a.brief {
-        println!(
-            "{}",
-            tr!(
-                "main.counts",
-                program = r.program,
-                errors = r.errors,
-                warnings = r.warnings,
-                rapid_into_stock = r.run.rapid_into_stock,
-                feed_plunges = r.run.feed_plunges
-            )
-        );
-        if let Some(d) = &r.deviation {
-            println!(
-                "{}",
-                tr!(
-                    "main.deviation_line",
-                    tolerance_mm = d.tolerance_mm,
-                    resolution_mm = d.resolution_mm,
-                    over = f4(d.max_overcut.amount_mm),
-                    over_line = d.max_overcut.line,
-                    under = f4(d.max_undercut.amount_mm),
-                    under_line = d.max_undercut.line,
-                    left = f4(d.max_stock_left_uncut.amount_mm),
-                    uncut_columns_over_tol = d.uncut_columns_over_tol,
-                    uncut_columns_excluded = d.uncut_columns_excluded,
-                    result = if d.pass {
-                        t("main.within_tolerance")
-                    } else {
-                        t("main.out_tolerance")
-                    }
-                )
-            );
-        }
-        if let Some(b) = &r.rebuild {
-            println!("{}", b.brief());
-        }
-        if let Some(t) = r.time.as_ref().filter(|_| a.time) {
-            print!("{}", cycle_time_text::text(t));
-        }
-        // An assumed angle is never cut (#54): it comes first, then the first 20 other findings.
-        let (assumed, rest): (Vec<_>, Vec<_>) =
-            r.issues.iter().partition(|i| i.rule == "assumed-angle");
-        for i in assumed.into_iter().chain(rest.into_iter().take(20)) {
-            println!(
-                "{}",
-                tr!(
-                    "main.issue_line",
-                    line = i.line,
-                    severity = names::severity(i.severity),
-                    rule = i.rule,
-                    text = i.text
-                )
-            );
-        }
-        println!("{}", tr!("main.verdict", verdict = verdict(r)));
+        print(&brief::text(r, a.time))?;
     } else {
-        println!("{json}");
+        print(&format!("{json}\n"))?;
     }
-    Ok(passes(r))
+    Ok(brief::passes(r))
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    set_language(&from_command_line(&args));
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let words = args.iter().map(|a| a.to_string_lossy().into_owned());
+    set_language(&from_command_line(&words.collect::<Vec<_>>()));
+    // A message can quote the program, a table or a file name.
+    let failed = |e: String| complain(&format!("gcode-sim: {}", shown(&e)));
     if args == ["--version"] {
-        println!(
-            "{}",
-            tr!("main.version", version = env!("CARGO_PKG_VERSION"))
-        );
-        return ExitCode::SUCCESS;
+        let version = tr!("main.version", version = env!("CARGO_PKG_VERSION"));
+        return match print(&format!("{version}\n")) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::from(2),
+        };
     }
     let a = match parse(&args) {
         Ok(a) => a,
         Err(e) => {
             if !e.is_empty() {
-                eprintln!("gcode-sim: {e}");
+                failed(e);
             }
-            eprintln!("{}", t(USAGE));
+            complain(t(USAGE));
             return ExitCode::from(2);
         }
     };
-    match go(&a) {
+    match go(a) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),
         Err(e) => {
-            eprintln!("gcode-sim: {e}");
+            failed(e);
             ExitCode::from(2)
         }
     }

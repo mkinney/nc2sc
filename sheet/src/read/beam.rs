@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use gcode_sim::catalog::t;
+use gcode_sim::catalog::{t, tr};
 use gcode_sim::dialect::Dialect;
 use gcode_sim::interp::{Options, interpret};
 use gcode_sim::issue::Severity;
@@ -26,7 +26,7 @@ const REFUSED: &[&str] = &[
     "macro",
     "axis-not-simulated",
 ];
-const PASSED_ON: &[&str] = &["too-many-moves", "after-end"];
+const PASSED_ON: &[&str] = &["too-many-moves", "too-many-findings", "after-end"];
 
 #[derive(Debug, Default)]
 pub(super) struct Beam {
@@ -55,7 +55,12 @@ impl Reader<'_> {
             chord_mm: 1.0,
             ..Options::default()
         };
-        for i in interpret(text, &grbl, &options).issues {
+        let found = interpret(text, &grbl, &options).issues;
+        for rule in REFUSED.iter().filter(|r| found.not_kept(r) > 0) {
+            let text = tr!("sheet.read.beam.more_refused", count = found.not_kept(rule));
+            self.issue(0, Severity::Error, rule, text);
+        }
+        for i in found {
             if REFUSED.contains(&i.rule) {
                 self.beam.refused.insert(i.line);
             } else if !PASSED_ON.contains(&i.rule) {

@@ -36,9 +36,12 @@ cargo run --release --features step -- part.nc --control haas --stock model,2,0.
 - `--other-setup xmin,ymin,xmax,ymax` (mm, repeatable): another setup removes the uncut stock in this rectangle. See below.
 - `--travel`, `--work-offset`, `--tool-length`: check the program against the travel of the machine. See [Machine travel](#machine-travel).
 - `--time`, `--rapid`, `--tool-change`: where the program spends its time. See [Cycle time](#cycle-time).
+- `--format json` (the usual) or `--format brief`: what is printed. A control character of the program or of a file name is printed as text (`\x1b`).
 - `--probe X,Y`: prints the top of that column and the program line that last cut it.
 - `--lang <tag>`: the language of the texts, for example `en`. Without it, the language of `LC_ALL`, `LC_MESSAGES` or `LANG`. English is the only catalog so far, and a language that has none is English. The keys, rule ids and coded values of the JSON report are the same in every language ([33-language-catalogs.md](decisions/33-language-catalogs.md)).
 - `gcode-sim --version`, alone: prints the version, for a problem report.
+
+**Files.** `--out` gets `<name>.part.stl`, `<name>.part.3mf` and `<name>.report.json`, with a model also `<name>.deviation.ply` and `<name>.deviation.3mf`, and with `--rebuild` also `<name>.solidcraft.json`. Those of an earlier run are removed before the program is read, so a run that fails leaves no report of another one. An output never replaces the program, the tool table or the model: such a run is refused. Give one program at a time, and programs of one name (`a/part.nc` and `b/part.nc`) each an `--out` of its own: a later run replaces the files of that name.
 
 Exit status 0: no error and the deviation within tolerance; 1: an error or out of tolerance, or a rebuilt model that is not the whole cut; 2: a usage or input error.
 

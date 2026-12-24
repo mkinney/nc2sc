@@ -23,8 +23,9 @@ const NOT_TEXT: &[&str] = &[
     "- KERF ",
     "o{} sub",
     // The name of the program before an error that has its own text.
-    "gcode-sim: {e}",
-    "sheet-sim: {e}",
+    "gcode-sim: {}",
+    "sheet-sim: {}",
+    "stdout: {e}",
     // A name in the SolidCraft script that its commands use, and JSON of a design.
     "Part",
     ",\\\"suppressed\\\":false",

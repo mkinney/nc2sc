@@ -2,6 +2,15 @@
 
 What a user can do with each version of nc2sc. The part of a version is also the text of its [release](https://github.com/mkinney/nc2sc/releases).
 
+## Not released yet
+
+- `gcode-sim` takes one program at a time. Before, of two programs only the last was checked, with no message ([#174](https://github.com/mkinney/nc2sc/issues/174)). A wrong word after `--format`, and a number such as `nan`, are refused.
+- The files of an earlier run are removed when a new run of the same program starts, so a run that fails leaves no old report. An output never replaces an input file ([#175](https://github.com/mkinney/nc2sc/issues/175)).
+- `sheet-sim` writes `<name>.sheet.solidcraft.json`. Before, it was `<name>.solidcraft.json`, the name that `gcode-sim --rebuild` uses.
+- Control characters of a program or a file name are printed as text.
+- `gcode-sim ... | head` ends with no panic ([#176](https://github.com/mkinney/nc2sc/issues/176)).
+- A cut that would take hours, and a program with more than 1,000,000 errors, end with an error that says so. In the plugin and the web page, Cancel works during the cut.
+
 ## 0.2.0
 
 Each line is for `gcode-sim`, the [web page](https://mkinney.github.io/nc2sc/) and the SolidCraft plugin, unless it names one of them. `sheet-sim` is a program of its own for cutting programs. It is not in the downloads, the web page or the plugin: you build it with Rust ([how](https://github.com/mkinney/nc2sc/blob/main/docs/sheet.md)).

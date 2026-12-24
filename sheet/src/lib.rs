@@ -197,7 +197,9 @@ fn above_zero(name: &str, v: f64) -> Result<(), String> {
 fn cap(issues: Vec<Issue>) -> Vec<Issue> {
     let mut seen: BTreeMap<&'static str, usize> = BTreeMap::new();
     let mut out = Vec::new();
-    for i in issues {
+    for mut i in issues {
+        // A message quotes the program (`gcode_sim::shown`).
+        i.text = gcode_sim::shown::shown(&i.text);
         let n = seen.entry(i.rule).or_default();
         *n += 1;
         if *n <= LIST_MAX {

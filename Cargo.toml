@@ -52,3 +52,9 @@ gcode-sim = { path = ".", features = ["step"] }
 [[bin]]
 name = "gcode-sim"
 path = "src/main.rs"
+
+# `cargo test` runs the tests of this example too.
+[[example]]
+name = "job-card"
+path = "examples/job-card/main.rs"
+test = true

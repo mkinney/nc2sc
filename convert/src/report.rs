@@ -2,10 +2,10 @@
 //! guessed stock, the program's errors and warnings). Their sizes are those SolidCraft allows in an
 //! importer's loss report (`craft-plugin` `LossReport`, v0.67). Provenance: our own code.
 
-use std::collections::BTreeMap;
-
 use gcode_sim::catalog::{t, tr};
-use gcode_sim::issue::{Issue, Severity};
+use gcode_sim::found::Findings;
+use gcode_sim::issue::Severity;
+use gcode_sim::shown::hides;
 use serde_json::{Value, json};
 
 /// At most this many items of one rule; one more item gives the count.
@@ -24,11 +24,11 @@ pub fn item(severity: &str, title: &str, subject: &str, message: &str, code: &st
     })
 }
 
-/// `s` cut to `max` characters, control characters made spaces.
+/// `s` cut to `max` characters, each character that is not shown as itself made a space.
 pub fn clip(s: &str, max: usize) -> String {
     let mut out: String = s
         .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
+        .map(|c| if hides(c) { ' ' } else { c })
         .take(max)
         .collect();
     if s.chars().count() > max && max > 3 {
@@ -40,15 +40,10 @@ pub fn clip(s: &str, max: usize) -> String {
 
 /// The program's issues as items: errors are `degraded` (the cut result may be wrong there),
 /// warnings and notes `info`; at most [`PER_RULE`] of a rule.
-pub fn issue_items(issues: &[Issue]) -> Vec<Value> {
-    let mut seen: BTreeMap<&'static str, usize> = BTreeMap::new();
+pub fn issue_items(issues: &Findings) -> Vec<Value> {
     let mut out = Vec::new();
-    for i in issues {
-        let n = seen.entry(i.rule).or_insert(0);
-        *n += 1;
-        if *n > PER_RULE {
-            continue;
-        }
+    let (first, more) = issues.first(PER_RULE);
+    for i in first {
         let (severity, title) = match i.severity {
             Severity::Error => ("degraded", t("convert.report.errors_program")),
             Severity::Warning => ("info", t("convert.report.warnings_about_program")),
@@ -61,21 +56,19 @@ pub fn issue_items(issues: &[Issue]) -> Vec<Value> {
         };
         out.push(item(severity, title, &subject, &i.text, i.rule));
     }
-    for (rule, n) in seen {
-        if n > PER_RULE {
-            let text = tr!(
-                "convert.report.findings_rule_first_listed",
-                count = n,
-                per_rule = PER_RULE
-            );
-            out.push(item(
-                "info",
-                t("convert.report.findings_not_listed"),
-                rule,
-                &text,
-                rule,
-            ));
-        }
+    for (rule, n) in more {
+        let text = tr!(
+            "convert.report.findings_rule_first_listed",
+            count = n,
+            per_rule = PER_RULE
+        );
+        out.push(item(
+            "info",
+            t("convert.report.findings_not_listed"),
+            rule,
+            &text,
+            rule,
+        ));
     }
     out
 }
@@ -83,6 +76,7 @@ pub fn issue_items(issues: &[Issue]) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gcode_sim::issue::Issue;
 
     #[test]
     fn long_text_is_clipped() {
@@ -100,7 +94,7 @@ mod tests {
                 text: "x".into(),
             })
             .collect();
-        let items = issue_items(&issues);
+        let items = issue_items(&issues.into());
         assert_eq!(items.len(), PER_RULE + 1);
         assert_eq!(items[PER_RULE]["title"], "Findings not listed");
     }
