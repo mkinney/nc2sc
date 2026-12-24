@@ -10,9 +10,12 @@ use nc_lint::token::{Block, Code, tokenize};
 
 use crate::codes::{Act, Table};
 use crate::geom::{Elem, P};
+use crate::start::Start;
 
+mod beam;
 mod groups;
 mod head;
+mod jet;
 mod moves;
 mod words;
 
@@ -34,6 +37,22 @@ pub struct Values {
     pub set: BTreeMap<&'static str, f64>,
     /// The control takes the others from its own table (M200 on PathPilot).
     pub from_table: bool,
+    /// It marks the sheet and does not cut through (a laser under the user's `--cut-power`).
+    pub mark: bool,
+    pub start: Start,
+}
+
+/// The cut that is open.
+#[derive(Debug, Default)]
+struct Open {
+    /// Its [`Item::On`] in the items.
+    at: usize,
+    /// The head has moved in it.
+    moved: bool,
+    /// Its error for the abrasive is given.
+    told: bool,
+    /// The line of a move with an abrasive code beside it: which comes first is not known.
+    unsure: usize,
 }
 
 /// What the program does, in order.
@@ -86,6 +105,9 @@ struct Reader<'a> {
     /// The width of the newest tool comment, in the program's unit.
     kerf_comment: Option<f64>,
     values: Values,
+    open: Open,
+    beam: beam::Beam,
+    nozzle: jet::Nozzle,
 }
 
 /// The number after `KERF` in a tool comment `(T<n> ... - KERF 1.5)`, in the program's unit.
@@ -99,8 +121,9 @@ fn kerf_comment(text: &str) -> Option<f64> {
         .filter(|k: &f64| k.is_finite() && *k > 0.0)
 }
 
-/// `kerf` (mm) wins over the program's tool comments.
-pub fn read(text: &str, t: &Table, kerf: Option<f64>) -> Read {
+/// `kerf` (mm) wins over the program's tool comments. `through`: the lowest S of a laser that cuts
+/// through the sheet; without it, each does.
+pub fn read(text: &str, t: &Table, kerf: Option<f64>, through: Option<f64>) -> Read {
     let mut r = Reader {
         t,
         out: Read::default(),
@@ -116,7 +139,15 @@ pub fn read(text: &str, t: &Table, kerf: Option<f64>) -> Read {
         kerf_mm: kerf,
         kerf_comment: None,
         values: Values::default(),
+        open: Open::default(),
+        beam: beam::Beam::default(),
+        nozzle: jet::Nozzle::default(),
     };
+    if r.is_laser() {
+        r.beam.through = through;
+        r.motion = Some(0); // Grbl starts in G0 (wiki p.2)
+        r.beam_refusals(text);
+    }
     let mut last = 0;
     for (i, line) in text.lines().enumerate() {
         for b in tokenize(line) {
@@ -147,6 +178,7 @@ impl Reader<'_> {
     }
 
     fn end(&mut self, line: usize) {
+        self.beam_end(line);
         if self.lit {
             self.error(line, "head-on-at-end", t("sheet.read.program_ends_cutting"));
         }
@@ -180,6 +212,9 @@ impl Reader<'_> {
         }
         if let Some(k) = kerf_comment(&b.text) {
             self.kerf_comment = Some(k);
+        }
+        if self.beam.refused.contains(&b.line) {
+            return false;
         }
         for (_, raw) in &b.format_issues {
             let raw: String = raw.chars().take(40).collect();
@@ -248,6 +283,10 @@ impl Reader<'_> {
             let text = t("sheet.read.cutting_goes_off_block");
             self.error(b.line, "order-not-known", text);
         }
+        if self.is_laser() {
+            self.beam_before(b, plain && moves, home);
+        }
+        self.jet_before(b, home || moves);
         if home {
             self.home(b);
         } else if plain && moves {
@@ -255,9 +294,16 @@ impl Reader<'_> {
         }
         match switch {
             Some(Act::On) => self.on(b.line),
-            Some(_) => self.off(b.line),
+            Some(_) => {
+                self.water_off(b.line);
+                self.off(b.line);
+            }
             None => {}
         }
+        if self.is_laser() {
+            self.beam_after(b, done);
+        }
+        self.jet_stop(b);
         done
     }
 
@@ -267,7 +313,8 @@ impl Reader<'_> {
             ('G', 0 | 10 | 20 | 30) => self.motion = Some(c.1),
             ('G', 800) => self.motion = None,
             ('G', 40) => self.dwell(b),
-            ('G', 170 | 200 | 210 | 430 | 490 | 610 | 611 | 640 | 930 | 940 | 950 | 980 | 990) => {}
+            ('G', 930 | 940) => self.nozzle.inverse_time = c.1 == 930,
+            ('G', 170 | 200 | 210 | 430 | 490 | 610 | 611 | 640 | 950 | 980 | 990) => {}
             ('G', 281 | 301) => {
                 if ['X', 'Y', 'Z', 'I', 'J'].iter().any(|l| b.has(*l)) {
                     let text = t("sheet.read.axis_words_beside_g28_1");

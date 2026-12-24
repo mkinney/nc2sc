@@ -4,6 +4,9 @@ The rule, for now: test fixtures are our own hand-written G-code or CamCraft out
 
 | File | Source | Licence |
 |---|---|---|
+| `laser/laser_holed_plate.nc` | CamCraft output (its Grbl laser post), copied unchanged from its `crates/app/tests/golden/nc/grbl-laser/` at commit `322142d5cf2901be4c9e3dea06ccb520d668ee07`; SHA-256 `9e548a77552a0f94068af690039758e6af231381556d9b42c92ea5baf9eeacc6` | Apache-2.0 |
+| `laser/plate.nc` | CamCraft output (its Grbl laser post), copied unchanged from its `crates/post/tests/golden/laser/` at commit `322142d5cf2901be4c9e3dea06ccb520d668ee07`; SHA-256 `e88a8f9f503748b488e5aab0e7d8328dbb59ba12ff69a647cd913c08813a7f93` | Apache-2.0 |
+| `laser/plate_inch.nc` | CamCraft output (its Grbl laser post), copied unchanged from its `crates/post/tests/golden/laser/` at commit `322142d5cf2901be4c9e3dea06ccb520d668ee07`; SHA-256 `2ca57a5312a3c45c61d2fb0625887d4537299efef803d117566f035619d877c4` | Apache-2.0 |
 | `plasma/center_punch_before_profile.nc` | CamCraft output (its Tormach plasma post), copied unchanged from its `crates/app/tests/golden/nc/tormach-plasma/` at commit `313f4f7ebe5360346686ffaf28eeb4cc2ee1e9e8`; SHA-256 `2e00826e8ec3c3640c3eacf5ce961d6626f7736fef809b6ee068742dcaa137c7` | Apache-2.0 |
 | `plasma/plasma_plate_with_holes_control.nc` | CamCraft output (its Tormach plasma post), copied unchanged from its `crates/app/tests/golden/nc/tormach-plasma/` at commit `313f4f7ebe5360346686ffaf28eeb4cc2ee1e9e8`; SHA-256 `d889975b005d78c6270d5ce0cadb509bf3cdae48a328cc484454d35adce7686a` | Apache-2.0 |
 | `plasma/plasma_plate_with_holes_mm.nc` | CamCraft output (its Tormach plasma post), copied unchanged from its `crates/app/tests/golden/nc/tormach-plasma/` at commit `313f4f7ebe5360346686ffaf28eeb4cc2ee1e9e8`; SHA-256 `808a0066bd198cb48b863709306fd34dce40f3ccf3caa455cf309bb1db27f8e3` | Apache-2.0 |
@@ -12,6 +15,8 @@ The rule, for now: test fixtures are our own hand-written G-code or CamCraft out
 | `testpart/linuxcnc/linuxcnc.nc` | CamCraft output (its LinuxCNC post, same commit and part); copied from CamCraftLabs | Apache-2.0 |
 | `testpart/manifest.toml` | Written by CamCraftLabs `support/testpart/make.py`: the record of the run that made the programs above | Apache-2.0 |
 | `thin_tube.step` | Our own model, not G-code: CamCraftLabs test part `data/machinability/parts/thin_tube.step`, written by its generator `make_parts_plain`; copied unchanged at commit `d026dabd6b08cdb663280bbdb535befd0ff83b30` | Apache-2.0 |
+| `waterjet/plate.nc` | CamCraft output (its generic waterjet post), copied unchanged from its `crates/post/tests/golden/waterjet/` at commit `322142d5cf2901be4c9e3dea06ccb520d668ee07`; SHA-256 `da549cf1342a4dd8654d645c7e9af01f7996974a76a85b7a578a64580dcc6e52` | Apache-2.0 |
+| `waterjet/plate_inch_chords.nc` | CamCraft output (its generic waterjet post), copied unchanged from its `crates/post/tests/golden/waterjet/` at commit `322142d5cf2901be4c9e3dea06ccb520d668ee07`; SHA-256 `e0fa59aa6681847a80bfcccc6aa7e0a082d512d7b268fe0ec4dce390f0ab9248` | Apache-2.0 |
 
 ## Programs that are not files here
 

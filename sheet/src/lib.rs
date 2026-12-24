@@ -1,6 +1,6 @@
 //! The core for 2D cutting programs (plasma, laser, waterjet): reads where the head cuts, takes
 //! the kerf out of the sheet and gives the parts, the skeleton and what is wrong with the cuts
-//! (#24). One control is one table in `codes.rs`; the first is the Tormach plasma table.
+//! (#24). One control is one table in `codes.rs`: Tormach plasma, Grbl laser (#25), waterjet (#26).
 //! Provenance: our own code; control facts from ncfacts (manual and page in codes.rs).
 
 pub mod checks;
@@ -9,13 +9,18 @@ pub mod comp;
 pub mod cuts;
 pub mod field;
 pub mod geom;
+pub mod held;
 pub mod join;
 pub mod outline;
 pub mod pieces;
+pub mod process;
 pub mod read;
 pub mod ring;
 pub mod script;
+pub mod start;
 pub mod svg;
+pub mod tabs;
+pub mod travel;
 
 use std::collections::BTreeMap;
 
@@ -23,12 +28,14 @@ use gcode_sim::catalog::{f1, f2, f3, t, tr};
 use gcode_sim::issue::{Issue, Severity, Units};
 use serde::Serialize;
 
-use crate::codes::Table;
+use crate::codes::Process;
 use crate::cuts::Cut;
 use crate::field::{Field, Sheet};
 use crate::geom::P;
+use crate::held::Held;
 use crate::join::Join;
 use crate::pieces::{Kind, Piece};
+use crate::process::ProcessOptions;
 
 /// What the run needs besides the program.
 #[derive(Debug, Clone)]
@@ -45,12 +52,16 @@ pub struct Config {
     pub resolution: Option<f64>,
     /// The program's path is the middle of the kerf already.
     pub offset_path: bool,
+    /// What only a laser, a waterjet or a cut with tabs needs.
+    pub process: ProcessOptions,
 }
 
 /// One cut, for the report.
 #[derive(Debug, Clone, Serialize)]
 pub struct CutReport {
     pub number: usize,
+    /// It only marks the sheet: its power is under `--cut-power` (a laser).
+    pub mark: bool,
     /// The lines where the cutting goes on and off.
     pub lines: [usize; 2],
     pub pierce_mm: Option<P>,
@@ -106,6 +117,7 @@ pub const LIMITS: &[&str] = &[
     "sheet.lib.straight_edges_arcs_placed",
     "sheet.lib.piece_part_scrap_comes",
     "sheet.lib.feeds_power_gas_heights",
+    "sheet.lib.power_not_computed",
     "sheet.lib.all_work_offsets_taken",
 ];
 
@@ -145,7 +157,8 @@ fn grid(sheet: Sheet, cuts: &[Cut], thin: f64, res: Option<f64>) -> Result<Field
     let mut why = String::new();
     for cell in tries {
         let made = Field::new(sheet, cell).and_then(|mut f| {
-            for (k, c) in cuts.iter().enumerate() {
+            let through = cuts.iter().enumerate().filter(|(_, c)| !c.values.mark);
+            for (k, c) in through {
                 f.cut(k as u32, c)?;
             }
             Ok(f)
@@ -190,6 +203,12 @@ fn cap(issues: Vec<Issue>) -> Vec<Issue> {
     out
 }
 
+/// The parts among the pieces, as the join knows them.
+fn parts(pieces: &[Piece]) -> Vec<u32> {
+    let parts = pieces.iter().filter(|p| p.kind == Kind::Part);
+    parts.map(|p| p.root).collect()
+}
+
 /// Reads the program and cuts the sheet. An error here is one of the options or the size; what is
 /// wrong with the program is in the report.
 pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
@@ -201,8 +220,8 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
     if let Some(r) = cfg.resolution {
         above_zero(t("sheet.lib.resolution"), r)?;
     }
-    let table = Table::by_name(&cfg.control)?;
-    let read = read::read(program, &table, cfg.kerf);
+    let table = cfg.process.table(&cfg.control)?;
+    let read = read::read(program, &table, cfg.kerf, cfg.process.cut_power);
     let mut issues = read.issues;
     let (paths, bad) = comp::apply(&read.items);
     issues.extend(bad.into_iter().map(|(line, text)| Issue {
@@ -211,7 +230,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         rule: "kerf-offset",
         text,
     }));
-    let cuts = cuts::cuts(&read.items, &paths, &mut issues);
+    let (cuts, dry) = cuts::cuts(&read.items, &paths, &mut issues);
     drop(paths);
     if cuts.len() > MAX_CUTS || cuts.iter().map(|c| c.pts.len()).sum::<usize>() > MAX_POINTS {
         return Err(tr!(
@@ -280,15 +299,21 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
             ),
         });
     }
-    let beside = checks::look(&field, &mut join, &pieces, &cuts);
+    let mut beside = checks::look(&field, &mut join, &pieces, &cuts);
     let points = (dust / (field.step[0] * field.step[1])).max(1.0) as u32;
     let roots: Vec<u32> = pieces.iter().map(|p| p.root).collect();
-    let parts: Vec<u32> = pieces
-        .iter()
-        .filter(|p| p.kind == Kind::Part)
-        .map(|p| p.root)
-        .collect();
-    let effects = join.undo(&field, &cuts, &roots, &parts, points);
+    let mut effects = join.undo(&field, &cuts, &roots, &parts(&pieces), points);
+    let mut held = Held::default();
+    if let Some(tab) = cfg.process.tabs
+        && let Some(mut c) = held::close(&field, &cuts, &effects, tab, (dust, points))?
+    {
+        beside = checks::look(&c.field, &mut c.join, &c.pieces, &cuts);
+        if c.sort(&mut pieces) {
+            effects = Join::new(&field).undo(&field, &cuts, &roots, &parts(&pieces), points);
+            pieces::name(&mut pieces);
+        }
+        held = c.held;
+    }
     for (k, e) in effects.iter().enumerate() {
         for p in pieces.iter_mut().filter(|p| p.kind != Kind::Sheet) {
             if e.frees.contains(&p.root) {
@@ -296,12 +321,15 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
             }
         }
     }
+    let laser = table.process == Process::Laser;
+    issues.extend(travel::check(&dry, &cuts, &effects, &held, laser));
     issues.extend(checks::check(
         &cuts,
         &beside,
         &effects,
         &sheet,
         cfg.offset_path,
+        &held,
     ));
     issues.sort_by_key(|i| (i.severity, i.line));
     let count = |s| issues.iter().filter(|i| i.severity == s).count();
@@ -314,6 +342,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         .enumerate()
         .map(|(k, (c, e))| CutReport {
             number: k + 1,
+            mark: c.values.mark,
             lines: c.lines,
             pierce_mm: c.pts.first().copied(),
             length_mm: c.length(),
@@ -336,7 +365,11 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         thickness_mm: cfg.thickness,
         resolution_mm: field.cell(),
         cuts: list,
-        cut_length_mm: cuts.iter().map(Cut::length).sum(),
+        cut_length_mm: cuts
+            .iter()
+            .filter(|c| !c.values.mark)
+            .map(Cut::length)
+            .sum(),
         kerf_area_mm2: whole - left,
         pieces,
         errors,

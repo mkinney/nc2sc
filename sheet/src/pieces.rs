@@ -111,9 +111,15 @@ pub fn pieces(f: &Field, join: &mut Join, dust: f64) -> (Vec<Piece>, usize) {
     for (p, k) in out.iter_mut().zip(kinds) {
         p.kind = k;
     }
+    name(&mut out);
+    (out, slivers)
+}
+
+/// Puts the parts first and gives each piece its name.
+pub fn name(out: &mut [Piece]) {
     out.sort_by_key(|p| p.kind);
     let mut count = [0; 3];
-    for p in &mut out {
+    for p in out {
         let (k, word) = match p.kind {
             Kind::Part => (0, t("sheet.pieces.part")),
             Kind::Scrap => (1, t("sheet.pieces.scrap")),
@@ -122,5 +128,4 @@ pub fn pieces(f: &Field, join: &mut Join, dust: f64) -> (Vec<Piece>, usize) {
         count[k] += 1;
         p.name = format!("{word} {}", count[k]);
     }
-    (out, slivers)
 }
