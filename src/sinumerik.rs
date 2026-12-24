@@ -5,6 +5,7 @@
 //! Provenance: ncfacts claims (data/ncfacts/sinumerik-828d-mill.jsonl, page-checked), in our own
 //! words.
 
+use crate::catalog::{t, tr};
 use nc_lint::token::{Block, tokenize};
 
 use crate::comments::quote;
@@ -26,31 +27,15 @@ pub(crate) fn dialect() -> Dialect {
         arc_radius_rule: Some(LCNC_RADIUS),
         whole_number_is_smallest_unit: false,
         sources: vec![
-            format!("{DOC} p.172: G70 and G700 are inch, G71 and G710 are millimetre"),
-            format!(
-                "{DOC} p.163 and p.166: AC() is absolute and IC() incremental, for its own word only"
-            ),
-            format!(
-                "{DOC} p.203: I, J and K are incremental from the arc start; a zero may be left out"
-            ),
-            format!(
-                "{ROMI} p.26: a negative CR is an arc over 180 degrees; an arc with a centre and no end point is a full circle"
-            ),
-            format!(
-                "{ROMI} p.27: TURN is the number of full circles before the arc to the end point; {DOC} p.218: 0 to 999"
-            ),
-            format!(
-                "{DOC} p.158: G53, G153 and SUPA suppress the work offset in their own block; G500 turns it off"
-            ),
-            format!(
-                "{DOC} p.67: M6 loads the tool that T selected, with the offset that D selected; p.1098: D0 turns the tool offsets off"
-            ),
-            format!(
-                "{DOC} p.63: the plane (G17 to G19) decides the axis of the tool length, and it is G18 at power-on"
-            ),
-            format!(
-                "{DOC}: no fact gives a number for the arc radius check; gcode-sim takes LinuxCNC's limits (0.5 mm, or 0.005 mm and 0.1 % of the radius)"
-            ),
+            tr!("sinumerik.p_172_g70_g700_inch", doc = DOC),
+            tr!("sinumerik.p_163_p_166_ac_absolute", doc = DOC),
+            tr!("sinumerik.p_203_incremental_from_arc", doc = DOC),
+            tr!("sinumerik.p_26_negative_cr_arc", romi = ROMI),
+            tr!("sinumerik.p_27_turn_number_full", romi = ROMI, doc = DOC),
+            tr!("sinumerik.p_158_g53_g153_supa", doc = DOC),
+            tr!("sinumerik.p_67_m6_loads_tool", doc = DOC),
+            tr!("sinumerik.p_63_plane_g17_g19", doc = DOC),
+            tr!("sinumerik.no_fact_gives_number", doc = DOC),
         ],
     }
 }
@@ -174,7 +159,7 @@ impl Interp<'_> {
     /// One block; false ends the run. A refused block is not run: the state before it is put back.
     fn sinumerik_block(&mut self, modes: &mut Modes, line: usize, b: &Line) -> bool {
         let gs = b.numbers("G");
-        let (state, was) = (self.st.clone(), *modes);
+        let (state, was, mark) = (self.st.clone(), *modes, self.reach.mark());
         // The unit of a block holds for the whole block, its comment included. The comments that
         // wait for a unit are read after it (`set_units`), when the block is not refused.
         let units = gs.iter().copied().filter_map(unit).next_back();
@@ -188,16 +173,16 @@ impl Interp<'_> {
         if let Some(&t) = b.numbers("T").first() {
             self.st.tool_sel = u32::try_from(t).ok();
         }
-        for m in b.numbers("M") {
+        let ms = b.numbers("M");
+        for &m in &ms {
             self.m_code(line, m, &mut does);
         }
+        self.sinumerik_spindle(line, b, &ms, does.dwell);
         match b.numbers("D").first() {
             Some(0) => modes.no_length = true,
             Some(1) => modes.no_length = false,
             Some(d) => {
-                let text = format!(
-                    "D{d} not simulated: another cutting edge than D1 can have another length, so later moves may be shifted"
-                );
+                let text = tr!("sinumerik.not_simulated_another_cutting", d = d);
                 self.once(line, Severity::Error, "not-simulated", text);
             }
             None => {}
@@ -217,11 +202,13 @@ impl Interp<'_> {
                 ..state
             };
             *modes = was;
+            self.reach.back_to(mark);
             does.end = false;
         } else {
             if let Some(u) = units {
                 self.set_units(u);
             }
+            self.program_stop(line, &ms.iter().map(|m| m * 10).collect::<Vec<_>>());
             let offsets = gs.iter().filter(|g| matches!(g, 54..=57 | 505..=599));
             self.out
                 .work_offsets
@@ -243,35 +230,40 @@ impl Interp<'_> {
             let (rule, text) = match name {
                 "G" | "M" | "N" | "T" | "D" if whole(w.value).is_none() => {
                     does.tool_change |= name == "M"; // `M=AC(6)` may be a tool change
-                    ("word-format", format!("{name} without a whole number"))
+                    (
+                        "word-format",
+                        tr!("sinumerik.without_whole_number", name = name),
+                    )
                 }
-                "F" | "S" | "CR" if !plain => ("word-format", format!("{name} with AC() or IC()")),
+                "F" | "S" | "CR" if !plain => ("word-format", tr!("sinumerik.ac_ic", name = name)),
                 "G" | "M" => continue,
                 _ if b.words[..i].iter().any(|o| o.name == w.name) => {
-                    ("word-format", format!("two {name} words in one block"))
+                    ("word-format", tr!("sinumerik.two_words_block", name = name))
                 }
                 "N" | "T" | "D" | "F" | "S" | "X" | "Y" | "Z" | "I" | "J" | "K" | "CR" | "TURN"
                 | "SUPA" | "MSG" | "WORKPIECE" => continue,
                 "A" | "B" | "C" | "U" | "V" | "W" => (
                     "axis-not-simulated",
-                    format!("{name} axis word (3 axes only)"),
+                    tr!("sinumerik.axis_word_axes_only", name = name),
                 ),
-                "L" => ("subprogram", "L (subprogram call)".to_string()),
+                "L" => ("subprogram", t("sinumerik.subprogram_call").to_string()),
                 _ => (
                     "code-not-interpreted",
-                    format!("{name} is not interpreted by gcode-sim, it may move the tool"),
+                    tr!("sinumerik.word_not_interpreted", name = name),
                 ),
             };
-            self.error(line, rule, format!("{text}: the block is not simulated"));
+            self.error(
+                line,
+                rule,
+                tr!("sinumerik.block_not_simulated", text = text),
+            );
             does.refused = true;
         }
         let gs = b.numbers("G");
         for (i, &g) in gs.iter().enumerate() {
             let same = |o: &&i64| group(g).is_some() && group(**o) == group(g);
             if let Some(o) = gs[..i].iter().find(same) {
-                let text = format!(
-                    "G{o} and G{g} in one block are of one group: the block is not simulated"
-                );
+                let text = tr!("sinumerik.block_group_block_not", o = o, g = g);
                 self.error(line, "word-format", text);
                 does.refused = true;
             }
@@ -301,8 +293,7 @@ impl Interp<'_> {
             64 => self.note_once(
                 line,
                 "path-mode",
-                "G64 rounds corners by an amount that the control decides: gcode-sim shows them sharp"
-                    .into(),
+                t("sinumerik.g64_rounds_corners_amount").into(),
             ),
             17 => self.st.plane = 17,
             18 => self.st.plane = 18,
@@ -313,21 +304,20 @@ impl Interp<'_> {
             41 | 42 => self.error(
                 line,
                 "cutter-comp",
-                "cutter compensation (G41/G42) is not applied: the path is simulated as programmed"
-                    .into(),
+                t("sinumerik.cutter_compensation_g41_g42").into(),
             ),
             53 | 153 => does.machine = true,
-            54..=57 | 505..=599 => modes.no_offset = false,
-            500 => modes.no_offset = true,
+            54..=57 | 500 | 505..=599 => {
+                modes.no_offset = g == 500;
+                self.reach.select(&format!("G{g}"));
+            }
             58 | 59 => {
-                let text = format!(
-                    "G{g} not simulated: it selects a work offset on the 828D and shifts the zero on the 840D and the ONE"
-                );
+                let text = tr!("sinumerik.not_simulated_selects_work", g = g);
                 self.error(line, "not-simulated", text);
                 does.refused = true;
             }
             _ => {
-                let text = format!("G{g} is not interpreted by gcode-sim: it may move the tool");
+                let text = tr!("sinumerik.g_not_interpreted", g = g);
                 self.error(line, "code-not-interpreted", text);
                 does.refused = true;
                 if matches!(g, 33 | 63 | 331 | 332) {
@@ -353,9 +343,7 @@ impl Interp<'_> {
             // Turns the spindle to an angle and stops it there.
             19 => self.st.spindle_on = false,
             _ => {
-                let text = format!(
-                    "M{m} is not interpreted by gcode-sim: the machine decides what it does, and it may move the tool"
-                );
+                let text = tr!("sinumerik.m_not_interpreted", m = m);
                 self.once(line, Severity::Error, "code-not-interpreted", text);
             }
         }
@@ -368,9 +356,7 @@ impl Interp<'_> {
         self.error(
             line,
             "macro",
-            format!(
-                "`{shown}` is not simulated: it may move the tool, or shift the moves after it"
-            ),
+            tr!("sinumerik.not_simulated_may_move", shown = shown),
         );
         let (selects, loads) = tool_use(text);
         does.names_tool |= selects;

@@ -5,11 +5,13 @@
 //! limit), writes there the file name, the options (JSON) and the program, one after the other,
 //! and calls `nc2sc_convert` with their lengths. That returns the length of a JSON report, read at
 //! `nc2sc_output_ptr()`. After a report with `"ok": true`, `nc2sc_output(kind)` makes one of the
-//! results and returns its length. `nc2sc_about()` gives the limits and the version without a program. The
-//! prefix keeps the names apart from those of other crates with such an interface.
+//! results and returns its length. `nc2sc_about()` gives the limits and the version without a program,
+//! and `nc2sc_language()` takes the tag of the language of the texts from the input area. The prefix
+//! keeps the names apart from those of other crates with such an interface.
 
 use std::cell::RefCell;
 
+use gcode_sim::catalog::{set_language, t, tr};
 use nc2sc_convert::limits::{MAX_CELLS, MAX_MOVES, MAX_PROGRAM_BYTES};
 use nc2sc_convert::options::{self, CONTROLS};
 use nc2sc_convert::{Cut, MemoryHost, cut};
@@ -63,6 +65,14 @@ pub extern "C" fn nc2sc_output_ptr() -> *const u8 {
     OUTPUT.with(|o| o.borrow().as_ptr())
 }
 
+/// Takes the texts from now on in the language whose tag (`de`) is in the input area; a language with
+/// no catalog is English.
+#[unsafe(no_mangle)]
+pub extern "C" fn nc2sc_language() {
+    let tag = INPUT.with(|b| std::mem::take(&mut *b.borrow_mut()));
+    set_language(&String::from_utf8_lossy(&tag));
+}
+
 /// What the converter does not do, its limits and its controls, as JSON. Returns the length.
 #[unsafe(no_mangle)]
 pub extern "C" fn nc2sc_about() -> usize {
@@ -70,7 +80,7 @@ pub extern "C" fn nc2sc_about() -> usize {
         "version": nc2sc_convert::cut::VERSION,
         "commit": option_env!("NC2SC_COMMIT").unwrap_or("unknown"),
         "controls": CONTROLS,
-        "limits": gcode_sim::LIMITS,
+        "limits": gcode_sim::limits_text(),
         "max_program_bytes": MAX_PROGRAM_BYTES,
         "max_moves": MAX_MOVES,
         "max_cells": MAX_CELLS,
@@ -100,7 +110,7 @@ pub extern "C" fn nc2sc_convert(name_len: usize, options_len: usize, program_len
 }
 
 fn run(input: &[u8], name: usize, options: usize, program: usize) -> Result<Cut, String> {
-    let sizes = "the input is not the size that was announced";
+    let sizes = t("web.abi.input_not_size_announced");
     let (head, rest) = input.split_at_checked(name).ok_or(sizes)?;
     let (middle, rest) = rest.split_at_checked(options).ok_or(sizes)?;
     if rest.len() != program {
@@ -108,7 +118,7 @@ fn run(input: &[u8], name: usize, options: usize, program: usize) -> Result<Cut,
     }
     let name = String::from_utf8_lossy(head);
     let params: Value =
-        serde_json::from_slice(middle).map_err(|e| format!("the options are not JSON: {e}"))?;
+        serde_json::from_slice(middle).map_err(|e| tr!("web.abi.options_not_json", error = e))?;
     let opts = options::parse(&params).map_err(|e| e.to_string())?;
     // Old programs have comments in other encodings; only the comments can be affected.
     let text = String::from_utf8_lossy(rest);

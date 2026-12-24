@@ -137,6 +137,23 @@ fn rigid_tapping_on_fanuc_pauses_at_the_bottom_and_at_r() {
     near(drilled.total.dwell_s, 1.0);
 }
 
+#[test]
+fn the_end_of_rigid_tapping_on_fanuc_ends_the_s_of_the_times_too() {
+    // G80 clears the S (B-64694EN-2/01 p.80), so a feed for each turn has no time until the next.
+    let of = |s: &str| {
+        let hole = "M29 S300\nG84 X0. Y0. Z-4. R2. F300.\nG80";
+        let text = format!("{hole}\nG95 {s} M3\nG1 X30. F1.");
+        tapped("fanuc", &text)
+    };
+    let without = of("");
+    near(feed(&without.total), 2.4);
+    assert_eq!(without.feed_moves_without_time, 1);
+    // 30 mm at 600 mm/min.
+    let with = of("S600");
+    near(feed(&with.total), 2.4 + 3.0);
+    assert_eq!(with.feed_moves_without_time, 0);
+}
+
 /// The name and the dwells of each operation.
 fn dwells(control: &str, text: &str) -> Vec<(String, f64)> {
     let t = time(control, text);

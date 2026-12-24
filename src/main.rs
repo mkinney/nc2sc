@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use gcode_sim::catalog::{f4, from_command_line, names, set_language, t, tr};
 use gcode_sim::cycle_time::{self, Machine};
 use gcode_sim::deviation::Region;
 use gcode_sim::dexel::Stock;
@@ -15,45 +16,7 @@ use gcode_sim::travel::Travel;
 use gcode_sim::{Config, StockSpec, cycle_time_text, limits, mesh, model, operations};
 use gcode_sim::{rebuild, tools, write};
 
-const USAGE: &str = "usage:
-  gcode-sim <program.nc> --control <linuxcnc|tormach|fanuc|centroid|haas|grbl|grblhal|mach3|mach4|mazak|okuma|sinumerik>
-            --stock <spec> [--tools <table>] [--model <part.stl|part.step>] [--model-units mm|inch]
-            [--model-offset X,Y,Z] [--tol <mm>] [--res <mm>] [--units mm|inch]
-            [--facts <ncfacts dir>] [--out <dir>] [--format json|brief] [--chord <mm>]
-            [--probe X,Y]... [--other-setup xmin,ymin,xmax,ymax]...
-            [--drill-angle <deg>] [--spot-angle <deg>] [--rebuild]
-            [--travel <spec>] [--work-offset G54=X,Y[,Z]]... [--tool-length T1=<mm>]...
-            [--fixture xmin,ymin,zmin,xmax,ymax,zmax]...
-            [--time] [--rapid <mm/min>|X,Y,Z] [--tool-change <s>]
-
---stock: X,Y,Z (a size in mm, centred on X0 Y0, top at Z0), or xmin,ymin,zmin,xmax,ymax,zmax
-(mm), or model[,XY,TOP] (the model's box grown by XY mm on each side and TOP mm on top).
---tools: one tool per line `<T> <flat|ball|bull|drill|chamfer|tap|threadmill> <diameter>
-[r=<corner>] [angle=<deg>] [pitch=<pitch>|tpi=<n>] [flute=<length>] [shank=<diameter>]
-[stickout=<length> holder=<diameter>x<length>,...]`, `units mm|inch` lines. flute, shank, stickout
-and holder: report where they go into stock; tools not in the table come from CamCraft tool comments.
---drill-angle, --spot-angle: the point angle to assume for a drill or a spot drill (its comment
-has the word `spot`) whose comment gives no angle, for example 118 and 90. Off unless given: such
-a tool is then an error. Each tool cut with an assumed angle is a warning.
---travel: the machine's travel in mm: X,Y,Z (the length of each axis), or the lowest and highest
-machine positions, xmin,ymin,zmin,xmax,ymax,zmax. A program that does not fit is an error.
---work-offset: the machine position (mm) of the program zero, so that each move is checked against
-the limits; needs --travel with 6 numbers. On Okuma the name is G15 H1 to G15 H200. With a Z,
-also give the --tool-length (the length offset, mm) of each tool; T0 is before the first tool
-change. Without a Z, Z is checked by size.
---fixture: a box (mm, work coordinates), such as a vise jaw, that no part of a tool may go into.
---time: with --format brief, also print where the program spends its time. The JSON report always
-has it (`time`). --rapid and --tool-change are your machine's; without them assumed numbers are used.
---other-setup: a rectangle (mm) whose uncut stock another setup removes; without it, stock over
-the model that the program never cut fails the run.
-A STEP model is meshed to within a tenth of --tol; an STL model is compared as it is.
---rebuild writes <out>/<name>.solidcraft.json, a SolidCraft command script of the cut part (flat
-floors, walls, bores and drilled holes), and checks it against the simulation.
---probe prints the top of the column at X,Y (mm) and the line that last cut it, on stderr.
---tol and --res default to 0.05 mm and 0.1 mm. --units is the unit before G20/G21
-(SINUMERIK: before G70, G71, G700 or G710).
-Writes <out>/<name>.part.stl, .part.3mf, .deviation.ply, .deviation.3mf and .report.json.
-Exit 0: no error and within tolerance (and the rebuilt model matches the cut); 1: not so; 2: usage.";
+const USAGE: &str = "main.usage";
 
 struct Args {
     program: PathBuf,
@@ -75,7 +38,7 @@ fn nums(s: &str) -> Result<Vec<f64>, String> {
         .map(|v| {
             v.trim()
                 .parse::<f64>()
-                .map_err(|_| format!("bad number `{v}` in `{s}`"))
+                .map_err(|_| tr!("main.bad_number_in", number = v, given = s))
         })
         .collect()
 }
@@ -84,7 +47,7 @@ fn units(s: &str) -> Result<Units, String> {
     match s {
         "mm" => Ok(Units::Mm),
         "inch" | "in" => Ok(Units::Inch),
-        _ => Err(format!("unit `{s}`: use mm or inch")),
+        _ => Err(tr!("main.unit_use_inch", given = s)),
     }
 }
 
@@ -97,7 +60,7 @@ fn stock(s: &str) -> Result<StockSpec, String> {
         };
         return match m[..] {
             [xy, top] => Ok(StockSpec::Model { xy, top }),
-            _ => Err("--stock model takes two margins: model,XY,TOP".into()),
+            _ => Err(t("main.stock_model_takes_two").into()),
         };
     }
     match nums(s)?[..] {
@@ -106,7 +69,7 @@ fn stock(s: &str) -> Result<StockSpec, String> {
             min: [a, b, c],
             max: [d, e, f],
         })),
-        _ => Err("--stock takes 3 numbers (size) or 6 (min and max corners)".into()),
+        _ => Err(t("main.stock_takes_numbers_size").into()),
     }
 }
 
@@ -142,24 +105,24 @@ fn parse(args: &[String]) -> Result<Args, String> {
     };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
-        let mut val = || it.next().cloned().ok_or(format!("{arg} needs a value"));
+        let mut val = || it.next().cloned().ok_or(tr!("main.needs_value", arg = arg));
         let num = |v: String| {
             v.parse::<f64>()
-                .map_err(|_| format!("{arg}: bad number `{v}`"))
+                .map_err(|_| tr!("main.option_bad_number", arg = arg, number = v))
         };
         match arg.as_str() {
             "--control" => control = Some(val()?),
             "--stock" => stock_spec = Some(stock(&val()?)?),
             "--tools" => {
                 let p = PathBuf::from(val()?);
-                let text = limits::read_text(&p, "the tool table", limits::MAX_TABLE_BYTES)?;
+                let text = limits::read_text(&p, t("main.tool_table"), limits::MAX_TABLE_BYTES)?;
                 a.cfg.tools = tools::parse_table(&text)?;
             }
             "--model" => a.model = Some(PathBuf::from(val()?)),
             "--model-units" => a.model_scale = units(&val()?)?.scale(),
             "--model-offset" => match nums(&val()?)?[..] {
                 [x, y, z] => a.model_offset = [x, y, z],
-                _ => return Err("--model-offset takes X,Y,Z".into()),
+                _ => return Err(t("main.model_offset_takes").into()),
             },
             "--drill-angle" => a.cfg.assumed.drill = Some(tools::angle(arg, num(val()?)?)?),
             "--spot-angle" => a.cfg.assumed.spot = Some(tools::angle(arg, num(val()?)?)?),
@@ -175,7 +138,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--format" => a.brief = val()? == "brief",
             "--probe" => match nums(&val()?)?[..] {
                 [x, y] => a.probes.push([x, y]),
-                _ => return Err("--probe takes X,Y (mm)".into()),
+                _ => return Err(t("main.probe_takes").into()),
             },
             "--other-setup" => match nums(&val()?)?[..] {
                 [x0, y0, x1, y1] => {
@@ -184,14 +147,14 @@ fn parse(args: &[String]) -> Result<Args, String> {
                         .other_setup
                         .push(r.map_err(|e| format!("{arg}: {e}"))?);
                 }
-                _ => return Err("--other-setup takes xmin,ymin,xmax,ymax (mm)".into()),
+                _ => return Err(t("main.other_setup_takes_xmin").into()),
             },
             "--fixture" => match nums(&val()?)?[..] {
                 [x0, y0, z0, x1, y1, z1] => {
                     let f = Fixture::new([x0, y0, z0], [x1, y1, z1]);
                     a.fixtures.push(f.map_err(|e| format!("{arg}: {e}"))?);
                 }
-                _ => return Err("--fixture takes xmin,ymin,zmin,xmax,ymax,zmax (mm)".into()),
+                _ => return Err(t("main.fixture_takes_xmin_ymin").into()),
             },
             "--rebuild" => a.rebuild = true,
             "--time" => a.time = true,
@@ -200,17 +163,19 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 let s = num(val()?)?;
                 (a.machine.set_tool_change(s)).map_err(|e| format!("{arg}: {e}"))?;
             }
+            // Taken before the options are read, so that their errors are in the language too.
+            "--lang" => drop(val()?),
             "-h" | "--help" => return Err(String::new()),
-            s if s.starts_with("--") => return Err(format!("unknown option {s}")),
+            s if s.starts_with("--") => return Err(tr!("main.unknown_option", given = s)),
             s => program = Some(PathBuf::from(s)),
         }
     }
-    a.program = program.ok_or("no program given")?;
-    a.cfg.control = control.ok_or("--control is required")?;
-    a.cfg.stock = stock_spec.ok_or("--stock is required")?;
+    a.program = program.ok_or(t("main.no_program_given"))?;
+    a.cfg.control = control.ok_or(t("main.control_required"))?;
+    a.cfg.stock = stock_spec.ok_or(t("main.stock_required"))?;
     a.cfg.travel = Travel::parse(travel.as_deref(), &offsets, &lengths)?;
     if !(a.cfg.tolerance > 0.0 && a.cfg.chord > 0.0) {
-        return Err("--tol and --chord must be above 0".into());
+        return Err(t("main.tol_chord_must_above").into());
     }
     Ok(a)
 }
@@ -219,7 +184,7 @@ fn load_model(a: &Args) -> Result<Option<model::Model>, String> {
     let Some(path) = &a.model else {
         return Ok(None);
     };
-    let bytes = limits::read(path, "the model", limits::MAX_MODEL_BYTES)?;
+    let bytes = limits::read(path, t("main.model"), limits::MAX_MODEL_BYTES)?;
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -249,29 +214,29 @@ fn passes(r: &gcode_sim::Report) -> bool {
 /// it (#43). With `--rebuild`, a model that is not the whole cut fails the run too (#75).
 fn verdict(r: &gcode_sim::Report) -> String {
     if passes(r) {
-        return "PASS".into();
+        return t("main.pass").into();
     }
     let mut why = Vec::new();
     match r.errors {
         0 => {}
-        1 => why.push("1 error".to_string()),
-        n => why.push(format!("{n} errors")),
+        1 => why.push(t("main.error").to_string()),
+        n => why.push(tr!("main.errors", count = n)),
     }
     if r.deviation.as_ref().is_some_and(|d| !d.pass) {
-        why.push("out of tolerance".into());
+        why.push(t("main.out_tolerance").into());
     }
     if r.rebuild.as_ref().is_some_and(|b| !b.matches) {
-        why.push("the rebuilt model differs".into());
+        why.push(t("main.rebuilt_model_differs").into());
     }
     if why.is_empty() {
-        "FAIL".into()
+        t("main.fail_only").into()
     } else {
-        format!("FAIL ({})", why.join(", "))
+        tr!("main.fail", why = why.join(", "))
     }
 }
 
 fn go(a: &Args) -> Result<bool, String> {
-    let text = limits::read_text(&a.program, "the program", limits::MAX_PROGRAM_BYTES)?;
+    let text = limits::read_text(&a.program, t("main.program"), limits::MAX_PROGRAM_BYTES)?;
     let name = a
         .program
         .file_name()
@@ -318,7 +283,7 @@ fn go(a: &Args) -> Result<bool, String> {
         let d = &out.dexel;
         let (i, j) = (((x - d.x0) / d.cell).floor(), ((y - d.y0) / d.cell).floor());
         if i < 0.0 || j < 0.0 || i as usize >= d.nx || j as usize >= d.ny {
-            eprintln!("probe X{x} Y{y}: outside the stock");
+            eprintln!("{}", tr!("main.probe_outside_stock", x = x, y = y));
             continue;
         }
         let k = j as usize * d.nx + i as usize;
@@ -326,35 +291,52 @@ fn go(a: &Args) -> Result<bool, String> {
             .deviation
             .as_ref()
             .and_then(|v| v.field.get(k))
-            .map_or(String::new(), |v| format!(", deviation {v:.4} mm"));
+            .map_or(String::new(), |v| tr!("main.deviation", by = f4(v)));
         eprintln!(
-            "probe X{x} Y{y}: top Z{:.4} mm, last cut by line {}{dev}",
-            d.h[k], d.line[k]
+            "{}",
+            tr!(
+                "main.probe_top_last_cut",
+                x = x,
+                y = y,
+                z = f4(d.h[k]),
+                line = d.line[k],
+                deviation = dev
+            )
         );
     }
     let r = &out.report;
     if a.brief {
         println!(
-            "{}: {} errors, {} warnings, {} rapids into stock, {} feed plunges",
-            r.program, r.errors, r.warnings, r.run.rapid_into_stock, r.run.feed_plunges
+            "{}",
+            tr!(
+                "main.counts",
+                program = r.program,
+                errors = r.errors,
+                warnings = r.warnings,
+                rapid_into_stock = r.run.rapid_into_stock,
+                feed_plunges = r.run.feed_plunges
+            )
         );
         if let Some(d) = &r.deviation {
             println!(
-                "deviation at tol {} mm, res {} mm: max over-cut {:.4} mm (line {}), max under-cut {:.4} mm (line {}), uncut stock left {:.4} mm ({} columns over tol, {} more given to another setup): {}",
-                d.tolerance_mm,
-                d.resolution_mm,
-                d.max_overcut.amount_mm,
-                d.max_overcut.line,
-                d.max_undercut.amount_mm,
-                d.max_undercut.line,
-                d.max_stock_left_uncut.amount_mm,
-                d.uncut_columns_over_tol,
-                d.uncut_columns_excluded,
-                if d.pass {
-                    "within tolerance"
-                } else {
-                    "out of tolerance"
-                }
+                "{}",
+                tr!(
+                    "main.deviation_line",
+                    tolerance_mm = d.tolerance_mm,
+                    resolution_mm = d.resolution_mm,
+                    over = f4(d.max_overcut.amount_mm),
+                    over_line = d.max_overcut.line,
+                    under = f4(d.max_undercut.amount_mm),
+                    under_line = d.max_undercut.line,
+                    left = f4(d.max_stock_left_uncut.amount_mm),
+                    uncut_columns_over_tol = d.uncut_columns_over_tol,
+                    uncut_columns_excluded = d.uncut_columns_excluded,
+                    result = if d.pass {
+                        t("main.within_tolerance")
+                    } else {
+                        t("main.out_tolerance")
+                    }
+                )
             );
         }
         if let Some(b) = &r.rebuild {
@@ -367,9 +349,18 @@ fn go(a: &Args) -> Result<bool, String> {
         let (assumed, rest): (Vec<_>, Vec<_>) =
             r.issues.iter().partition(|i| i.rule == "assumed-angle");
         for i in assumed.into_iter().chain(rest.into_iter().take(20)) {
-            println!("  line {} {:?} {}: {}", i.line, i.severity, i.rule, i.text);
+            println!(
+                "{}",
+                tr!(
+                    "main.issue_line",
+                    line = i.line,
+                    severity = names::severity(i.severity),
+                    rule = i.rule,
+                    text = i.text
+                )
+            );
         }
-        println!("verdict: {}", verdict(r));
+        println!("{}", tr!("main.verdict", verdict = verdict(r)));
     } else {
         println!("{json}");
     }
@@ -378,13 +369,21 @@ fn go(a: &Args) -> Result<bool, String> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    set_language(&from_command_line(&args));
+    if args == ["--version"] {
+        println!(
+            "{}",
+            tr!("main.version", version = env!("CARGO_PKG_VERSION"))
+        );
+        return ExitCode::SUCCESS;
+    }
     let a = match parse(&args) {
         Ok(a) => a,
         Err(e) => {
             if !e.is_empty() {
                 eprintln!("gcode-sim: {e}");
             }
-            eprintln!("{USAGE}");
+            eprintln!("{}", t(USAGE));
             return ExitCode::from(2);
         }
     };

@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use gcode_sim::catalog::{t, tr};
 use gcode_sim::cycle_time::cycle_time;
 use gcode_sim::dexel::{Dexel, Stock};
 use gcode_sim::dialect::Dialect;
@@ -51,16 +52,23 @@ pub struct Cut {
 /// A tool as the group names and the report show it: `T3 flat 10 mm`.
 pub fn tool_name(t: &Tool) -> String {
     let shape = match t.shape {
-        Shape::Flat => "flat".to_string(),
-        Shape::Ball => "ball".to_string(),
-        Shape::Bull(r) => format!("bull r{}", round(r, 3)),
-        Shape::Drill(a) if t.assumed.is_some() => format!("drill {}° assumed", round(a, 1)),
-        Shape::Drill(a) => format!("drill {}°", round(a, 1)),
-        Shape::Chamfer(a) => format!("chamfer {}°", round(a, 1)),
-        Shape::Tap(p) => format!("tap pitch {}", round(p, 4)),
-        Shape::ThreadMill(p) => format!("thread mill pitch {}", round(p, 4)),
+        Shape::Flat => gcode_sim::catalog::t("convert.cut.flat").to_string(),
+        Shape::Ball => gcode_sim::catalog::t("convert.cut.ball").to_string(),
+        Shape::Bull(r) => tr!("convert.cut.bull", radius = round(r, 3)),
+        Shape::Drill(a) if t.assumed.is_some() => {
+            tr!("convert.cut.drill_assumed", angle = round(a, 1))
+        }
+        Shape::Drill(a) => tr!("convert.cut.drill", angle = round(a, 1)),
+        Shape::Chamfer(a) => tr!("convert.cut.chamfer", angle = round(a, 1)),
+        Shape::Tap(p) => tr!("convert.cut.tap_pitch", pitch = round(p, 4)),
+        Shape::ThreadMill(p) => tr!("convert.cut.thread_mill_pitch", pitch = round(p, 4)),
     };
-    format!("T{} {shape} {} mm", t.number, round(t.diameter, 3))
+    tr!(
+        "convert.cut.tool_name",
+        tool = t.number,
+        shape = shape,
+        diameter = round(t.diameter, 3)
+    )
 }
 
 fn round(v: f64, digits: i32) -> f64 {
@@ -74,7 +82,7 @@ fn stock_json(s: &Stock) -> Value {
 
 fn size(s: &Stock) -> String {
     let d = |k: usize| round(s.max[k] - s.min[k], 3);
-    format!("{} x {} x {} mm", d(0), d(1), d(2))
+    tr!("convert.cut.size", x = d(0), y = d(1), z = d(2))
 }
 
 /// What the stock simulation gave, and how fine its grid is.
@@ -96,7 +104,7 @@ fn simulate(
 ) -> Result<Simulated, Refusal> {
     let mut cell = limits::cell_size(stock, opts.cell_mm);
     let mut too_many_triangles = None;
-    host.progress(0.4, "Cutting the stock");
+    host.progress(0.4, t("convert.cut.cutting_stock"));
     loop {
         let mut dexel = Dexel::new(stock, cell).map_err(|e| Refusal::invalid("stock", e))?;
         let (run, issues) = sim::run(prog, &opts.tools, &mut dexel);
@@ -115,7 +123,7 @@ fn simulate(
         }
         too_many_triangles.get_or_insert(triangles);
         cell = limits::coarser_cell(cell, triangles);
-        host.progress(0.4, "Cutting the stock again on a coarser grid");
+        host.progress(0.4, t("convert.cut.cutting_stock_again_coarser"));
     }
 }
 
@@ -129,21 +137,30 @@ fn limit_items(
 ) -> Vec<Value> {
     let mut items = Vec::new();
     if let Some(line) = moves_cut {
-        let msg = format!(
-            "The program has more than {MAX_MOVES} tool moves (an arc counts as its short chords): the cut result and the toolpath end at line {line}. The gcode-sim command line takes more."
+        let msg = tr!(
+            "convert.cut.program_more_tool_moves",
+            max_moves = MAX_MOVES,
+            line = line
         );
-        let at = format!("line {line}");
-        items.push(item("degraded", "Cut short", &at, &msg, "moves-cut-short"));
+        let at = tr!("convert.cut.line", line = line);
+        items.push(item(
+            "degraded",
+            t("convert.cut.cut_short"),
+            &at,
+            &msg,
+            "moves-cut-short",
+        ));
     }
     if ops_merged {
-        let msg = format!(
-            "The program has more than {MAX_OPERATIONS} operations: the moves after operation {MAX_OPERATIONS} are in its group."
+        let msg = tr!(
+            "convert.cut.program_more_operations_moves",
+            max_operations = MAX_OPERATIONS
         );
         let code = "operations-merged";
         items.push(item(
             "degraded",
-            "Operations merged",
-            "timeline",
+            t("convert.cut.operations_merged"),
+            t("convert.cut.timeline"),
             &msg,
             code,
         ));
@@ -152,32 +169,43 @@ fn limit_items(
     if cell > opts.cell_mm {
         let why = match too_many_triangles {
             Some(n) => {
-                format!(
-                    "at a finer cell the mesh had {n} triangles, more than the {MAX_TRIANGLES} allowed"
+                tr!(
+                    "convert.cut.finer_cell_mesh_had",
+                    count = n,
+                    max_triangles = MAX_TRIANGLES
                 )
             }
-            None => format!(
-                "a finer grid of this {} stock would have more than {MAX_CELLS} cells",
-                size(stock)
+            None => tr!(
+                "convert.cut.finer_grid_stock_would",
+                stock = size(stock),
+                max_cells = MAX_CELLS
             ),
         };
-        let msg = format!(
-            "The grid cell is {cell} mm, not the {} mm asked for: {why}. Walls are placed to within half a cell.",
-            opts.cell_mm
-        );
-        items.push(item("info", "Coarser grid", "grid", &msg, "cell-coarsened"));
-    }
-    if opts.stock.is_none() {
-        let msg = format!(
-            "No stock was given: it is a guess from the tool paths, {} (corners {:?} and {:?} mm). Give the real stock for a true result.",
-            size(stock),
-            stock.min.map(|v| round(v, 3)),
-            stock.max.map(|v| round(v, 3))
+        let msg = tr!(
+            "convert.cut.grid_cell_not_asked",
+            cell = cell,
+            cell_mm = opts.cell_mm,
+            why = why
         );
         items.push(item(
             "info",
-            "Stock guessed",
-            "stock",
+            t("convert.cut.coarser_grid"),
+            t("convert.cut.grid"),
+            &msg,
+            "cell-coarsened",
+        ));
+    }
+    if opts.stock.is_none() {
+        let msg = tr!(
+            "convert.cut.no_stock_given_guess",
+            stock = size(stock),
+            min = format_args!("{:?}", stock.min.map(|v| round(v, 3))),
+            max = format_args!("{:?}", stock.max.map(|v| round(v, 3)))
+        );
+        items.push(item(
+            "info",
+            t("convert.cut.stock_guessed"),
+            t("convert.cut.stock"),
             &msg,
             "stock-guessed",
         ));
@@ -193,9 +221,9 @@ pub fn cut(
     host: &mut dyn Host,
 ) -> Result<Cut, Refusal> {
     if text.len() > MAX_PROGRAM_BYTES {
-        return Err(Refusal::Unsupported(format!(
-            "the program is larger than {} MiB",
-            MAX_PROGRAM_BYTES >> 20
+        return Err(Refusal::Unsupported(tr!(
+            "convert.cut.program_larger_mib",
+            max_program_bytes = MAX_PROGRAM_BYTES >> 20
         )));
     }
     gcode_sim::limits::check_lines(text).map_err(Refusal::Unsupported)?;
@@ -210,7 +238,7 @@ pub fn cut(
     }
     gcode_sim::check_tool_keys(&opts.tools).map_err(|e| Refusal::invalid("tools", e))?;
     let known = facts::known_codes(&dialect).map_err(Refusal::Host)?;
-    host.progress(0.2, "Reading the program");
+    host.progress(0.2, t("convert.cut.reading_program"));
     let o = Options {
         default_units: opts.units,
         chord_mm: CHORD_MM,
@@ -221,7 +249,7 @@ pub fn cut(
     let mut prog = interpret_up_to(text, &dialect, &o, MAX_MOVES);
     let (ops, ops_merged) = operations(text, &prog);
     if prog.moves.is_empty() {
-        let why = format!("{file_name} has no tool moves that the converter can show");
+        let why = tr!("convert.cut.no_tool_moves_converter", file_name = file_name);
         return Err(Refusal::Unsupported(why));
     }
     if host.cancelled() {
@@ -230,7 +258,7 @@ pub fn cut(
     let mut tools = prog.comment_tools.clone();
     tools.extend(opts.tools.iter().map(|(n, t)| (*n, t.clone())));
     let guessed = opts.stock.is_none();
-    let no_guess = "there is no cut with a known tool shape to guess the stock from: give the stock, and a tool table if the program does not describe its tools";
+    let no_guess = t("convert.cut.no_cut_known_tool");
     let stock = opts
         .stock
         .or_else(|| guess_stock(&prog, &tools))
@@ -262,12 +290,20 @@ pub fn cut(
     let time_tools = time.by_tool.len();
     time.by_tool.truncate(LISTED);
     time.by_operation.truncate(LISTED);
-    let guess_note = if guessed { " (guessed)" } else { "" };
-    let description = format!(
-        "Opened by nc2sc {VERSION} from {file_name}, read for a {} control: the cut result simulated on a {} stock{guess_note} with a {} mm grid, and the toolpath. {errors} errors. A simulation, not a model: check it before you cut.",
-        dialect.name,
-        size(&stock),
-        s.cell
+    let guess_note = if guessed {
+        t("convert.cut.guess_note")
+    } else {
+        ""
+    };
+    let description = tr!(
+        "convert.cut.opened_nc2sc_from_read",
+        version = VERSION,
+        file_name = file_name,
+        dialect = dialect.name,
+        stock = size(&stock),
+        guess_note = guess_note,
+        cell = s.cell,
+        errors = errors
     );
     let metadata = json!({
         "description": clip(&description, 4000),
@@ -279,18 +315,27 @@ pub fn cut(
         }
     });
     let short = if moves_cut.is_some() {
-        "Cut short. "
+        t("convert.cut.cut_short_summary")
     } else {
         ""
     };
-    let more = if ops_merged { "more than " } else { "" };
-    let summary = format!(
-        "{short}{} on {}: {more}{} operations, {} moves, {errors} errors, {warnings} warnings. Simulated on a {} stock{guess_note}.",
-        clip(file_name, 60),
-        dialect.name,
-        ops.len(),
-        prog.moves.len(),
-        size(&stock),
+    let more = if ops_merged {
+        t("convert.cut.more_than")
+    } else {
+        ""
+    };
+    let summary = tr!(
+        "convert.cut.operations_moves_errors_warnings",
+        short = short,
+        file_name = clip(file_name, 60),
+        dialect = dialect.name,
+        more = more,
+        operations = ops.len(),
+        moves = prog.moves.len(),
+        errors = errors,
+        warnings = warnings,
+        stock = size(&stock),
+        guess_note = guess_note
     );
     let report = json!({
         "summary": clip(&summary, 240),

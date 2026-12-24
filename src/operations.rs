@@ -36,7 +36,7 @@ fn marks(text: &str) -> Vec<(usize, String)> {
 fn default_name(tool: Option<u32>) -> String {
     match tool {
         Some(t) => format!("T{t}"),
-        None => "Before the first tool".into(),
+        None => crate::catalog::t("operations.before_first_tool").into(),
     }
 }
 

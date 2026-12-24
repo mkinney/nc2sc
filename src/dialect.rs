@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use crate::catalog::tr;
 use nc_lint::token::{Code, parse_code};
 
 use crate::{grbl, mach, mazak};
@@ -154,17 +155,11 @@ impl Dialect {
                 arc_radius_rule: Some(LCNC_RADIUS),
                 whole_number_is_smallest_unit: false,
                 sources: vec![
-                    format!(
-                        "{LCNC_DOC} p.934: arc start and end radii may differ by at most 0.5 mm, or by 0.005 mm and 0.1 % of the radius"
-                    ),
-                    format!(
-                        "{LCNC_DOC} p.933: I/J/K follow G90.1 (absolute) or G91.1 (incremental)"
-                    ),
-                    format!("{LCNC_DOC} p.976: G98 returns to the higher of the start level and R"),
-                    format!("{LCNC_DOC} p.937: an R arc cannot be a full circle"),
-                    format!(
-                        "{LCNC_DOC} p.950-951: G41/G42 without D take the loaded tool; D is a tool of the tool table; not while compensation is on; the lead-in is at least the tool radius long, and the straight move after G40 at least the tool diameter"
-                    ),
+                    tr!("dialect.p_934_arc_start_end", lcnc_doc = LCNC_DOC),
+                    tr!("dialect.p_933_follow_g90_1_absolute", lcnc_doc = LCNC_DOC),
+                    tr!("dialect.p_976_g98_returns_higher", lcnc_doc = LCNC_DOC),
+                    tr!("dialect.p_937_arc_cannot_full", lcnc_doc = LCNC_DOC),
+                    tr!("dialect.p_950_g41_g42_without", lcnc_doc = LCNC_DOC),
                 ],
             },
             "tormach" | "pathpilot" => Dialect {
@@ -182,18 +177,10 @@ impl Dialect {
                 }),
                 whole_number_is_smallest_unit: false,
                 sources: vec![
-                    format!(
-                        "{TORMACH_KB} p.7: I/J/K follow G90.1 (absolute) or G91.1 (incremental)"
-                    ),
-                    format!(
-                        "{TORMACH_24R} p.173: an error when the start and end radii differ by more than 0.002 mm in a metric program, or 0.0002 in in an inch program"
-                    ),
-                    format!(
-                        "{TORMACH_24R} p.183: G98 returns to the start level if it is above R, else to R"
-                    ),
-                    format!(
-                        "{TORMACH_KB} p.12: G41/G42 without D take the loaded tool; D0, or G41/G42 while compensation is on, is an alarm; the move after G40 is straight and at least twice the tool radius long"
-                    ),
+                    tr!("dialect.p_7_follow_g90_1_absolute", tormach_kb = TORMACH_KB),
+                    tr!("dialect.p_173_error_when_start", tormach_24r = TORMACH_24R),
+                    tr!("dialect.p_183_g98_returns_start", tormach_24r = TORMACH_24R),
+                    tr!("dialect.p_12_g41_g42_without", tormach_kb = TORMACH_KB),
                 ],
             },
             "fanuc" => Dialect {
@@ -205,18 +192,16 @@ impl Dialect {
                 arc_radius_rule: None,
                 whole_number_is_smallest_unit: true,
                 sources: vec![
-                    format!(
-                        "{FANUC_DOC} p.133: I, J and K are always incremental from the arc start"
+                    tr!(
+                        "dialect.p_133_always_incremental_from",
+                        fanuc_doc = FANUC_DOC
                     ),
-                    format!(
-                        "{FANUC_0IF} p.42: in a canned cycle, R is measured from the initial level in G91"
-                    ),
-                    format!("{FANUC_0IF} p.40: G98 returns to the initial level after the hole"),
-                    format!(
-                        "{FANUC_0IF} p.128-129: G41/G42 start and G40 ends on a straight move; only a D that is not zero starts the offset"
-                    ),
-                    format!(
-                        "{FANUC_HANDBOOK} p.256: parameter 3401 bit 0 sets if a number without a decimal point is in mm or in the least input increment"
+                    tr!("dialect.p_42_canned_cycle_measured", fanuc_0if = FANUC_0IF),
+                    tr!("dialect.p_40_g98_returns_initial", fanuc_0if = FANUC_0IF),
+                    tr!("dialect.p_128_g41_g42_start", fanuc_0if = FANUC_0IF),
+                    tr!(
+                        "dialect.p_256_parameter_bit_sets",
+                        fanuc_handbook = FANUC_HANDBOOK
                     ),
                 ],
             },
@@ -229,16 +214,19 @@ impl Dialect {
                 arc_radius_rule: None,
                 whole_number_is_smallest_unit: false,
                 sources: vec![
-                    format!(
-                        "{CENTROID_DOC} p.242: I/J/K are incremental from the start; a negative R is the larger arc; a full circle needs I/J/K"
+                    tr!(
+                        "dialect.p_242_incremental_from_start",
+                        centroid_doc = CENTROID_DOC
                     ),
-                    format!(
-                        "{CENTROID_DOC} p.274: G98 returns to the initial level, G99 to R; G98 is the power-on default"
+                    tr!(
+                        "dialect.p_274_g98_returns_initial",
+                        centroid_doc = CENTROID_DOC
                     ),
-                    format!("{CENTROID_DOC} p.246: G28 raises Z before it moves X and Y"),
-                    format!(
-                        "{CENTROID_DOC} p.247: G41/G42 offset by half the diameter of the D number"
+                    tr!(
+                        "dialect.p_246_g28_raises_before",
+                        centroid_doc = CENTROID_DOC
                     ),
+                    tr!("dialect.p_247_g41_g42_offset", centroid_doc = CENTROID_DOC),
                 ],
             },
             "haas" => Dialect {
@@ -250,14 +238,16 @@ impl Dialect {
                 arc_radius_rule: None,
                 whole_number_is_smallest_unit: true,
                 sources: vec![
-                    format!(
-                        "{HAAS_DOC} p.359: I/J/K are signed incremental distances from the start; R cannot cut a full circle"
+                    tr!(
+                        "dialect.p_359_signed_incremental_distances",
+                        haas_doc = HAAS_DOC
                     ),
-                    format!("{HAAS_DOC} p.259: G98 returns Z to the level before the cycle"),
-                    format!("{HAAS_DOC} p.371: G28 with no axis word moves all axes together"),
-                    format!("{HAAS_DOC} p.249-252: G41/G42 need D; D0 is no offset"),
-                    format!(
-                        "{HAAS_WORKBOOK} p.34: the last digit of X, Y or Z without a decimal point is 0.001 mm or 0.0001 inch (gcode-sim takes I, J, K and R the same way; no fact confirms that yet)"
+                    tr!("dialect.p_259_g98_returns_level", haas_doc = HAAS_DOC),
+                    tr!("dialect.p_371_g28_no_axis", haas_doc = HAAS_DOC),
+                    tr!("dialect.p_249_g41_g42_need", haas_doc = HAAS_DOC),
+                    tr!(
+                        "dialect.p_34_last_digit_without",
+                        haas_workbook = HAAS_WORKBOOK
                     ),
                 ],
             },
@@ -277,7 +267,13 @@ impl Dialect {
                 sources: crate::okuma_sources::sources(),
             },
             "sinumerik" | "828d" | "840d" => crate::sinumerik::dialect(),
-            other => return Err(format!("unknown control `{other}`; use one of: {NAMES}")),
+            other => {
+                return Err(tr!(
+                    "dialect.unknown_control_use",
+                    other = other,
+                    names = NAMES
+                ));
+            }
         };
         let calls = crate::calls::rules(d.control);
         d.sources.extend(calls.map(|r| r.source.to_string()));
@@ -327,8 +323,8 @@ pub fn tapping_codes(c: Control) -> &'static [i64] {
 /// (Operator's Manual 96-8210 Rev V p.355, Mill Programming Workbook 2015 p.23). Every other code
 /// of [`tapping_codes`] stays in force in the interpreter until another motion code or G80, as a
 /// canned cycle does; for G33.1 the facts give no group, and keeping it can only refuse more.
-/// The axis words of a G174 or G184 block, and the blocks after it, are still run as the motion
-/// in force before it, as on main (#61).
+/// The axis words of a G174 or G184 block are its own; the blocks after it run in the motion in
+/// force before it (#61, `block_codes.rs`).
 pub fn one_block_tapping(c: Control) -> &'static [i64] {
     match c {
         Control::Haas => &[1740, 1840],

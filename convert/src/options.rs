@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use gcode_sim::catalog::{t, tr};
 use gcode_sim::cycle_time::Machine;
 use gcode_sim::dexel::Stock;
 use gcode_sim::issue::Units;
@@ -67,7 +68,7 @@ fn text<'a>(v: &'a Value, key: &str) -> Result<Option<&'a str>, Refusal> {
     match v.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) => Ok(Some(s.as_str())),
-        Some(_) => Err(Refusal::invalid(key, "must be text")),
+        Some(_) => Err(Refusal::invalid(key, t("convert.options.must_text"))),
     }
 }
 
@@ -75,7 +76,10 @@ fn text<'a>(v: &'a Value, key: &str) -> Result<Option<&'a str>, Refusal> {
 pub fn parse(v: &Value) -> Result<ImportOptions, Refusal> {
     let mut o = ImportOptions::default();
     if !(v.is_object() || v.is_null()) {
-        return Err(Refusal::invalid("options", "must be an object"));
+        return Err(Refusal::invalid(
+            "options",
+            t("convert.options.must_object"),
+        ));
     }
     if let Some(c) = text(v, "control")? {
         let c = c.to_ascii_lowercase();
@@ -83,7 +87,7 @@ pub fn parse(v: &Value) -> Result<ImportOptions, Refusal> {
             let all = CONTROLS.join(", ");
             return Err(Refusal::invalid(
                 "control",
-                format!("`{c}`: use one of {all}"),
+                tr!("convert.options.unknown_control", given = c, all = all),
             ));
         }
         o.control = c;
@@ -95,7 +99,7 @@ pub fn parse(v: &Value) -> Result<ImportOptions, Refusal> {
         Some(u) => {
             return Err(Refusal::invalid(
                 "units",
-                format!("`{u}`: use program, mm or inch"),
+                tr!("convert.options.use_program_inch", given = u),
             ));
         }
     };
@@ -107,9 +111,13 @@ pub fn parse(v: &Value) -> Result<ImportOptions, Refusal> {
         Some(n) => {
             let c = n
                 .as_f64()
-                .ok_or_else(|| Refusal::invalid("cell_mm", "must be a number"))?;
+                .ok_or_else(|| Refusal::invalid("cell_mm", t("convert.options.must_number")))?;
             if !(MIN_CELL_MM..=MAX_CELL_MM).contains(&c) {
-                let why = format!("must be from {MIN_CELL_MM} to {MAX_CELL_MM} mm");
+                let why = tr!(
+                    "convert.options.must_from",
+                    min_cell_mm = MIN_CELL_MM,
+                    max_cell_mm = MAX_CELL_MM
+                );
                 return Err(Refusal::invalid("cell_mm", why));
             }
             o.cell_mm = c;
@@ -124,7 +132,9 @@ pub fn parse(v: &Value) -> Result<ImportOptions, Refusal> {
         None | Some(Value::Null) => {}
         Some(n) => {
             let bad = |e: String| Refusal::invalid("tool_change_s", e);
-            let s = n.as_f64().ok_or_else(|| bad("must be a number".into()))?;
+            let s = n
+                .as_f64()
+                .ok_or_else(|| bad(t("convert.options.must_number").into()))?;
             o.machine.set_tool_change(s).map_err(bad)?;
         }
     }
@@ -142,10 +152,10 @@ fn angle(v: &Value, key: &str) -> Result<Option<f64>, Refusal> {
         Some(n) => {
             let a = n
                 .as_f64()
-                .ok_or_else(|| Refusal::invalid(key, "must be a number"))?;
+                .ok_or_else(|| Refusal::invalid(key, t("convert.options.must_number")))?;
             tools::angle(key, a)
                 .map(Some)
-                .map_err(|_| Refusal::invalid(key, "must be above 0 and below 180 degrees"))
+                .map_err(|_| Refusal::invalid(key, t("convert.options.must_above_below_degrees")))
         }
     }
 }
@@ -159,7 +169,12 @@ fn stock(s: &str) -> Result<Option<Stock>, Refusal> {
         .split(',')
         .map(|v| v.trim().parse::<f64>())
         .collect::<Result<_, _>>()
-        .map_err(|_| Refusal::invalid("stock", format!("`{s}`: numbers separated by commas")))?;
+        .map_err(|_| {
+            Refusal::invalid(
+                "stock",
+                tr!("convert.options.numbers_separated_commas", given = s),
+            )
+        })?;
     let stock = match nums[..] {
         [x, y, z] => Stock {
             min: [-x / 2.0, -y / 2.0, -z],
@@ -170,7 +185,7 @@ fn stock(s: &str) -> Result<Option<Stock>, Refusal> {
             max: [d, e, f],
         },
         _ => {
-            let why = "3 numbers (a size) or 6 (the corners), in mm";
+            let why = t("convert.options.numbers_size_corners");
             return Err(Refusal::invalid("stock", why));
         }
     };
@@ -178,7 +193,7 @@ fn stock(s: &str) -> Result<Option<Stock>, Refusal> {
     if !ok {
         return Err(Refusal::invalid(
             "stock",
-            "it must have a size above 0 in X, Y and Z",
+            t("convert.options.must_size_above"),
         ));
     }
     Ok(Some(stock))

@@ -151,6 +151,12 @@ impl FeedWords {
         }
     }
 
+    /// The end of FANUC rigid tapping, as in [`crate::spindle`]: a feed for each turn has no time
+    /// until the next S.
+    pub(crate) fn clear_speed(&mut self) {
+        self.speed = None;
+    }
+
     /// The F in force has no decimal point, and a setting of the control can decide its unit.
     fn small_unit(&self, c: Control) -> bool {
         let mm = self.feed.is_some_and(|f| f.1 == Some(Units::Mm));

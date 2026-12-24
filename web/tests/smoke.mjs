@@ -71,7 +71,7 @@ try {
   await statusHas("Ready.");
   assert.equal(await run(`${id("control")}.options.length`), 13);
   assert.ok((await run(`${id("limits")}.children.length`)) >= 8, "the limits are listed");
-  assert.match(await run(`${id("version")}.textContent`), /commit [0-9a-f]{12}$/);
+  assert.match(await run(`${id("version")}.textContent`), /^nc2sc \d+\.\d+\.\d+, commit [0-9a-f]{12}$/);
   assert.ok(await run(`!!document.querySelector('a[href$="docs/REPORTING.md"]')`));
   assert.match(await run(`${id("plugin")}.href`), /^https:/);
 
@@ -80,8 +80,8 @@ try {
   await statusHas("Converted part4-cut.nc");
   console.log(await run(`${id("status")}.textContent`));
   // The usual drill angles (#54): the drill and the spot drill are cut, and each is a warning;
-  // the tap has no shape, an error (#59).
-  assert.match(await run(`${id("report")}.textContent`), /1 error, 31 warnings/);
+  // the thread of the tap is not shown, a warning (#59).
+  assert.match(await run(`${id("report")}.textContent`), /No errors, 32 warnings/);
   // Where the time goes (#21): 26 operations and 8 tools, each a row under its headings.
   assert.match(await run(`${id("time")}.textContent`), /Estimated time: \d+:\d\d.*Rapids at 10000 mm\/min \(assumed/);
   assert.equal(await run(`${id("time")}.querySelectorAll("table")[1].rows.length`), 27);
@@ -158,7 +158,7 @@ try {
   // Nothing was blocked so far, every request was a GET of the page's own files with no body, and
   // the policy stops a request to another site.
   assert.deepEqual(await run("window.blocked"), []);
-  const names = ["", "app.js", "camera.js", "config.js", "converter.js", "glue.js", "icon.svg", "nc2sc_web.wasm", "part4-cut.nc", "report.js", "style.css", "time.js", "view.js", "worker.js"];
+  const names = ["", "app.js", "camera.js", "config.js", "converter.js", "en.js", "glue.js", "icon.svg", "nc2sc_web.wasm", "part4-cut.nc", "report.js", "style.css", "text.js", "time.js", "view.js", "worker.js"];
   // A file's only query is the version of this build: an address can carry nothing else out.
   const stamp = (await readFile(join(dir, "index.html"), "utf8")).match(/"app\.js(\?v=[\w.-]+)"/)[1];
   const plain = ["", "part4-cut.nc"];

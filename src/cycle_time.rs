@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use crate::catalog::t;
 use crate::cycle_time_notes::notes;
 use crate::interp::{Move, MoveKind, Program};
 use crate::operations::Operation;
@@ -37,10 +38,10 @@ impl Machine {
         let v = match v.as_deref() {
             Ok([v]) => [*v; 3],
             Ok([x, y, z]) => [*x, *y, *z],
-            _ => return Err("give one rate, or X,Y,Z, in mm/min".into()),
+            _ => return Err(t("cycle_time.give_one_rate").into()),
         };
         if !v.iter().all(|v| v.is_finite() && *v > 0.0) {
-            return Err("a rapid rate must be above 0 mm/min".into());
+            return Err(t("cycle_time.rapid_above").into());
         }
         self.rapid_mm_min = Some(v);
         Ok(())
@@ -49,7 +50,7 @@ impl Machine {
     /// Sets the time of one tool change.
     pub fn set_tool_change(&mut self, seconds: f64) -> Result<(), String> {
         if !(seconds.is_finite() && seconds >= 0.0) {
-            return Err("a tool change takes 0 seconds or more".into());
+            return Err(t("cycle_time.change_not_negative").into());
         }
         self.tool_change_s = Some(seconds);
         Ok(())
@@ -96,12 +97,12 @@ pub enum What {
 impl What {
     pub fn name(self) -> &'static str {
         match self {
-            What::Cutting => "cutting",
-            What::Air => "air cutting",
-            What::FeedNoShape => "feed (no tool shape)",
-            What::Rapid => "rapid",
-            What::ToolChange => "tool change",
-            What::Dwell => "dwell",
+            What::Cutting => t("cycle_time.cutting"),
+            What::Air => t("cycle_time.air_cutting"),
+            What::FeedNoShape => t("cycle_time.feed_no_shape"),
+            What::Rapid => t("cycle_time.rapid"),
+            What::ToolChange => t("cycle_time.tool_change"),
+            What::Dwell => t("cycle_time.dwell"),
         }
     }
 }

@@ -151,7 +151,7 @@ fn the_unit_of_a_refused_block_does_not_size_the_tool_of_its_comment() {
     // T7 is in no tool table, so its comment gives its diameter: 1 mm, not 1 inch.
     for line in ["G20 G2 X1 R0.1 F100", "G20 G0 G1"] {
         let p = format!(
-            "G21 G90\nT7\nM3\nF100\nG0 X0 Y0 Z5\n{line} (T7 - FLAT END MILL D1)\nG1 Z-1\nM30\n"
+            "G21 G90\nT7\nM3 S1000\nF100\nG0 X0 Y0 Z5\n{line} (T7 - FLAT END MILL D1)\nG1 Z-1\nM30\n"
         );
         let o = run("grbl", &p, None);
         assert_eq!(errors(&o).len(), 1, "{line}: {:?}", o.report.issues);
@@ -159,13 +159,15 @@ fn the_unit_of_a_refused_block_does_not_size_the_tool_of_its_comment() {
         assert_eq!(h(&o.dexel, 2.05, 0.05), 0.0, "{line}");
     }
     // The unit of a block that runs still holds for its own comment.
-    let p = "G21 G90\nT7\nM3\nF100\nG0 X0 Y0 Z5\nG1 Z-1\nG20 (T7 - FLAT END MILL D0.5)\nM30\n";
+    let p =
+        "G21 G90\nT7\nM3 S1000\nF100\nG0 X0 Y0 Z5\nG1 Z-1\nG20 (T7 - FLAT END MILL D0.5)\nM30\n";
     assert_eq!(h(&run("grbl", p, None).dexel, 6.05, 0.05), -1.0);
 }
 
 #[test]
 fn the_report_does_not_name_the_work_offset_of_a_refused_arc() {
-    let p = format!("{GRBL}G54\nG55 G2 X-5 R1\nM30\n");
+    // In G91, so that the arc is known to be impossible in any work offset (#141).
+    let p = format!("{GRBL}G54\nG55 G91 G2 X-10 R1\nM30\n");
     let o = run("grbl", &p, None);
     assert_eq!(errors(&o), [("arc", 7)]);
     assert_eq!(o.report.work_offsets, ["G54"]);
@@ -173,7 +175,7 @@ fn the_report_does_not_name_the_work_offset_of_a_refused_arc() {
 
 #[test]
 fn grbl_starts_in_g0() {
-    let p = "G21 G90\nT1\nM3\nX0 Y0 Z5\nG1 Z-1 F100\nG0 Z5\nM30\n";
+    let p = "G21 G90\nT1\nM3 S1000\nX0 Y0 Z5\nG1 Z-1 F100\nG0 Z5\nM30\n";
     let o = run("grbl", p, None);
     assert_eq!(errors(&o), [], "{:?}", o.report.issues);
     assert_eq!(h(&o.dexel, 0.05, 0.05), -1.0);
@@ -185,7 +187,7 @@ fn grbl_starts_in_g0() {
 #[test]
 fn the_tool_of_a_refused_block_does_not_cut_the_moves_before_it() {
     // T2 is a 6 mm ball, T1 a 6 mm flat: the plunge before the first T is by T1.
-    let p = "G21 G90\nM3\nF100\nG0 X0 Y0 Z5\nG1 Z-1\nT2 G2 X10 R1\nT1\nG0 Z5\nM30\n";
+    let p = "G21 G90\nM3 S1000\nF100\nG0 X0 Y0 Z5\nG1 Z-1\nT2 G2 X10 R1\nT1\nG0 Z5\nM30\n";
     let o = run("grbl", p, None);
     assert_eq!(errors(&o), [("arc", 6)]);
     assert_eq!(h(&o.dexel, 2.05, 0.05), -1.0);
