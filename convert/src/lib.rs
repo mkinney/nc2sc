@@ -4,13 +4,17 @@
 //! the SolidCraft importer plugin (#22) is meant to, so that both give the same design.
 //! Provenance: our own code on gcode-sim; the design format is SolidCraft's (MIT OR Apache-2.0).
 
+pub mod budget;
 pub mod cut;
 pub mod design;
 pub mod facts;
 pub mod json;
+mod limit_items;
 pub mod limits;
 pub mod options;
+mod part;
 pub mod report;
+pub mod shown_path;
 pub mod toolpath;
 
 pub use cut::{Cut, cut};
@@ -42,7 +46,7 @@ impl std::fmt::Display for Refusal {
         match self {
             Refusal::Invalid { field, reason } => write!(f, "{field}: {reason}"),
             Refusal::Unsupported(why) | Refusal::Host(why) => f.write_str(why),
-            Refusal::Cancelled => f.write_str("cancelled"),
+            Refusal::Cancelled => f.write_str(gcode_sim::catalog::t("convert.cancelled")),
         }
     }
 }

@@ -1,0 +1,27 @@
+{
+  "entry": "open",
+  "file": "bracket.nc",
+  "params": {
+    "control": "fanuc",
+    "stock": "-60,-42,-12,60,42,0",
+    "tools": "T1 drill 6 angle=118; T2 flat 6; T3 flat 10"
+  },
+  "expect": {
+    "reply": {
+      "bodies": 1,
+      "errors": 0,
+      "loss_report": {
+        "details": {
+          "errors": 0
+        }
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 68358.411
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

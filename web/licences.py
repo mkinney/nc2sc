@@ -1,13 +1,14 @@
 """Writes the licences of the crates built into nc2sc_web.wasm (#23): each crate that the page's
 WebAssembly build uses, with its licence texts. Build tools (proc macros, build scripts and what only
-they use) are not in the file. Usage: licences.py <out file>. Original code, standard library."""
+they use) are not in the file. The same for the downloads (#142), with their crate and Rust targets.
+Usage: licences.py <out file> [<crate> <target>...]. Original code, standard library."""
 
 import json
 import pathlib
 import subprocess
 import sys
 
-TARGET = "wasm32-unknown-unknown"
+PAGE = ("nc2sc-web", "wasm32-unknown-unknown")
 ALLOWED = ("MIT", "Apache-2.0")
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -17,23 +18,23 @@ def cargo(*args):
     return subprocess.run(cmd, check=True, capture_output=True, text=True, cwd=HERE).stdout
 
 
-def shipped():
+def shipped(crate, target):
     """The crates in the module, as cargo resolves its features, each as (name, version)."""
-    tree = cargo("tree", "-p", "nc2sc-web", "--target", TARGET, "-e", "normal,no-proc-macro",
+    tree = cargo("tree", "-p", crate, "--target", target, "-e", "normal,no-proc-macro",
                  "--prefix", "none", "--format", "{p}")
     return {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
 
 
-def main(out):
-    crates = shipped()
+def main(out, crate=PAGE[0], *targets):
+    crates = set().union(*(shipped(crate, target) for target in targets or PAGE[1:]))
     meta = json.loads(cargo("metadata", "--format-version", "1"))
     packages = [p for p in meta["packages"] if (p["name"], f"v{p['version']}") in crates]
     if len(packages) != len(crates):
         sys.exit(f"{len(crates)} crates in the tree, {len(packages)} found")
     root = pathlib.Path(meta["workspace_root"])
     parts = [
-        "nc2sc is under the Apache License 2.0 (its text is first below). Its WebAssembly module also",
-        "holds the Rust standard library (MIT OR Apache-2.0, The Rust Project) and the crates below.",
+        "nc2sc is under the Apache License 2.0 (its text is first below). The program (on the",
+        "web page, its WebAssembly module) also holds the Rust standard library (MIT OR Apache-2.0, The Rust Project) and the crates below.",
         "", (root / "LICENSE").read_text(encoding="utf-8"),
     ]
     for p in sorted(packages, key=lambda p: (p["name"], p["version"])):
@@ -52,4 +53,4 @@ def main(out):
     pathlib.Path(out).write_text("\n".join(parts), encoding="utf-8")
 
 
-main(sys.argv[1])
+main(*sys.argv[1:])

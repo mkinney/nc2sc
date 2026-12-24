@@ -1,0 +1,15 @@
+# Every text file has LF line ends in the work tree too, also on Windows with core.autocrlf=true:
+# the reader of data/ncfacts refuses a carriage return (#131).
+* text=auto eol=lf
+
+# Never changed by git. A binary STL can look like text.
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.stl binary
+*.3mf binary
+*.ply binary
+*.zip binary
+*.wasm binary
+*.pdf binary

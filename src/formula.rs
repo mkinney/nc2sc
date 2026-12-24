@@ -3,6 +3,7 @@
 //! no page of the control gives.
 //! Provenance: the rules of `variables.rs`, with their pages; our own code.
 
+use crate::catalog::{t, tr};
 use crate::variables::{Rules, Variables, check};
 
 /// How near to a whole number the number of a variable must be: float rounding, no more.
@@ -63,19 +64,16 @@ impl<'a> Reader<'a> {
                 let (text, rest) = self.rest.split_at(end.unwrap_or(self.rest.len()));
                 self.rest = rest;
                 text.parse()
-                    .map_err(|_| "the number of a variable is too large".to_string())?
+                    .map_err(|_| t("formula.number_too_large").to_string())?
             }
             Some('[') if r.indirect => whole(self.value(depth)?)?,
             // Each `#` goes one level deeper too: a long line of them must not fill the stack.
             Some('#') if r.double => whole(self.value(depth + 1)?)?,
             Some('[' | '#') => {
-                return Err(
-                    "no page of this control gives a variable number that is not written out"
-                        .into(),
-                );
+                return Err(t("formula.number_not_written_out").into());
             }
-            Some('<') => return Err("a parameter with a name is not read yet".into()),
-            _ => return Err("no variable number after #".into()),
+            Some('<') => return Err(t("formula.parameter_with_name").into()),
+            _ => return Err(t("formula.no_number_after_sign").into()),
         };
         check(r, n)?;
         Ok(n)
@@ -85,19 +83,21 @@ impl<'a> Reader<'a> {
     pub fn value(&mut self, depth: usize) -> Result<f64, String> {
         let next = self.peek();
         if let Some(text) = self.number() {
-            let v: f64 = text.parse().map_err(|_| "a malformed number".to_string())?;
+            let v: f64 = text
+                .parse()
+                .map_err(|_| t("formula.malformed_number").to_string())?;
             return finite(v);
         }
         if next == Some('-') {
             self.take('-');
             if !self.rules.minus || !matches!(self.peek(), Some('#' | '[')) {
-                return Err("no page of this control gives a minus sign before a variable or a bracket: write [0-#1]".into());
+                return Err(t("formula.minus_before_variable").into());
             }
             return Ok(-self.value(depth)?);
         }
         let deep = depth >= self.rules.depth && (next == Some('[') || self.rules.double);
         if deep {
-            return Err(format!("more than {} levels of brackets", self.rules.depth));
+            return Err(tr!("formula.levels_of_brackets", depth = self.rules.depth));
         }
         if self.take('#') {
             let n = self.index(depth)?;
@@ -123,25 +123,22 @@ impl<'a> Reader<'a> {
         let (mut any_add, mut any_time) = (false, false);
         while let Some(op @ ('+' | '-' | '*' | '/')) = self.peek() {
             if !brackets && (!r.bare || op == '/') {
-                return Err(format!("write brackets around a formula with {op}"));
+                return Err(tr!("formula.brackets_around", op = op));
             }
             self.take(op);
             let add = matches!(op, '+' | '-');
             (any_add, any_time) = (any_add || add, any_time || !add);
             if any_add && any_time && !r.precedence {
-                return Err(
-                    "no page of this control says if * and / go before + and -: write brackets"
-                        .into(),
-                );
+                return Err(t("formula.order_not_known").into());
             }
             let last = if add { &mut adds } else { &mut times };
             if matches!(last.replace(op), Some('-' | '/')) && !r.from_left {
-                return Err("no page of this control says that equal operators go from the left: write brackets".into());
+                return Err(t("formula.from_left_not_known").into());
             }
             let v = self.value(depth)?;
             match op {
                 '*' => term *= v,
-                '/' if v == 0.0 => return Err("a division by zero".into()),
+                '/' if v == 0.0 => return Err(t("formula.division_by_zero").into()),
                 '/' => term /= v,
                 _ => {
                     sum += term;
@@ -156,12 +153,10 @@ impl<'a> Reader<'a> {
     /// Why the text cannot be read on.
     pub fn stop(&mut self) -> String {
         match self.peek() {
-            Some(c) if c.is_ascii_alphabetic() => {
-                "only + - * / and brackets are read, no functions, comparisons or keywords".into()
-            }
-            Some('(') => "a comment, or round brackets, inside a formula".into(),
-            Some(c) => format!("`{c}` is not expected there"),
-            None => "the line ends too early".into(),
+            Some(c) if c.is_ascii_alphabetic() => t("formula.only_operators").into(),
+            Some('(') => t("formula.comment_inside").into(),
+            Some(c) => tr!("formula.not_expected", sign = c),
+            None => t("formula.line_ends_early").into(),
         }
     }
 }
@@ -170,14 +165,14 @@ fn finite(v: f64) -> Result<f64, String> {
     if v.is_finite() {
         Ok(v)
     } else {
-        Err("a value that is too large".into())
+        Err(t("formula.value_too_large").into())
     }
 }
 
 fn whole(v: f64) -> Result<u32, String> {
     let n = v.round();
     if (v - n).abs() > NEAR || !(0.0..=f64::from(u32::MAX)).contains(&n) {
-        return Err("the number of a variable is not a whole number".into());
+        return Err(t("formula.number_not_whole").into());
     }
     Ok(n as u32)
 }

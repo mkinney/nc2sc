@@ -267,7 +267,11 @@ fn a_tool_and_an_end_from_a_block_with_variables() {
     let text = "G21 G90 G17\n#1=5\nT#1 M6\nM3\nG0 X0. Y0. Z5.\n#2=5.\nG0 Z#2 M30\nG1 Z-5. F100\n";
     for control in FIVE {
         let o = run(control, text, None);
-        assert!(o.report.pass, "{control}: {:?}", o.report.issues);
+        // The M30 is read: the text below it is not run, and that is an error (#111).
+        let errors = o.report.issues.iter();
+        let errors = errors.filter(|i| i.severity == gcode_sim::issue::Severity::Error);
+        let errors: Vec<_> = errors.map(|i| (i.rule, i.line)).collect();
+        assert_eq!(errors, [("after-end", 8)], "{control}");
         assert!(
             o.program
                 .moves

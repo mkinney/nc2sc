@@ -6,8 +6,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
+use crate::catalog::{t, tr};
 use nc_lint::token::Block;
 
+use crate::block_codes;
 use crate::comments::{Reading, Refused};
 use crate::cycles::CycleState;
 use crate::dialect::{self, Control, Dialect};
@@ -15,13 +17,14 @@ use crate::grbl_block::Feed;
 use crate::issue::{Issue, Severity, Units};
 use crate::mazak::Seen;
 use crate::reach::{Reach, TravelReport};
+use crate::spindle::Turning;
 use crate::threads::{Helix, Rates, Tapped};
 use crate::tools::Tool;
 use crate::transform::Transform;
 use crate::transform_codes;
 use crate::travel::Travel;
 pub(crate) use crate::words::fmt_code;
-use crate::words::{NO_GEOMETRY, has_axis, has_centre};
+use crate::words::{NO_GEOMETRY, has_axis};
 
 pub use crate::motion::{Arc, MoveKind};
 pub use crate::options::Options;
@@ -43,6 +46,8 @@ pub struct Move {
     pub has_speed: bool,
     /// No M3 or M4 since the last tool change, which stops the spindle. Also for threads only.
     pub after_change: bool,
+    /// What else is known of the spindle, for every cut (#105, #106, #107).
+    pub turning: Turning,
 }
 
 /// The program, interpreted.
@@ -59,7 +64,7 @@ pub struct Program {
     pub cycled_tools: BTreeSet<Option<u32>>,
     pub units: Option<Units>,
     pub work_offsets: BTreeSet<String>,
-    /// Z moves at an XY that is not known (after G28, G30 or G53): line and Z (mm).
+    /// Z at an XY that is not known (after G28, G30, G53 or a repeat count of zero): line and Z (mm).
     pub blind_z: Vec<(usize, f64)>,
     /// Moves of X or Y to a machine position (G28, G30, G53) with Z at a known level: line and
     /// that Z (mm).
@@ -71,6 +76,7 @@ pub struct Program {
     pub travel: Option<TravelReport>,
     /// The moves of each call of the main program, and the line of that call (#9).
     pub subs: Vec<(Range<usize>, usize)>,
+    pub clock: crate::pace::Clock,
 }
 
 #[derive(Debug, Clone)]
@@ -80,6 +86,8 @@ pub(crate) struct State {
     pub arc_absolute: bool,
     pub plane: u8,
     pub motion: Option<i64>,
+    /// The last G0 to G3, which a G80 of Centroid goes back to (`block_codes.rs`).
+    pub path: Option<i64>,
     /// Programmed coordinates; `transform` gives the place of the tool.
     pub pos: [Option<f64>; 3],
     pub transform: Transform,
@@ -114,6 +122,8 @@ pub(crate) struct Interp<'a> {
     pub max_moves: usize,
     pub full: bool,
     pub reach: Reach,
+    pub zero: crate::repeat::Zero, // what a cycle with a repeat count of zero leaves open
+    pub lengths: crate::length_offsets::LengthOffsets,
     /// The macro variables, and why the macro statement at hand is not run (#10).
     pub vars: crate::variables::Variables,
     pub macro_fault: Option<String>,
@@ -161,7 +171,7 @@ pub fn interpret_on(
             line: 0,
             severity: Severity::Error,
             rule: "travel",
-            text: "the travel of the machine is not checked on SINUMERIK yet: its work offsets are not followed for it".into(),
+            text: t("interp.travel_machine_not_checked").into(),
         });
     }
     it.out
@@ -184,6 +194,7 @@ fn run<'a>(
             plane: 17,
             // Grbl starts in G0 (wiki p.2).
             motion: (d.control == Control::Grbl).then_some(0),
+            path: None,
             pos: [None; 3],
             transform: Transform::default(),
             spindle_on: false,
@@ -205,15 +216,12 @@ fn run<'a>(
         max_moves,
         full: false,
         reach,
+        zero: Default::default(),
+        lengths: Default::default(),
         vars: Default::default(),
         macro_fault: None,
     };
-    it.note_once(
-        0,
-        "assume-high",
-        "the tool is taken to be above the stock at the start and after G53, G28, G30 and a tool change"
-            .into(),
-    );
+    it.note_once(0, "assume-high", t("interp.tool_taken_above_stock").into());
     match d.control {
         Control::Okuma => it.run_okuma(text),
         Control::Sinumerik => it.run_sinumerik(text),
@@ -236,6 +244,7 @@ impl Interp<'_> {
     }
 
     fn run_block(&mut self, b: &Block) -> bool {
+        let b: &Block = &self.codes_checked(b);
         // Grbl runs all of a block or nothing of it, so its check comes before the unit.
         let before = (self.st.clone(), self.reach.mark());
         let offsets = (self.d.control == Control::Grbl).then(|| self.out.work_offsets.clone());
@@ -248,19 +257,21 @@ impl Interp<'_> {
             self.report_macro(b);
             return true;
         }
-        let checked = self.mazak_checked(b);
-        let b = checked.as_ref();
-        // A block with no word but with other text (`123`) is reported on Grbl and grblHAL only.
+        self.check_shared_p(b);
+        let b: &Block = &self.mazak_checked(b);
         let stray = self.d.is_grbl_family() && !b.format_issues.is_empty();
         if b.is_percent || (b.words.is_empty() && !stray) {
+            self.text_only(b);
             return true;
         }
         self.report_words(b);
         self.check_known(b);
         self.mach_checks(b);
+        self.check_dwell(b);
         if refused {
             return true;
         }
+        let b: &Block = &self.words_checked(b);
         self.note_rates(b);
         self.check_hal_codes(b);
         let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
@@ -298,16 +309,21 @@ impl Interp<'_> {
                 540..=599 => self.work_offset(b, g),
                 g if transform_codes::runs(self.d.control, g) => {} // in `transform_on`
                 100 | 160 | 510 | 511 | 520 | 680 | 920 => {
-                    self.issue(b.line, Severity::Error, "not-simulated", format!("G{} (offsets, rotation, scaling, mirror or polar) not simulated: later moves may be shifted", fmt_code(g)));
+                    self.issue(
+                        b.line,
+                        Severity::Error,
+                        "not-simulated",
+                        tr!("interp.offsets_rotation_scaling_mirror", code = fmt_code(g)),
+                    );
                 }
                 530 | 280 | 300 => non_modal = Some(g),
                 730 | 740 | 760 | 810..=890 if !self.d.runs_cycle(g) => {
                     self.tapping_not_run(b.line, g)
                 }
-                0 | 10 | 20 | 30 | 730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
+                730 | 740 | 760 | 810..=890 => self.cycle_code(g),
+                0 | 10 | 20 | 30 => self.path_code(g, &gs),
                 800 => {
-                    // Back to G1 on grblHAL (p.13).
-                    self.st.motion = (self.d.control == Control::GrblHal).then_some(10);
+                    self.st.motion = block_codes::after_g80(self.d.control, &gs, self.path_back());
                     self.st.cycle = CycleState::default();
                 }
                 382..=385 => {
@@ -315,8 +331,7 @@ impl Interp<'_> {
                         b.line,
                         Severity::Error,
                         "probe",
-                        "probing move not simulated: the axes it names are unknown afterwards"
-                            .into(),
+                        t("interp.probing_move_not_simulated").into(),
                     );
                     self.unknown_axes(b);
                     return true;
@@ -334,31 +349,30 @@ impl Interp<'_> {
                     b.line,
                     Severity::Error,
                     "code-not-interpreted",
-                    format!(
-                        "G{} is not interpreted by gcode-sim: it may move the tool",
-                        fmt_code(g)
-                    ),
+                    tr!("interp.not_interpreted_may_move", code = fmt_code(g)),
                 ),
             }
         }
+        let clash80 = self.g80_clash(b, &gs);
         self.note_cycle(b, &gs);
+        self.note_tap_h(b);
         self.mach_lost_motion(b, &gs);
+        self.haas_lone_r(b, &gs);
         let axes = !self.dwell_with_x(b);
         if axes {
             self.check_whole_numbers(b);
         }
         // The axis words of an offset are no move, nor are those of a transform code.
+        let axes = !self.own_words(b, &ms, &gs) && axes;
         let axes = axes && !self.only_sets_offset(b, &gs) && !self.mach_no_move(b, &gs);
-        let axes = !self.transform_on(b, &gs) && !cancel_words && axes;
+        let axes = !self.transform_on(b, &gs) & !self.unused_words(b, &gs) && !cancel_words && axes;
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
-        let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
-        let tap = self.st.motion == Some(331) && gs.contains(&331);
-        if self.rigid_tap_clash(b, &gs) {
-            // An error: no motion of the block is run.
-        } else if let Some(g) = non_modal.filter(|_| axes) {
-            self.home_or_machine(b, g);
-        } else if axes && (has_axis(b) || arc || tap) {
-            self.mach_feed(b);
+        let (stopped, here) = self.motion_stopped(b, &gs, non_modal, clash80);
+        let axes = axes && !stopped; // an error: no motion of the block is run
+        if let Some(g) = non_modal.filter(|_| axes) {
+            self.machine_move(b, g);
+        } else if axes && (has_axis(b) || here || self.runs_without_axis(b, &gs)) {
+            self.inverse_feed(b);
             match self.st.motion {
                 Some(331) => self.rigid_tap(b),
                 Some(m @ (0 | 10)) => self.linear(b, m),
@@ -373,14 +387,10 @@ impl Interp<'_> {
                 Some(m @ (730 | 740 | 760 | 810..=890)) if self.d.runs_cycle(m) => self.cycle(b, m),
                 // A tapping code or cycle that is not run (`tapping_not_run`): its axes are not known after.
                 Some(_) => self.unknown_axes(b),
-                None => self.issue(
-                    b.line,
-                    Severity::Error,
-                    "no-motion-mode",
-                    "axis words with no motion mode in force: the move is not simulated".into(),
-                ),
+                None => self.no_motion(b, &gs),
             }
         }
+        self.program_stop(b.line, &ms);
         !ms.iter().any(|m| matches!(m, 20 | 300))
     }
 }

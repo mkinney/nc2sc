@@ -6,11 +6,13 @@
 use nc_lint::token::{Block, tokenize};
 
 use crate::calls::Target;
+use crate::catalog::{self, tr};
 use crate::comments::quote;
 use crate::dialect::Control;
 use crate::formula::Reader;
 use crate::interp::Interp;
 use crate::issue::{Severity, Units};
+use crate::transform::Kind;
 use crate::variables::{Rounding, Rules, rules};
 
 /// The signs that only a macro statement has.
@@ -39,7 +41,7 @@ impl Interp<'_> {
             return Solved::No;
         };
         if !b.is_macro {
-            return self.dropped(b);
+            return self.dropped_macro(b);
         }
         let mut text = after_number(&b.text);
         if self.d.control == Control::LinuxCnc {
@@ -48,7 +50,7 @@ impl Interp<'_> {
         let found = if text.starts_with('/') && text.trim_start_matches(['/', ' ']).starts_with('#')
         {
             self.vars.unset_all();
-            Err("a line that starts with / may be skipped, so the value is not known".into())
+            Err(catalog::t("macro_line.may_be_skipped").into())
         } else if text.starts_with('#') {
             self.assign(b.line, text, &r).map(|()| Solved::Set)
         } else {
@@ -74,7 +76,7 @@ impl Interp<'_> {
 
     /// A block with no macro statement in its words. The lexer drops a sign or a number with no
     /// letter before it, and all that follows up to the next letter: in `/2 #1=5` the assignment.
-    fn dropped(&mut self, b: &Block) -> Solved {
+    fn dropped_macro(&mut self, b: &Block) -> Solved {
         let code = |raw: &str| raw.split(';').next().is_some_and(|c| c.contains(SIGNS));
         if !b.format_issues.iter().any(|(_, raw)| code(raw)) {
             return Solved::No;
@@ -84,7 +86,7 @@ impl Interp<'_> {
         if !b.words.is_empty() {
             return Solved::No;
         }
-        let why = "it does not start with a word or #, so what it sets is not known";
+        let why = catalog::t("macro_line.no_word_first");
         self.macro_fault = Some(why.into());
         self.report_macro(b);
         self.read_comments(b);
@@ -95,11 +97,11 @@ impl Interp<'_> {
     pub(crate) fn report_macro(&mut self, b: &Block) {
         let why = self.macro_fault.take();
         let why = why.map(|w| format!(": {w}")).unwrap_or_default();
-        let text = format!(
-            "macro statement not simulated, it may move the tool: `{}`{why}",
-            quote(&b.text)
+        let text = tr!(
+            "interp.macro_statement_not_simulated",
+            text = quote(&b.text)
         );
-        self.issue(b.line, Severity::Error, "macro", text);
+        self.issue(b.line, Severity::Error, "macro", text + &why);
     }
 
     /// `#n=value`. A variable that could not be set has no value afterwards, not its old one.
@@ -116,7 +118,7 @@ impl Interp<'_> {
         let value = if t.take('=') {
             t.chain(0, false).and_then(|v| match t.peek() {
                 None | Some('(' | ';') if only_comments(t.rest()) => Ok(v),
-                _ => Err(format!("after the value, {}", t.stop())),
+                _ => Err(tr!("macro_line.after_value", stop = t.stop())),
             })
         } else {
             Err(t.stop())
@@ -129,7 +131,7 @@ impl Interp<'_> {
                         line,
                         Severity::Warning,
                         "macro-option",
-                        r.option_text.into(),
+                        catalog::t(r.option_text).into(),
                     );
                 }
             }
@@ -144,18 +146,18 @@ impl Interp<'_> {
     fn written(&mut self, b: &Block, r: &Rules) -> Result<Block, String> {
         let w = self.write_out(&b.text, r)?;
         let Some(mut out) = tokenize(&w.text).into_iter().next() else {
-            return Err("nothing to run".into());
+            return Err(catalog::t("macro_line.nothing_to_run").into());
         };
         if out.is_macro || !out.format_issues.is_empty() {
-            return Err("the line cannot be read".into());
+            return Err(catalog::t("macro_line.not_readable").into());
         }
         let call = |c: i64| matches!(c, 970 | 980 | 990 | 1980);
         if out.codes('M').any(|c| call(c.1)) {
-            return Err("a subprogram call or return with a variable in its block".into());
+            return Err(catalog::t("macro_line.call_in_block").into());
         }
         // The start of a program is looked for in the text, before the values are known.
         if out.has('O') {
-            return Err("an O number with a variable in its block".into());
+            return Err(catalog::t("macro_line.o_number_in_block").into());
         }
         // K is the number of holes in a FANUC cycle, and a length on an arc only.
         let arc = |g: i64| matches!(g, 20 | 30);
@@ -167,7 +169,7 @@ impl Interp<'_> {
             && !motion.is_some_and(arc)
             && w.from_variables.iter().any(|i| letter(i) == Some('K'))
         {
-            return Err("K from a variable is read on an arc only".into());
+            return Err(catalog::t("macro_line.k_from_variable").into());
         }
         let unit = self.block_unit(&out).or(self.st.units);
         let steps = match unit.or(self.o.default_units) {
@@ -176,6 +178,7 @@ impl Interp<'_> {
         };
         // The R of a G68 is an angle, not a length.
         let turn = out.has_code(('G', 680));
+        let polar = self.polar_after(&out);
         let mut rounded = false;
         for i in w.from_variables {
             let Some(w) = out.words.get_mut(i) else {
@@ -184,6 +187,11 @@ impl Interp<'_> {
             let Some(v) = w.value.filter(|_| is_length(w.letter)) else {
                 continue;
             };
+            // No page gives the step of that angle: a value that a step of 0.001 changes is refused.
+            let thousandths = (v * 1_000.0).round() / 1_000.0;
+            if polar && w.letter == 'Y' && (thousandths - v).abs() > 1e-9 {
+                return Err(catalog::t("macro_line.polar_angle").into());
+            }
             if r.rounding != Rounding::No {
                 let angle = matches!(w.letter, 'A'..='C') || (turn && w.letter == 'R');
                 let steps = if angle { 1_000.0 } else { steps };
@@ -194,16 +202,28 @@ impl Interp<'_> {
             }
         }
         if rounded && r.rounding == Rounding::BySetting {
-            let text = "the value of a variable is rounded in a word, here to 0.001 mm or 0.0001 inch, and an angle to 0.001 degree: a control that is set to another smallest unit rounds it otherwise";
+            let text = catalog::t("macro_line.rounded");
             self.once(b.line, Severity::Warning, "macro-rounding", text.into());
         }
         (out.line, out.text) = (b.line, b.text.clone());
         Ok(out)
     }
 
-    /// The values of an `o100 call`. One that is not known is an error here, also when the subroutine
-    /// does not use it; it is `None`, so a use of it is an error too.
-    pub(crate) fn call_values(&mut self, b: &Block, values: &[String]) -> Vec<Option<f64>> {
+    /// The Y of the block is the angle of polar coordinates (G16 of FANUC).
+    fn polar_after(&self, b: &Block) -> bool {
+        let on = matches!(self.st.transform.kind, Kind::Polar { .. });
+        self.d.control == Control::Fanuc
+            && (b.has_code(('G', 160)) || (on && !b.has_code(('G', 150))))
+    }
+
+    /// The values of an `o100 call`, or of its `endsub` or `return` (`back`). One that is not known
+    /// is an error here, also when nothing uses it; it is `None`, so a use of it is an error too.
+    pub(crate) fn call_values(
+        &mut self,
+        b: &Block,
+        values: &[String],
+        back: bool,
+    ) -> Vec<Option<f64>> {
         let Some(r) = rules(self.d.control) else {
             return Vec::new();
         };
@@ -211,10 +231,12 @@ impl Interp<'_> {
         for v in values {
             let value = Reader::new(v, &r, &self.vars).value(0);
             if let Err(why) = &value {
-                let text = format!(
-                    "a value of the call is not known, in `{}`: {why}",
-                    quote(&b.text)
-                );
+                let line = quote(&b.text);
+                let text = if back {
+                    tr!("macro_line.return_value", text = line, why = why)
+                } else {
+                    tr!("macro_line.call_value", text = line, why = why)
+                };
                 self.issue(b.line, Severity::Error, "macro", text);
             }
             found.push(value.ok());
@@ -275,16 +297,19 @@ impl Interp<'_> {
 /// out: they decide what the block is, not where it goes.
 fn word_value(letter: char, v: f64) -> Result<String, String> {
     match letter {
+        // The other checks do not see a wrong sign; S0 has its own (#107).
+        'F' if v <= 0.0 => Err(catalog::t("macro_line.feed_not_above_zero").into()),
+        'S' if v < 0.0 => Err(catalog::t("macro_line.speed_below_zero").into()),
         'F' | 'S' => Ok(decimal(v)),
         l if is_length(l) => Ok(decimal(v)),
         'D' | 'H' | 'T' => {
             let n = v.round();
             if (v - n).abs() > 1e-9 || !(0.0..=f64::from(u32::MAX)).contains(&n) {
-                return Err(format!("{letter} is not a whole number"));
+                return Err(tr!("macro_line.not_whole", letter = letter));
             }
             Ok(format!("{n:.0}"))
         }
-        _ => Err(format!("{letter} from a variable is not read yet")),
+        _ => Err(tr!("macro_line.letter_not_read", letter = letter)),
     }
 }
 

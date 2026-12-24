@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
 
+use crate::catalog::tr;
 use crate::dialect::Control;
 
 /// What a control allows. What no page gives is `false`, and then an error in a program.
@@ -15,7 +16,7 @@ pub(crate) struct Rules {
     pub user: &'static [RangeInclusive<u32>],
     /// Those of them that an option of the control gives, or takes for itself: a warning.
     pub option: &'static [RangeInclusive<u32>],
-    /// The text of that warning.
+    /// The id of the text of that warning.
     pub option_text: &'static str,
     /// `* /` go before `+ -`. Else a formula that mixes them needs brackets.
     pub precedence: bool,
@@ -75,7 +76,7 @@ pub(crate) fn rules(c: Control) -> Option<Rules> {
         Control::Fanuc => Rules {
             user: &[1..=33, 100..=199, 500..=999],
             option: &[150..=199, 550..=999],
-            option_text: "variables #150 to #199 and #550 to #999 are an option of the control: check that the machine has it",
+            option_text: "variables.option_fanuc",
             precedence: true,
             bare: true,
             indirect: true,
@@ -87,7 +88,7 @@ pub(crate) fn rules(c: Control) -> Option<Rules> {
         Control::Haas => Rules {
             user: &[1..=33, 100..=199, 500..=549, 600..=699],
             option: &[HAAS_PROBE],
-            option_text: "variables #147 to #199 are reserved for probe values on a control with the probe option, and probing may change them: check the machine, or use others",
+            option_text: "variables.option_haas",
             minus: true,
             indirect: true,
             rounding: Rounding::Yes,
@@ -139,7 +140,7 @@ impl Variables {
     /// The value of `#n`, when the program may use it and has set it.
     pub fn get(&self, r: &Rules, n: u32) -> Result<f64, String> {
         check(r, n)?;
-        let none = || format!("#{n} has no value: the program must set it first");
+        let none = || tr!("variables.no_value", n = n);
         self.values.get(&n).copied().ok_or_else(none)
     }
 
@@ -184,7 +185,5 @@ pub(crate) fn check(r: &Rules, n: u32) -> Result<(), String> {
     if r.user.iter().any(|u| u.contains(&n)) {
         return Ok(());
     }
-    Err(format!(
-        "#{n} is a system variable, or not one for free use, on this control"
-    ))
+    Err(tr!("variables.not_free", n = n))
 }

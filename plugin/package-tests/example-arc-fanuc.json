@@ -1,0 +1,27 @@
+{
+  "entry": "open",
+  "file": "arc.nc",
+  "params": {
+    "control": "fanuc",
+    "stock": "60,40,10",
+    "tools": "T2 flat 6"
+  },
+  "expect": {
+    "reply": {
+      "bodies": 1,
+      "errors": 0,
+      "loss_report": {
+        "details": {
+          "errors": 0
+        }
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 23222.24
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

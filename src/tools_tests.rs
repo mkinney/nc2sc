@@ -65,6 +65,7 @@ fn profiles() {
         assumed: None,
         body: Body::default(),
         comp: None,
+        tap_feed: None,
     };
     assert_eq!(ball.profile(0.0), Some(0.0));
     assert!((ball.profile(5.0).unwrap() - 5.0).abs() < 1e-12);
@@ -195,8 +196,9 @@ fn an_angle_option_is_above_0_and_below_180() {
 }
 
 #[test]
-fn a_tap_has_no_shape() {
-    let c = "(T51 T51 1/4-20 tap - TAP D0.25)";
+fn a_tap_with_no_thread_has_no_shape() {
+    // With the thread in full it has one (#59): `tap_comment.rs`.
+    let c = "(T51 T51 1/4 tap - TAP D0.25)";
     assert_eq!(read_comment(c, 25.4), Some((51, Said::Unread)));
     assert!(from_comment(c, 3, 25.4, &USUAL).is_none());
     assert!(parse_table("51 tap 6").is_err());

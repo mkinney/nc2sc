@@ -1,107 +1,119 @@
 <!doctype html>
-<!-- The nc2sc page (#23). Original design. No scripts, fonts or images from another site. -->
+<!-- The nc2sc page (#23). Original design. No scripts, fonts or images from another site. Each text
+has an id for its translations (#33, text.js); the English is here. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta name="description" content="See what a G-code program cuts, in your browser. Nothing is uploaded.">
-<title>nc2sc: see what a G-code program cuts</title>
+<meta name="description" data-text-content="page.description" content="See what a G-code program cuts, in your browser. Nothing is uploaded.">
+<title data-text="page.title">nc2sc: see what a G-code program cuts</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main>
-<h1>nc2sc: <small>Numerical Control to SolidCraft</small></h1>
-<p class="lead"><strong>See what your G-code cuts.</strong> Drop in a 3-axis milling program (.nc) to view the part and its toolpaths in 3D. You can also save them as a SolidCraft design.</p>
-<p class="privacy"><strong>Your program stays on your computer.</strong> This page converts it in your browser. Nothing is uploaded, and there are no cookies and no tracking.</p>
+<h1 data-text="page.heading">nc2sc: <small>Numerical Control to SolidCraft</small></h1>
+<p class="lead" data-text="page.lead"><strong>See what your G-code cuts.</strong> Drop in a 3-axis milling program (.nc) to view the part and its toolpaths in 3D. You can also save them as a SolidCraft design.</p>
+<p class="privacy" data-text="page.privacy"><strong>Your program stays on your computer.</strong> This page converts it in your browser. Nothing is uploaded, and there are no cookies and no tracking.</p>
 
-<section aria-label="Program">
+<section aria-label="Program" data-text-aria-label="page.program">
 <div id="drop" class="drop">
 <input id="file" class="covered" type="file" accept=".nc,.tap,.ngc,.cnc,.gcode,.txt">
-<label for="file" class="button">Choose a program</label>
-<span>or drop a .nc, .tap or .ngc file on this page.</span>
+<label for="file" class="button" data-text="page.choose_program">Choose a program</label>
+<span data-text="page.or_drop">or drop a .nc, .tap or .ngc file on this page.</span>
 <span id="file-name" class="file-name"></span>
-<p class="try">No program at hand? <button id="demo" type="button" disabled>Try a real 26-operation job</button></p>
+<p class="try" data-text="page.try">No program at hand? <button id="demo" type="button" disabled>Try a real 26-operation job</button></p>
 </div>
 <div class="fields">
-<p><label for="control">Control</label>
-<select id="control" required><option value="">Choose the control</option></select></p>
-<p><label for="stock">Stock (mm)</label>
-<input id="stock" type="text" autocomplete="off" spellcheck="false" placeholder="empty: guess it from the toolpath" aria-describedby="stock-help"></p>
+<p><label for="control" data-text="page.control">Control</label>
+<select id="control" required><option value="" data-text="page.choose_control">Choose the control</option></select></p>
+<p><label for="stock" data-text="page.stock">Stock (mm)</label>
+<input id="stock" type="text" autocomplete="off" spellcheck="false" placeholder="empty: guess it from the toolpath" data-text-placeholder="page.stock_hint" aria-describedby="stock-help"></p>
 </div>
-<p id="stock-help" class="help"><code>X,Y,Z</code> is a block of that size with X0 Y0 at its centre and Z0 on its top. <code>xmin,ymin,zmin,xmax,ymax,zmax</code> gives its corners.</p>
+<p id="stock-help" class="help" data-text="page.stock_help"><code>X,Y,Z</code> is a block of that size with X0 Y0 at its centre and Z0 on its top. <code>xmin,ymin,zmin,xmax,ymax,zmax</code> gives its corners.</p>
 <div class="fields">
-<p><label for="drill-angle">Drill point angle (degrees)</label>
+<p><label for="drill-angle" data-text="page.drill_angle">Drill point angle (degrees)</label>
 <input id="drill-angle" type="text" inputmode="decimal" autocomplete="off" value="118" aria-describedby="angle-help"></p>
-<p><label for="spot-angle">Spot drill angle (degrees)</label>
+<p><label for="spot-angle" data-text="page.spot_angle">Spot drill angle (degrees)</label>
 <input id="spot-angle" type="text" inputmode="decimal" autocomplete="off" value="90" aria-describedby="angle-help"></p>
 </div>
-<p id="angle-help" class="help">Used only for a plain drill: a tool comment <code>(T&lt;n&gt; &lt;name&gt; - DRILL D&lt;size&gt;)</code> whose name has nothing but its tool number, its size (the same as D, in the program's unit) and the words drill, spot, deep, stub, jobber, carbide, hss, cobalt, coated, mm, in or inch; any other word (a tap, a thread, an angle) assumes nothing, and neither does a tool that taps, or a tool whose number another comment holds, unless that comment is an operation header <code>(OPERATION: &lt;n&gt; &lt;name&gt; - DRILL - G54)</code> with the same words. A comment after <code>;</code> is never such a comment. A name with "spot" is a spot drill. The report lists each tool. 135 is usual for harder material. Empty: assume nothing, and such a tool is an error.</p>
+<p id="angle-help" class="help" data-text="page.angle_help">Used only for a plain drill: a tool comment <code>(T&lt;n&gt; &lt;name&gt; - DRILL D&lt;size&gt;)</code> whose name has nothing but its tool number, its size (the same as D, in the program's unit) and the words drill, spot, deep, stub, jobber, carbide, hss, cobalt, coated, mm, in or inch; any other word (a tap, a thread, an angle) assumes nothing, and neither does a tool that taps, or a tool whose number another comment holds, unless that comment is an operation header <code>(OPERATION: &lt;n&gt; &lt;name&gt; - DRILL - G54)</code> with the same words. A comment after <code>;</code> is never such a comment. A name with "spot" is a spot drill. The report lists each tool. 135 is usual for harder material. Empty: assume nothing, and such a tool is an error.</p>
 <details>
-<summary>Tools, units and grid</summary>
-<p><label for="tools">Tools that the program does not describe, one on each line</label>
+<summary data-text="page.more_settings">Tools, units and grid</summary>
+<p><label for="tools" data-text="page.tools">Tools that the program does not describe, one on each line</label>
 <textarea id="tools" rows="4" spellcheck="false" placeholder="units mm&#10;T1 drill 6 angle=118&#10;T2 flat 6&#10;T3 ball 10&#10;T4 bull 12 r=1" aria-describedby="tools-help"></textarea></p>
-<p id="tools-help" class="help">Kinds: <code>flat</code>, <code>ball</code>, <code>bull</code> (with <code>r=</code>), <code>drill</code> and <code>chamfer</code> (with <code>angle=</code>), <code>tap</code> and <code>threadmill</code> (with <code>pitch=</code> or <code>tpi=</code>; a thread is checked, not shown). Write <code>units inch</code> first for inch sizes. To check the shank and the holder against the stock, add <code>flute=</code>, <code>shank=</code>, <code>stickout=</code> and <code>holder=30x20</code> (diameter x length). A tool without a shape cuts nothing here, and that is an error.</p>
+<p id="tools-help" class="help" data-text="page.tools_help">Kinds: <code>flat</code>, <code>ball</code>, <code>bull</code> (with <code>r=</code>), <code>drill</code> and <code>chamfer</code> (with <code>angle=</code>), <code>tap</code> and <code>threadmill</code> (with <code>pitch=</code> or <code>tpi=</code>; a thread is checked, not shown). Write <code>units inch</code> first for inch sizes. To check the shank and the holder against the stock, add <code>flute=</code>, <code>shank=</code>, <code>stickout=</code> and <code>holder=30x20</code> (diameter x length). A tool without a shape cuts nothing here, and that is an error.</p>
 <div class="fields">
-<p><label for="units">Unit before G20 or G21</label>
-<select id="units"><option value="program">Not known (an error if the program moves first)</option><option value="mm">mm</option><option value="inch">inch</option></select></p>
-<p><label for="cell">Grid cell (mm)</label>
+<p><label for="units" data-text="page.units">Unit before G20 or G21</label>
+<select id="units"><option value="program" data-text="page.units_not_known">Not known (an error if the program moves first)</option><option value="mm" data-text="page.mm">mm</option><option value="inch" data-text="page.inch">inch</option></select></p>
+<p><label for="cell" data-text="page.cell">Grid cell (mm)</label>
 <input id="cell" type="number" min="0.01" max="10" step="0.01" value="0.1"></p>
 </div>
 </details>
+<details>
+<summary data-text="page.machine_times">Machine times</summary>
+<div class="fields">
+<p><label for="rapid" data-text="page.rapid_rate">Rapid (mm/min)</label>
+<input id="rapid" type="text" autocomplete="off" spellcheck="false" placeholder="empty: 10000 is assumed" data-text-placeholder="page.rapid_rate_hint" aria-describedby="times-help"></p>
+<p><label for="tool-change" data-text="page.tool_change">Tool change (seconds)</label>
+<input id="tool-change" type="text" inputmode="decimal" autocomplete="off" placeholder="empty: 10 is assumed" data-text-placeholder="page.tool_change_hint" aria-describedby="times-help"></p>
+</div>
+<p id="times-help" class="help" data-text="page.times_help">Only for the estimated time, not for the part. Take them from your machine's manual, or measure them. One rapid rate is for every axis; <code>X,Y,Z</code> gives each its own.</p>
+</details>
 <p class="buttons">
-<button id="convert" type="button" disabled>Convert</button>
-<button id="cancel" type="button" hidden>Cancel</button>
+<button id="convert" type="button" data-text="page.convert" disabled>Convert</button>
+<button id="cancel" type="button" data-text="page.cancel" hidden>Cancel</button>
 </p>
-<p id="status" role="status">Loading the converter...</p>
+<p id="status" role="status" data-text="page.loading">Loading the converter...</p>
 </section>
 
-<section id="result" aria-label="Result" hidden>
+<section id="result" aria-label="Result" data-text-aria-label="page.result" hidden>
 <div class="toolbar">
-<label><input id="show-part" type="checkbox" checked> Part</label>
-<label class="feed"><input id="show-feed" type="checkbox" checked> Feeds</label>
-<label class="rapid"><input id="show-rapid" type="checkbox" checked> Rapids</label>
+<label data-text="page.part"><input id="show-part" type="checkbox" checked> Part</label>
+<label class="feed" data-text="page.feeds"><input id="show-feed" type="checkbox" checked> Feeds</label>
+<label class="rapid" data-text="page.rapids"><input id="show-rapid" type="checkbox" checked> Rapids</label>
 <span class="looks">
-<button type="button" data-look="iso">Fit</button>
-<button type="button" data-look="top">Top</button>
-<button type="button" data-look="front">Front</button>
-<button type="button" data-look="right">Right</button>
+<button type="button" data-look="iso" data-text="page.fit">Fit</button>
+<button type="button" data-look="top" data-text="page.top">Top</button>
+<button type="button" data-look="front" data-text="page.front">Front</button>
+<button type="button" data-look="right" data-text="page.right">Right</button>
 </span>
 </div>
-<canvas id="view" tabindex="0" role="img" aria-label="3D view of the machined part and the toolpath. Arrow keys turn it, plus and minus zoom."></canvas>
+<canvas id="view" data-text-aria-label="page.view" tabindex="0" role="img" aria-label="3D view of the machined part and the toolpath. Arrow keys turn it, plus and minus zoom."></canvas>
 <p id="no-view" hidden></p>
-<p class="help">Drag to turn, Shift and drag to move, wheel or two fingers to zoom.</p>
+<p class="help" data-text="page.view_help">Drag to turn, Shift and drag to move, wheel or two fingers to zoom.</p>
 <p class="buttons">
-<button id="save-design" type="button">Save the SolidCraft design (.sc)</button>
-<button id="save-stl" type="button">Save the part as STL (mm)</button>
+<button id="save-design" type="button" data-text="page.save_design">Save the SolidCraft design (.sc)</button>
+<button id="save-stl" type="button" data-text="page.save_stl">Save the part as STL (mm)</button>
 </p>
-<p class="help">The design has the machined part as a mesh and the toolpath as sketches, one timeline group for each operation. It has no editable features.</p>
+<p class="help" data-text="page.design_help">The design has the machined part as a mesh and the toolpath as sketches, one timeline group for each operation. It has no editable features.</p>
 <div id="report"></div>
+<div id="time"></div>
 </section>
 
 <section aria-labelledby="limits-title">
-<p class="caution"><strong>Do not use this page as a safety check.</strong> Check every program with the control's own graphics and an air cut before you cut a part.</p>
-<h2 id="limits-title">What it does not do:</h2>
+<p class="caution" data-text="page.caution"><strong>Do not use this page as a safety check.</strong> Check every program with the control's own graphics and an air cut before you cut a part.</p>
+<h2 id="limits-title" data-text="page.limits">What it does not do:</h2>
 <ul id="limits"></ul>
-<p>The <a href="https://github.com/mkinney/nc2sc#what-the-converter-does-not-do-not-bugs" rel="noopener noreferrer">full list</a> is in the README.</p>
+<p data-text="page.full_list">The <a href="https://github.com/mkinney/nc2sc#what-the-converter-does-not-do-not-bugs" rel="noopener noreferrer">full list</a> is in the README.</p>
 </section>
 
 <section aria-labelledby="plugin-title">
-<h2 id="plugin-title">Do you use SolidCraft?</h2>
-<p>A SolidCraft plugin is in development. Its versions will be listed on <a id="plugin" rel="noopener noreferrer">its releases page</a>.</p>
+<h2 id="plugin-title" data-text="page.solidcraft">Do you use SolidCraft?</h2>
+<p data-text="page.plugin">A SolidCraft plugin is in development. Its versions will be listed on <a id="plugin" rel="noopener noreferrer">its releases page</a>.</p>
 </section>
 
 <section aria-labelledby="report-title">
-<h2 id="report-title">Report a problem</h2>
-<p>Read <a href="https://github.com/mkinney/nc2sc/blob/main/docs/REPORTING.md" rel="noopener noreferrer">how to report a problem</a> first. nc2sc is built clean room, so <strong>never attach G-code or post files from Autodesk Fusion, HSMWorks or Inventor CAM</strong>, also not in a screenshot, and no probing macros. Reports are public.</p>
+<h2 id="report-title" data-text="page.report">Report a problem</h2>
+<p data-text="page.report_help">Read <a href="https://github.com/mkinney/nc2sc/blob/main/docs/REPORTING.md" rel="noopener noreferrer">how to report a problem</a> first. nc2sc is built clean room, so <strong>never attach G-code or post files from Autodesk Fusion, HSMWorks or Inventor CAM</strong>, also not in a screenshot, and no probing macros. Reports are public.</p>
 </section>
 
 <footer>
-<p>The demo is <a href="https://github.com/mkinney/nc2sc/blob/main/examples/part4/README.md" rel="noopener noreferrer">test part 4</a>, posted by CamCraft for a Tormach mill. Do not cut metal with it.</p>
-<p><a href="https://github.com/mkinney/nc2sc" rel="noopener noreferrer">Source</a> (Apache-2.0), <a href="licences.txt">licences</a>, <a href="https://github.com/mkinney/nc2sc/blob/main/docs/CLEAN-ROOM.md" rel="noopener noreferrer">clean-room statement</a>. <span id="version"></span></p>
-<p>nc2sc is an independent project. It is not affiliated with Tangency Labs (the makers of SolidCraft), or with any maker of a control or of CAM software. Their names are used only to say what a file or a setting is for.</p>
+<p data-text="page.demo_source">The demo is <a href="https://github.com/mkinney/nc2sc/blob/main/examples/part4/README.md" rel="noopener noreferrer">test part 4</a>, posted by CamCraft for a Tormach mill. Do not cut metal with it.</p>
+<p data-text="page.source"><a href="https://github.com/mkinney/nc2sc" rel="noopener noreferrer">Source</a> (Apache-2.0), <a href="licences.txt">licences</a>, <a href="https://github.com/mkinney/nc2sc/blob/main/docs/CLEAN-ROOM.md" rel="noopener noreferrer">clean-room statement</a>. <span id="version"></span></p>
+<p data-text="page.independent">nc2sc is an independent project. It is not affiliated with Tangency Labs (the makers of SolidCraft), or with any maker of a control or of CAM software. Their names are used only to say what a file or a setting is for.</p>
 </footer>
 </main>
 <script type="module" src="app.js"></script>

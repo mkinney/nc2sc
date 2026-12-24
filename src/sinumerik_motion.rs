@@ -3,11 +3,13 @@
 //! Provenance: ncfacts claims (data/ncfacts/sinumerik-828d-mill.jsonl, page-checked), in our own
 //! words; the pages are in `sinumerik.rs`.
 
+use crate::catalog::{t, tr};
 use nc_lint::token::{Block, tokenize};
 
 use crate::arc::{ArcBy, more_turns};
 use crate::interp::{Interp, MoveKind};
 use crate::issue::{Severity, Units};
+use crate::motion::{MAX_COORD_MM, in_range};
 use crate::sinumerik::{Does, Modes, whole};
 use crate::sinumerik_lex::{Line, Value, header, read};
 
@@ -27,6 +29,7 @@ impl Interp<'_> {
         b: &Line,
         does: &Does,
     ) -> bool {
+        self.sinumerik_times(line, b, does);
         if !has_arc_word(b) && !AXES.iter().any(|a| b.has(a)) {
             return true;
         }
@@ -36,23 +39,27 @@ impl Interp<'_> {
             v => matches!(v, Some(Value::Ic(_))),
         });
         let refused = if does.dwell {
-            let text = "axis or centre words in a dwell block (G4)";
+            let text = t("sinumerik_motion.axis_centre_words_dwell");
             Some(("not-simulated", text))
         } else if does.tool_change {
-            let text = "axis or centre words beside M6: no fact gives their order";
+            let text = t("sinumerik_motion.axis_centre_words_beside");
             Some(("tool-change", text))
         } else if self.st.motion.is_none() {
-            Some(("no-motion-mode", "axis words with no motion mode in force"))
+            Some(("no-motion-mode", t("sinumerik_motion.axis_words_no_motion")))
         } else if has_arc_word(b) && !arc {
-            Some(("arc", "I, J, K, CR or TURN outside an arc"))
+            Some(("arc", t("sinumerik_motion.cr_turn_outside_arc")))
         } else if does.machine && (arc || incremental) {
-            let text = "an arc or an incremental move with G53, G153 or SUPA";
+            let text = t("sinumerik_motion.arc_incremental_move_g53");
             Some(("not-simulated", text))
         } else {
             None
         };
         if let Some((rule, text)) = refused {
-            self.error(line, rule, format!("{text}: the move is not simulated"));
+            self.error(
+                line,
+                rule,
+                tr!("sinumerik_motion.move_not_simulated", text = text),
+            );
             return false;
         }
         if does.machine {
@@ -73,14 +80,20 @@ impl Interp<'_> {
             Some(m @ (20 | 30)) => self.sinumerik_arc(line, b, m == 30).map_err(|e| ("arc", e)),
             m => self
                 .sinumerik_target(line, b)
-                .map(|to| {
+                .map_err(|e| ("position", e))
+                .and_then(|to| {
+                    // Before the move, so that the block is refused like the others (#111).
+                    if !to.into_iter().flatten().all(in_range) {
+                        let text = tr!("sinumerik_motion.end_too_far", max_coord_mm = MAX_COORD_MM);
+                        return Err(("out-of-range", text));
+                    }
                     let kind = match m {
                         Some(0) => MoveKind::Rapid,
                         _ => MoveKind::Feed,
                     };
                     self.emit(line, kind, to, false);
-                })
-                .map_err(|e| ("position", e)),
+                    Ok(())
+                }),
         };
         if let Err((rule, text)) = done {
             self.error(line, rule, text);
@@ -99,7 +112,7 @@ impl Interp<'_> {
         for (i, line) in text.lines().enumerate().skip(end) {
             let b = read(line);
             if !header(line) && (!b.words.is_empty() || b.refused.is_some()) {
-                let text = "program text after M2, M17 or M30: not run";
+                let text = t("sinumerik_motion.program_text_after_m2");
                 return self.error(i + 1, "after-end", text.into());
             }
         }
@@ -108,17 +121,11 @@ impl Interp<'_> {
     /// Reports a mode in which the tool tip is not at the programmed place. The move is run.
     fn shifted(&mut self, modes: &Modes, line: usize) {
         for (on, text) in [
-            (
-                modes.no_length,
-                "a move after D0: the tool length is not applied, so the tool tip is not at the programmed place",
-            ),
-            (
-                modes.no_offset,
-                "a move after G500: no work offset is applied, so the tool is not at the programmed place of the part",
-            ),
+            (modes.no_length, t("sinumerik_motion.move_after_d0_tool")),
+            (modes.no_offset, t("sinumerik_motion.move_after_g500_no")),
             (
                 self.st.plane != 17,
-                "a move in G18 (the plane at power-on) or G19: the control applies the tool length along Y or X there, unless a setting keeps it along Z; gcode-sim took Z",
+                t("sinumerik_motion.move_g18_plane_power"),
             ),
         ] {
             if on {
@@ -131,13 +138,19 @@ impl Interp<'_> {
     fn sinumerik_target(&mut self, line: usize, b: &Line) -> Result<[Option<f64>; 3], String> {
         let scale = self.scale(line);
         let mut to = self.st.pos;
-        for (axis, at) in AXES.iter().zip(&mut to) {
+        for (i, (axis, at)) in AXES.iter().zip(&mut to).enumerate() {
+            if self.sinumerik_absolute(b, axis) {
+                self.reach.written(i, self.st.tool);
+            }
             *at = match b.get(axis) {
                 None => continue,
                 Some(Value::Plain(v)) if self.st.absolute => Some(v * scale),
                 Some(Value::Ac(v)) => Some(v * scale),
                 Some(Value::Plain(v) | Value::Ic(v)) => {
-                    let from = at.ok_or(format!("incremental {axis} from an unknown position"))?;
+                    let from = at.ok_or(tr!(
+                        "sinumerik_motion.incremental_from_unknown_position",
+                        axis = axis
+                    ))?;
                     Some(from + v * scale)
                 }
             };
@@ -145,12 +158,25 @@ impl Interp<'_> {
         Ok(to)
     }
 
+    /// The axis has a number that counts from the zero of the work offset.
+    fn sinumerik_absolute(&self, b: &Line, axis: &str) -> bool {
+        match b.get(axis) {
+            Some(Value::Plain(_)) => self.st.absolute,
+            v => matches!(v, Some(Value::Ac(_))),
+        }
+    }
+
     fn sinumerik_arc(&mut self, line: usize, b: &Line, ccw: bool) -> Result<(), String> {
         let scale = self.scale(line);
+        let from = [0, 1, 2].map(|i| {
+            let centre = matches!(b.get(CENTRES[i]), Some(Value::Ac(_)));
+            centre || self.sinumerik_absolute(b, AXES[i])
+        });
+        self.check_arc_offset(line, from)?;
         let to = self.sinumerik_target(line, b)?;
         let ([Some(sx), Some(sy), Some(sz)], [Some(ex), Some(ey), Some(ez)]) = (self.st.pos, to)
         else {
-            return Err("arc from or to a position that is not known".into());
+            return Err(t("sinumerik_motion.arc_from_position_not").into());
         };
         let (start, end) = ([sx, sy, sz], [ex, ey, ez]);
         // The axis that is not in the plane.
@@ -163,22 +189,23 @@ impl Interp<'_> {
             None => 0,
             v => whole(v)
                 .filter(|t| *t <= 999)
-                .ok_or("TURN is not a whole number from 0 to 999")?,
+                .ok_or(t("sinumerik_motion.turn_not_whole_number"))?,
         };
         if let Some(Value::Plain(r)) = b.get("CR") {
             if b.has("TURN") || CENTRES.iter().any(|c| b.has(c)) {
-                return Err("CR with I, J, K or TURN in one arc: no fact covers it".into());
+                return Err(t("sinumerik_motion.cr_turn_arc_no").into());
             }
             return self.sinumerik_cut(line, ccw, start, end, ArcBy::Radius(r * scale), 0.0);
         }
         if b.has(CENTRES[normal]) {
-            return Err(format!(
-                "{} is not a centre word of G{}",
-                CENTRES[normal], self.st.plane
+            return Err(tr!(
+                "sinumerik_motion.not_centre_word",
+                normal = CENTRES[normal],
+                plane = self.st.plane
             ));
         }
         if !CENTRES.iter().any(|c| b.has(c)) {
-            return Err("arc with neither CR nor a centre word".into());
+            return Err(t("sinumerik_motion.arc_neither_cr_nor").into());
         }
         let mut centre = start;
         for (name, at) in CENTRES.iter().zip(&mut centre) {
@@ -192,10 +219,7 @@ impl Interp<'_> {
             .filter(|i| *i != normal)
             .all(|i| (end[i] - start[i]).abs() < 1e-9);
         if turns > 0 && closed {
-            return Err(
-                "TURN on an arc that ends where it starts: no fact says if the last circle is added"
-                    .into(),
-            );
+            return Err(t("sinumerik_motion.turn_arc_ends_where").into());
         }
         self.sinumerik_cut(line, ccw, start, end, ArcBy::Centre(centre), turns as f64)
     }

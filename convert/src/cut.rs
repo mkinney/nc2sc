@@ -4,26 +4,27 @@
 
 use std::collections::BTreeMap;
 
+use gcode_sim::catalog::{t, tr};
+use gcode_sim::cycle_time::cycle_time;
 use gcode_sim::dexel::{Dexel, Stock};
 use gcode_sim::dialect::Dialect;
 use gcode_sim::guess::guess_stock;
 use gcode_sim::interp::{Options, Program, interpret_up_to};
-use gcode_sim::issue::{Issue, Severity};
-use gcode_sim::surface::Surface;
+use gcode_sim::issue::Severity;
+use gcode_sim::mesh;
 use gcode_sim::tools::{self, Shape, Tool};
-use gcode_sim::{mesh, sim};
 use serde_json::{Value, json};
 
 use crate::design::{self, Parts, Written};
 use crate::json::Writer;
-use crate::limits::{
-    self, CHORD_MM, MAX_CELLS, MAX_MOVES, MAX_OPERATIONS, MAX_PROGRAM_BYTES, MAX_TRIANGLES,
-    QUANT_MM,
-};
+use crate::limit_items::{limit_items, shown_details, shown_items};
+use crate::limits::{CHORD_MM, MAX_MOVES, MAX_PROGRAM_BYTES, QUANT_MM};
 use crate::options::ImportOptions;
-use crate::report::{clip, issue_items, item};
+use crate::part::simulate;
+use crate::report::{clip, issue_items};
+use crate::shown_path::ShownPath;
 use crate::toolpath::{Operation, operations};
-use crate::{Host, Refusal, facts};
+use crate::{Host, Refusal, budget, facts};
 
 /// The converter's version, in the design properties and the report.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -40,7 +41,11 @@ pub struct Cut {
     pub prog: Program,
     pub ops: Vec<Operation>,
     pub tool_names: BTreeMap<u32, String>,
+    /// The part for the page's view and the STL.
     pub dexel: Dexel,
+    /// The part of the design, where its mesh has to be smaller (`part.rs`).
+    in_design: Option<Dexel>,
+    path: ShownPath,
     pub stock: Stock,
     /// A summary, the items to show the user and the details.
     pub report: Value,
@@ -50,19 +55,26 @@ pub struct Cut {
 /// A tool as the group names and the report show it: `T3 flat 10 mm`.
 pub fn tool_name(t: &Tool) -> String {
     let shape = match t.shape {
-        Shape::Flat => "flat".to_string(),
-        Shape::Ball => "ball".to_string(),
-        Shape::Bull(r) => format!("bull r{}", round(r, 3)),
-        Shape::Drill(a) if t.assumed.is_some() => format!("drill {}° assumed", round(a, 1)),
-        Shape::Drill(a) => format!("drill {}°", round(a, 1)),
-        Shape::Chamfer(a) => format!("chamfer {}°", round(a, 1)),
-        Shape::Tap(p) => format!("tap pitch {}", round(p, 4)),
-        Shape::ThreadMill(p) => format!("thread mill pitch {}", round(p, 4)),
+        Shape::Flat => gcode_sim::catalog::t("convert.cut.flat").to_string(),
+        Shape::Ball => gcode_sim::catalog::t("convert.cut.ball").to_string(),
+        Shape::Bull(r) => tr!("convert.cut.bull", radius = round(r, 3)),
+        Shape::Drill(a) if t.assumed.is_some() => {
+            tr!("convert.cut.drill_assumed", angle = round(a, 1))
+        }
+        Shape::Drill(a) => tr!("convert.cut.drill", angle = round(a, 1)),
+        Shape::Chamfer(a) => tr!("convert.cut.chamfer", angle = round(a, 1)),
+        Shape::Tap(p) => tr!("convert.cut.tap_pitch", pitch = round(p, 4)),
+        Shape::ThreadMill(p) => tr!("convert.cut.thread_mill_pitch", pitch = round(p, 4)),
     };
-    format!("T{} {shape} {} mm", t.number, round(t.diameter, 3))
+    tr!(
+        "convert.cut.tool_name",
+        tool = t.number,
+        shape = shape,
+        diameter = round(t.diameter, 3)
+    )
 }
 
-fn round(v: f64, digits: i32) -> f64 {
+pub(crate) fn round(v: f64, digits: i32) -> f64 {
     let f = 10f64.powi(digits);
     (v * f).round() / f
 }
@@ -71,117 +83,9 @@ fn stock_json(s: &Stock) -> Value {
     json!({"min": s.min.map(|v| round(v, 4)), "max": s.max.map(|v| round(v, 4))})
 }
 
-fn size(s: &Stock) -> String {
+pub(crate) fn size(s: &Stock) -> String {
     let d = |k: usize| round(s.max[k] - s.min[k], 3);
-    format!("{} x {} x {} mm", d(0), d(1), d(2))
-}
-
-/// What the stock simulation gave, and how fine its grid is.
-struct Simulated {
-    dexel: Dexel,
-    run: sim::RunSummary,
-    issues: Vec<Issue>,
-    cell: f64,
-    /// The mesh size at a finer grid, when that mesh was too large.
-    too_many_triangles: Option<u64>,
-}
-
-/// Cuts the stock; a grid whose mesh is too large to hand over is made coarser (#19).
-fn simulate(
-    prog: &Program,
-    opts: &ImportOptions,
-    stock: &Stock,
-    host: &mut dyn Host,
-) -> Result<Simulated, Refusal> {
-    let mut cell = limits::cell_size(stock, opts.cell_mm);
-    let mut too_many_triangles = None;
-    host.progress(0.4, "Cutting the stock");
-    loop {
-        let mut dexel = Dexel::new(stock, cell).map_err(|e| Refusal::invalid("stock", e))?;
-        let (run, issues) = sim::run(prog, &opts.tools, &mut dexel);
-        if host.cancelled() {
-            return Err(Refusal::Cancelled);
-        }
-        let triangles = Surface::new(&dexel, QUANT_MM).triangles();
-        if triangles <= MAX_TRIANGLES {
-            return Ok(Simulated {
-                dexel,
-                run,
-                issues,
-                cell,
-                too_many_triangles,
-            });
-        }
-        too_many_triangles.get_or_insert(triangles);
-        cell = limits::coarser_cell(cell, triangles);
-        host.progress(0.4, "Cutting the stock again on a coarser grid");
-    }
-}
-
-/// What a limit or a guess changed, as report items in front of the program's own issues.
-fn limit_items(
-    opts: &ImportOptions,
-    stock: &Stock,
-    sim: (f64, Option<u64>),
-    moves_cut: Option<usize>,
-    ops_merged: bool,
-) -> Vec<Value> {
-    let mut items = Vec::new();
-    if let Some(line) = moves_cut {
-        let msg = format!(
-            "The program has more than {MAX_MOVES} tool moves (an arc counts as its short chords): the cut result and the toolpath end at line {line}. The gcode-sim command line takes more."
-        );
-        let at = format!("line {line}");
-        items.push(item("degraded", "Cut short", &at, &msg, "moves-cut-short"));
-    }
-    if ops_merged {
-        let msg = format!(
-            "The program has more than {MAX_OPERATIONS} operations: the moves after operation {MAX_OPERATIONS} are in its group."
-        );
-        let code = "operations-merged";
-        items.push(item(
-            "degraded",
-            "Operations merged",
-            "timeline",
-            &msg,
-            code,
-        ));
-    }
-    let (cell, too_many_triangles) = sim;
-    if cell > opts.cell_mm {
-        let why = match too_many_triangles {
-            Some(n) => {
-                format!(
-                    "at a finer cell the mesh had {n} triangles, more than the {MAX_TRIANGLES} allowed"
-                )
-            }
-            None => format!(
-                "a finer grid of this {} stock would have more than {MAX_CELLS} cells",
-                size(stock)
-            ),
-        };
-        let msg = format!(
-            "The grid cell is {cell} mm, not the {} mm asked for: {why}. Walls are placed to within half a cell.",
-            opts.cell_mm
-        );
-        items.push(item("info", "Coarser grid", "grid", &msg, "cell-coarsened"));
-    }
-    if opts.stock.is_none() {
-        let msg = format!(
-            "No stock was given: it is a guess from the tool paths, {} (corners {:?} and {:?} mm). Give the real stock for a true result.",
-            size(stock),
-            stock.min.map(|v| round(v, 3)),
-            stock.max.map(|v| round(v, 3))
-        );
-        items.push(item(
-            "info",
-            "Stock guessed",
-            "stock",
-            &msg,
-            "stock-guessed",
-        ));
-    }
-    items
+    tr!("convert.cut.size", x = d(0), y = d(1), z = d(2))
 }
 
 /// Reads the program and cuts it from its stock.
@@ -192,9 +96,9 @@ pub fn cut(
     host: &mut dyn Host,
 ) -> Result<Cut, Refusal> {
     if text.len() > MAX_PROGRAM_BYTES {
-        return Err(Refusal::Unsupported(format!(
-            "the program is larger than {} MiB",
-            MAX_PROGRAM_BYTES >> 20
+        return Err(Refusal::Unsupported(tr!(
+            "convert.cut.program_larger_mib",
+            max_program_bytes = MAX_PROGRAM_BYTES >> 20
         )));
     }
     gcode_sim::limits::check_lines(text).map_err(Refusal::Unsupported)?;
@@ -209,7 +113,7 @@ pub fn cut(
     }
     gcode_sim::check_tool_keys(&opts.tools).map_err(|e| Refusal::invalid("tools", e))?;
     let known = facts::known_codes(&dialect).map_err(Refusal::Host)?;
-    host.progress(0.2, "Reading the program");
+    host.progress(0.2, t("convert.cut.reading_program"));
     let o = Options {
         default_units: opts.units,
         chord_mm: CHORD_MM,
@@ -220,7 +124,7 @@ pub fn cut(
     let mut prog = interpret_up_to(text, &dialect, &o, MAX_MOVES);
     let (ops, ops_merged) = operations(text, &prog);
     if prog.moves.is_empty() {
-        let why = format!("{file_name} has no tool moves that the converter can show");
+        let why = tr!("convert.cut.no_tool_moves_converter", file_name = file_name);
         return Err(Refusal::Unsupported(why));
     }
     if host.cancelled() {
@@ -229,22 +133,23 @@ pub fn cut(
     let mut tools = prog.comment_tools.clone();
     tools.extend(opts.tools.iter().map(|(n, t)| (*n, t.clone())));
     let guessed = opts.stock.is_none();
-    let no_guess = "there is no cut with a known tool shape to guess the stock from: give the stock, and a tool table if the program does not describe its tools";
+    let no_guess = t("convert.cut.no_cut_known_tool");
     let stock = opts
         .stock
         .or_else(|| guess_stock(&prog, &tools))
         .ok_or_else(|| Refusal::Unsupported(no_guess.into()))?;
-    let s = simulate(&prog, opts, &stock, host)?;
+    let mut s = simulate(&prog, opts, &stock, host)?;
+    let path = ShownPath::new(&prog.moves, &ops, stock.max[2], budget::path(s.memory));
 
     let mut issues = std::mem::take(&mut prog.issues);
-    issues.extend(s.issues);
+    issues.append(&mut s.issues);
     issues.sort_by_key(|i| (i.severity, i.line));
     let count = |v: Severity| issues.iter().filter(|i| i.severity == v).count();
     let (errors, warnings) = (count(Severity::Error), count(Severity::Warning));
     let moves_cut = issues.iter().find(|i| i.rule == "too-many-moves");
     let moves_cut = moves_cut.map(|i| i.line);
-    let sim = (s.cell, s.too_many_triangles);
-    let mut items = limit_items(opts, &stock, sim, moves_cut, ops_merged);
+    let mut items = limit_items(opts, &stock, s.cell, moves_cut, ops_merged);
+    items.extend(shown_items(&s, &path));
     items.extend(issue_items(&issues));
 
     let tools_list: Vec<Value> = tools
@@ -257,12 +162,24 @@ pub fn cut(
         .take(LISTED)
         .map(|op| json!({"name": op.name, "tool": op.tool, "first_line": op.first_line, "moves": op.moves.len()}))
         .collect();
-    let guess_note = if guessed { " (guessed)" } else { "" };
-    let description = format!(
-        "Opened by nc2sc {VERSION} from {file_name}, read for a {} control: the cut result simulated on a {} stock{guess_note} with a {} mm grid, and the toolpath. {errors} errors. A simulation, not a model: check it before you cut.",
-        dialect.name,
-        size(&stock),
-        s.cell
+    let mut time = cycle_time(&prog, &s.run.met, &ops, &opts.machine, errors);
+    let time_tools = time.by_tool.len();
+    time.by_tool.truncate(LISTED);
+    time.by_operation.truncate(LISTED);
+    let guess_note = if guessed {
+        t("convert.cut.guess_note")
+    } else {
+        ""
+    };
+    let description = tr!(
+        "convert.cut.opened_nc2sc_from_read",
+        version = VERSION,
+        file_name = file_name,
+        dialect = dialect.name,
+        stock = size(&stock),
+        guess_note = guess_note,
+        cell = s.cell,
+        errors = errors
     );
     let metadata = json!({
         "description": clip(&description, 4000),
@@ -274,18 +191,27 @@ pub fn cut(
         }
     });
     let short = if moves_cut.is_some() {
-        "Cut short. "
+        t("convert.cut.cut_short_summary")
     } else {
         ""
     };
-    let more = if ops_merged { "more than " } else { "" };
-    let summary = format!(
-        "{short}{} on {}: {more}{} operations, {} moves, {errors} errors, {warnings} warnings. Simulated on a {} stock{guess_note}.",
-        clip(file_name, 60),
-        dialect.name,
-        ops.len(),
-        prog.moves.len(),
-        size(&stock),
+    let more = if ops_merged {
+        t("convert.cut.more_than")
+    } else {
+        ""
+    };
+    let summary = tr!(
+        "convert.cut.operations_moves_errors_warnings",
+        short = short,
+        file_name = clip(file_name, 60),
+        dialect = dialect.name,
+        more = more,
+        operations = ops.len(),
+        moves = prog.moves.len(),
+        errors = errors,
+        warnings = warnings,
+        stock = size(&stock),
+        guess_note = guess_note
     );
     let report = json!({
         "summary": clip(&summary, 240),
@@ -298,6 +224,7 @@ pub fn cut(
             "moves_stopped_at_line": moves_cut, "operations_merged": ops_merged,
             "operations": ops_list, "tools": tools_list,
             "operations_count": ops.len(), "tools_count": tools.len(),
+            "time": time, "time_tools_count": time_tools, "design": shown_details(&s, &path),
         }
     });
     let tool_names = tools.values().map(|t| (t.number, tool_name(t))).collect();
@@ -307,6 +234,8 @@ pub fn cut(
         ops,
         tool_names,
         dexel: s.dexel,
+        in_design: s.in_design,
+        path,
         stock,
         report,
         metadata,
@@ -318,8 +247,8 @@ impl Cut {
     pub fn write_design(&self, host: &mut dyn Host) -> Result<Written, Refusal> {
         let parts = Parts {
             file_name: &self.file_name,
-            dexel: &self.dexel,
-            prog: &self.prog,
+            dexel: self.in_design.as_ref().unwrap_or(&self.dexel),
+            path: &self.path,
             ops: &self.ops,
             tool_names: &self.tool_names,
             metadata: &self.metadata,

@@ -4,23 +4,12 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use gcode_sim::catalog::{f1, f2, from_command_line, names, set_language, t, tr};
 use gcode_sim::limits;
 use nc2sc_sheet::field::Sheet;
 use nc2sc_sheet::{Config, Report, script, svg};
 
-const USAGE: &str = "usage:
-  sheet-sim <program.nc> --control tormach-plasma --thickness <mm> [--kerf <mm>]
-            [--sheet xmin,ymin,xmax,ymax] [--offset-path] [--res <mm>] [--out <dir>]
-            [--format json|brief]
-
---thickness: the thickness of the sheet (mm); its top is at Z0.
---kerf: the kerf width (mm). Without it, from the tool comment (T1 ... - KERF 1.5).
---sheet: the sheet's corners (mm, the program's coordinates). Without it, a margin round the cuts.
---offset-path: the CAM moved the path by half a kerf already, so a program with no G41 or G42 is
-right as it is.
---res: the step of the grid (mm), at most a third of the kerf. Without it, a tenth of the kerf.
-Writes <out>/<name>.solidcraft.json, .svg and .sheet.json.
-Exit 0: no error; 1: an error in the program; 2: usage.";
+const USAGE: &str = "sheet.main.usage";
 
 struct Args {
     program: PathBuf,
@@ -34,7 +23,7 @@ fn num(name: &str, v: &str) -> Result<f64, String> {
         .parse::<f64>()
         .ok()
         .filter(|x| x.is_finite())
-        .ok_or(format!("{name}: bad number `{v}`"))
+        .ok_or(tr!("sheet.main.bad_number", name = name, number = v))
 }
 
 fn parse(args: &[String]) -> Result<Args, String> {
@@ -54,7 +43,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
     };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
-        let mut val = || it.next().ok_or(format!("{arg} needs a value"));
+        let mut val = || it.next().ok_or(tr!("sheet.main.needs_value", arg = arg));
         match arg.as_str() {
             "--control" => control = Some(val()?.clone()),
             "--thickness" => thickness = Some(num(arg, val()?)?),
@@ -66,7 +55,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
                     .map(|v| num(arg, v))
                     .collect::<Result<_, _>>()?;
                 let [x0, y0, x1, y1] = v[..] else {
-                    return Err("--sheet takes xmin,ymin,xmax,ymax (mm)".into());
+                    return Err(t("sheet.main.sheet_takes_xmin_ymin").into());
                 };
                 a.cfg.sheet = Some(Sheet {
                     min: [x0, y0],
@@ -79,18 +68,20 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 a.brief = match val()?.as_str() {
                     "brief" => true,
                     "json" => false,
-                    f => return Err(format!("--format {f}: use json or brief")),
+                    f => return Err(tr!("sheet.main.format_use_json_brief", given = f)),
                 }
             }
+            // Taken before the options are read, so that their errors are in the language too.
+            "--lang" => drop(val()?),
             "-h" | "--help" => return Err(String::new()),
-            s if s.starts_with("--") => return Err(format!("unknown option {s}")),
+            s if s.starts_with("--") => return Err(tr!("sheet.main.unknown_option", given = s)),
             s if program.is_none() => program = Some(PathBuf::from(s)),
-            s => return Err(format!("one program at a time, not also {s}")),
+            s => return Err(tr!("sheet.main.program_time_not_also", given = s)),
         }
     }
-    a.program = program.ok_or("no program given")?;
-    a.cfg.control = control.ok_or("--control is required")?;
-    a.cfg.thickness = thickness.ok_or("--thickness is required")?;
+    a.program = program.ok_or(t("sheet.main.no_program_given"))?;
+    a.cfg.control = control.ok_or(t("sheet.main.control_required"))?;
+    a.cfg.thickness = thickness.ok_or(t("sheet.main.thickness_required"))?;
     Ok(a)
 }
 
@@ -101,30 +92,63 @@ fn save(dir: &Path, file: String, text: &str) -> Result<(), String> {
 
 fn brief(r: &Report) {
     println!(
-        "{}: {} cuts, {:.1} mm cut, {} errors, {} warnings",
-        r.program,
-        r.cuts.len(),
-        r.cut_length_mm,
-        r.errors,
-        r.warnings
+        "{}",
+        tr!(
+            "sheet.main.counts",
+            program = r.program,
+            cuts = r.cuts.len(),
+            length = f1(r.cut_length_mm),
+            errors = r.errors,
+            warnings = r.warnings
+        )
     );
     for p in &r.pieces {
         let size = [0, 1].map(|k| p.box_mm[1][k] - p.box_mm[0][k]);
         let freed = p
             .freed_by_cut
-            .map_or(String::new(), |c| format!(", let go by cut {c}"));
+            .map_or(String::new(), |c| tr!("sheet.main.let_go_cut", cut = c));
         println!(
-            "  {}: {:.2} by {:.2} mm, {:.1} mm2, {} openings{freed}",
-            p.name, size[0], size[1], p.area_mm2, p.openings
+            "{}",
+            tr!(
+                "sheet.main.piece_line",
+                piece = p.name,
+                x = f2(size[0]),
+                y = f2(size[1]),
+                area = f1(p.area_mm2),
+                openings = p.openings,
+                freed = freed
+            )
         );
     }
     for i in r.issues.iter().take(30) {
-        println!("  line {} {:?} {}: {}", i.line, i.severity, i.rule, i.text);
+        println!(
+            "{}",
+            tr!(
+                "sheet.main.issue_line",
+                line = i.line,
+                severity = names::severity(i.severity),
+                rule = i.rule,
+                text = i.text
+            )
+        );
     }
     if r.issues.len() > 30 {
-        println!("  and {} more in the report", r.issues.len() - 30);
+        println!(
+            "{}",
+            tr!("sheet.main.more_report", count = r.issues.len() - 30)
+        );
     }
-    println!("verdict: {}", if r.pass { "PASS" } else { "FAIL" });
+    println!(
+        "{}",
+        tr!(
+            "sheet.main.verdict",
+            verdict = if r.pass {
+                t("sheet.main.pass")
+            } else {
+                t("sheet.main.fail")
+            }
+        )
+    );
 }
 
 /// A part of the program's file name as text.
@@ -133,7 +157,11 @@ fn part(n: Option<&std::ffi::OsStr>) -> &str {
 }
 
 fn go(a: &Args) -> Result<bool, String> {
-    let text = limits::read_text(&a.program, "the program", limits::MAX_PROGRAM_BYTES)?;
+    let text = limits::read_text(
+        &a.program,
+        t("sheet.main.program"),
+        limits::MAX_PROGRAM_BYTES,
+    )?;
     let name = part(a.program.file_name());
     let stem = part(a.program.file_stem());
     let o = nc2sc_sheet::run(&text, name, &a.cfg)?;
@@ -153,11 +181,12 @@ fn go(a: &Args) -> Result<bool, String> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    set_language(&from_command_line(&args));
     let done = parse(&args).map_err(|e| {
         if e.is_empty() {
-            USAGE.to_string()
+            t(USAGE).to_string()
         } else {
-            format!("sheet-sim: {e}\n{USAGE}")
+            tr!("sheet.main.error_and_usage", error = e, usage = t(USAGE))
         }
     });
     match done.and_then(|a| go(&a).map_err(|e| format!("sheet-sim: {e}"))) {

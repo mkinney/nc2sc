@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::catalog::{f2, names, t, tr};
 use serde::Serialize;
 
 use super::Floor;
@@ -34,9 +35,10 @@ pub fn same_grid(sim: &Dexel, cfg: &Config) -> Result<(), String> {
     if cfg.resolution == sim.cell {
         return Ok(());
     }
-    Err(format!(
-        "the rebuild resolution {} mm is not the simulation resolution {} mm: run both with the same --res",
-        cfg.resolution, sim.cell
+    Err(tr!(
+        "rebuild.check.rebuild_resolution_not_simulation",
+        resolution = cfg.resolution,
+        cell = sim.cell
     ))
 }
 
@@ -96,7 +98,7 @@ pub fn compare(
     let stock = &out.report.stock_mm;
     let mut d = Dexel::new(stock, cfg.resolution)?;
     if (d.nx, d.ny, d.x0, d.y0, d.inside) != (sim.nx, sim.ny, sim.x0, sim.y0, sim.inside) {
-        return Err("the report stock is not the grid of the simulation".into());
+        return Err(t("rebuild.check.report_stock_not_grid").into());
     }
     // The columns that the simulation's own grid has inside the stock.
     let (nx, [last_i, last_j]) = (sim.nx, sim.inside);
@@ -104,10 +106,7 @@ pub fn compare(
     // centre would not show, and with no column to compare every program would match.
     let narrow = |a: usize| stock.max[a] - stock.min[a] < d.cell * (1.0 - FULL_CELL);
     if narrow(0) || narrow(1) || last_i == 0 || last_j == 0 {
-        return Err(format!(
-            "the stock is less than one full cell wide at the resolution {} mm, so the rebuilt model cannot be checked: use a finer --res",
-            d.cell
-        ));
+        return Err(tr!("rebuild.check.stock_less_full_cell", cell = d.cell));
     }
     for f in floors {
         cut(&mut d, f);
@@ -164,15 +163,17 @@ fn by_tool(out: &Outcome, cfg: &Config, lines: &BTreeMap<u32, usize>) -> Vec<Str
         if lines.contains_key(&line)
             && let Some(t) = prog.tool_of(m, &cfg.tools)
         {
-            let name = format!("T{} {:?} D{:.3}", t.number, t.shape, t.diameter);
+            let name = format!("T{} {} D{:.3}", t.number, names::shape(t.shape), t.diameter);
             names.entry(line).or_default().insert(name);
         }
     }
     for (line, n) in lines {
-        let name = names.get(line).map_or("uncut stock".into(), |all| {
-            let all: Vec<&str> = all.iter().map(String::as_str).collect();
-            all.join(" or ")
-        });
+        let name = names
+            .get(line)
+            .map_or(t("rebuild.check.uncut_stock").into(), |all| {
+                let all: Vec<&str> = all.iter().map(String::as_str).collect();
+                all.join(t("rebuild.check.or"))
+            });
         let e = tools.entry(name).or_insert((*line, *line, 0));
         *e = (e.0.min(*line), e.1.max(*line), e.2 + n);
     }
@@ -180,9 +181,12 @@ fn by_tool(out: &Outcome, cfg: &Config, lines: &BTreeMap<u32, usize>) -> Vec<Str
     tools
         .into_iter()
         .map(|(name, (a, b, n))| {
-            format!(
-                "{name}, lines {a} to {b}: {:.2} mm2 of its cut",
-                n as f64 * cell
+            tr!(
+                "rebuild.check.lines_mm2_cut",
+                name = name,
+                from = a,
+                to = b,
+                area = f2(n as f64 * cell)
             )
         })
         .collect()

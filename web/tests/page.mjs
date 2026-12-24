@@ -4,10 +4,13 @@
 // save the demo's files in]. Original code, no packages.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+
+import "./text.mjs";
 
 const dir = resolve(process.argv[2] ?? "target/web-page");
 const save = process.argv[3];
@@ -54,10 +57,12 @@ test("the demo gives the numbers of its README, and both files", async () => {
     details.run.assumed_angles.map((a) => [a.tool, a.kind, a.angle_deg]),
     [[4, "drill", 118], [231, "spot drill", 90]],
   );
-  // The one error is the tap, which has no shape (#59).
+  // The tap is read from its comment and is good (#59): no error, one warning.
   const failed = done.report.items.filter((i) => i.severity === "degraded").map((i) => i.message);
-  assert.equal(failed.length, 1, JSON.stringify(failed));
-  assert.ok(failed[0].startsWith("T51 has no shape"), failed[0]);
+  assert.equal(failed.length, 0, JSON.stringify(failed));
+  const threads = done.report.items.filter((i) => i.code === "thread-not-shown").map((i) => i.message);
+  assert.equal(threads.length, 1, JSON.stringify(threads));
+  assert.ok(threads[0].startsWith("T51: 1 threads"), threads[0]);
   // Without the angles the drills are errors, as on the command line.
   const strict = converter.convert(file, { control, stock }, program);
   const [, strictErrors] = readme.match(/assumes no angle\. It prints:\s+```\s+part4-cut\.nc: (\d+) errors/);
@@ -86,6 +91,29 @@ test("the demo gives the numbers of its README, and both files", async () => {
   if (save) {
     await writeFile(join(save, "part4-cut.stl"), stl);
     await writeFile(join(save, "part4-cut.sc"), bytes);
+  }
+});
+
+test("the design of a long program is small enough for SolidCraft to open (#151)", async () => {
+  const script = new URL("../../plugin/ci/surface.sh", import.meta.url).pathname;
+  const program = execFileSync("sh", [script], { maxBuffer: 64 << 20 });
+  const options = { control: "linuxcnc", stock: "100,100,20", tools: "T1 ball 3" };
+  const started = performance.now();
+  const done = converter.convert("surface.nc", options, new Uint8Array(program));
+  assert.equal(done.ok, true, done.error);
+  const { details, items } = done.report;
+  assert.equal(details.run.moves, 240_003);
+  // At most half of what SolidCraft allows, with the 8 MiB for all but the part and the path.
+  assert.ok(details.design.update_mib + 8 <= details.design.update_mib_allowed / 2, `${details.design.update_mib}`);
+  assert.ok(items.some((i) => i.code === "part-coarsened"));
+  // The view still draws every move.
+  assert.equal(converter.output(PATH).length, 240_003 * 24);
+  const [stl, design] = [converter.output(STL), converter.output(DESIGN)];
+  console.log(`long program: ${Math.round(performance.now() - started)} ms, design ${design.length} bytes`);
+  assert.ok(design.length > 0 && design.length < 30e6, `${design.length}`);
+  if (save) {
+    await writeFile(join(save, "surface.stl"), stl);
+    await writeFile(join(save, "surface.sc"), design);
   }
 });
 

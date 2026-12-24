@@ -1,0 +1,96 @@
+# The SolidCraft plugin (#22): builds its package, runs its cases in SolidCraft's own command line and
+# draws its pictures. It publishes nothing: the package and the pictures are artifacts of the run.
+name: Plugin
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch, 2026-12-10
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install wasm-tools and solidcraft-cli (pinned digests)
+        run: |
+          sh plugin/ci/install-wasm-tools.sh "$RUNNER_TEMP/wasm-tools"
+          sh tools/gcode-rebuild/install-solidcraft.sh "$RUNNER_TEMP/solidcraft"
+      - name: Build the package
+        run: sh plugin/package.sh target/plugin/nc2sc
+      # The oldest SolidCraft that the manifest allows, pinned, and the newest release, found here (#151).
+      - name: The oldest SolidCraft checks the package
+        run: solidcraft-cli plugin check target/plugin/nc2sc
+      - name: The oldest SolidCraft runs every case
+        run: solidcraft-cli plugin test target/plugin/nc2sc --require-cases --out target/plugin/cases
+      - name: The newest SolidCraft checks the package and runs every case
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest=$(sh plugin/ci/newest-solidcraft.sh)
+          echo "SolidCraft $newest"
+          # Not on PATH: the steps below use the pinned one.
+          cli=$(env -u GITHUB_PATH -u GH_TOKEN sh tools/gcode-rebuild/install-solidcraft.sh "$RUNNER_TEMP/newest" $newest)
+          env -u GH_TOKEN "$cli" --version
+          env -u GH_TOKEN "$cli" plugin check target/plugin/nc2sc
+          env -u GH_TOKEN "$cli" plugin test target/plugin/nc2sc --require-cases --out target/plugin/cases-newest
+      # The two releases that refused the long program (#151). Their other cases are those of the two above.
+      - name: SolidCraft 0.68 and 0.70 open the two long programs
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p target/plugin/long
+          cp -r target/plugin/nc2sc target/plugin/long/nc2sc
+          find target/plugin/long/nc2sc/tests -type f ! -name 'surface.*' ! -name 'pecks.*' -delete
+          while read -r version sha256; do
+            cli=$(env -u GITHUB_PATH sh tools/gcode-rebuild/install-solidcraft.sh "$RUNNER_TEMP/$version" "$version" "$sha256")
+            "$cli" --version < /dev/null
+            time "$cli" plugin test target/plugin/long/nc2sc --require-cases < /dev/null
+          done <<'EOF'
+          0.68.0 84ed8fd2a6be37b5229dd54c8ce30a36759a6752ed6f496594a99c52fe27056c
+          0.70.0 673912e367351a49bf4f58559508be53e22372fbb785bbdb9a438c5c567003ff
+          EOF
+      # A case prints a value only when it differs, so this one expects 0 MiB exactly and its failure
+      # is the measurement. The bound itself is in the case above.
+      - name: Print the memory of the long program's import
+        run: |
+          mkdir -p target/plugin/memory
+          cp -r target/plugin/nc2sc target/plugin/memory/nc2sc
+          find target/plugin/memory/nc2sc/tests -type f ! -name 'surface.*' -delete
+          sed -i 's/"tolerance": 256/"tolerance": 0/' target/plugin/memory/nc2sc/tests/surface.json
+          solidcraft-cli plugin test target/plugin/memory/nc2sc || true
+      - name: Every case, natively in a release build (part 4 and the long program too)
+        run: cargo test --release -p nc2sc-plugin -- --include-ignored --nocapture
+      - name: Draw the pictures
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 librsvg2-bin fonts-dejavu-core
+          python3 -I plugin/ci/pictures.py --solidcraft "$(command -v solidcraft-cli)" --designs target/plugin/cases \
+            --cases plugin/package-tests --scratch target/plugin/scratch --out target/plugin/pictures
+          rsvg-convert -w 256 -h 256 -o target/plugin/pictures/icon-256.png plugin/icons/nc2sc.svg
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-pictures
+          path: target/plugin/pictures
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Keep the package
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-package
+          path: |
+            target/plugin/nc2sc/plugin.json
+            target/plugin/nc2sc/nc2sc.wasm
+            target/plugin/nc2sc/icons
+          if-no-files-found: ignore
+          retention-days: 14

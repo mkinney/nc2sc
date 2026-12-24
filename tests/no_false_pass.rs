@@ -68,7 +68,7 @@ fn other_blocks_that_are_not_followed_fail_the_run() {
         ("tormach", "M72", "not-simulated"),
         ("linuxcnc", "G92 X0\nG92.1", "not-simulated"),
         ("haas", "G1 Z-1..5 F100", "word-format"),
-        ("haas", "G80 X5", "no-motion-mode"),
+        ("linuxcnc", "G80 X5", "no-motion-mode"),
         ("haas", "G1 Z-1 F100\nG2 X5 Y5 R5 L3", "arc-turns"),
         ("haas", "G28\nG1 Z-1 F100", "unknown-xy"),
     ] {

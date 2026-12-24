@@ -2,11 +2,15 @@
 // This script makes no request: the page sends it the compiled module and the program. Original code.
 
 import { PART, PATH, load } from "./glue.js";
+import { LANGUAGE, text } from "./text.js";
 
 let converter;
 
 async function answer(message) {
-  if (message.module) converter = await load(message.module);
+  if (message.module) {
+    converter = await load(message.module);
+    converter.language(LANGUAGE);
+  }
   switch (message.what) {
     case "about":
       return { about: converter.about() };
@@ -18,7 +22,7 @@ async function answer(message) {
     case "output":
       return { bytes: converter.output(message.kind) };
     default:
-      throw new Error(`unknown message ${message.what}`);
+      throw new Error(text("converter.unknown_message", { what: message.what }));
   }
 }
 

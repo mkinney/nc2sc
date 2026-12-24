@@ -1,6 +1,7 @@
 //! The words of a Mazak EIA/ISO block that are checked one by one (#7): the closed lists of G and M
 //! codes, the tool number, the number of a work offset, and a word given twice. Provenance: as for `mazak.rs`.
 
+use crate::catalog::{t, tr};
 use nc_lint::token::{Block, Word};
 
 use crate::comments::quote;
@@ -43,7 +44,7 @@ const KEEPS_MOTION: &[i64] = &[
 
 /// The motion after a refused motion code: the reader runs no block in it, and the axes that a
 /// block names are then not known.
-const NOT_RUN: i64 = -10;
+pub(crate) const NOT_RUN: i64 = -10;
 
 /// The highest number of an additional work offset, G54.1 P300 (p.316).
 const MAX_OFFSET: f64 = 300.0;
@@ -59,10 +60,7 @@ impl Interp<'_> {
             .collect();
         if !raws.is_empty() {
             for raw in raws {
-                let text = format!(
-                    "`{}` is not read for this control: its block is not run, and later moves may be wrong",
-                    quote(&raw)
-                );
+                let text = tr!("mazak_words.word_not_read", raw = quote(&raw));
                 self.once(line, Severity::Error, "code-not-interpreted", text);
             }
             self.st.motion = Some(NOT_RUN);
@@ -76,17 +74,11 @@ impl Interp<'_> {
         };
         let (gs, ms) = (refused('G', READ_G), refused('M', READ_M));
         for &m in &ms {
-            let text = format!(
-                "M{} is not read for this control: it may move the tool",
-                fmt_code(m)
-            );
+            let text = tr!("mazak_words.m_not_read", code = fmt_code(m));
             self.once(b.line, Severity::Error, "code-not-interpreted", text);
         }
         for &g in &gs {
-            let text = format!(
-                "G{} is not read for this control: its block is not run, and later moves may be wrong",
-                fmt_code(g)
-            );
+            let text = tr!("mazak_words.g_not_read", code = fmt_code(g));
             self.once(b.line, Severity::Error, "code-not-interpreted", text);
         }
         let lost = gs.iter().any(|g| !KEEPS_MOTION.contains(g));
@@ -117,12 +109,9 @@ impl Interp<'_> {
                 if (1..=3).contains(&digits.len()) && digits.bytes().all(|c| c.is_ascii_digit()) {
                     return;
                 }
-                format!(
-                    "`{}` is not a tool number of 1 to 3 digits: with more digits it may be a tool and an offset, or a group; the tool is not known",
-                    quote(t)
-                )
+                tr!("mazak_words.not_tool_number_digits", word = quote(t))
             }
-            _ => "more than one T word in a block: the tool is not known".to_string(),
+            _ => t("mazak_words.more_word_block_tool").to_string(),
         };
         self.mazak_error(b.line, "tool-word", &text);
         self.st.tool_sel = None;
@@ -149,7 +138,7 @@ impl Interp<'_> {
             self.mazak_error(
                 b.line,
                 "work-offset",
-                "G54.1 needs one whole P from 0 to 300: the work offset is not known",
+                t("mazak_words.g54_1_needs_whole_from"),
             );
             return;
         };
@@ -170,7 +159,7 @@ impl Interp<'_> {
         let Some(l) = "XYZIJKRL".chars().find(|&l| count(l) > 1) else {
             return;
         };
-        let text = format!("the word {l} is in the block twice: the block is not run");
+        let text = tr!("mazak_words.word_block_twice_block", letter = l);
         self.mazak_error(b.line, "word-twice", &text);
         let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
         self.seen.held_cycle = motion_after(self.st.motion, &gs).is_some_and(is_cycle);
