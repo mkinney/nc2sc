@@ -16,7 +16,7 @@ pub enum Plain {
 }
 
 /// The text without what is in round brackets, in upper case and with no spaces.
-fn bare(line: &str) -> String {
+pub(super) fn bare(line: &str) -> String {
     let mut depth = false;
     line.chars()
         .filter(|c| {

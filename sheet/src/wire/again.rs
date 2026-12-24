@@ -1,203 +1,177 @@
-//! A contour that goes round an earlier one again: a skim. With G41 or G42 both say where the edge is, so
-//! one wrong coordinate shows as a stretch beside the first edge, and a wire on the wrong side as the
-//! same edge with the other side named.
+//! A contour that comes to earlier ones again. A skim has the same programmed edge as they have, all of it and no
+//! more, and the cut of a tab goes in one move from one end of an open contour to the other, as its edge goes on there.
+//! Anything else can be a wrong
+//! coordinate as well as what is wanted, so it is refused.
 //! Provenance: our own rules and code; elementary plane geometry.
 
-use super::look::Seen;
-use super::notch::Edge;
+use gcode_sim::catalog::tr;
+use gcode_sim::issue::Severity;
+
+use super::check::{Case, Say};
+use super::drawn::{Drawn, SAME};
 use super::stops::around;
-use crate::geom::{P, add, cross, dist, dot, left, mul, seg_dist, sub, unit};
+use crate::geom::{Elem, P, cross, dist, dot, inside, mul, seg_cross, seg_dist};
 
-/// Two edges nearer than this (mm) are one.
-const SAME: f64 = 0.02;
-/// A contour that has this much of its edge on an earlier one goes round it again.
-const SHARE: f64 = 0.2;
-/// Most places looked at on one contour.
-const PLACES: f64 = 2000.0;
+/// Two kerfs that share less than this (mm) only touch.
+const TOUCH: f64 = 0.02;
+/// The cut of a tab turns less than this (radians) from the edge that it goes on with.
+const SMOOTH: f64 = 0.01;
 
-/// One stretch of the path with the offset on.
-pub(super) struct Contour {
-    pub pass: usize,
-    pub kerf: f64,
-    /// The edge as it is programmed, and the part of it that has something to keep beside it.
-    pub all: Vec<Edge>,
-    pub kept: Vec<Edge>,
-    /// The part that had something to keep beside it before the later passes.
-    pub then: Vec<Edge>,
+/// The way of the wire in one contour, its kerf, and the box round both.
+struct Track<'a> {
+    of: &'a Drawn,
+    pts: Vec<Vec<P>>,
+    kerf: f64,
+    bounds: [P; 2],
 }
 
-/// How a pass differs from the earlier one that it goes round again.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Off {
-    pub before: usize,
-    /// How long the stretch beside the first edge is, and how far off it is (mm).
-    pub way: f64,
-    pub far: f64,
-}
-
-/// Where the wire is, seen from the edge.
-fn wire(e: &Edge) -> P {
-    mul(left(unit(e.a, e.b)), e.side)
-}
-
-fn long(of: &[Edge]) -> f64 {
-    of.iter().map(|e| dist(e.a, e.b)).sum()
-}
-
-/// Places along the edges, each with its edge and the way that it stands for.
-fn places(of: &[Edge], kerf: f64) -> Vec<(P, &Edge, f64)> {
-    let step = (kerf / 2.0).max(long(of) / PLACES);
-    let mut out = Vec::new();
-    // The next place is this far on.
-    let mut next = step / 2.0;
-    for e in of {
-        let l = dist(e.a, e.b);
-        while next < l {
-            let f = next / l;
-            out.push(([0, 1].map(|k| e.a[k] + (e.b[k] - e.a[k]) * f), e, step));
-            next += step;
-        }
-        next -= l;
+fn track<'a>(c: &Case, of: &'a Drawn) -> Track<'a> {
+    let (mut pts, mut kerf) = (Vec::new(), 0.0_f64);
+    for cut in &c.cuts[of.passes[0]..=of.passes[1]] {
+        kerf = kerf.max(cut.kerf);
+        let on = cut
+            .pts
+            .windows(2)
+            .zip(&cut.by)
+            .filter(|(_, by)| **by != 0.0);
+        pts.extend(on.map(|(w, _)| w.to_vec()));
     }
-    out
-}
-
-/// The nearest place on the edges: the edge, the distance, and the place.
-fn nearest(p: P, of: &[Edge]) -> Option<(&Edge, f64, P)> {
-    let on = |e: &Edge| {
-        let d = sub(e.b, e.a);
-        let l2 = dot(d, d);
-        let f = if l2 > 0.0 {
-            (dot(sub(p, e.a), d) / l2).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        [0, 1].map(|k| e.a[k] + d[k] * f)
-    };
-    let all = of.iter().map(|e| {
-        let q = on(e);
-        (e, dist(p, q), q)
-    });
-    all.min_by(|a, b| a.1.total_cmp(&b.1))
-}
-
-/// How much of the contour `k` is on the edge of `j` with the wire on the same side (`same`), or on
-/// the other.
-fn on(k: &[Edge], j: &[Edge], kerf: f64, same: bool) -> f64 {
-    let there = places(k, kerf).into_iter().filter(|(p, e, _)| {
-        let near = nearest(*p, j).filter(|n| n.1 < SAME);
-        near.is_some_and(|n| (dot(wire(n.0), wire(e)) > 0.0) == same)
-    });
-    there.map(|p| p.2).sum()
-}
-
-/// The stretch of `k` that lies beside the edge of `j`. Past an open end of `j` nothing is beside it:
-/// there `k` cuts what `j` left, such as a tab.
-fn beside(k: &Contour, j: &Contour) -> Option<Off> {
-    let end = |q: P, of: &Edge| {
-        let last = dist(q, of.a) < 1e-9 || dist(q, of.b) < 1e-9;
-        let mut other = j.then.iter().filter(|e| !std::ptr::eq(*e, of));
-        last && !other.any(|e| dist(q, e.a) < SAME || dist(q, e.b) < SAME)
-    };
-    let (mut way, mut far) = (0.0, 0.0_f64);
-    for (p, e, step) in places(&k.kept, k.kerf) {
-        let Some((of, d, q)) = nearest(p, &j.then) else {
-            continue;
-        };
-        if d > SAME && dot(wire(of), wire(e)) > 0.5 && !end(q, of) {
-            way += step;
-            far = far.max(d);
-        }
+    if pts.is_empty() {
+        // A register that holds zero: the wire is on the programmed path.
+        pts.push(of.points());
     }
-    (way > 2.0 * k.kerf).then_some(Off {
-        before: j.pass,
-        way,
-        far,
+    let all: Vec<P> = pts.iter().flatten().copied().collect();
+    Track {
+        of,
+        bounds: around(&all, kerf / 2.0),
+        pts,
+        kerf,
+    }
+}
+
+/// The two contours take some of the same material.
+fn meet(a: &Track, b: &Track) -> bool {
+    let apart = |a: &[P; 2], b: &[P; 2]| (0..2).any(|k| a[0][k] > b[1][k] || b[0][k] > a[1][k]);
+    if apart(&a.bounds, &b.bounds) {
+        return false;
+    }
+    let near = (a.kerf + b.kerf) / 2.0 - TOUCH;
+    let lines = |t: &Track| -> Vec<[P; 2]> {
+        let all = t.pts.iter().flat_map(|p| p.windows(2));
+        all.map(|w| [w[0], w[1]]).collect()
+    };
+    // Only what is in the box of the other one can meet it.
+    let of = |t: &Track, o: &Track| -> Vec<[P; 2]> {
+        let mut all = lines(t);
+        all.retain(|w| !apart(&around(w, near.max(0.0)), &o.bounds));
+        all
+    };
+    let (first, second) = (of(a, b), of(b, a));
+    first.iter().any(|[p, q]| {
+        second.iter().any(|[r, s]| {
+            seg_cross(*p, *q, *r, *s).is_some()
+                || seg_dist(*p, *r, *s) < near
+                || seg_dist(*q, *r, *s) < near
+                || seg_dist(*r, *p, *q) < near
+                || seg_dist(*s, *p, *q) < near
+        })
     })
 }
 
-/// How far from `p` the line `n` goes through each of the edges, and whether that edge has the wire on the
-/// same side. An edge that is nearly along `n` is left out.
-fn hits(p: P, n: P, of: &[Edge]) -> impl Iterator<Item = (f64, bool)> {
-    of.iter().filter_map(move |e| {
-        let v = unit(e.a, e.b);
-        let turn = cross(n, v);
-        if turn.abs() < 0.1 {
-            return None;
-        }
-        let far = cross(sub(e.a, p), v) / turn;
-        let there = far > SAME && seg_dist(add(p, mul(n, far)), e.a, e.b) < SAME;
-        there.then_some((far, dot(n, wire(e)) > 0.0))
-    })
-}
-
-/// The stretch of the edge of `j` that `k` does not reach, since its own edge lies in front of that one
-/// or behind it. In front of it nothing stays beside `k`, so `beside` does not see it. Where `k` has no
-/// edge there, it does only a part of the contour, such as a tab.
-fn missed(k: &Contour, j: &Contour) -> Option<Off> {
-    let nearest = |hits: &mut dyn Iterator<Item = f64>| hits.fold(f64::MAX, f64::min);
-    let (mut way, mut far) = (0.0, 0.0_f64);
-    for (p, e, step) in places(&j.then, k.kerf) {
-        let n = wire(e);
-        let mut same = k.all.iter().filter(|o| dot(wire(o), n) > 0.5);
-        if same.any(|o| seg_dist(p, o.a, o.b) < SAME) {
-            continue;
-        }
-        let to = [(n, true), (mul(n, -1.0), false)].map(|(to, same)| {
-            // Past the next edge of `j` is another place.
-            let next = nearest(&mut hits(p, to, &j.then).map(|h| h.0));
-            let own = hits(p, to, &k.all).filter(|h| h.1 == same && h.0 <= next + SAME);
-            nearest(&mut own.map(|h| h.0))
-        });
-        let off = to[0].min(to[1]);
-        if off < f64::MAX {
-            way += step;
-            far = far.max(off);
-        }
-    }
-    (way > 2.0 * k.kerf).then_some(Off {
-        before: j.pass,
-        way,
-        far,
-    })
-}
-
-fn touch(a: &Contour, b: &Contour) -> bool {
-    let of = |c: &Contour| {
-        let pts: Vec<P> = c.all.iter().flat_map(|e| [e.a, e.b]).collect();
-        around(&pts, SAME)
+/// One contour lies in the other, and both are openings or both are punches: the second one is cut in what
+/// the first one took out.
+fn nested(a: &Drawn, b: &Drawn) -> bool {
+    let within = |a: &Drawn, b: &Drawn| {
+        let first = a.elems.first().map(Elem::start);
+        first.is_some_and(|p| inside(p, &b.points()))
     };
-    let (a, b) = (of(a), of(b));
-    (0..2).all(|k| a[0][k] <= b[1][k] && b[0][k] <= a[1][k])
+    a.opening() == b.opening() && (within(a, b) || within(b, a))
 }
 
-/// Compares each contour with the earlier one that it is most like.
-pub(super) fn compare(contours: &[Contour], seen: &mut [Seen]) {
-    for (n, k) in contours.iter().enumerate() {
-        let near: Vec<&Contour> = contours[..n].iter().filter(|j| touch(j, k)).collect();
-        let other = near
+/// What a contour is to the earlier ones that it comes to.
+enum Again {
+    /// It has the same edge, or it cuts the tab.
+    Right,
+    /// It has the same edge, with the wire on its other side.
+    Across,
+    Other,
+}
+
+fn again_as(k: &Drawn, before: &[&Drawn]) -> Again {
+    let bits = k.bits(before);
+    // The way of the wire and G41 or G42 say together on which side of the edge it is.
+    let side = |j: &Drawn, bit: &Elem, right: bool| {
+        j.along(bit)
+            .any(|ahead| (ahead == (j.left == k.left)) == right)
+    };
+    let beside = |right: bool| {
+        let new = bits
             .iter()
-            .find(|j| on(&k.all, &j.all, k.kerf, false) > 0.5 * long(&k.all));
-        if let Some(j) = other {
-            seen[k.pass].across = Some(j.pass);
-            continue;
+            .filter(|b| !before.iter().any(|j| side(j, b, right)));
+        new.collect::<Vec<&Elem>>()
+    };
+    let new = beside(true);
+    if new.is_empty() {
+        // Each bit of the earlier contours has to be in this one too.
+        let all = before
+            .iter()
+            .all(|j| j.bits(&[k]).iter().all(|b| k.along(b).next().is_some()));
+        return if all { Again::Right } else { Again::Other };
+    }
+    // The cut of a tab has one new bit, from an open end of the earlier contours to another one, and it goes on
+    // as the edge does there. At a corner a line for an arc, or a wrong end of the first cut, would not show.
+    let ends: Vec<(P, P)> = before.iter().filter_map(|j| j.ends()).flatten().collect();
+    let open = |p: P, way: P| {
+        let on = |o: P| cross(o, way).abs() < SMOOTH && dot(o, way) > 0.0;
+        ends.iter().any(|(q, o)| dist(p, *q) < SAME && on(*o))
+    };
+    if let [bit] = new[..]
+        && let [first, last] = bit.tangents()
+        && open(bit.start(), first)
+        && open(bit.end(), mul(last, -1.0))
+    {
+        return Again::Right;
+    }
+    if beside(false).is_empty() {
+        Again::Across
+    } else {
+        Again::Other
+    }
+}
+
+/// Tells of each contour that comes to an earlier one and is no skim and no tab of it. Gives the passes that
+/// it told of.
+pub(super) fn again(c: &Case, out: &mut Say) -> Vec<usize> {
+    let mut told = Vec::new();
+    let all: Vec<Track> = c.wired.drawn.iter().map(|d| track(c, d)).collect();
+    for (n, k) in all.iter().enumerate() {
+        let pass = k.of.passes[0];
+        let line = c.wired.passes[pass].line;
+        let mut error = |rule, text| {
+            out.say(Severity::Error, line, rule, text);
+            told.push(pass);
+        };
+        if k.of.laps() {
+            let text = tr!("sheet.wire.check.again_with_no_offset", n = pass + 1);
+            error("skim-order", text);
         }
-        // Nothing was ever beside it: it goes through air.
-        let air = k.then.is_empty() && k.kept.is_empty();
-        let mut best: Option<(f64, &Contour)> = None;
-        for j in near.iter().copied() {
-            let way = on(&k.kept, &j.then, k.kerf, true);
-            if way > SHARE * long(&k.kept) && best.is_none_or(|b| way > b.0) {
-                best = Some((way, j));
+        let near = all[..n].iter().filter(|j| meet(j, k) || nested(j.of, k.of));
+        let near: Vec<&Drawn> = near.map(|j| j.of).collect();
+        let Some(j) = near.last() else {
+            continue;
+        };
+        let before = j.passes[0] + 1;
+        match again_as(k.of, &near) {
+            Again::Right => {}
+            Again::Across => {
+                let text = tr!("sheet.wire.check.other_side", n = pass + 1, before = before);
+                error("kerf-wrong-side", text);
+            }
+            Again::Other => {
+                let text = tr!("sheet.wire.check.other_edge", n = pass + 1, before = before);
+                error("skim-order", text);
             }
         }
-        let off = match best {
-            Some((_, j)) => beside(k, j).or_else(|| missed(k, j)),
-            None if air => near.iter().find_map(|j| missed(k, j)),
-            None => None,
-        };
-        if let Some(off) = off {
-            seen[k.pass].off = Some(off);
-        }
     }
+    told
 }

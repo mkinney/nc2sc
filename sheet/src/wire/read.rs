@@ -11,6 +11,7 @@ use gcode_sim::issue::{Issue, Severity, Units};
 use nc_lint::token::{Block, tokenize};
 
 use super::codes::Codes;
+use super::drawn::drawn;
 use super::plain::{Plain, plain};
 use super::stops::Stop;
 use super::{Options, Pass, Rapid, Wired, whole};
@@ -18,6 +19,7 @@ use crate::geom::P;
 use crate::read::{Comp, Item, Read, Values};
 
 mod block;
+mod signs;
 
 pub(super) struct Reader<'a> {
     w: &'a Codes,
@@ -53,6 +55,8 @@ pub(super) struct Reader<'a> {
     again: bool,
     /// FLAG2D1 and FLAG2D0 switch M01 on and off; else a setting of the control does.
     m01_stops: Option<bool>,
+    /// G11 is on: the control leaves out each block with a `/`.
+    skips: bool,
     said: BTreeSet<String>,
 }
 
@@ -88,11 +92,13 @@ pub fn read(
         by_operator: false,
         again: false,
         m01_stops: None,
+        skips: false,
         said: BTreeSet::new(),
     };
     let (mut last, mut ended) = (0, false);
     for (i, line) in text.lines().enumerate() {
         last = i + 1;
+        r.signs(last, line);
         match plain(line) {
             Some(Plain::OptionalStop(on)) => r.m01_stops = Some(on),
             Some(Plain::Nothing | Plain::Register(_)) => {}
@@ -112,6 +118,7 @@ pub fn read(
         let text = t("sheet.wire.read.no_end").into();
         r.issue(last, Severity::Warning, "no-end", text);
     }
+    r.wired.drawn = drawn(&r.out.items);
     whole::mark(&r.out.items, &mut r.wired);
     (r.out, r.wired)
 }

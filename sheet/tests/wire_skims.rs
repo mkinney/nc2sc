@@ -13,6 +13,10 @@ fn told(r: &Report, rule: &str) -> bool {
     warnings(r).contains(&rule)
 }
 
+fn refused(r: &Report) -> bool {
+    errors(r).contains(&"skim-order")
+}
+
 /// A punch of 20 by 20 mm from its corner, and past that corner at the end.
 #[test]
 fn a_punch_that_runs_past_its_corner_is_right() {
@@ -96,11 +100,11 @@ fn a_skim_with_one_wrong_coordinate_is_told() {
     clean(&go(&die(&skim("G41", "-5."))));
     for left in ["-5.1", "-5.3", "-5.5", "-6.", "-7.", "-10."] {
         let r = go(&die(&skim("G41", left)));
-        assert!(told(&r, "skim-order"), "{left}: {:?}", r.issues);
+        assert!(refused(&r), "{left}: {:?}", r.issues);
         // With a new wire.
         let new = die(&skim("G41", left)).replace("M00\n", "T90\nM00\nT91\n");
         let r = go(&new);
-        assert!(told(&r, "skim-order"), "{left}: {:?}", r.issues);
+        assert!(refused(&r), "{left}: {:?}", r.issues);
     }
 }
 
@@ -116,7 +120,7 @@ fn on_tab(x: &str, y: &str) -> Report {
 #[test]
 fn a_skim_of_a_punch_with_a_wrong_coordinate_is_told() {
     let r = on_tab("20.", "20.");
-    assert!(!told(&r, "skim-order"), "{:?}", r.issues);
+    assert!(!refused(&r), "{:?}", r.issues);
     assert_eq!(errors(&r), Vec::<&str>::new(), "{:?}", r.issues);
     for (x, y) in [
         ("19.", "20."),
@@ -125,7 +129,7 @@ fn a_skim_of_a_punch_with_a_wrong_coordinate_is_told() {
         ("19.", "19."),
     ] {
         let r = on_tab(x, y);
-        assert!(told(&r, "skim-order"), "{x} {y}: {:?}", r.issues);
+        assert!(refused(&r), "{x} {y}: {:?}", r.issues);
     }
 }
 

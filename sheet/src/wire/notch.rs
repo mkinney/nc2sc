@@ -8,7 +8,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use super::Pass;
-use super::again::Contour;
 use super::corner::{Tip, joint, rounds, tip, within};
 use super::look::{Look, Seen, along};
 use crate::cuts::Cut;
@@ -56,8 +55,6 @@ pub(super) struct Edge {
 /// What a contour leaves: its edge, the pieces that you keep, and its smallest offset.
 struct Kept {
     edges: Vec<Edge>,
-    /// The edge that had something to keep beside it before the later passes.
-    then: Vec<Edge>,
     pieces: BTreeSet<usize>,
     by: f64,
     tip: Option<Tip>,
@@ -117,15 +114,14 @@ fn from_edge(p: P, edges: &[Edge]) -> f64 {
 /// has its offset on in some leads too: no such piece is beside those, so they give no edge.
 fn kept(l: &mut Look, contour: &[Seg], cuts: &[Cut], passes: &[Pass]) -> Kept {
     let mut ways: BTreeMap<usize, f64> = BTreeMap::new();
-    // For each line, the pieces at its places on the side away from the wire, and how many of them a
-    // later pass took away.
-    let mut beside: Vec<(Vec<Option<usize>>, usize, f64)> = Vec::with_capacity(contour.len());
+    // For each line, the pieces at its places on the side away from the wire.
+    let mut beside: Vec<(Vec<Option<usize>>, f64)> = Vec::with_capacity(contour.len());
     for s in contour {
         let half = cuts[s.pass].kerf / 2.0;
         let off = half + 2.0 * l.f.cell();
         let wire = mul(left(unit(s.a, s.b)), off * s.by.signum());
         let (points, step) = along(s.a, s.b, half.max(l.f.cell()));
-        let (mut own, mut late) = (Vec::new(), 0);
+        let mut own = Vec::new();
         for q in points {
             if let Some(p) = l.at(add(q, wire)) {
                 *ways.entry(p).or_default() -= step;
@@ -134,23 +130,19 @@ fn kept(l: &mut Look, contour: &[Seg], cuts: &[Cut], passes: &[Pass]) -> Kept {
             if let Some(p) = away {
                 *ways.entry(p).or_default() += step;
             }
-            late += usize::from(l.taken_after(sub(q, wire), s.pass));
             own.push(away);
         }
-        beside.push((own, late, step));
+        beside.push((own, step));
     }
     let pieces: BTreeSet<usize> = ways.iter().filter(|w| *w.1 > 0.0).map(|w| *w.0).collect();
-    let (mut edges, mut then) = (Vec::new(), Vec::new());
+    let mut edges = Vec::new();
     let closed = contour.iter().all(|s| passes[s.pass].open.is_none());
     let meets = joint(contour).filter(|_| closed);
     let tip = meets.and_then(|p| tip(contour, p));
-    for (n, (s, (own, late, step))) in contour.iter().zip(beside).enumerate() {
+    for (n, (s, (own, step))) in contour.iter().zip(beside).enumerate() {
         let long = dist(s.a, s.b);
         let keeps = |p: &Option<usize>| p.is_some_and(|p| pieces.contains(&p));
         let count = own.iter().filter(|p| keeps(p)).count();
-        if long > 1e-9 && 2 * (count + late) > own.len() {
-            then.push(edge(s));
-        }
         let way = step * count as f64;
         let ends = own.iter().position(keeps).zip(own.iter().rposition(keeps));
         let line = long > 1e-9 && !rounds(contour, n);
@@ -172,7 +164,6 @@ fn kept(l: &mut Look, contour: &[Seg], cuts: &[Cut], passes: &[Pass]) -> Kept {
     let by = contour.iter().map(|s| s.by.abs()).fold(f64::MAX, f64::min);
     Kept {
         edges,
-        then,
         pieces,
         by,
         tip,
@@ -289,7 +280,7 @@ fn wedge(l: &mut Look, lead: &[Seg], of: [Option<&Kept>; 2], cuts: &[Cut]) -> Op
     (ways[0] > wide / 2.0).then_some(Wedge::Lead)
 }
 
-/// Finds the notches of the passes `of`, which follow each other with no rapid, and gives their contours.
+/// Finds the notches of the passes `of`, which follow each other with no rapid.
 pub(super) fn find(
     l: &mut Look,
     cuts: &[Cut],
@@ -297,7 +288,7 @@ pub(super) fn find(
     passes: &[Pass],
     edges: &[Edge],
     seen: &mut [Seen],
-) -> Vec<Contour> {
+) {
     let runs = runs(cuts, of, passes);
     let mut all: Vec<Option<Kept>> = Vec::with_capacity(runs.len());
     for (contour, list) in &runs {
@@ -362,17 +353,9 @@ pub(super) fn find(
     if let Some(k) = way_in {
         seen[k].wedge = Some(Wedge::Lead);
     }
-    let both = runs.iter().zip(all);
-    both.filter_map(|((_, list), kept)| {
-        let (first, kept) = (list.first()?, kept?);
-        seen[list.last()?.pass].tips.extend(kept.tip);
-        Some(Contour {
-            pass: first.pass,
-            kerf: cuts[first.pass].kerf,
-            all: list.iter().map(edge).collect(),
-            kept: kept.edges,
-            then: kept.then,
-        })
-    })
-    .collect()
+    for ((_, list), kept) in runs.iter().zip(all) {
+        if let (Some(last), Some(kept)) = (list.last(), kept) {
+            seen[last.pass].tips.extend(kept.tip);
+        }
+    }
 }

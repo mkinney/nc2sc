@@ -36,10 +36,6 @@ impl Reader<'_> {
             self.lost();
             return false;
         }
-        if b.text.starts_with('/') && !b.words.is_empty() {
-            let text = t("sheet.read.block_operator_can_switch").into();
-            self.issue(b.line, Severity::Warning, "optional-block", text);
-        }
         let code = |l: char| matches!(l, 'G' | 'M' | 'T');
         let twice =
             b.words.iter().enumerate().find(|(i, w)| {
@@ -77,6 +73,12 @@ impl Reader<'_> {
             let act = match self.w.act(c) {
                 Some(a) => a,
                 None if work_offset(c) => {
+                    let first = self.out.offsets.is_empty();
+                    if first && (self.moved() || self.pos.iter().any(Option::is_some)) {
+                        // What came before it is in the system that was on at the control.
+                        let text = tr!("sheet.wire.read.block.offset_comes_late", code = name);
+                        self.error(b.line, "work-offsets", text);
+                    }
                     if self.out.offsets.insert(name) && self.out.offsets.len() == 2 {
                         let text = t("sheet.read.second_work_offset_where");
                         self.error(b.line, "work-offsets", text);

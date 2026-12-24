@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 
-use super::again::{self, Off};
 use super::corner::Tip;
 use super::marks::Mark;
 use super::notch::{self, Notch, Wedge};
@@ -73,10 +72,6 @@ pub struct Seen {
     pub short: Option<f64>,
     /// A lead goes along what you keep where no contour is: it closes a contour that is not whole.
     pub wedge: Option<Wedge>,
-    /// It goes round an earlier contour again, and a stretch of its edge lies beside that one.
-    pub off: Option<Off>,
-    /// It goes along the edge of this earlier pass with the wire on the other side.
-    pub across: Option<usize>,
 }
 
 pub(super) struct Look<'a> {
@@ -99,14 +94,6 @@ impl<'a> Look<'a> {
         let n = self.f.nearest(p);
         let root = self.join.piece(self.f, n)?;
         self.of.get(&root).copied()
-    }
-
-    /// A pass after the pass `k` took the point away.
-    pub(super) fn taken_after(&self, p: P, k: usize) -> bool {
-        let (f, n) = (self.f, self.f.nearest(p));
-        let at = if f.on_sheet(n) { f.index(n) } else { None };
-        let step = at.map(|i| f.first[i]).filter(|s| *s != NEVER);
-        step.is_some_and(|s| f.steps[s as usize] as usize > k)
     }
 
     pub(super) fn ring(&mut self, c: P, r: f64) -> Ring {
@@ -221,13 +208,9 @@ pub fn look(f: &Field, join: &mut Join, pieces: &[Piece], cuts: &[Cut], w: &Wire
         })
         .collect();
     let edges = notch::all_edges(cuts, &chains, &w.passes);
-    let mut contours = Vec::new();
     for chain in chains {
-        contours.extend(notch::find(
-            &mut l, cuts, chain, &w.passes, &edges, &mut out,
-        ));
+        notch::find(&mut l, cuts, chain, &w.passes, &edges, &mut out);
     }
-    again::compare(&contours, &mut out);
     out
 }
 

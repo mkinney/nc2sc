@@ -21,11 +21,16 @@ impl Reader<'_> {
         }
     }
 
+    /// The wire has cut, or it was in the work in a rapid.
+    pub(super) fn moved(&self) -> bool {
+        let rapids = !self.wired.rapids.is_empty() || !self.by_hand.is_empty();
+        rapids || !self.wired.passes.is_empty()
+    }
+
     /// G92: the wire stays where it is, and that place gets the coordinates of the block.
     pub(super) fn place(&mut self, b: &Block) {
         let scale = self.scale(b.line);
-        let moved = !self.wired.rapids.is_empty() || !self.by_hand.is_empty();
-        if moved || !self.wired.passes.is_empty() {
+        if self.moved() {
             self.error(
                 b.line,
                 "work-offsets",

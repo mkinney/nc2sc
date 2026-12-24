@@ -4,6 +4,8 @@ use findings::catalog::Entries;
 
 #[rustfmt::skip]
 pub const ENTRIES: Entries = &[
+    ("sheet.wire.read.signs.switched_off", "a block with / while G11 is on: the control leaves it out (G11 switches the block skip on), and the run here does not; take the block out, or put G12 before it"),
+    ("sheet.wire.read.signs.after_semicolon", "words after a ; in the line: they are not read here, and no fact says what the control does with them; put a comment in round brackets, and each block on its own line"),
     ("sheet.wire.read.no_unit", "a length, and the program does not say its unit: taken as mm; give --units mm or --units inch, as the control is set"),
     ("sheet.wire.read.cut_without_wire", "a cut after the wire was cut (T90), with no T91 before it: there is no wire"),
     ("sheet.wire.read.threaded_by_hand", "no T91 before the first cut: the wire is taken as threaded by hand at the start of this move"),

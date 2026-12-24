@@ -8,7 +8,7 @@ use nc2sc_sheet::Report;
 use wire_common::*;
 
 fn told(r: &Report) -> bool {
-    warnings(r).contains(&"skim-order")
+    errors(r).contains(&"skim-order")
 }
 
 /// An opening of 10 by 10 mm, and what comes after its stop.
@@ -62,17 +62,21 @@ fn a_skim_in_reverse_that_misses_an_edge_is_told() {
     }
 }
 
-/// The offset is on before the wire is at the contour, or a wall is skimmed alone.
 #[test]
-fn a_right_skim_of_another_form_is_not_told() {
+fn a_skim_may_begin_on_another_edge_and_split_a_line() {
     for text in [
-        // A lead of two lines with the offset on, on the way in and out.
-        "G41 H002\nG01 X3. Y0.\nX5.\nY5.\nX-5.\nY-5.\nX5.\nY0.\nG40 X0.\n",
-        // It begins on another edge.
         "G41 H002\nG01 X0. Y5.\nX-5.\nY-5.\nX5.\nY5.\nX0.\nG40 Y0.\n",
+        "G41 H002\nG01 X5. Y0.\nY2.\nY5.\nX1.\nX-5.\nY-5.\nX5.\nY0.\nG40 X0.\n",
     ] {
         check(text, false);
     }
+}
+
+/// Right or wrong, the program does not say.
+#[test]
+fn a_skim_with_another_lead_under_the_offset_is_refused() {
+    let two = "G41 H002\nG01 X3. Y0.\nX5.\nY5.\nX-5.\nY-5.\nX5.\nY0.\nG40 X0.\n";
+    check(two, true);
 }
 
 /// A punch on a tab from Y8 to Y10, a skim with its right edge at `x`, and the tab after a stop.

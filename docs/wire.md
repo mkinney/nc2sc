@@ -48,7 +48,8 @@ At a stop (M00, or M01 when it is on) a loose slug or a piece of waste is taken 
 | `start-hole` | note | The places where the workpiece needs a start hole |
 | `start-on-edge` | error | The start hole is on the contour |
 | `lead-out-in-part` | error | A lead goes into what you keep, also when it comes back. With G41 or G42 it is measured from the programmed edge, from 0.02 mm on; a warning when only the kerf, and not the middle of the wire, goes past the edge. A warning also for a slit from one opening to the next, and for a slit in a path with no offset. A note when a contour begins and ends in an inside corner: there the kerf goes past the first edge at the end, by up to one kerf in a sharp tip. Begin on a straight edge |
-| `skim-order` | warning | A skim with a larger offset than the pass before it, or a later pass from the same start hole that cuts beside the first contour in solid material. With G41 or G42 also a pass that goes round an earlier contour again with a stretch of its programmed edge beside that one, on either side of it, from 0.02 mm on and longer than two kerfs: a wrong coordinate |
+| `skim-order` | error | With G41 or G42: a contour that comes to an earlier one and is neither a skim of it nor the cut of its tab ([below](#skims-and-tabs)). Also a contour that closes and goes round again with no new G41 or G42 |
+| `skim-order` | warning | A skim with a larger offset than the pass before it, or, with no offset, a later pass from the same start hole that cuts beside the first contour in solid material |
 | `kerf-width` | warning or note | The kerf is wider than the offset allows (with `--offset-path`, an offset under a quarter of the kerf is taken as wear), two conditions have one width, or the width comes from the offset |
 | `no-kerf-offset` | warning or note | No G41 or G42, and no `--offset-path`. With it, a note that says what cannot be checked |
 | `wire-offset` | error | A register with no value, a negative H number, or an offset switched in a way that no fact covers |
@@ -58,7 +59,26 @@ At a stop (M00, or M01 when it is on) a loose slug or a piece of waste is taken 
 | `no-end` | warning | No M02: the program can be cut short |
 | `off-sheet`, `cuts-nothing` | error, warning | The contour leaves the workpiece, or the pass takes nothing |
 | `other-control` | warning | A code that only the manual of the other Sodick control names. It moves nothing |
-| `not-interpreted`, `bad-word`, `modal-group`, `order-not-known` | error | A code or a word that is not read. It is never skipped silently |
+| `optional-block` | error or warning | A block with `/`: an error while G11 is on, since the control leaves the block out; else a warning that a setting can switch it off |
+| `work-offsets` | error | A second work offset (G54 to G59 and the others), the first one after a move, or G92 after the wire has moved in the work |
+| `not-interpreted`, `bad-word`, `modal-group`, `order-not-known` | error | A code or a word that is not read, also one after a `;`. It is never skipped silently |
+
+## Skims and tabs
+
+With G41 or G42, a contour that takes material where an earlier one did, or that lies in it, is read in two cases only:
+
+- **A skim** goes along all of the programmed edge that was cut there before, and along no other. It can go forward or back, begin at another place, or use a new wire. The size comes from its H register.
+- **The cut of a tab** has one new move, a line or an arc, from one open end of the earlier contour to the other, straight on with the edge there. It can overlap the edge at both ends.
+
+Everything else is refused, since a wrong coordinate looks the same. So these are refused also when they are what you want:
+
+- a skim with its own stock in the coordinates (put it in the H register), or of a part of the contour only;
+- a skim, or the cut of a tab, with other leads under G41 or G42 than the first pass, such as an arc lead at another place (bring the offset on in the line that goes to the contour);
+- a tab at a corner, or one that is cut in two or more moves; a contour that is cut in two halves;
+- a roughing cut inside of the opening, a larger opening round a smaller one, a keyway in an opening that the program has cut;
+- openings or punches whose kerfs overlap.
+
+Differences of less than 0.005 mm are not told: the numbers of a program are rounded.
 
 ## Limits
 
@@ -68,8 +88,6 @@ At a stop (M00, or M01 when it is on) a loose slug or a piece of waste is taken 
 - How the wire comes to the first point with the offset on is a setting of the control (`Approach Pattern`). Within one offset of that point the edge can differ, and further along in a sharp inside corner (a note says how deep).
 - An opening that the workpiece has before the first cut (a finished bore that gets a keyway) cannot be given. The program is refused as `kerf-wrong-side` or `open-cut`, also when its offset is right.
 - A contour whose first line is shorter than the offset needs is refused as `kerf-offset`, also when the wire would fit. Start it on a longer line.
-- A skim is compared with an earlier contour when at least a fifth of its edge is on that one. A skim that is off by the same small amount on every side is not told: it can be stock that the CAM left. A pass that does only a part of the contour is not told for the rest.
-- Two openings that overlap are not told: the program does not say that it is wrong. Read the list of the pieces.
 - A cut-off beside a contour that begins with an arc lead can be refused, or leave a small nib with no warning.
 - A piece that reaches the edge of the workpiece is never loose here, so a part that is cut off at the edge is not checked for a drop.
 - With no offset (`--offset-path`), a start hole in the wrong piece cannot be seen: a punch with its hole inside looks like an opening. A small notch of a lead, a contour that only its leads close, and a skim with a wrong coordinate are not told there either. Read the list of the pieces. A contour with less than three sides beside others in one threading, and a notch that a lead cuts after a stop, look like leads and contours too.

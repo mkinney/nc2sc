@@ -51,7 +51,7 @@ fn a_pass_that_is_no_skim_is_told() {
     for by in ["5.3", "6.", "8."] {
         for text in [two(by), two(by).replace("M00\n", "T90\nM00\nT91\n")] {
             let r = go(&text);
-            let found = warnings(&r).contains(&"skim-order");
+            let found = errors(&r).contains(&"skim-order");
             assert!(found, "{by}: {:?}", r.issues);
         }
     }

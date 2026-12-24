@@ -1,10 +1,11 @@
 //! The skims against the passes before them: their order, their edge, and the side of the wire.
 //! Provenance: our own rules and code.
 
-use gcode_sim::catalog::{f2, f3, tr};
+use gcode_sim::catalog::{f3, tr};
 use gcode_sim::issue::Severity;
 
 use super::Pass;
+use super::again::again;
 use super::check::{Case, Say};
 use super::slits;
 use super::stops::around;
@@ -40,23 +41,10 @@ pub(super) fn order(c: &Case, out: &mut Say) {
             out.say(Severity::Warning, b.line, "skim-order", text);
         }
     }
-    for (k, s) in c.seen.iter().enumerate().filter(|_| c.fits) {
-        if let Some(j) = s.across {
-            let text = tr!("sheet.wire.check.other_side", n = k + 1, before = j + 1);
-            out.say(Severity::Error, passes[k].line, "kerf-wrong-side", text);
-        } else if let Some(off) = s.off {
-            let text = tr!(
-                "sheet.wire.check.other_edge",
-                n = k + 1,
-                before = off.before + 1,
-                way = f2(off.way),
-                far = f3(off.far)
-            );
-            out.say(Severity::Warning, passes[k].line, "skim-order", text);
-        }
-    }
+    // Where the offset could not be put on, that is the error, and the path of the wire is not known.
+    let told = if c.fits { again(c, out) } else { Vec::new() };
     for k in 1..passes.len() {
-        if c.seen[k].off.is_some() || c.seen[k].across.is_some() {
+        if told.contains(&k) {
             continue;
         }
         let cut = &c.cuts[k];

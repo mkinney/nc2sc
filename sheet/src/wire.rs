@@ -4,11 +4,12 @@
 //! switched on, and the workpiece round an opening can be the part.
 //! Provenance: our own code; the control facts are in codes.rs.
 
-pub mod again;
+mod again;
 pub mod check;
 pub mod closing;
 pub mod codes;
 pub mod corner;
+pub mod drawn;
 mod drops;
 mod laps;
 pub mod look;
@@ -133,6 +134,8 @@ pub struct Wired {
     pub passes: Vec<Pass>,
     pub rapids: Vec<Rapid>,
     pub stops: Vec<stops::Stop>,
+    /// The contours with G41 or G42, as they are programmed.
+    pub drawn: Vec<drawn::Drawn>,
 }
 
 /// What the run does not model for a wire.

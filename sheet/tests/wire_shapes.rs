@@ -112,12 +112,13 @@ fn a_skim_with_a_corner_too_far_out_is_told() {
     };
     clean(&go(&slot(10.0)));
     let r = go(&slot(14.0));
-    assert!(warnings(&r).contains(&"skim-order"), "{:?}", r.issues);
+    assert!(errors(&r).contains(&"skim-order"), "{:?}", r.issues);
 }
 
-/// Only a part of the contour again, or a larger opening after a smaller one: no wrong coordinate.
+/// Only a part of the contour again, or a larger opening after a smaller one: that can be wanted, and it
+/// can be a wrong coordinate.
 #[test]
-fn a_pass_that_is_no_whole_skim_is_not_told() {
+fn a_pass_that_is_no_whole_skim_is_refused() {
     let first = opening(0.0, "G41") + "M00\nC002\n";
     for text in [
         // One edge, two edges, and three.
@@ -128,11 +129,6 @@ fn a_pass_that_is_no_whole_skim_is_not_told() {
         "G41 H001\nG01 X8. Y0.\nY8.\nX-8.\nY-8.\nX8.\nY0.\nG40 X0.\n",
     ] {
         let r = go(&(first.clone() + text));
-        let told = r
-            .issues
-            .iter()
-            .find(|i| i.text.contains("goes round the contour"));
-        assert!(told.is_none(), "{text}: {told:?}");
-        assert_eq!(errors(&r), Vec::<&str>::new(), "{text}: {:?}", r.issues);
+        assert_eq!(errors(&r), ["skim-order"], "{text}: {:?}", r.issues);
     }
 }
