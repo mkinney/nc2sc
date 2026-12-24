@@ -154,6 +154,11 @@ pub(crate) struct Rates {
 }
 
 impl Rates {
+    /// G93 is in force.
+    pub(crate) fn inverse_time(&self) -> bool {
+        self.mode == FeedMode::InverseTime
+    }
+
     /// An S above 0 is in force: with S0 the spindle stands still, also after M3 (LinuxCNC p.979 and
     /// p.995, PathPilot 1100MX programming p.20).
     pub(crate) fn has_speed(&self) -> bool {
@@ -313,6 +318,8 @@ impl Interp<'_> {
             return false;
         }
         self.st.cycle = CycleState::default();
+        // Neither motion is known to be in force, in any word order.
+        self.st.motion = Some(crate::mazak_words::NOT_RUN);
         let text = t("threads.g33_1_another_motion_code");
         self.issue(b.line, Severity::Error, "rigid-tap", text.into());
         self.unknown_axes(b);

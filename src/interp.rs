@@ -24,7 +24,7 @@ use crate::transform::Transform;
 use crate::transform_codes;
 use crate::travel::Travel;
 pub(crate) use crate::words::fmt_code;
-use crate::words::{NO_GEOMETRY, has_axis, has_centre};
+use crate::words::{NO_GEOMETRY, has_axis};
 
 pub use crate::motion::{Arc, MoveKind};
 pub use crate::options::Options;
@@ -64,7 +64,7 @@ pub struct Program {
     pub cycled_tools: BTreeSet<Option<u32>>,
     pub units: Option<Units>,
     pub work_offsets: BTreeSet<String>,
-    /// Z moves at an XY that is not known (after G28, G30 or G53): line and Z (mm).
+    /// Z at an XY that is not known (after G28, G30, G53 or a repeat count of zero): line and Z (mm).
     pub blind_z: Vec<(usize, f64)>,
     /// Moves of X or Y to a machine position (G28, G30, G53) with Z at a known level: line and
     /// that Z (mm).
@@ -122,6 +122,7 @@ pub(crate) struct Interp<'a> {
     pub max_moves: usize,
     pub full: bool,
     pub reach: Reach,
+    pub zero: crate::repeat::Zero, // what a cycle with a repeat count of zero leaves open
     pub lengths: crate::length_offsets::LengthOffsets,
 }
 
@@ -212,6 +213,7 @@ fn run<'a>(
         max_moves,
         full: false,
         reach,
+        zero: Default::default(),
         lengths: Default::default(),
     };
     it.note_once(0, "assume-high", t("interp.tool_taken_above_stock").into());
@@ -237,6 +239,7 @@ impl Interp<'_> {
     }
 
     fn run_block(&mut self, b: &Block) -> bool {
+        let b: &Block = &self.codes_checked(b);
         // Grbl runs all of a block or nothing of it, so its check comes before the unit.
         let before = (self.st.clone(), self.reach.mark());
         let offsets = (self.d.control == Control::Grbl).then(|| self.out.work_offsets.clone());
@@ -258,11 +261,10 @@ impl Interp<'_> {
             return true;
         }
         self.check_shared_p(b);
-        let checked = self.mazak_checked(b);
-        let b = checked.as_ref();
-        // A block with no word but with other text (`123`) is reported on Grbl and grblHAL only.
+        let b: &Block = &self.mazak_checked(b);
         let stray = self.d.is_grbl_family() && !b.format_issues.is_empty();
         if b.is_percent || (b.words.is_empty() && !stray) {
+            self.text_only(b);
             return true;
         }
         self.report_words(b);
@@ -272,8 +274,7 @@ impl Interp<'_> {
         if refused {
             return true;
         }
-        let checked = self.words_checked(b);
-        let b = checked.as_ref();
+        let b: &Block = &self.words_checked(b);
         self.note_rates(b);
         self.check_hal_codes(b);
         let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
@@ -322,7 +323,7 @@ impl Interp<'_> {
                 730 | 740 | 760 | 810..=890 if !self.d.runs_cycle(g) => {
                     self.tapping_not_run(b.line, g)
                 }
-                730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
+                730 | 740 | 760 | 810..=890 => self.cycle_code(g),
                 0 | 10 | 20 | 30 => self.path_code(g, &gs),
                 800 => {
                     self.st.motion = block_codes::after_g80(self.d.control, &gs, self.path_back());
@@ -359,23 +360,22 @@ impl Interp<'_> {
         self.note_cycle(b, &gs);
         self.note_tap_h(b);
         self.mach_lost_motion(b, &gs);
+        self.haas_lone_r(b, &gs);
         let axes = !self.dwell_with_x(b);
         if axes {
             self.check_whole_numbers(b);
         }
         // The axis words of an offset are no move, nor are those of a transform code.
+        let axes = !self.own_words(b, &ms, &gs) && axes;
         let axes = axes && !self.only_sets_offset(b, &gs) && !self.mach_no_move(b, &gs);
         let axes = !self.transform_on(b, &gs) & !self.unused_words(b, &gs) && !cancel_words && axes;
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
-        let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
-        let tap = self.st.motion == Some(331) && gs.contains(&331);
         let (stopped, here) = self.motion_stopped(b, &gs, non_modal, clash80);
-        if stopped {
-            // An error: no motion of the block is run.
-        } else if let Some(g) = non_modal.filter(|_| axes) {
-            self.home_or_machine(b, g);
-        } else if axes && (has_axis(b) || arc || tap || here) {
-            self.mach_feed(b);
+        let axes = axes && !stopped; // an error: no motion of the block is run
+        if let Some(g) = non_modal.filter(|_| axes) {
+            self.machine_move(b, g);
+        } else if axes && (has_axis(b) || here || self.runs_without_axis(b, &gs)) {
+            self.inverse_feed(b);
             match self.st.motion {
                 Some(331) => self.rigid_tap(b),
                 Some(m @ (0 | 10)) => self.linear(b, m),

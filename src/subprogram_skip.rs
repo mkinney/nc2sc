@@ -11,6 +11,7 @@ use crate::block_skip::slashed;
 use crate::calls::{Target, label, read};
 use crate::interp::Interp;
 use crate::issue::Severity;
+use crate::modal_groups::has_exact_m;
 use crate::oword::{Keyword, oword};
 
 /// Which lines of a definition start with `/` (#116).
@@ -51,7 +52,7 @@ impl Interp<'_> {
     pub(super) fn skip_own_file(&mut self, r: &mut Runner, b: &Block, n: u64) -> bool {
         // A comment about a tool counts wherever it is, on the line of the number too (#54).
         self.read_comments(b);
-        if b.has_code(('M', 990)) {
+        if has_exact_m(b, 990) {
             return true;
         }
         let mut slash = Slashes::at(b);
@@ -62,7 +63,7 @@ impl Interp<'_> {
             r.at = next;
             self.read_comments(&s);
             slash.see(&s);
-            if s.has_code(('M', 990)) {
+            if has_exact_m(&s, 990) {
                 self.skipped_end(r, b.line, &s, &slash);
                 return true;
             }

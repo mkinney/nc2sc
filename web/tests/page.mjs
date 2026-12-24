@@ -4,6 +4,7 @@
 // save the demo's files in]. Original code, no packages.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -90,6 +91,29 @@ test("the demo gives the numbers of its README, and both files", async () => {
   if (save) {
     await writeFile(join(save, "part4-cut.stl"), stl);
     await writeFile(join(save, "part4-cut.sc"), bytes);
+  }
+});
+
+test("the design of a long program is small enough for SolidCraft to open (#151)", async () => {
+  const script = new URL("../../plugin/ci/surface.sh", import.meta.url).pathname;
+  const program = execFileSync("sh", [script], { maxBuffer: 64 << 20 });
+  const options = { control: "linuxcnc", stock: "100,100,20", tools: "T1 ball 3" };
+  const started = performance.now();
+  const done = converter.convert("surface.nc", options, new Uint8Array(program));
+  assert.equal(done.ok, true, done.error);
+  const { details, items } = done.report;
+  assert.equal(details.run.moves, 240_003);
+  // At most half of what SolidCraft allows, with the 8 MiB for all but the part and the path.
+  assert.ok(details.design.update_mib + 8 <= details.design.update_mib_allowed / 2, `${details.design.update_mib}`);
+  assert.ok(items.some((i) => i.code === "part-coarsened"));
+  // The view still draws every move.
+  assert.equal(converter.output(PATH).length, 240_003 * 24);
+  const [stl, design] = [converter.output(STL), converter.output(DESIGN)];
+  console.log(`long program: ${Math.round(performance.now() - started)} ms, design ${design.length} bytes`);
+  assert.ok(design.length > 0 && design.length < 30e6, `${design.length}`);
+  if (save) {
+    await writeFile(join(save, "surface.stl"), stl);
+    await writeFile(join(save, "surface.sc"), design);
   }
 });
 

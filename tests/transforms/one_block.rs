@@ -237,6 +237,14 @@ fn a_block_that_drills_nothing_does_not_check_the_levels() {
     clean("haas", &format!("{start}G90 X10. L0\nX12. Z-2. R1."));
     clean("fanuc", &format!("{start}G90 X10. K0\nX12. Y0. Z-2. R1."));
     // A hole with these levels is refused.
-    refused("haas", &format!("{start}G90 X10. L0\nX12."), "above R");
-    refused("fanuc", &format!("{start}G90 X10. K0\nX12."), "above R");
+    refused(
+        "haas",
+        &format!("{start}G90 X10. L0\nX12."),
+        "kept from a block",
+    );
+    refused(
+        "fanuc",
+        &format!("{start}G90 X10. K0\nX12."),
+        "kept from a block",
+    );
 }

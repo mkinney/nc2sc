@@ -84,25 +84,36 @@ impl Interp<'_> {
         if no_r && b.has('R') {
             self.unused_centre(b, false);
         }
+        let mut centre = start;
+        for axis in [a, bb] {
+            match offs[axis].map(|v| v * scale) {
+                Some(v) if self.st.arc_absolute => centre[axis] = v,
+                Some(v) => centre[axis] += v,
+                None => {}
+            }
+        }
         let by = if let Some(r) = word('R').filter(|_| !no_r) {
             ArcBy::Radius(r * scale)
         } else {
             if !centred {
                 return Err(t("arc.arc_neither_nor_centre").into());
             }
-            let mut c = start;
-            for axis in [a, bb] {
-                match offs[axis].map(|v| v * scale) {
-                    Some(v) if self.st.arc_absolute => c[axis] = v,
-                    Some(v) => c[axis] += v,
-                    None => {}
-                }
-            }
-            ArcBy::Centre(c)
+            ArcBy::Centre(centre)
         };
         let Some(mut round) = self.arc_path(b.line, ccw, start, e, by)? else {
             return Ok(false);
         };
+        if let Some(r) = word('R').filter(|_| centred && !no_r) {
+            let (from, to) = ([start[a], start[bb]], [e[a], e[bb]]);
+            self.two_centres(b.line, r * scale, [from, to, [centre[a], centre[bb]]], ccw)?;
+            // Haas does not use the R beside a centre (Workbook p.41).
+            if self.d.control == Control::Haas
+                && let Some(by_centre) =
+                    self.arc_path(b.line, ccw, start, e, ArcBy::Centre(centre))?
+            {
+                round = by_centre;
+            }
+        }
         let of_offset = offset_takes_p(self.d, b);
         if let Err(e) = of_offset {
             // The check of the work offset has said so already (`check_offset_number`); not for G154.
@@ -184,11 +195,8 @@ impl Interp<'_> {
                         half = f4(half)
                     ));
                 }
-                let h = h2.max(0.0).sqrt();
-                // Centre left of the chord for a CCW minor arc; a negative R or CW flips it.
-                let side = if ccw == (r > 0.0) { 1.0 } else { -1.0 };
-                c[a] = start[a] + dx / 2.0 - side * h * dy / chord;
-                c[bb] = start[bb] + dy / 2.0 + side * h * dx / chord;
+                let (from, to) = ([start[a], start[bb]], [e[a], e[bb]]);
+                [c[a], c[bb]] = centre_by_radius(from, to, r, ccw);
                 false
             }
             ArcBy::Centre(at) => {
@@ -232,11 +240,7 @@ impl Interp<'_> {
         }
         let a0 = (start[bb] - c[bb]).atan2(start[a] - c[a]);
         let a1 = (e[bb] - c[bb]).atan2(e[a] - c[a]);
-        let mut sweep = if ccw { a1 - a0 } else { a0 - a1 };
-        sweep = sweep.rem_euclid(TAU);
-        if full || sweep < 1e-12 {
-            sweep = TAU;
-        }
+        let sweep = if full { TAU } else { turn(a0, a1, ccw) };
         Ok(Some(Path::Arc {
             c: [c[a], c[bb]],
             r0,
@@ -292,6 +296,28 @@ impl Interp<'_> {
         }
         Ok(())
     }
+}
+
+/// The centre of the arc from `start` to `end` with the signed radius `r`. A radius under half the
+/// chord gives the middle of the chord.
+pub(crate) fn centre_by_radius(start: [f64; 2], end: [f64; 2], r: f64, ccw: bool) -> [f64; 2] {
+    let (dx, dy) = (end[0] - start[0], end[1] - start[1]);
+    let chord = dx.hypot(dy);
+    let half = chord / 2.0;
+    let h = (r * r - half * half).max(0.0).sqrt();
+    // Centre left of the chord for a CCW minor arc; a negative R or CW flips it.
+    let side = if ccw == (r > 0.0) { 1.0 } else { -1.0 };
+    [
+        start[0] + dx / 2.0 - side * h * dy / chord,
+        start[1] + dy / 2.0 + side * h * dx / chord,
+    ]
+}
+
+/// The angle from `a0` to `a1` in the direction of the arc: above zero, and a full circle when the
+/// two are one angle.
+pub(crate) fn turn(a0: f64, a1: f64, ccw: bool) -> f64 {
+    let sweep = if ccw { a1 - a0 } else { a0 - a1 }.rem_euclid(TAU);
+    if sweep < 1e-12 { TAU } else { sweep }
 }
 
 /// Adds `turns` full circles to an arc, in its own direction.
