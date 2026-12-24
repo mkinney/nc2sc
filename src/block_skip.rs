@@ -13,6 +13,7 @@ use crate::catalog::t;
 use crate::dialect::{Control, Dialect};
 use crate::interp::Interp;
 use crate::issue::Severity;
+use crate::modal_groups::has_exact_m;
 use crate::oword::{Keyword, oword};
 
 pub(crate) fn slashed(b: &Block) -> bool {
@@ -48,7 +49,7 @@ pub(crate) fn is_return(b: &Block, d: &Dialect) -> bool {
         let word = oword(&b.text).filter(|_| d.linuxcnc_family());
         return word.is_some_and(|w| matches!(w.keyword, Keyword::EndSub | Keyword::Return));
     }
-    b.has_code(('M', 990))
+    has_exact_m(b, 990)
 }
 
 impl Interp<'_> {

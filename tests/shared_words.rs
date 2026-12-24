@@ -145,10 +145,10 @@ fn a_g0_beside_a_cycle_code_ends_the_old_cycle() {
     for control in ["fanuc", "haas", "centroid"] {
         for body in ["G0\nG81 X5. Y5.", "G0 G81 X5. Y5.", "G81 G0\nG81 X5. Y5."] {
             let p = read(control, &format!("{DRILL}{body}"));
-            // On FANUC the pair in one block is an error of its own (`cycle_block.rs`).
-            let expected: &[_] = match (control, body) {
-                ("fanuc", "G0 G81 X5. Y5.") => &["modal-group"],
-                ("fanuc", "G81 G0\nG81 X5. Y5.") => &["modal-group", "cycle"],
+            // The pair in one block is an error of its own (`cycle_block.rs`, `modal_groups.rs`).
+            let expected: &[_] = match body {
+                "G0 G81 X5. Y5." => &["modal-group"],
+                "G81 G0\nG81 X5. Y5." => &["modal-group", "cycle"],
                 _ => &["cycle"],
             };
             assert_eq!(errors(&p), expected, "{control} {body}");

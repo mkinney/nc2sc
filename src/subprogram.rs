@@ -18,6 +18,7 @@ use crate::interp::Interp;
 use crate::issue::Severity;
 use crate::labels;
 use crate::limits::MAX_PROGRAM_BYTES;
+use crate::modal_groups::has_exact_m;
 use crate::oword::{Keyword, OWord, oword};
 
 #[path = "subprogram_skip.rs"]
@@ -189,7 +190,7 @@ impl Interp<'_> {
         if !goes_on {
             self.after_main_end(r.text, r.at, &r.called);
         }
-        if b.is_macro || !b.has_code(('M', 990)) {
+        if b.is_macro || !has_exact_m(b, 990) {
             return goes_on;
         }
         if b.has('P') || b.has('L') || b.has('Q') {
