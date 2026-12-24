@@ -16,7 +16,7 @@ repository = "https://github.com/mkinney/nc2sc"
 
 [package]
 name = "gcode-sim"
-version = "0.1.0"
+version = "0.2.0"
 description = "Simulate a 3-axis milling G-code program on a dexel stock and compare the result with the model (nc2sc; started as CamCraftLabs#668)"
 edition.workspace = true
 rust-version.workspace = true

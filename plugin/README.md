@@ -11,7 +11,7 @@ Opens a 3-axis milling program (`.nc`, `.tap`, `.ngc`) in SolidCraft as the part
 
 A render of the opened design, not SolidCraft's window. More: [a program as a part](docs/images/01-program-as-part.png), [a fault and its message](docs/images/03-fault-and-message.png).
 
-It is not released yet. It needs SolidCraft 0.67.0 or later and asks for no permission.
+Its releases are in [mkinney/solidcraft-nc2sc](https://github.com/mkinney/solidcraft-nc2sc). It needs SolidCraft 0.67.0 or later and asks for no permission.
 
 **It is not a safety check.** A program without a finding can still be wrong. The report says so after every import.
 
