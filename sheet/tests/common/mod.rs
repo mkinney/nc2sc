@@ -18,6 +18,7 @@ pub fn config() -> Config {
         kerf: Some(1.0),
         resolution: Some(0.1),
         offset_path: false,
+        wire: Default::default(),
         process: Default::default(),
     }
 }

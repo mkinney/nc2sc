@@ -10,6 +10,10 @@ use crate::cuts::Cut;
 use crate::field::{Field, NEVER, Node, T};
 use crate::geom::{add, dist, mul};
 
+mod effect;
+
+pub use effect::Effect;
+
 /// The pieces of the sheet as sets of points; a tile that no cut passes is one point.
 #[derive(Clone)]
 pub struct Join {
@@ -20,21 +24,6 @@ pub struct Join {
     /// A part of the last state is in the piece.
     part: Vec<bool>,
     tiles: usize,
-}
-
-/// What one cut does to the pieces.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Effect {
-    /// The cut parts pieces from each other.
-    pub parts: bool,
-    /// The pieces (roots of the last state) that this cut is the last to let go.
-    pub frees: Vec<u32>,
-    /// It cuts in a piece that was loose already.
-    pub in_loose: bool,
-    /// After it let a part go, it cuts on in that part.
-    pub in_own: bool,
-    /// It takes away no material.
-    pub nothing: bool,
 }
 
 const NEAR: [Node; 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
@@ -265,8 +254,23 @@ impl Join {
                 }
             }
             beside.retain(|r| self.points[*r as usize] >= sliver);
+            let mut loose: Vec<u32> = beside.iter().copied().collect();
+            loose.retain(|r| !self.held[*r as usize]);
+            let drops = !loose.is_empty();
+            let large: BTreeMap<u32, u32> = loose
+                .iter()
+                .map(|r| (*r, self.points[*r as usize]))
+                .collect();
+            let mut ends = f.lengths(&list[k]);
+            let lengths = ends.clone();
+            let mut way = 0.0;
+            for l in &mut ends {
+                way += *l;
+                *l = way;
+            }
+            let mut free: Vec<(f64, u32)> = Vec::new();
             // Step by step from its end, and count the points in a part that hangs on nothing.
-            let mut own = 0;
+            let (mut own, mut own_held) = (0, 0);
             for step in of[k].chunk_by(|a, b| a.0 == b.0).rev() {
                 for (s, n) in step {
                     let id = self.id(f, *n);
@@ -286,15 +290,63 @@ impl Join {
                         }
                     }
                 }
+                let (mut solid, mut inside) = (0, 0);
+                let before = (own, own_held);
                 for (_, n) in step {
                     let id = self.id(f, *n);
                     let r = self.root(id) as usize;
-                    own += u32::from(self.part[r] && !self.held[r]);
+                    solid += usize::from(self.held[r]);
+                    let whole = !self.held[r] && self.points[r] >= sliver;
+                    inside += usize::from(whole && f.mark(*n).is_none());
+                    if self.part[r] && !self.held[r] {
+                        // It was loose at a stop, and still whole here: the stop came between.
+                        let held = f.mark(*n).is_some();
+                        own += u32::from(!held);
+                        own_held += u32::from(held);
+                    }
+                }
+                let at = step[0].0 as usize - lo;
+                let (Some(end), Some(long)) = (ends.get(at), lengths.get(at)) else {
+                    continue;
+                };
+                for (n, held) in [(own - before.0, false), (own_held - before.1, true)] {
+                    if n > 0 {
+                        e.own.push((end - long, n, held));
+                    }
+                }
+                let full = |n: usize| n as f64 * f.step[0] * f.step[1] > 0.5 * long * list[k].kerf;
+                if full(solid) {
+                    e.solid.push([end - long, *end]);
+                }
+                if full(inside) {
+                    e.inside.push([end - long, *end]);
+                }
+                // A piece that this step joins to the rest came free with it.
+                if !loose.is_empty() {
+                    let mut roots: BTreeMap<u32, (u32, u32)> = BTreeMap::new();
+                    for r in &loose {
+                        let most = roots.entry(self.root(*r)).or_default();
+                        *most = (*most).max((large[r], *r));
+                    }
+                    // Two loose pieces that join were one: the larger one stays for the place where
+                    // the two of them came free.
+                    loose.retain(|r| {
+                        let now = self.root(*r);
+                        let joined = self.held[now as usize] || roots[&now].1 != *r;
+                        if joined {
+                            free.push((*end, *r));
+                        }
+                        !joined
+                    });
                 }
             }
             e.in_own = own >= sliver;
+            e.in_own_held = own_held >= sliver;
+            let then = |r: &u32| alone.get(r).copied();
+            e.releases = free.iter().map(|(at, r)| (*at, then(r))).collect();
             let after: BTreeSet<u32> = beside.iter().map(|r| self.root(*r)).collect();
             e.parts = after.len() < beside.len();
+            e.drops = e.parts && drops;
             if e.parts {
                 e.frees = beside.iter().filter_map(|r| alone.remove(r)).collect();
             } else {
@@ -304,10 +356,20 @@ impl Join {
                     }
                 }
             }
-            for (_, n) in &of[k] {
-                let id = self.id(f, *n);
-                let r = self.root(id) as usize;
-                e.in_loose |= !self.held[r] && self.points[r] >= sliver;
+            for step in of[k].chunk_by(|a, b| a.0 == b.0) {
+                let mut count = 0;
+                for (_, n) in step {
+                    let id = self.id(f, *n);
+                    let r = self.root(id) as usize;
+                    count += usize::from(!self.held[r] && self.points[r] >= sliver);
+                }
+                e.in_loose |= count > 0;
+                let way = lengths.get(step[0].0 as usize - lo).copied();
+                let way = way.unwrap_or(0.0);
+                let area = count as f64 * f.step[0] * f.step[1];
+                if count > 0 && area > 0.5 * way * list[k].kerf {
+                    e.into_loose += way;
+                }
             }
         }
         out

@@ -48,6 +48,9 @@ const NOT_TEXT: &[&str] = &[
     "Okuma OSP-",
     "SINUMERIK 828D NC programming",
     "ROMI Programming",
+    "Sodick Wire EDM ",
+    // The machine that a fact of the Sodick data file names.
+    "Mark25",
     "NIST RS274NGC v3",
 ];
 

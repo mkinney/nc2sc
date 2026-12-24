@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use crate::cuts::Cut;
 use crate::geom::{P, seg_dist};
+use crate::wire::marks::Marks;
 use gcode_sim::catalog::{f3, t, tr};
 
 /// The sheet (mm): its lower left and upper right corners.
@@ -45,6 +46,16 @@ pub struct Field {
     pub first: Vec<u32>,
     /// The cut of each step.
     pub steps: Vec<u32>,
+    /// A kerf is this much wider on each side (mm), so that a point on its edge is cut by the first
+    /// of two cuts there, whatever the rounding is. Only a wire EDM program sets it.
+    pub room: f64,
+    /// What was loose at a stop; only a wire EDM program sets it.
+    pub marks: Marks,
+}
+
+/// The number of steps from `a` to `b`.
+fn parts(a: P, b: P, longest: f64) -> usize {
+    (crate::geom::dist(a, b) / longest).ceil().max(1.0) as usize
 }
 
 impl Field {
@@ -72,6 +83,8 @@ impl Field {
             edge: Vec::new(),
             first: Vec::new(),
             steps: Vec::new(),
+            room: 0.0,
+            marks: Marks::default(),
         })
     }
 
@@ -121,13 +134,18 @@ impl Field {
 
     /// Takes the kerf of cut number `k` away. The cuts come in the order of the program.
     pub fn cut(&mut self, k: u32, cut: &Cut) -> Result<(), String> {
-        let half = cut.kerf / 2.0;
+        self.path(k, cut.kerf, &cut.pts)
+    }
+
+    /// Takes the kerf along `pts` away, as the next steps of cut number `k`.
+    pub fn path(&mut self, k: u32, kerf: f64, pts: &[P]) -> Result<(), String> {
+        let half = kerf / 2.0;
         // The points beside the kerf need their distance too: the edge is found between points.
         let reach = half + 2.5 * self.cell();
         // Half a kerf: what a cut takes from a part after it let it go is counted by whole steps.
         let longest = half.max(self.cell());
-        for w in cut.pts.windows(2) {
-            let n = (crate::geom::dist(w[0], w[1]) / longest).ceil().max(1.0) as usize;
+        for w in pts.windows(2) {
+            let n = parts(w[0], w[1], longest);
             let at = |i: usize| {
                 let f = i as f64 / n as f64;
                 [0, 1].map(|c| w[0][c] + (w[1][c] - w[0][c]) * f)
@@ -139,6 +157,16 @@ impl Field {
             }
         }
         Ok(())
+    }
+
+    /// The length of each step of the cut (mm).
+    pub fn lengths(&self, cut: &Cut) -> Vec<f64> {
+        let longest = (cut.kerf / 2.0).max(self.cell());
+        let of = |w: &[P]| {
+            let n = parts(w[0], w[1], longest);
+            std::iter::repeat_n(crate::geom::dist(w[0], w[1]) / n as f64, n)
+        };
+        cut.pts.windows(2).flat_map(of).collect()
     }
 
     fn piece(&mut self, step: u32, a: P, b: P, half: f64, reach: f64) -> Result<(), String> {
@@ -158,7 +186,11 @@ impl Field {
                     continue;
                 }
                 let at = self.keep((i, j))?;
-                let e = (d - half) as f32;
+                // A slug that was taken out at a stop is not there to be cut.
+                if self.marks.out(at) {
+                    continue;
+                }
+                let e = (d - half - self.room) as f32;
                 self.edge[at] = self.edge[at].min(e);
                 if e <= 0.0 && self.first[at] == NEVER {
                     self.first[at] = step;
@@ -183,6 +215,7 @@ impl Field {
                 self.kept.insert(t, slots);
                 self.edge.resize((slots + 1) * TT, f32::MAX);
                 self.first.resize((slots + 1) * TT, NEVER);
+                self.marks.split(t, slots);
                 slots
             }
         };

@@ -1,4 +1,4 @@
-//! The core for 2D cutting programs (plasma, laser, waterjet): reads where the head cuts, takes
+//! The core for 2D cutting programs (plasma, laser, waterjet, wire EDM): reads where the head cuts, takes
 //! the kerf out of the sheet and gives the parts, the skeleton and what is wrong with the cuts
 //! (#24). One control is one table in `codes.rs`: Tormach plasma, Grbl laser (#25), waterjet (#26).
 //! Provenance: our own code; control facts from ncfacts (manual and page in codes.rs).
@@ -12,6 +12,7 @@ pub mod gap;
 pub mod geom;
 pub mod held;
 pub mod join;
+mod judge;
 pub mod outline;
 pub mod pieces;
 pub mod process;
@@ -23,6 +24,7 @@ pub mod svg;
 pub mod tabs;
 pub mod trail;
 pub mod travel;
+pub mod wire;
 
 use std::collections::BTreeMap;
 
@@ -34,9 +36,8 @@ use crate::codes::Process;
 use crate::cuts::Cut;
 use crate::field::{Field, Sheet};
 use crate::geom::P;
-use crate::held::Held;
 use crate::join::Join;
-use crate::pieces::{Kind, Piece};
+use crate::pieces::Piece;
 use crate::process::ProcessOptions;
 use crate::read::Item;
 
@@ -55,6 +56,8 @@ pub struct Config {
     pub resolution: Option<f64>,
     /// The program's path is the middle of the kerf already.
     pub offset_path: bool,
+    /// What only a wire EDM program needs.
+    pub wire: wire::Options,
     /// What only a laser, a waterjet or a cut with tabs needs.
     pub process: ProcessOptions,
 }
@@ -155,11 +158,21 @@ fn sheet_round(cuts: &[Cut]) -> Option<Sheet> {
 }
 
 /// The grid with the cuts in it: at the given resolution, else at the finest of three that fits.
-fn grid(sheet: Sheet, cuts: &[Cut], thin: f64, res: Option<f64>) -> Result<Field, String> {
+fn grid(
+    sheet: Sheet,
+    cuts: &[Cut],
+    thin: f64,
+    res: Option<f64>,
+    wired: Option<&wire::Wired>,
+) -> Result<Field, String> {
     let tries = res.map_or(vec![thin / 10.0, thin / 6.0, thin / 4.0], |r| vec![r]);
     let mut why = String::new();
     for cell in tries {
         let made = Field::new(sheet, cell).and_then(|mut f| {
+            if let Some(w) = wired {
+                wire::stops::cut(&mut f, cuts, w, thin * thin)?;
+                return Ok(f);
+            }
             let through = cuts.iter().enumerate().filter(|(_, c)| !c.values.mark);
             for (k, c) in through {
                 f.cut(k as u32, c)?;
@@ -206,12 +219,6 @@ fn cap(issues: Vec<Issue>) -> Vec<Issue> {
     out
 }
 
-/// The parts among the pieces, as the join knows them.
-fn parts(pieces: &[Piece]) -> Vec<u32> {
-    let parts = pieces.iter().filter(|p| p.kind == Kind::Part);
-    parts.map(|p| p.root).collect()
-}
-
 /// Reads the program and cuts the sheet. An error here is one of the options or the size; what is
 /// wrong with the program is in the report.
 pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
@@ -224,7 +231,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         above_zero(t("sheet.lib.resolution"), r)?;
     }
     let table = cfg.process.table(&cfg.control)?;
-    let read = read::read(program, &table, cfg.kerf, cfg.process.cut_power);
+    let (read, wired) = wire::run::read(program, &table, cfg)?;
     let mut issues = read.issues;
     let kerfs = read.items.iter().filter_map(|i| match i {
         Item::On { kerf, .. } => *kerf,
@@ -236,6 +243,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         .unwrap_or(1.0);
     let chord = geom::chord(cfg.resolution.unwrap_or(thin / 10.0));
     let (paths, bad) = comp::apply(&read.items, chord);
+    let fits = bad.is_empty();
     issues.extend(bad.into_iter().map(|(line, text)| Issue {
         line,
         severity: Severity::Error,
@@ -288,7 +296,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
             thin = f3(thin / 3.0)
         ));
     }
-    let field = grid(sheet, &cuts, thin, cfg.resolution)?;
+    let field = grid(sheet, &cuts, thin, cfg.resolution, wired.as_ref())?;
     let mut join = Join::new(&field);
     // Smaller than a square of one kerf: dust between cuts, not a piece.
     let dust = thin * thin;
@@ -306,39 +314,15 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         });
     }
     let points = (dust / (field.step[0] * field.step[1])).max(1.0) as u32;
-    let roots: Vec<u32> = pieces.iter().map(|p| p.root).collect();
-    let undo = |join: Join, parts: &[u32]| join.undo(&field, &cuts, &roots, parts, points);
-    let mut effects = undo(join.clone(), &parts(&pieces));
-    let mut beside = checks::look(&field, &mut join, &pieces, &cuts, &effects);
-    let mut held = Held::default();
-    if let Some(tab) = cfg.process.tabs
-        && let Some(mut c) = held::close(&field, &cuts, &effects, tab, (dust, points))?
-    {
-        beside = checks::look(&c.field, &mut c.join, &c.pieces, &cuts, &c.effects);
-        if c.sort(&mut pieces) {
-            effects = undo(Join::new(&field), &parts(&pieces));
-            pieces::name(&mut pieces);
+    let did = (&cuts[..], &dry[..]);
+    let (effects, found) = match &wired {
+        Some(w) => wire::run::judge(&field, join, &mut pieces, did, w, (cfg, fits), points),
+        None => {
+            let laser = table.process == Process::Laser;
+            judge::judge(&field, join, &mut pieces, did, (cfg, laser), dust, points)?
         }
-        held = c.held;
-    }
-    for (k, e) in effects.iter().enumerate() {
-        for p in pieces.iter_mut().filter(|p| p.kind != Kind::Sheet) {
-            if e.frees.contains(&p.root) {
-                p.freed_by_cut = Some(k + 1);
-            }
-        }
-    }
-    let laser = table.process == Process::Laser;
-    issues.extend(travel::check(&dry, &cuts, &effects, &held, laser));
-    issues.extend(checks::check(
-        &cuts,
-        &beside,
-        &effects,
-        &pieces,
-        &field,
-        cfg.offset_path,
-        &held,
-    ));
+    };
+    issues.extend(found);
     issues.sort_by_key(|i| (i.severity, i.line));
     let count = |s| issues.iter().filter(|i| i.severity == s).count();
     let (errors, warnings) = (count(Severity::Error), count(Severity::Warning));
@@ -361,6 +345,10 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
             values_from_table: c.values.from_table,
         })
         .collect();
+    let limits = match table.process {
+        Process::Wire => wire::LIMITS,
+        _ => LIMITS,
+    };
     let report = Report {
         tool: "sheet-sim",
         version: env!("CARGO_PKG_VERSION"),
@@ -384,7 +372,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         warnings,
         issues: cap(issues),
         pass: errors == 0,
-        limits: LIMITS.iter().map(|id| t(id)).collect(),
+        limits: limits.iter().map(|id| t(id)).collect(),
     };
     Ok(Outcome { report, cuts })
 }

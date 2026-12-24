@@ -28,6 +28,9 @@ impl ProcessOptions {
         if self.cut_power.is_some() && table.process != Process::Laser {
             return Err(tr!("sheet.process.cut_power_laser", control = control));
         }
+        if self.tabs.is_some() && table.process == Process::Wire {
+            return Err(tr!("sheet.process.tabs_not_wire", control = control));
+        }
         Ok(table)
     }
 }

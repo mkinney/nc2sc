@@ -12,6 +12,8 @@ cargo run --release -p nc2sc-sheet -- jet.nc --control waterjet-iso --water M10,
 solidcraft-cli run sheet/part.solidcraft.json --save part.sc --out part.step
 ```
 
+Wire EDM programs have controls, options and checks of their own: [wire.md](wire.md).
+
 ## Options
 
 | Option | Meaning |
