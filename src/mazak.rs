@@ -185,7 +185,7 @@ impl Interp<'_> {
         }
         if has(501) {
             // The axis words only say which mirror is cancelled (p.238): not a move.
-            b.words.retain(|w| !matches!(w.letter, 'X' | 'Y' | 'Z'));
+            b.words.retain(|w| !matches!(w.letter, 'X'..='Z'));
             return;
         }
         if one_shot {
@@ -227,7 +227,7 @@ impl Interp<'_> {
                     mode = g == 900;
                     self.seen.distance = true;
                 }
-                Some(('X' | 'Y' | 'Z', _)) if !no_position => {
+                Some(('X'..='Z', _)) if !no_position => {
                     unset |= !self.seen.distance;
                     modes.push(mode);
                 }
