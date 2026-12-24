@@ -305,7 +305,9 @@ fn a_tool_change_stops_the_spindle() {
         }
         // In one block the tool change comes first (LinuxCNC p.927).
         let same = good.replace("T8 M6\nS500 M3", "S500 M3 T8 M6");
-        assert!(run(control, &same).report.pass, "{control}");
+        // Haas takes one M code in a block (96-8210 p.467, #148).
+        let want = vec!["one-m-code"; usize::from(control == "haas")];
+        assert_eq!(errors(&run(control, &same)), want, "{control}");
     }
     for (rigid, want) in [
         ("T8 M6\nM29 S500", vec![]),

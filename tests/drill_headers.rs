@@ -10,7 +10,7 @@ use gcode_sim::{Config, Outcome};
 /// The program of #66: T8 with a plain drill comment and `others`, one hole down to Z-5.
 fn run(control: &str, others: &[&str]) -> Outcome {
     let program = format!(
-        "(T8 drill - DRILL D6)\nG21 G90 G17\n{}\nT8 M6 S1000 M3\nG0 X0. Y0. Z5.\nG81 X0. Y0. Z-5. R2. F100.\nG80\nM30\n",
+        "(T8 drill - DRILL D6)\nG21 G90 G17\n{}\nT8 M6\nS1000 M3\nG0 X0. Y0. Z5.\nG81 X0. Y0. Z-5. R2. F100.\nG80\nM30\n",
         others.join("\n")
     );
     let cfg = Config {

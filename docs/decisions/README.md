@@ -72,5 +72,6 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | #141 | An arc that starts at a number of another work offset is an error without a travel too, on every control; a helix whose other axis does so is a warning | [141-arc-after-offset.md](141-arc-after-offset.md) |
 | #151 | The SolidCraft design: at most half of the memory that SolidCraft takes to update it, format 95, a coarser part and a thinner path where needed, and said; checks on every move and the full grid; CI also with SolidCraft's newest release | [151-design-size.md](151-design-size.md) |
 | #142 | A tag `v<version>` on main publishes `gcode-sim` for four systems, unsigned and without the STEP reader, with SHA-256; a manual run publishes nothing | [142-release.md](142-release.md) |
+| #148 | Two M codes in a block are an error on Haas, Centroid and Mach4, whose facts allow one; M19 beside M3 or M4 is a warning where no fact gives the order; `:1234` is still not read as a FANUC program number | [148-two-m-codes.md](148-two-m-codes.md) |
 | none | The demos in `examples/`: what is published and where it comes from, no private test part | [demos-gallery.md](demos-gallery.md) |
 | none | Test part 4's program and model as a public demo, unchanged, with the owner's permission | [part4-demo.md](part4-demo.md) |
