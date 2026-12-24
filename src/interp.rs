@@ -365,7 +365,7 @@ impl Interp<'_> {
         }
         // The axis words of an offset are no move, nor are those of a transform code.
         let axes = axes && !self.only_sets_offset(b, &gs) && !self.mach_no_move(b, &gs);
-        let axes = !self.transform_on(b, &gs) && !cancel_words && axes;
+        let axes = !self.transform_on(b, &gs) & !self.unused_words(b, &gs) && !cancel_words && axes;
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
         let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
         let tap = self.st.motion == Some(331) && gs.contains(&331);

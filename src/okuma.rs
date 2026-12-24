@@ -7,6 +7,7 @@
 use crate::catalog::{t, tr};
 use nc_lint::token::Block;
 
+use crate::after_end::Passed;
 use crate::calls::{Cursor, read};
 use crate::comments::quote;
 use crate::cycles::CycleState;
@@ -162,13 +163,16 @@ fn check_groups(b: &Block, gs: &[i64], ms: &[i64]) -> Result<(), Refusal> {
 impl Interp<'_> {
     /// Reads the whole program.
     pub(crate) fn run_okuma(&mut self, text: &str) {
-        let mut modes = Modes::default();
+        let (mut modes, mut passed) = (Modes::default(), Passed::default());
         let mut at = Cursor::START;
-        while let Some((b, next)) = read(text, at, self.d) {
+        while !self.full
+            && let Some((b, next)) = read(text, at, self.d)
+        {
             at = next;
-            let b = crate::okuma_skip::plain(b);
-            if !self.okuma_block(&b, &mut modes) || self.full {
-                break;
+            self.note_skip(text, &b, at);
+            self.text_after_percent(&mut passed, &b);
+            if !self.okuma_block(&b, &mut modes) {
+                return self.after_main_end(text, at, &Default::default());
             }
         }
     }
