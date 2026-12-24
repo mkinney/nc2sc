@@ -106,6 +106,8 @@ impl Interp<'_> {
                 .map_or(t("okuma_motion.tool").into(), |t| format!("T{t}"));
             let text = tr!("okuma_motion.moves_no_tool_length", tool = tool);
             self.once(b.line, Severity::Error, "tool-length", text);
+        } else if !moves_z {
+            self.cut_after_cancel(b);
         }
         // G16 Hn is work offset n for its own block only (Programming Manual p.56).
         let before = self.reach.now;

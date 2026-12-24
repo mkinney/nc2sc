@@ -295,6 +295,8 @@ impl Dialect {
         };
         let calls = crate::calls::rules(d.control);
         d.sources.extend(calls.map(|r| r.source.to_string()));
+        let variables = crate::variables::rules(d.control);
+        d.sources.extend(variables.map(|r| r.source.to_string()));
         Ok(d)
     }
 }

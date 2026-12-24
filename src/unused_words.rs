@@ -53,7 +53,7 @@ fn cycle_reads(c: Control, g: i64, letter: char) -> bool {
 }
 
 impl Interp<'_> {
-    fn not_read(&mut self, b: &Block, letter: char, place: &str) {
+    pub(crate) fn not_read(&mut self, b: &Block, letter: char, place: &str) {
         let raw = b.word(letter).map(|w| w.raw.as_str()).unwrap_or_default();
         let text = tr!("unused_words.nothing_uses", raw = quote(raw), place = place);
         self.issue(b.line, Severity::Error, RULE, text);

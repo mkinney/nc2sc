@@ -32,6 +32,8 @@ pub(crate) struct OWord {
     /// The digits of the number as written, leading zeros included; 0 for a name.
     pub digits: usize,
     pub keyword: Keyword,
+    /// The text of the values in brackets, without the brackets.
+    pub values: Vec<String>,
     /// The line has a comment too, which LinuxCNC leaves undefined (p.989).
     pub comment: bool,
 }
@@ -39,8 +41,7 @@ pub(crate) struct OWord {
 /// Reads `o<name> sub`, `endsub`, `call` or `return`; spaces and case do not count. Any other
 /// O-word (`if`, `while`, `repeat`, a computed `o[..]`) is `None`, and stays a macro statement.
 /// So is a line with anything after the keyword but its values: a move there must not get lost.
-/// The values themselves are not used: each `#` that would use one is a macro statement, so an
-/// error of its own.
+/// The values are read when the call is run (`subprogram.rs`).
 pub(crate) fn oword(text: &str) -> Option<OWord> {
     let mut code = String::new();
     let (mut depth, mut comment) = (false, false);
@@ -78,25 +79,28 @@ pub(crate) fn oword(text: &str) -> Option<OWord> {
     let (after, keyword) = words
         .into_iter()
         .find_map(|(w, k)| Some((rest.strip_prefix(w)?, k)))?;
-    (values(after)? <= keyword.most_values()).then_some(OWord {
+    let values = values(after)?;
+    (values.len() <= keyword.most_values()).then_some(OWord {
         name,
         digits,
         keyword,
+        values,
         comment,
     })
 }
 
-/// How many values `[..]` the text is, `None` when anything else is in it.
-fn values(mut text: &str) -> Option<usize> {
-    let mut count = 0;
+/// The values `[..]` that the text is, `None` when anything else is in it.
+fn values(mut text: &str) -> Option<Vec<String>> {
+    let mut found = Vec::new();
     while !text.is_empty() {
         let (value, after) = text.strip_prefix('[')?.split_once(']')?;
         if !is_value(value) {
             return None;
         }
-        (count, text) = (count + 1, after);
+        found.push(value.to_string());
+        text = after;
     }
-    Some(count)
+    Some(found)
 }
 
 /// A number, or a parameter `#5` or `#<name>`. A formula is not read.

@@ -19,6 +19,7 @@ cargo run --release --features step -- part.nc --control haas --stock model,2,0.
   - **Mach3 and Mach4**: an arc with I, J or K before any G90.1 or G91.1 is an error (`arc-centre-mode`), because a setting of the control decides how it is read: state the mode in the program. A cycle before any G98 or G99 is run as G98, with a warning. A cycle code in a block with no X, Y, Z or R (`G81` alone, `G4 P1 G81`) is an error (`cycle-no-axis`). A cycle in G91 is an error, and on Mach4 so is another tool beside M6 than the one selected before it (`tool-change`). G41 and G42 are always an error (`cutter-comp`). On Mach3, G70 and G71 are inch and millimetre, and `//` starts a comment. The reasons are in [4-mach-dialects.md](decisions/4-mach-dialects.md).
 - `--stock`: a size `X,Y,Z` in mm (centred on X0 Y0, top at Z0), a box `xmin,ymin,zmin,xmax,ymax,zmax`, or `model,XY,TOP` (the model's box grown by the margins).
   - **Canned cycle blocks** on LinuxCNC, PathPilot, FANUC, Centroid and Haas: a block with no X, Y or Z that names a cycle or gives it an R (`cycle-no-axis`) drills at the present XY on FANUC when it has an R, and is an error on the others. G28, G30 or G53 while a cycle is in force is an error or a warning (`machine-move`): write `G80` first. G0 to G3 end the cycle, also with no axis word, so the next cycle needs its own Z and R; on FANUC, G0 to G3 in the block of a cycle code is an error (`modal-group`). On every control but Okuma and SINUMERIK, which have their own readers, a word given twice in a block (G and M aside) is an error (`word-twice`, on Grbl and grblHAL `block-refused`). The reasons are in [98-cycle-blocks.md](decisions/98-cycle-blocks.md).
+  - **One P for two codes, and numbers that are not whole** (the reasons are in [104-shared-p-and-numbers.md](decisions/104-shared-p-and-numbers.md)): a P that two codes of a block can take is an error when one of them is a work offset (`work-offset`) or the turns of an arc (`arc-turns`, but for P1). When it is only a time, an output or a tolerance, as in `G4 G82 ... P1`, it is a warning (`shared-word`), as is `G54.1 P2 G64` on PathPilot. Write the two codes in two blocks. An H beside G43 or G44 (`length-offset`), a P beside G30 (`machine-move`) and the turns of an arc (`arc-turns`) that are not whole numbers are errors. On FANUC and Mach4, G30 has P2 to P4 only.
 - `--tools`: one line a tool, `<T> <flat|ball|bull|drill|chamfer|tap|threadmill> <diameter> [r=<corner>] [angle=<deg>] [pitch=<pitch>|tpi=<threads per inch>] [f=feed|pitch] [comp=<diameter>] [wear=<radius>]` and the fields of the shank and holder below, and `units mm` or `units inch` lines. `comp=` and `wear=` are for cutter compensation only: G41/G42 with `D<T>` offset by half the diameter, by half of `comp=` (the diameter in the control's D register), or by half the diameter plus `wear=` (which may be negative); give one of them at most. The cut itself always has the tool's diameter. A tool that is not in the table is read from CamCraft's tool comment, for example `(T31 ... - BULL-NOSE D0.25 R0.003)`; a drill or chamfer comment gives its angle only as `<N>deg` in the name. A tap comment gives a tap only when it has the thread in full, and a thread mill that only a comment names has no shape: its moves are not simulated, an error; give it in the table (see Threads). A tool with no shape (no table entry and no usable comment) is an error that names it (`tool-unknown`), once per tool, when it moves, and also when it is only in a canned cycle or a tapping code that moves nothing, such as a `G84` with no axis word or a block with only R; a cycle with no tool loaded is the same error as the moves before the first tool change ([#63](https://github.com/mkinney/nc2sc/issues/63)).
 - **Shank and holder** ([#17](https://github.com/mkinney/nc2sc/issues/17)): four more fields of a `--tools` line, in the unit of the line, measured from the tip: `flute=<cutting length>`, `shank=<diameter>` (the cutter's when it is not given), `stickout=<tip to the lower face of the holder>` and `holder=<diameter>x<length>[,<diameter>x<length>...]`, the holder's cylinders from its lower face up. Example: `T1 flat 6 flute=12 stickout=25 holder=30x20,50x40`.
   - `shank-into-stock` (error): material stands higher than the flutes where the tool goes. A shank that is thinner than the cutter does not help, because the flutes do not cut that material.
@@ -96,6 +97,14 @@ Each cut needs a turning spindle: M3 or M4, and an S above 0. Where the facts of
 - On Haas, a canned cycle after M6, M0, M1, M19 or M89 is a warning, because the control may start the spindle for it. M3 or M4 in the block of a cut comes after the move there, so with the spindle off that cut is an error.
 - **G4** (`dwell`) with no time is an error on LinuxCNC, PathPilot, Haas, FANUC, Mach3 and Mach4 (there `word-format`), and right on Centroid. A negative time is an error on LinuxCNC, PathPilot, Haas and Centroid. A time that no fact covers is a warning.
 
+## Feed and tool length
+
+- **No feed** (`feed-unset`): a feed move with no F in the program so far, with F0 or a negative F, or with no new F after G93, G94 or G95 changed the feed mode. An error where a fact says that the control stops (LinuxCNC and PathPilot for G1 to G3, FANUC for no F and F0), a warning on the others. Grbl and grblHAL refuse the block. The size of a feed is not judged.
+- **A cut after G49** or after an H0 that cancels (on Okuma after G53 or H0) (`length-cancelled`): an error when Z was given again in G90 with the same tool, because the tool is then lower than shown by its length, else a warning. A program that never takes a length offset gets no message.
+- **An H that is not the tool number** (`T1` with `G43 H2`): a note (`length-offset-number`).
+
+The pages are in the [decision](decisions/114-feed-and-length.md).
+
 ## Subprograms
 
 A subprogram in the same program is run where it is called, as often as the call says. Modes, cycles and the position go on through a call and a return. A move or a finding in a subprogram has the line number of the subprogram.
@@ -112,7 +121,7 @@ The manual pages are in the report (`control_sources`). These are errors (`subpr
 
 On PathPilot an `M98` may also name an `o100 sub` that ends with `M99`. The two styles do not mix: an `M98` (with `L0` too) is an error on LinuxCNC when the program has a `sub`, and on PathPilot when it has a `call`, `return` or `endsub`.
 
-After `o100 call` only values in brackets are read, each a number or a parameter (`[1.5] [#2]`). Any other text there, a formula too, makes the line a `macro` error, and the call is not run.
+After `o100 call` only values in brackets are read, each a number or a parameter (`[1.5] [#2]`): they are `#1`, `#2` and so on in the subroutine. Any other text there, a formula too, makes the line a `macro` error, and the call is not run.
 
 Two things are warnings: a Haas `M98` (`subprogram-file`: the control runs a program of its own with that number, so check that it is the same one), and a G code in the block of a call (`call-with-modes`: it is taken to hold in the subprogram).
 
@@ -132,12 +141,39 @@ A block that starts with `/` is run, as with the block delete switch off. The re
 
 These words are an error (`word-not-read`), because the program asks for something that the part does not show. The list is the whole rule: other lost words, such as an L alone in its block, are not found on every control. The words of [#109](https://github.com/mkinney/nc2sc/issues/109), such as I on a straight move with no G4, are the error `not-simulated`.
 
+- R beside G4, when the block moves nothing.
 - I, J or K beside G4, G28, G30, G53 or G50.1. No arc is cut. A G4 may stand beside an arc, which uses the word, but on a straight move beside a G4 the word is an error.
 - L beside these codes, or on a G0 or G1 move. On Centroid the L of G28, G30 and G53 is a feed, and is no error. An L beside a G4 is of the canned cycle when the block drills a hole of it.
 - I, J or K in a canned cycle that does not read it (`G81 X5. I5.`). A zero is only a warning.
 - the centre word across the plane of an arc (K in G17). A zero is only a warning. Centroid and grblHAL ignore the word: a note. Mazak ignores it beside an R, but not on a full circle.
 
 Okuma and SINUMERIK refuse each word that they do not read. The reasons are in the [decision](decisions/113-silent-words.md).
+
+## Macro variables
+
+On LinuxCNC, PathPilot, FANUC, Haas and Centroid, a line may set a numbered variable (`#1=[#2+1.5]`, alone on its line), and a word may take a variable or a formula in brackets (`G1 X#1 Y[#1/2]`) (#10). The formulas have `+ - * /` and brackets. What no manual page gives for a control is an error (`macro`), and the block is not run:
+
+| | LinuxCNC | PathPilot | FANUC | Haas | Centroid |
+|---|---|---|---|---|---|
+| Variables | #1 to #5000 | #1 to #5000 | #1 to #33, #100 to #199, #500 to #999; #150 to #199 and #550 to #999 with a warning (`macro-option`), because they are an option | #1 to #33, #100 to #199, #500 to #549, #600 to #699; #147 to #199 with a warning (`macro-option`), because they are for probe values when the probe option is installed | #1 to #33, #100 to #159 |
+| `[#1+#2*3]` | yes | yes | yes | write `[#1+[#2*3]]` | write `[#1+[#2*3]]` |
+| `[#1-#2-3]` | yes | yes | write `[[#1-#2]-3]` | write `[[#1-#2]-3]` | write `[[#1-#2]-3]` |
+| `X-#1` | write `X[0-#1]` | write `X[0-#1]` | write `X[0-#1]` | yes | write `X[0-#1]` |
+| `#1=#2+1` | write `#1=[#2+1]` | write `#1=[#2+1]` | yes, but `/` only in brackets | write `#1=[#2+1]` | write `#1=[#2+1]` |
+| `#[#1+1]` | yes, and `##1` | yes, and `##1` | yes | yes | no |
+| Value in a length word | as it is | as it is | rounded to 0.001 mm or 0.0001 inch, with a warning (`macro-rounding`), because the step is a setting | rounded to 0.001 mm or 0.0001 inch | as it is |
+
+- **A variable with no value is an error** on every control, also where the control takes 0 (LinuxCNC, Centroid) or leaves the word out (FANUC, Haas). So is one that the operator or another program has set before. A variable whose statement is not run has no value afterwards; when it is not clear which one the line sets, none has.
+- Where a value is rounded, an angle (the R of a G68) is rounded to 0.001 degree, in inch too. Under G16 of FANUC the Y is an angle too, but no page was found for its step: a Y from a variable with more than 3 decimals is an error there. Round it in the program.
+- **A line with `#`, `[` or `=` after a number or a sign that has no letter** (`2 #1=5.`, `/2 #1=5.`) is an error. A block skip with a number (`/2`) is not read yet.
+- On LinuxCNC a comment may also stand before the assignment (`(depth) #1=5.`).
+- A variable may be in the words X, Y, Z, I, J, K, R, Q, F and S, and as a whole number in T, D and H. An F of zero or less, and an S below zero, is an error there. In G, M, N, O, P and L, in the K of a FANUC cycle, and in the block of a subprogram call or return it is an error.
+- `o100 call [1.5]` sets `#1` in the subroutine; the caller has its own `#1` to `#30` again afterwards. One that the call does not give has no value. A value in the call that is not known (`[#7]` with no value, `[#5221]`) is an error at the call, also when the subroutine does not use it. M98 and M97 leave the variables as they are, but on PathPilot `#1` to `#30` have no value in and after an M98, and again in each repeat of it (`L2`). The value of an `o100 endsub [#1]` or `return [#1]` must be known too, although nothing reads it yet.
+- **A block with `/`** that uses a variable is run, with the warning of [these blocks](#blocks-with-a-slash). So is a call with `/`: when it sets a variable, the control has another value with its switch on, and that is not checked.
+- **Errors on every control:** IF, WHILE, GOTO, G65, functions (SQRT, SIN, ROUND), MOD, `**`, comparisons, parameters with a name (`#<depth>`), system variables, `#0`, the Haas numbers #800 to #999 and #10000 to #10999 (not read yet), a line that sets a variable and starts with `/`, and a division by zero.
+- On Grbl, grblHAL, Mach3, Mach4 and Mazak every line with a variable is an error.
+
+The reasons are in the [decision](decisions/10-macro-variables.md).
 
 ## Mazak EIA/ISO
 

@@ -10,7 +10,7 @@ use crate::catalog::{t, tr};
 use nc_lint::token::Block;
 
 use crate::block_codes;
-use crate::comments::{Reading, Refused, quote};
+use crate::comments::{Reading, Refused};
 use crate::cycles::CycleState;
 use crate::dialect::{self, Control, Dialect};
 use crate::grbl_block::Feed;
@@ -124,6 +124,9 @@ pub(crate) struct Interp<'a> {
     pub reach: Reach,
     pub zero: crate::repeat::Zero, // what a cycle with a repeat count of zero leaves open
     pub lengths: crate::length_offsets::LengthOffsets,
+    /// The macro variables, and why the macro statement at hand is not run (#10).
+    pub vars: crate::variables::Variables,
+    pub macro_fault: Option<String>,
 }
 
 pub use crate::limits::MAX_MOVES;
@@ -215,6 +218,8 @@ fn run<'a>(
         reach,
         zero: Default::default(),
         lengths: Default::default(),
+        vars: Default::default(),
+        macro_fault: None,
     };
     it.note_once(0, "assume-high", t("interp.tool_taken_above_stock").into());
     match d.control {
@@ -249,15 +254,7 @@ impl Interp<'_> {
             self.set_units(u);
         }
         if b.is_macro {
-            self.issue(
-                b.line,
-                Severity::Error,
-                "macro",
-                tr!(
-                    "interp.macro_statement_not_simulated",
-                    text = quote(&b.text)
-                ),
-            );
+            self.report_macro(b);
             return true;
         }
         self.check_shared_p(b);
@@ -375,7 +372,7 @@ impl Interp<'_> {
         if let Some(g) = non_modal.filter(|_| axes) {
             self.machine_move(b, g);
         } else if axes && (has_axis(b) || here || self.runs_without_axis(b, &gs)) {
-            self.inverse_feed(b);
+            self.feed_checks(b);
             match self.st.motion {
                 Some(331) => self.rigid_tap(b),
                 Some(m @ (0 | 10)) => self.linear(b, m),

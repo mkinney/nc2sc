@@ -12,7 +12,7 @@ pub const ENTRIES: Entries = &[
     ("lib.axes_vertical_tool_material", "3 axes with a vertical tool; one material column per XY cell (Z-dexel): no undercut, T-slot or side cutter"),
     ("lib.walls_placed_within_half", "walls are placed to within half a cell: use a resolution at most the tolerance"),
     ("lib.cutter_compensation_g41_g42", "cutter compensation (G41/G42) is applied in G17 with the radius of tool D of the tools list; each case that is not followed is an error, and a wall that is too close on the other side of the tool is not found"),
-    ("lib.g10_g52_g92_macros", "G10, G52, G92, macros, probing and calls to a program in another file are not applied; each is an error"),
+    ("lib.g10_g52_g92_macros", "G10, G52, G92, macro calls, conditions and loops (G65, IF, WHILE, GOTO), functions and system variables, probing and calls to a program in another file are not applied; each is an error"),
     ("lib.subprogram_same_program_run", "a subprogram in the same program is run (M98, Haas M97, O-word sub); a finding or a move in it has the line of the subprogram"),
     ("lib.rotation_g68_mirror_g51_1", "rotation (G68), mirror (G51.1, G101), polar (G16) and scaling (G51) are applied one at a time in the XY plane, on the controls whose facts give them; any other use, also together with cutter compensation, is an error"),
     ("lib.all_work_offsets_taken", "all work offsets are taken as one zero (the program's work coordinates)"),

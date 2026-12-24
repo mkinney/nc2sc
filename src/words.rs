@@ -248,8 +248,7 @@ impl Interp<'_> {
             .words
             .iter()
             .filter(|w| {
-                matches!(w.letter, 'X' | 'Y' | 'Z' | 'R')
-                    || (arc && matches!(w.letter, 'I' | 'J' | 'K'))
+                matches!(w.letter, 'X' | 'Y' | 'Z' | 'R') || (arc && matches!(w.letter, 'I'..='K'))
             })
             .filter(|w| !w.has_decimal && w.value.is_some_and(|v| v != 0.0))
             .map(|w| w.raw.as_str())

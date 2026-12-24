@@ -119,7 +119,7 @@ impl Interp<'_> {
             'P' => !has(40) && !has(100),
             'L' => !has(100),
             'R' => !arc,
-            'I' | 'J' | 'K' => !arc || b.has('R'),
+            'I'..='K' => !arc || b.has('R'),
             _ => false,
         };
         let word = b.words.iter().find(|w| unused(w.letter))?;
