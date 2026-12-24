@@ -35,6 +35,7 @@ const NOT_TEXT: &[&str] = &[
     "tormach-plasma, ",
     // The titles of the manuals that a finding names as its source.
     "LinuxCNC Documentation",
+    "KB 1100MX p.",
     "Tormach ",
     "Centroid CNC12 ",
     "Haas Mill ",

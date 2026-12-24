@@ -118,7 +118,8 @@ impl Interp<'_> {
             self.issue(b.line, Severity::Error, "travel-work-offset", text.into());
         }
         self.warn_shared_p(b, g, kept);
-        if extended || (with_p && !taken) {
+        let said = !self.seen.shared_p && self.check_offset(b, g, with_p && !other);
+        if !said && (extended || (with_p && !taken)) {
             self.check_offset_number(b);
         }
         let p = match b.word('P').and_then(|w| w.value) {

@@ -240,6 +240,14 @@ pub fn run_with_fixtures(
         sum.tools
             .entry(tool.number)
             .or_insert_with(|| tool.origin.clone());
+        // Only after a cycle with a repeat count of zero is Z known and X or Y not (`repeat.rs`).
+        if let [None, _, Some(z)] | [_, None, Some(z)] = m.from
+            && z.min(m.to[2]) < above - TOUCH_MM
+        {
+            let text = tr!("sim.from_xy_not_known", z = f3(z.min(m.to[2])));
+            add(&mut issues, "unknown-xy", Severity::Error, m.line, text);
+            continue;
+        }
         coarse.see(m.line, [from, m.to], tool, dex);
         if threaded {
             // The feed out of a tapped hole follows the feed in, which is the one that counts.

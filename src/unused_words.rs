@@ -18,7 +18,7 @@ use crate::words::{has_axis, has_centre};
 const RULE: &str = "word-not-read";
 
 /// G4, G28, G30, G53 and G50.1.
-fn takes_no_centre(g: i64) -> bool {
+pub(crate) fn takes_no_centre(g: i64) -> bool {
     matches!(g, 40 | 280 | 300 | 530 | 501)
 }
 

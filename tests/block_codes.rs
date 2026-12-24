@@ -41,7 +41,7 @@ fn same_arc(control: &str, offset: &str, arc: &str) {
 #[test]
 fn the_p_of_a_work_offset_is_no_count_of_turns() {
     let arc = "G3 X-10. Y0. I-10. F100.";
-    for control in ["fanuc", "haas", "centroid", "mazak"] {
+    for control in ["fanuc", "mazak"] {
         same_arc(control, "G54.1 P7", arc);
         // From a place of another offset the shape is not known (#141); nothing is said of turns.
         let p = read(control, &format!("G54.1 P7 {arc}"));
@@ -208,8 +208,6 @@ fn a_p_that_is_no_number_of_a_work_offset_is_an_error() {
     let step = "G91 G3 X-20. Y0. I-10. F100.";
     for (control, code, last) in [
         ("centroid", "G54", 12),
-        ("centroid", "G54.1", 12),
-        ("haas", "G54.1", 99),
         ("fanuc", "G54.1", 300),
         ("mazak", "G54.1", 300),
     ] {
@@ -235,6 +233,11 @@ fn a_p_that_is_no_number_of_a_work_offset_is_an_error() {
     for control in ["centroid", "fanuc", "haas"] {
         let p = read(control, &format!("G54.1 P0 {arc}"));
         assert_eq!(errors(&p)[0].0, "work-offset", "{control}");
+        // No fact names G54.1 on Centroid and Haas, so its P is no count of turns either (#101).
+        let p = read(control, &format!("G54.1 P7 {arc}"));
+        let found: Vec<_> = errors(&p).iter().map(|e| e.0).collect();
+        let all = ["work-offset", "arc"];
+        assert_eq!(found, all[usize::from(control == "fanuc")..], "{control}");
     }
     // Haas G154 is not run, so its number is looked at beside an arc only.
     let p = read("haas", &format!("G154 P100 {arc}"));
@@ -253,11 +256,13 @@ fn a_g0_with_no_axis_word_ends_the_cycle() {
         let count = if control == "fanuc" { "K0" } else { "L0" };
         let store = format!("G98 G81 X20. Y0. Z-2. R1. {count} F100.");
         for end in ["G0", "G1", "G80"] {
-            same(
-                control,
-                &format!("{store}\n{end}\n{hole}"),
-                &format!("G80\n{hole}"),
-            );
+            // The X is not taken from the K0 block; the tool may be there or not (#110).
+            let p = read(control, &format!("{store}\n{end}\n{hole}"));
+            let found: Vec<_> = errors(&p).iter().map(|e| e.1).collect();
+            assert_eq!(found, ["hole at an XY that is not known"], "{control}");
+            let p = read(control, &format!("{store}\n{end}\n{hole} X10."));
+            assert_eq!(errors(&p), [], "{control}");
+            assert!(p.moves.iter().any(|m| m.to == [10.0, 5.0, -2.0]));
         }
         let p = read(control, &format!("{store}\n{hole}"));
         assert!(errors(&p)[0].1.contains("repeat count of 0"), "{control}");

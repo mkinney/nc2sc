@@ -127,8 +127,9 @@ fn one_p_of_g54_1_beside_a_dwell_or_a_dwelling_cycle() {
             assert_eq!(e, [("work-offset", 8)], "{control} {cycle}");
             assert!(!o.program.work_offsets.contains("G54.1 P100"), "{control}");
         }
-        // G81 has no dwell.
+        // G81 has no dwell. No fact names G54.1 on Haas (#101).
         let e = errors(control, "G54.1 P2 G81 X0. Y0. Z-4. R1. F100.");
-        assert_eq!(at(&e), [], "{control}");
+        let own = [("work-offset", 8)];
+        assert_eq!(at(&e), own[..usize::from(control == "haas")], "{control}");
     }
 }
