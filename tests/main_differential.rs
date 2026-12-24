@@ -171,10 +171,11 @@ fn run(comments: &[String], control: &str, before: &str, cycle: &str, a: Assumed
 }
 
 /// `P`: no error; `U`: the only errors are `tool-unknown`; `T`: an error is
-/// `assumed-angle-tapping`; `E`: another error.
+/// `assumed-angle-tapping`; `E`: another error. The error of the bare `G84` itself (#98) is left
+/// out: main has none, and it says nothing about the tool, which this test is about.
 fn outcome(o: &Outcome) -> char {
     let errors: Vec<_> = (o.report.issues.iter())
-        .filter(|i| i.severity == gcode_sim::issue::Severity::Error)
+        .filter(|i| i.severity == gcode_sim::issue::Severity::Error && i.rule != "cycle-no-axis")
         .collect();
     if errors.is_empty() {
         'P'
@@ -269,7 +270,9 @@ fn an_error_on_main_is_an_error_here_unless_only_the_angle_was_missing() {
                         wrong.push(format!("{at}: no comment, no move, not tool-unknown (#63)"));
                     }
                     // Comments on the allow list change nothing from main.
-                    if allowed && m != h && !(no_move && m == 'P' && h == 'U') {
+                    // PathPilot has no G74 on a mill, so it is an error there now (#103).
+                    let no_g74 = control == "tormach" && cycle.starts_with("G74") && h == 'E';
+                    if allowed && m != h && !(no_move && m == 'P' && h == 'U') && !no_g74 {
                         wrong.push(format!("{at}: allowed"));
                     }
                 }

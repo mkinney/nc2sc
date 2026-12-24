@@ -3,10 +3,13 @@
 //! error, `subprogram`. Modes stay as they are at a call and a return, as on the controls.
 //! Provenance: the control facts named in `calls.rs`, in our own words; our own code.
 
+use std::collections::BTreeSet;
+
 use crate::catalog;
 use crate::catalog::tr;
 use nc_lint::token::Block;
 
+use crate::after_end::Passed;
 use crate::calls::{
     Call, Cursor, Index, Order, Rules, Target, call_of, centroid_own_file, label, read, rules,
 };
@@ -15,6 +18,7 @@ use crate::interp::Interp;
 use crate::issue::Severity;
 use crate::labels;
 use crate::limits::MAX_PROGRAM_BYTES;
+use crate::modal_groups::has_exact_m;
 use crate::oword::{Keyword, OWord, oword};
 
 #[path = "subprogram_skip.rs"]
@@ -48,6 +52,9 @@ struct Runner<'t> {
     spent: usize,
     /// The first move of the open call of the main program, and the line of that call.
     from: (usize, usize),
+    /// The first line of each subprogram that was run.
+    called: BTreeSet<usize>,
+    passed: Passed,
 }
 
 impl Runner<'_> {
@@ -73,6 +80,8 @@ impl Interp<'_> {
             started: false,
             spent: 0,
             from: (0, 0),
+            called: BTreeSet::new(),
+            passed: Passed::default(),
         };
         let mut ended = false;
         while !ended && let Some((b, next)) = read(text, r.at, self.d) {
@@ -88,6 +97,7 @@ impl Interp<'_> {
                     break;
                 }
             }
+            self.out.clock.called_at = (!r.frames.is_empty()).then_some(r.from.1);
             ended = !self.step(&mut r, &b, here) || self.full;
         }
         if let Some(f) = r.frames.last() {
@@ -107,6 +117,8 @@ impl Interp<'_> {
 
     /// One line; false ends the run.
     fn step(&mut self, r: &mut Runner, b: &Block, here: Cursor) -> bool {
+        self.note_skip(r.text, b, r.at);
+        self.text_after_percent(&mut r.passed, b);
         if self.d.linuxcnc_family()
             && b.is_macro
             && let Some(w) = oword(&b.text)
@@ -149,6 +161,9 @@ impl Interp<'_> {
         }
         // `block` reports the calls of a control that has no rules.
         if rules(self.d.control).is_none() {
+            if !goes_on {
+                self.after_main_end(r.text, r.at, &r.called);
+            }
             return goes_on;
         }
         match call_of(b, self.d) {
@@ -172,7 +187,10 @@ impl Interp<'_> {
             self.sub_error(b.line, text);
             return false;
         }
-        if b.is_macro || !b.has_code(('M', 990)) {
+        if !goes_on {
+            self.after_main_end(r.text, r.at, &r.called);
+        }
+        if b.is_macro || !has_exact_m(b, 990) {
             return goes_on;
         }
         if b.has('P') || b.has('L') || b.has('Q') {
@@ -220,7 +238,7 @@ impl Interp<'_> {
                 self.sub_error(b.line, text);
                 false
             }
-            (Keyword::Sub, None) => self.skip_sub(r, b.line, &target),
+            (Keyword::Sub, None) => self.skip_sub(r, b, &target),
             (_, Some(f)) if f.target == target => {
                 self.finish(r, b.line);
                 true
@@ -266,6 +284,7 @@ impl Interp<'_> {
             Target::Program(_) => start.line,
             Target::Block(_) | Target::Sub(_) => r.scope(),
         };
+        r.called.insert(start.line);
         r.frames.push(Frame {
             target: c.target,
             start,

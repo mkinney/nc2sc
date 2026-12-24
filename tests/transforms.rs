@@ -5,6 +5,8 @@
 mod common;
 #[path = "transforms/first_move.rs"]
 mod first_move;
+#[path = "transforms/one_block.rs"]
+mod one_block;
 #[path = "transforms/refused.rs"]
 mod refused_uses;
 #[path = "transforms/with_main.rs"]
@@ -15,7 +17,7 @@ use gcode_sim::dialect::Dialect;
 use gcode_sim::interp::{MoveKind, Options, Program, interpret};
 use gcode_sim::issue::Severity;
 
-const HEAD: &str = "G21 G90 G17\nT1 M6\nM3\n";
+const HEAD: &str = "G21 G90 G17\nT1 M6\nM3 S5000\n";
 
 fn read(control: &str, body: &str) -> Program {
     let o = Options {

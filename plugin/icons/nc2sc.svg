@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<title>nc2sc</title>
+<path d="M 6.00 36.00 L 58.00 36.00 L 58.00 58.00 L 6.00 58.00 Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M 24.00 36.00 L 40.00 36.00 L 40.00 47.00 L 24.00 47.00 Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M 26.00 6.00 L 38.00 6.00 L 38.00 41.00 L 26.00 41.00 Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M 27.50 24.00 L 36.50 18.00" fill="none" stroke="#236ead" stroke-width="3.40" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M 27.50 34.00 L 36.50 28.00" fill="none" stroke="#236ead" stroke-width="3.40" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M 8.00 16.00 L 18.00 16.00 L 18.00 28.00" fill="none" stroke="#236ead" stroke-width="3.40" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

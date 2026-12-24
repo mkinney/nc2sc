@@ -6,6 +6,7 @@
 use crate::catalog::{t, tr};
 use serde::Serialize;
 
+use crate::edges::{Edge, Edges};
 use crate::tools::Tool;
 
 /// A box of stock in work coordinates (mm).
@@ -36,10 +37,18 @@ pub struct Dexel {
     pub h: Vec<f64>,
     /// The program line that last cut the column (0: never cut).
     pub line: Vec<u32>,
+    /// The columns at exactly the radius of a proper cut (#119).
+    pub(crate) edges: Edges,
+    /// The sweeps from now on are proper cuts: at feed, with the spindle on. Only these fill
+    /// `edges`; the run sets it before each move.
+    pub(crate) proper: bool,
 }
 
 /// A cell centre this near a limit (in cells) is on it: the rounding of `(v - origin) / cell`.
 const ON_LIMIT: f64 = 1e-6;
+
+/// A column this near (mm) to a tool's radius is on it: rounding decides if the tool takes it.
+pub(crate) const ON_RADIUS: f64 = 1e-9;
 
 /// The first of `n` cells from `origin` whose centre is at or past `v`: the one rule for which
 /// cells are before a limit. The sweep, the features and the check all use it.
@@ -56,6 +65,9 @@ pub struct Cut {
     pub depth: f64,
     /// Where the deepest cut of the sweep is (cell centre, new top).
     pub at: [f64; 3],
+    /// The part of `volume` that is only the rounding of a wall that a proper cut made: `depth`
+    /// leaves it out ([`Edges::has`]).
+    pub wall: f64,
 }
 
 impl Dexel {
@@ -92,6 +104,8 @@ impl Dexel {
             top: stock.max[2],
             h: Vec::new(),
             line: Vec::new(),
+            edges: Edges::default(),
+            proper: false,
         };
         let finest = 8.0 * dexel.stl_step();
         if finest.is_nan() || cell < finest {
@@ -226,17 +240,30 @@ impl Dexel {
                         continue;
                     }
                     let (x, y) = self.centre(i, j);
-                    let Some(f) = lowest(tool, q0, q1, x, y) else {
+                    let edge = || Edge::of(tool, [q0, q1], (x, y), self.bottom);
+                    let Some(f) = lowest_under(tool, q0, q1, (x, y), old) else {
+                        if line.is_some()
+                            && self.proper
+                            && let Some(edge) = edge()
+                        {
+                            self.edges.keep(k, edge);
+                        }
                         continue;
                     };
                     let new = f.max(self.bottom);
                     if new < old - 1e-9 {
+                        let volume = (old - new) * self.cell * self.cell;
+                        let wall = line.is_some()
+                            && self.edges.at(k)
+                            && edge().is_some_and(|e| self.edges.has(k, &e));
                         if let Some(line) = line {
                             self.h[k] = new;
                             self.line[k] = line;
                         }
-                        cut.volume += (old - new) * self.cell * self.cell;
-                        if old - new > cut.depth {
+                        cut.volume += volume;
+                        if wall {
+                            cut.wall += volume;
+                        } else if old - new > cut.depth {
                             cut.depth = old - new;
                             cut.at = [x, y, new];
                         }
@@ -257,6 +284,18 @@ pub(crate) fn stl_step(v: f64) -> f64 {
 /// The lowest point of the tool's lower envelope over the column (x, y) while the tip moves from
 /// `q0` to `q1`, or `None` when the tool does not pass over the column.
 pub fn lowest(tool: &Tool, q0: [f64; 3], q1: [f64; 3], x: f64, y: f64) -> Option<f64> {
+    lowest_under(tool, q0, q1, (x, y), f64::INFINITY)
+}
+
+/// [`lowest`] for a column whose top is `old`: where the tool plainly stays above that, any height from
+/// `old` up, without the search (#151: most columns under a ball nose are already cut lower).
+fn lowest_under(
+    tool: &Tool,
+    q0: [f64; 3],
+    q1: [f64; 3],
+    (x, y): (f64, f64),
+    old: f64,
+) -> Option<f64> {
     let r = tool.radius();
     let (ux, uy, dz) = (q1[0] - q0[0], q1[1] - q0[1], q1[2] - q0[2]);
     let (wx, wy) = (x - q0[0], y - q0[1]);
@@ -289,6 +328,13 @@ pub fn lowest(tool: &Tool, q0: [f64; 3], q1: [f64; 3], x: f64, y: f64) -> Option
     if dz.abs() < 1e-12 {
         return Some(g((wu / uu).clamp(lo, hi)));
     }
+    // No point of the move is lower than its lowest tip with the tool at its nearest to the column.
+    let s = (wu / uu).clamp(lo, hi);
+    let nearest = g(s) - s * dz;
+    let bound = nearest + (lo * dz).min(hi * dz);
+    if bound >= old {
+        return Some(bound);
+    }
     // g is convex on [lo, hi]: golden-section search.
     let phi = 0.5 * (5f64.sqrt() - 1.0);
     let (mut a, mut b) = (lo, hi);
@@ -312,3 +358,7 @@ pub fn lowest(tool: &Tool, q0: [f64; 3], q1: [f64; 3], x: f64, y: f64) -> Option
     }
     Some(gc.min(gd).min(g(lo)).min(g(hi)))
 }
+
+#[cfg(test)]
+#[path = "dexel_tests.rs"]
+mod tests;

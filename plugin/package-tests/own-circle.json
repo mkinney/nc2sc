@@ -1,0 +1,27 @@
+{
+  "entry": "open",
+  "file": "circle.ngc",
+  "params": {
+    "control": "linuxcnc",
+    "stock": "40,40,10",
+    "tools": "T1 flat 10"
+  },
+  "expect": {
+    "reply": {
+      "bodies": 1,
+      "errors": 0,
+      "loss_report": {
+        "details": {
+          "errors": 0
+        }
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 14743.36
+      }
+    },
+    "tolerance": 0.001
+  }
+}

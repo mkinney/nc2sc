@@ -130,16 +130,32 @@ impl Dialect {
     /// but not G87, back boring, which cuts upwards (p.133, p.72). Mach4 has more: G74, and the
     /// rigid tapping of G84.2 and G84.3. Its G76 moves the tool aside before it goes up (p.68),
     /// which is not simulated.
+    /// On the others only the codes that their facts give as a cycle of a mill (#103). LinuxCNC: G76
+    /// is a lathe thread (p.960), G87 and G88 are not implemented (p.930). PathPilot: no G74 or G87
+    /// on a mill (KB, PathPilot Post Processor Guidelines p.1), G76 on a lathe only (p.5). Centroid:
+    /// p.239-240. FANUC: also G84.2 and G84.3 (p.29, p.40). Haas: p.21-23 and p.353-354.
     pub fn runs_cycle(&self, g: i64) -> bool {
         match self.control {
-            Control::Grbl | Control::Okuma => false,
+            Control::Grbl | Control::Okuma | Control::Sinumerik => false,
+            Control::LinuxCnc => {
+                matches!(g, 730 | 740 | 810 | 820 | 830 | 840 | 850 | 860 | 890)
+            }
+            Control::Tormach => {
+                matches!(g, 730 | 810 | 820 | 830 | 840 | 850 | 860 | 880 | 890)
+            }
+            Control::Centroid => {
+                matches!(g, 730 | 740 | 760 | 810 | 820 | 830 | 840 | 850 | 890)
+            }
+            Control::Fanuc if matches!(g, 842 | 843) => true,
+            Control::Fanuc | Control::Haas => {
+                g % 10 == 0 && matches!(g, 730 | 740 | 760 | 810..=890)
+            }
             Control::GrblHal => matches!(g, 730 | 810 | 820 | 830 | 850 | 860 | 890),
             Control::Mach4 if matches!(g, 740 | 842 | 843) => true,
             Control::Mach3 | Control::Mach4 => {
                 matches!(g, 730 | 810 | 820 | 830 | 840 | 850 | 860 | 880 | 890)
             }
             Control::Mazak => !matches!(g, 842 | 843),
-            _ => true,
         }
     }
 
@@ -198,6 +214,7 @@ impl Dialect {
                     ),
                     tr!("dialect.p_42_canned_cycle_measured", fanuc_0if = FANUC_0IF),
                     tr!("dialect.p_40_g98_returns_initial", fanuc_0if = FANUC_0IF),
+                    tr!("dialect.p_77_g84_2_rigid_tapping", fanuc_0if = FANUC_0IF),
                     tr!("dialect.p_128_g41_g42_start", fanuc_0if = FANUC_0IF),
                     tr!(
                         "dialect.p_256_parameter_bit_sets",
@@ -245,6 +262,7 @@ impl Dialect {
                     tr!("dialect.p_259_g98_returns_level", haas_doc = HAAS_DOC),
                     tr!("dialect.p_371_g28_no_axis", haas_doc = HAAS_DOC),
                     tr!("dialect.p_249_g41_g42_need", haas_doc = HAAS_DOC),
+                    tr!("dialect.p_78_row_of_holes", haas_workbook = HAAS_WORKBOOK),
                     tr!(
                         "dialect.p_34_last_digit_without",
                         haas_workbook = HAAS_WORKBOOK
@@ -323,8 +341,8 @@ pub fn tapping_codes(c: Control) -> &'static [i64] {
 /// (Operator's Manual 96-8210 Rev V p.355, Mill Programming Workbook 2015 p.23). Every other code
 /// of [`tapping_codes`] stays in force in the interpreter until another motion code or G80, as a
 /// canned cycle does; for G33.1 the facts give no group, and keeping it can only refuse more.
-/// The axis words of a G174 or G184 block, and the blocks after it, are still run as the motion
-/// in force before it, as on main (#61).
+/// The axis words of a G174 or G184 block are its own; the blocks after it run in the motion in
+/// force before it (#61, `block_codes.rs`).
 pub fn one_block_tapping(c: Control) -> &'static [i64] {
     match c {
         Control::Haas => &[1740, 1840],

@@ -20,6 +20,7 @@ pub const ENTRIES: Entries = &[
     ("lib.fanuc_haas_mazak_okuma", "FANUC, Haas, Mazak and Okuma may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units"),
     ("lib.shank_flute_length_holder", "the shank, the flute length and the holder are checked only for a tool whose line in the tools list gives them, and fixtures only as the boxes given; a holder has no upper end"),
     ("lib.feeds_speeds_not_checked", "feeds and speeds are not checked"),
+    ("lib.cycle_time_estimate", "the cycle time is an estimate: rapids and tool changes take the times that you give, or assumed ones, and acceleration, the spindle and the pecks of a drilling cycle have no time"),
     ("lib.machine_travel_checked_only", "machine travel is checked only when it is given (--travel); rotary axes, the tool changer and what is on the table are not part of it"),
     ("lib.threads_not_drawn_tap", "threads are not drawn: a tap or a thread mill (tools list) is checked against its hole and pitch, 60 degree profile, and removes nothing; the hand of the thread and the spindle direction are not checked"),
     ("lib.stock_bottom_sides_below", "the stock bottom and the sides below the cut are not compared with the model"),

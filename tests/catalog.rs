@@ -35,6 +35,7 @@ const NOT_TEXT: &[&str] = &[
     "tormach-plasma, ",
     // The titles of the manuals that a finding names as its source.
     "LinuxCNC Documentation",
+    "KB 1100MX p.",
     "Tormach ",
     "Centroid CNC12 ",
     "Haas Mill ",
@@ -66,7 +67,13 @@ fn texts(name: &str, source: &str) -> Vec<String> {
 
 fn code() -> Vec<(String, String)> {
     let all = sources(Path::new(env!("CARGO_MANIFEST_DIR")));
-    for part in ["src/", "convert/src/", "sheet/src/", "web/src/"] {
+    for part in [
+        "src/",
+        "convert/src/",
+        "plugin/src/",
+        "sheet/src/",
+        "web/src/",
+    ] {
         assert!(all.iter().any(|(n, _)| n.starts_with(part)), "{part}");
     }
     all

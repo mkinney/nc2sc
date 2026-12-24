@@ -35,8 +35,14 @@ jobs:
           node web/tests/page.mjs target/web-page target/demo
           node web/tests/app.mjs target/web-page
           node web/tests/report.mjs target/web-page
-      - name: SolidCraft opens the design that the page saves
+      - name: SolidCraft opens the designs that the page saves
         run: sh web/tests/solidcraft.sh target/demo
+      - name: The newest SolidCraft opens it too
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest=$(sh plugin/ci/newest-solidcraft.sh)
+          env -u GH_TOKEN sh web/tests/solidcraft.sh target/demo $newest
       - name: Test the page in headless Chrome
         run: node web/tests/smoke.mjs target/web-page target/smoke
       - name: Keep the pictures

@@ -1,0 +1,27 @@
+{
+  "entry": "open",
+  "file": "hole-work.nc",
+  "params": {
+    "control": "fanuc",
+    "stock": "-45,-45,0,45,45,20",
+    "tools": "T1 drill 6 angle=118; T4 drill 6.6 angle=118"
+  },
+  "expect": {
+    "reply": {
+      "bodies": 1,
+      "errors": 0,
+      "loss_report": {
+        "details": {
+          "errors": 1
+        }
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 153639.758
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

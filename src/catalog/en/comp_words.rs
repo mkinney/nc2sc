@@ -31,4 +31,7 @@ pub const ENTRIES: Entries = &[
     ("comp_words.d0_not_followed", "D0 is not followed for {control}"),
     ("comp_words.word_not_tool_number", "the D word is not a tool number"),
     ("comp_words.not_tool_tool_table", "D{number} is not a tool of the tool table (--tools), so its radius is not known"),
+    ("comp_words.straight_move_while_compensation", "I, J or K on a straight move while compensation is on"),
+    ("comp_words.move_goes_more_mm", "a move goes more than {max_coord_mm} mm from zero"),
+    ("comp_words.lead_move_g0_haas", "the lead-in move of G41 or G42 is G0: one Haas manual takes G0 or G1 (Workbook p.73), the other names G1 only (96-8210 p.256); write G1"),
 ];

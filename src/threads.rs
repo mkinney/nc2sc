@@ -3,6 +3,7 @@
 //! plane, which a thread mill cuts. `thread_check.rs` compares them with the tool and the hole.
 //! Provenance: our own code; the control facts are ncfacts claims, cited where they are used.
 
+use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 use std::ops::Range;
 
@@ -13,6 +14,7 @@ use crate::cycles::CycleState;
 use crate::dialect::Control;
 use crate::interp::{Interp, MoveKind};
 use crate::issue::{Severity, Units};
+use crate::spindle::Spindle;
 use crate::words::has_axis;
 
 /// A pitch is the tool's when it differs by at most this part of the tool's pitch: our own bound,
@@ -117,7 +119,7 @@ pub(crate) fn rises_at(want: f64, rise: f64, turn: f64, round: f64) -> bool {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-enum FeedMode {
+pub(crate) enum FeedMode {
     #[default]
     PerMinute,
     PerTurn,
@@ -128,20 +130,35 @@ enum FeedMode {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Rates {
     /// F as written, with the unit in force when it was read.
-    feed: Option<(f64, Option<Units>)>,
-    speed: Option<f64>,
-    mode: FeedMode,
+    pub(crate) feed: Option<(f64, Option<Units>)>,
+    pub(crate) speed: Option<f64>,
+    pub(crate) mode: FeedMode,
+    /// The program gave G94 or G95: on Mazak a parameter sets which one is in force at power-on.
+    pub(crate) stated: bool,
+    /// On Mazak, for each tap with a `f=`: the H of its first cycle, and that no other H came since.
+    pub(crate) taps: BTreeMap<u32, (Option<f64>, bool)>,
     /// G96: S is a surface speed, so the turns per minute are not known.
-    surface_speed: bool,
+    pub(crate) surface_speed: bool,
     /// FANUC M29 is in force: G74 and G84 turn the spindle themselves, with no M3 or M4 (FANUC
     /// America D74F-0210-PB11/02.1 p.189).
-    rigid: bool,
+    pub(crate) rigid: bool,
+    /// The G74 or G84 in force began or went on with M29. M5 and M6 do not end it.
+    rigid_cycle: bool,
     /// No M3 or M4 since the last M6. M6 stops the spindle (LinuxCNC p.606 and p.979, Haas 96-8210
     /// p.471). The facts of the other controls do not say it, and nothing there says that it turns.
     pub(crate) after_change: bool,
+    /// The S and the stops, for every cut (`spindle.rs`).
+    pub(crate) spindle: Spindle,
+    /// The words that give the time of a feed move (#21).
+    pub(crate) words: crate::pace::FeedWords,
 }
 
 impl Rates {
+    /// G93 is in force.
+    pub(crate) fn inverse_time(&self) -> bool {
+        self.mode == FeedMode::InverseTime
+    }
+
     /// An S above 0 is in force: with S0 the spindle stands still, also after M3 (LinuxCNC p.979 and
     /// p.995, PathPilot 1100MX programming p.20).
     pub(crate) fn has_speed(&self) -> bool {
@@ -154,7 +171,25 @@ impl Interp<'_> {
     /// the old one is dropped on every control: the pitch is then not known, never wrong.
     pub(crate) fn note_rates(&mut self, b: &Block) {
         let units = self.st.units;
+        let s = self.speed_word(b);
         let r = &mut self.st.rates;
+        // G80, or a code of group 01, cancels the cycle, and with rigid tapping its S (FANUC
+        // B-64694EN-2/01 p.80 and p.89). So does a cycle that does not tap: it takes the place of the
+        // G74 or G84 (group 09, p.29). The next cycle is rigid only with a new M29.
+        let ends = |c: (char, i64)| {
+            matches!(
+                c.1,
+                0 | 10 | 20 | 30 | 730 | 760 | 800..=830 | 850..=890
+            )
+        };
+        let taps = matches!(self.st.motion, Some(740 | 840));
+        r.rigid_cycle = taps && (r.rigid || r.rigid_cycle);
+        if r.rigid_cycle && b.codes('G').any(ends) {
+            (r.rigid, r.rigid_cycle) = (false, false);
+            r.speed = Some(0.0);
+            r.spindle.clear_speed();
+            r.words.clear_speed();
+        }
         for (_, g) in b.codes('G') {
             let mode = match g {
                 930 => FeedMode::InverseTime,
@@ -171,6 +206,7 @@ impl Interp<'_> {
                 }
                 _ => continue,
             };
+            r.stated |= g != 930;
             if mode != r.mode {
                 r.mode = mode;
                 r.feed = None;
@@ -191,33 +227,14 @@ impl Interp<'_> {
         if let Some(f) = b.word('F').and_then(|w| w.value) {
             r.feed = Some((f, units));
         }
-        if let Some(s) = b.word('S').and_then(|w| w.value) {
-            r.speed = Some(s);
+        if s.is_some() {
+            r.speed = s;
         }
-    }
-
-    /// The pitch (mm) that a block of a tapping cycle cuts: F over S in feed per minute (LinuxCNC p.972,
-    /// Haas Mill Programming Workbook 2015 p.88 and p.89), F itself in feed per turn (FANUC America
-    /// p.187), or on Centroid the thread lead Q of rigid tapping (CNC12 mill manual p.259). On Mazak
-    /// F is a feed or the pitch, by H and a parameter (H740PB0041E p.208, p.216, p.220 and p.221), and
-    /// a parameter sets G94 or G95 at power-on (p.34). Only after a G95 is F the pitch in each case.
-    fn cycle_pitch(&mut self, b: &Block) -> Option<f64> {
-        let scale = self.scale(b.line);
-        let lead = b.word('Q').and_then(|w| w.value);
-        let pitch = if let (Control::Centroid, Some(q)) = (self.d.control, lead) {
-            q * scale
-        } else {
-            let r = &self.st.rates;
-            let (f, units) = r.feed?;
-            let f = f * units.map_or(scale, |u| u.scale());
-            match r.mode {
-                FeedMode::PerTurn => f,
-                _ if self.d.control == Control::Mazak => return None,
-                FeedMode::PerMinute if !r.surface_speed => f / r.speed?,
-                _ => return None,
-            }
-        };
-        (pitch.is_finite() && pitch > 0.0).then_some(pitch)
+        let has = |m: i64| b.has_code(('M', m));
+        let start = has(30) || has(40);
+        (r.spindle).note(self.d.control, b.line, s, has(60), start);
+        self.spindle_order(b, start);
+        self.note_times(b);
     }
 
     /// The feed down from `top` to `bottom` and back up, for a hole of a tapping cycle: noted as a
@@ -230,14 +247,20 @@ impl Interp<'_> {
             _ => "G84",
         };
         let pitch = self.cycle_pitch(b);
-        let before = (self.st.spindle_on, self.st.rates.after_change);
-        if self.st.rates.rigid {
+        let before = (self.st.spindle_on, self.st.rates.clone());
+        // Haas starts the spindle for G74 and G84 itself, with no M3 or M4 before them, at the S in
+        // force (Mill Programming Workbook 2015 p.82 and p.83).
+        let starts = self.d.control == Control::Haas && matches!(m, 740 | 840);
+        if starts || self.st.rates.rigid {
+            self.st.rates.spindle.start();
             (self.st.spindle_on, self.st.rates.after_change) = (true, false);
         }
-        self.tap(b.line, code, at, [top, bottom], pitch);
-        (self.st.spindle_on, self.st.rates.after_change) = before;
+        let out = self.tap_out(b);
+        self.tap(b.line, code, at, [top, bottom], pitch, out);
+        (self.st.spindle_on, self.st.rates) = before;
     }
 
+    /// `out`: how many times faster the way up is (#21).
     fn tap(
         &mut self,
         line: usize,
@@ -245,12 +268,15 @@ impl Interp<'_> {
         at: [f64; 2],
         [top, bottom]: [f64; 2],
         pitch: Option<f64>,
+        out: f64,
     ) {
         let first = self.out.moves.len();
-        for z in [bottom, top] {
+        for (z, times) in [(bottom, 1.0), (top, out)] {
+            self.st.rates.words.turn = Some(pitch.map(|p| p * times));
             let to = [Some(at[0]), Some(at[1]), Some(z)];
             self.emit(line, MoveKind::Feed, to, true);
         }
+        self.st.rates.words.turn = None;
         // Where the transform in force puts the hole, as it does the moves.
         if let [down, up] = &self.out.moves[first..] {
             let hole = Tapped {
@@ -292,6 +318,8 @@ impl Interp<'_> {
             return false;
         }
         self.st.cycle = CycleState::default();
+        // Neither motion is known to be in force, in any word order.
+        self.st.motion = Some(crate::mazak_words::NOT_RUN);
         let text = t("threads.g33_1_another_motion_code");
         self.issue(b.line, Severity::Error, "rigid-tap", text.into());
         self.unknown_axes(b);
@@ -321,7 +349,7 @@ impl Interp<'_> {
         if bottom >= top {
             return Err(t("threads.g33_1_does_not_go").into());
         }
-        self.tap(b.line, "G33.1", [x, y], [top, bottom], Some(pitch));
+        self.tap(b.line, "G33.1", [x, y], [top, bottom], Some(pitch), 1.0);
         Ok(())
     }
 

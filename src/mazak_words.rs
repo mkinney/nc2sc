@@ -44,7 +44,7 @@ const KEEPS_MOTION: &[i64] = &[
 
 /// The motion after a refused motion code: the reader runs no block in it, and the axes that a
 /// block names are then not known.
-const NOT_RUN: i64 = -10;
+pub(crate) const NOT_RUN: i64 = -10;
 
 /// The highest number of an additional work offset, G54.1 P300 (p.316).
 const MAX_OFFSET: f64 = 300.0;

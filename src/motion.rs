@@ -81,11 +81,17 @@ impl Interp<'_> {
             return;
         };
         if from[0].is_none() || from[1].is_none() {
-            // From an unknown XY, the tool is taken to come down at the end point.
-            let from = [Some(x), Some(y), None];
+            // From an unknown XY, the tool is taken to come down at the end point. After a repeat
+            // count of zero its Z is known, and `sim.rs` reports a move that needs the start.
+            let from = if std::mem::take(&mut self.zero.left) {
+                from
+            } else {
+                [Some(x), Some(y), None]
+            };
             self.push(line, kind, from, [x, y, z], cycle);
             return;
         }
+        self.zero.left = false;
         self.push(line, kind, from, [x, y, z], cycle);
     }
 
@@ -110,6 +116,9 @@ impl Interp<'_> {
             }
             return;
         }
+        if kind == MoveKind::Feed {
+            self.note_pace(line);
+        }
         self.out.moves.push(Move {
             line,
             kind,
@@ -120,6 +129,7 @@ impl Interp<'_> {
             spindle_on: self.st.spindle_on,
             has_speed: self.st.rates.has_speed(),
             after_change: self.st.rates.after_change,
+            turning: self.turning(cycle),
         });
     }
 
@@ -150,6 +160,7 @@ impl Interp<'_> {
     }
 
     pub(crate) fn linear(&mut self, b: &Block, m: i64) {
+        self.unused_repeat(b);
         self.st.cycle = CycleState::default();
         match self.target(b) {
             Ok(t) => {
@@ -161,6 +172,7 @@ impl Interp<'_> {
                 if !self.comp_move(b, kind, None, t) {
                     self.emit(b.line, kind, t, false);
                 }
+                self.words_on_a_line(b);
             }
             Err(e) => {
                 self.issue(b.line, Severity::Error, "position", e);
@@ -175,6 +187,7 @@ impl Interp<'_> {
     pub(crate) fn home_or_machine(&mut self, b: &Block, g: i64) {
         self.st.cycle = CycleState::default();
         let all = g != 530 && !has_axis(b);
+        self.note_home(b.line);
         if g == 530 {
             self.see_g53(b);
         }

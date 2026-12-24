@@ -143,7 +143,7 @@ pub(crate) fn hole_fits(
 /// The way of a thread mill out of its hole: the axis of the thread, and how near the tool came to it.
 #[derive(Debug)]
 pub(crate) struct WayOut {
-    centre: [f64; 2],
+    pub(crate) centre: [f64; 2],
     near: f64,
 }
 

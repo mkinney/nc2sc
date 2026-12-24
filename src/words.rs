@@ -49,12 +49,14 @@ impl Interp<'_> {
     }
 
     /// M61 names the tool in the spindle; nothing moves (LinuxCNC p.982, PathPilot KB 1100MX p.21).
+    /// Then the length offset of the block is noted, for that tool (#120).
     pub(crate) fn name_loaded_tool(&mut self, b: &Block, ms: &[i64]) {
         if self.d.linuxcnc_family() && ms.contains(&610) {
             let q = b.word('Q').and_then(|w| w.value);
             let q = q.filter(|q| *q >= 0.0 && q.fract() == 0.0);
             self.st.tool = q.map(|q| q as u32);
         }
+        self.note_length_offset(b);
     }
 
     /// Reports the words that cannot be read, and the axes past Z. The U of a Mach4 dwell is a time.
@@ -93,30 +95,35 @@ impl Interp<'_> {
     /// an error asks for its position. A P that may belong to a dwell, a cycle, a call, a G51 or a G8 in the
     /// same block, or to a cycle kept from an earlier block that this one runs, is not taken, and is
     /// an error with a travel to check when it can be the number of an offset. G80 runs no cycle,
-    /// so a P beside it is of G54.
+    /// so a P beside it is of G54. What Centroid's codes do with a P is in `offset_p.rs`.
     pub(crate) fn work_offset(&mut self, b: &Block, g: i64) {
         let with_p = g == 540 && matches!(self.d.control, Control::Centroid | Control::Fanuc);
-        let cycle = |n: i64| matches!(n, 730..=790 | 810..=890);
         // G0 to G3 and G80 end the kept cycle, also when they come after G54 in the block.
         let ends = b.codes('G').any(|c| matches!(c.1, 0 | 10 | 20 | 30 | 800));
-        let kept = !ends && self.st.motion.is_some_and(cycle) && self.runs_kept_cycle(b);
+        let kept = !ends
+            && self.st.motion.is_some_and(|m| self.cycle_may_take_p(m))
+            && self.runs_kept_cycle(b);
         // The P of a G51 is its factor, and the P of G8 sets AI contour control (#11).
         let scaled = b.has_code(('G', 510)) && runs(self.d.control, 510);
-        let other = kept
-            || scaled
-            || b.codes('G').any(|c| matches!(c.1, 40 | 80) || cycle(c.1))
-            || b.codes('M').any(|c| matches!(c.1, 970 | 980 | 1980));
+        let taken = kept || scaled || self.p_of_another(b);
+        // A wrong number is an error beside G30 or a cycle with no P too, but a good one is in doubt.
+        let other = taken || self.p_in_doubt(b);
         // G59 P on Mach3 and Mach4 (ncfacts `mach3` and `mach4`, G59).
         let extended = g == 541 || (g == 590 && self.mach()) || (with_p && !other);
-        let whole = |p: f64| p >= 1.0 && p.fract() == 0.0;
+        let whole = |p: f64| self.may_be_offset_number(p);
         let mut ps = b.words.iter().filter(|w| w.letter == 'P');
         let shared = (with_p && other) || (g == 541 && scaled);
         if shared && self.reach.is_on() && ps.any(|w| w.value.is_some_and(whole)) {
             let text = t("words.may_work_offset_dwell");
             self.issue(b.line, Severity::Error, "travel-work-offset", text.into());
         }
+        self.warn_shared_p(b, g, kept);
+        let said = !self.seen.shared_p && self.check_offset(b, g, with_p && !other);
+        if !said && (extended || (with_p && !taken)) {
+            self.check_offset_number(b);
+        }
         let p = match b.word('P').and_then(|w| w.value) {
-            Some(p) if extended => format!(" P{p}"),
+            Some(p) if extended && !self.seen.shared_p => format!(" P{p}"),
             _ => String::new(),
         };
         let name = format!("G{}{p}", fmt_code(g));
@@ -215,19 +222,6 @@ impl Interp<'_> {
         }
     }
 
-    /// With a travel to check, an arc cannot start at a number of one work offset and take its end
-    /// or its centre from another: the shape of the arc is not known from the two.
-    pub(crate) fn check_arc_start(&self, b: &Block) -> Result<(), String> {
-        for (axis, (l, centre)) in [('X', 'I'), ('Y', 'J'), ('Z', 'K')].into_iter().enumerate() {
-            let named = (self.st.absolute && b.has(l)) || (self.st.arc_absolute && b.has(centre));
-            let known = self.st.pos[axis].is_some();
-            if named && known && self.reach.of_another(axis, self.st.tool) {
-                return Err(tr!("words.arc_starts_another_work", axis = l));
-            }
-        }
-        Ok(())
-    }
-
     pub(crate) fn unknown_axes(&mut self, b: &Block) {
         for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
             if b.has(l) {
@@ -304,13 +298,7 @@ impl Interp<'_> {
                 && !self.sets_offset(b)
                 && !b.codes('G').any(|c| takes_axes(control, c.1))
         };
-        let other_r = match control {
-            Control::Fanuc => code(51) || code(680),
-            Control::Haas => code(680),
-            Control::Tormach => code(640),
-            _ => false,
-        };
-        moves || (b.has('R') && !other_r) || self.seen.held_cycle
+        moves || (b.has('R') && !self.other_r(b)) || self.seen.held_cycle
     }
 
     /// As [`Self::x_is_dwell_time`], and Y or Z in such a block is an error.
@@ -332,11 +320,13 @@ impl Interp<'_> {
 /// The first G or M word that is not a code to one decimal: `G1.01` and `M2.04`, which `Word::code`
 /// rounds to G1 and M2, and a signed one (`G-0`).
 pub(crate) fn inexact_code(b: &Block) -> Option<&Word> {
-    b.words.iter().find(|w| {
-        let past = |(_, digits): (&str, &str)| digits.chars().skip(1).any(|c| c != '0');
-        matches!(w.letter, 'G' | 'M')
-            && (w.raw.contains(['+', '-']) || w.raw.split_once('.').is_some_and(past))
-    })
+    b.words.iter().find(|w| is_inexact(w))
+}
+
+pub(crate) fn is_inexact(w: &Word) -> bool {
+    let past = |(_, digits): (&str, &str)| digits.chars().skip(1).any(|c| c != '0');
+    matches!(w.letter, 'G' | 'M')
+        && (w.raw.contains(['+', '-']) || w.raw.split_once('.').is_some_and(past))
 }
 
 /// `G43.4` from 434, `G1` from 10.

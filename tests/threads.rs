@@ -252,9 +252,9 @@ fn a_stopped_spindle_is_an_error_but_not_under_fanuc_m29() {
     let rigid = format!("M5\nM29 S500\n{G84}");
     let o = run("fanuc", &drilled(4, "-9.", &rigid));
     assert!(o.report.pass, "{:?}", o.report.issues);
-    // On Haas M29 is an output relay, not rigid tapping.
+    // On Haas M29 is an output relay, but the tapping cycle starts the spindle itself (#118).
     let o = run("haas", &drilled(4, "-9.", &rigid));
-    assert_eq!(errors(&o), ["cut-spindle-off"]);
+    assert!(o.report.pass, "{:?}", o.report.issues);
 }
 
 #[test]
@@ -293,14 +293,21 @@ fn a_tool_change_stops_the_spindle() {
     let g33 = "G0 Z1.\nG33.1 Z-6. K1.";
     for (control, tap) in [("linuxcnc", g33), ("tormach", g33), ("haas", G84)] {
         let good = drilled(4, "-9.", tap);
+        // The Haas cycle starts the spindle itself (Mill Programming Workbook 2015 p.82, #118).
         for spindle in ["T8 M6\nS500", "S500 M3\nT8 M6"] {
             let o = run(control, &good.replace("T8 M6\nS500 M3", spindle));
+            if control == "haas" {
+                assert!(o.report.pass, "{spindle}: {:?}", o.report.issues);
+                continue;
+            }
             assert_eq!(errors(&o), ["cut-spindle-off"], "{control}: {spindle}");
             assert!(text(&o, "cut-spindle-off").contains("tool change"));
         }
         // In one block the tool change comes first (LinuxCNC p.927).
         let same = good.replace("T8 M6\nS500 M3", "S500 M3 T8 M6");
-        assert!(run(control, &same).report.pass, "{control}");
+        // Haas takes one M code in a block (96-8210 p.467, #148).
+        let want = vec!["one-m-code"; usize::from(control == "haas")];
+        assert_eq!(errors(&run(control, &same)), want, "{control}");
     }
     for (rigid, want) in [
         ("T8 M6\nM29 S500", vec![]),
