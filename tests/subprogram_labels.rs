@@ -69,7 +69,8 @@ fn a_label_is_defined_once_even_when_it_is_not_called() {
         check(control, &text, twice);
         // Text after the closing `%` is not a part of the program.
         let text = format!("(a)\n%\no9 sub\no9 endsub\n{HEAD}{CUT}{END}%\no9 sub\no9 endsub\n");
-        check(control, &text, None);
+        let o = run(control, &text, None);
+        assert!(!fails_with(&o, ""), "{:?}", o.report.issues);
     }
     // On PathPilot `O9` and `o9 sub` are the same label.
     let text = format!("{HEAD}{CUT}{END}O9\nM99\no9 sub\nM99\n");
