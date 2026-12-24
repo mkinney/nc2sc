@@ -9,6 +9,7 @@ mod cycle;
 mod might;
 mod past;
 
+pub(crate) use might::Sure;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::catalog::{f3, t, tr};

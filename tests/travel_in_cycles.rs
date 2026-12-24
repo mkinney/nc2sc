@@ -135,20 +135,32 @@ fn the_level_of_an_incremental_cycle_keeps_its_work_offset() {
 
 #[test]
 fn an_incremental_r_with_no_fact_is_a_warning_and_both_readings_are_checked() {
+    let doubt = |o: &Outcome| lines(o, Severity::Warning, "travel");
     for control in ["haas", "grblhal"] {
         let o = run(control, CLIMB);
         assert_eq!(lines(&o, Severity::Warning, "cycle"), [6], "{control}");
-        assert_eq!(travel(&o), [7], "{control}: {:?}", o.report.issues);
+        assert_eq!(doubt(&o), [7], "{control}: {:?}", o.report.issues);
+        assert!(o.report.pass, "{control}");
         // Inside the travel in both readings.
         let o = run(control, &CLIMB.replace("R20.", "R10."));
         assert_eq!(lines(&o, Severity::Warning, "cycle"), [6], "{control}");
+        assert_eq!(doubt(&o), NONE, "{control}");
         assert!(o.report.pass, "{control}: {:?}", o.report.issues);
         // Down: 30, 10 and -10, and the holes 10 deeper.
         let o = run(control, &CLIMB.replace("R20.", "R-20."));
-        assert_eq!(travel(&o), [7], "{control}");
+        assert_eq!(doubt(&o), [7], "{control}");
         // By size.
         let o = on(control, &format!("{CLIMB} G0 Z5."), "100,100,100", &[]);
-        assert_eq!(travel(&o), [7], "{control}");
+        assert_eq!(doubt(&o), [7], "{control}");
+        // An ordinary row of holes at one level: right in the first reading, so never an error.
+        let row = "G0 X-300. Y-200. Z50.\nG91 G99 G81 X10. Y0. Z-13. R-47.\nX10.\nX10.\nX10.\nG90";
+        let o = on(control, row, "-762,-406,-508,0,0,0", &["G54=0,0,-400"]);
+        assert!(o.report.pass, "{control}: {:?}", o.report.issues);
+        assert_eq!(doubt(&o), [8], "{control}");
+        assert_eq!([5, 8].map(|l| lowest(&o, l)), [-10.0; 2], "{control}");
+        // A limit that the first reading passes is an error still.
+        let o = run(control, &CLIMB.replace("R20.", "R60."));
+        assert!(travel(&o).contains(&5), "{control}");
     }
     // One reading only: one block, a G98 to the first Z, and levels in G90.
     for body in [
@@ -246,4 +258,53 @@ fn haas_setting_52_is_named_when_a_travel_is_given() {
     );
     let o = common::run("haas", &text, None);
     assert_eq!(lines(&o, Severity::Note, "travel-setting"), NONE);
+}
+
+/// Q, I or J without a decimal point: the smallest unit gives the error, whole units a warning.
+#[test]
+fn a_shift_without_a_decimal_point_is_no_error_in_whole_units() {
+    let doubt = |o: &Outcome| lines(o, Severity::Warning, "travel").len();
+    for control in ["fanuc", "haas", "mazak"] {
+        let o = run(control, &bore("X50. Y50.", "Q500"));
+        assert!(o.report.pass, "{control}: {:?}", o.report.issues);
+        assert_eq!(doubt(&o), 4, "{control}");
+        let mut said = o.report.issues.iter().filter(|i| i.rule == "travel");
+        assert!(said.all(|i| i.text.contains("decimal point")), "{control}");
+        // By size.
+        let o = on(control, &bore("X50. Y50.", "Q500"), "762,406,508", &[]);
+        assert!(o.report.pass && doubt(&o) > 0, "{control}");
+        // 0.5 mm is past the limit at 99.6, and the warning does not hide it.
+        let o = run(control, &bore("X99.6 Y50.", "Q500"));
+        assert_eq!(travel(&o), [5], "{control}");
+        assert_eq!(doubt(&run(control, &bore("X50. Y50.", "Q3"))), 0);
+        assert_eq!(doubt(&run(control, &bore("X99. Y50.", "Q3"))), 1);
+    }
+    // Whole units are the rule on Centroid.
+    let o = run("centroid", &bore("X50. Y50.", "Q500"));
+    assert_eq!((travel(&o).len(), doubt(&o)), (4, 0));
+    let o = run("haas", &bore("X50. Y50.", "I500"));
+    assert!(o.report.pass && doubt(&o) > 0, "{:?}", o.report.issues);
+}
+
+#[test]
+fn a_q_that_may_still_be_in_force_is_a_warning() {
+    let doubt = |o: &Outcome| lines(o, Severity::Warning, "travel");
+    // Haas: I and J count without a Q, and no fact says if an earlier Q counts then.
+    let body = format!("{}\nX99.8 I-0.5\nX99.7 I-0.4", bore("X50. Y50.", "Q1."));
+    let o = run("haas", &body);
+    assert_eq!((travel(&o), doubt(&o)), (vec![], vec![6]));
+    // FANUC: K0 stores the data (p.40), but Q is stored only in a block that drills (p.47).
+    let body = format!("{}\nX99.5", bore("X50. Y50.", "Q1. K0"));
+    let o = run("fanuc", &body);
+    assert_eq!((travel(&o), doubt(&o)), (vec![], vec![6]));
+    // A Q in a block that drills ends the doubt.
+    let o = run("fanuc", &format!("{body} Q0.1"));
+    assert_eq!((travel(&o), doubt(&o)), (vec![], vec![]));
+}
+
+#[test]
+fn a_back_bore_is_refused() {
+    let back = "G0 X50. Y50. Z30.\nG98 G87 X98. Y50. Z20. R10. Q3. P1000";
+    let o = run("fanuc", back);
+    assert_eq!(lines(&o, Severity::Error, "cycle"), [5]);
 }

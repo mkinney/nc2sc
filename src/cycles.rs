@@ -91,6 +91,7 @@ impl Interp<'_> {
             self.st.cycle.dwell = Some(p.clone());
         }
         self.keep_tap_out(b, m);
+        let shift = self.st.cycle.shift;
         self.keep_shift(b, m, scale);
         self.chip_clearing(b, m);
         let (Some(zw), Some(rw)) = (self.st.cycle.z, self.st.cycle.r) else {
@@ -130,6 +131,7 @@ impl Interp<'_> {
         };
         // Nothing is drilled, so the levels are not checked: the next hole can give others.
         if repeats == 0 {
+            self.shift_of_k0(b, shift);
             if self.l0_move(b, polar, scale) {
                 return;
             }

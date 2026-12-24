@@ -10,6 +10,7 @@ use crate::catalog::{t, tr};
 use crate::dialect::Control;
 use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
+use crate::reach::Sure;
 use crate::transform::Kind;
 use crate::words::has_axis;
 
@@ -35,13 +36,49 @@ fn counts_from(c: Control) -> CountsFrom {
     }
 }
 
-/// The words of a shift at the bottom of a bore, kept while a cycle is in force (mm).
+/// A shift at the bottom of a bore (mm).
+#[derive(Debug, Clone, Copy)]
+enum Off {
+    /// Q, in a direction that the control has in a setting.
+    Any(f64),
+    /// I and J on Haas, with their signs.
+    To([f64; 2]),
+}
+
+impl Off {
+    fn size(self) -> f64 {
+        match self {
+            Off::Any(q) => q.abs(),
+            Off::To([i, j]) => i.hypot(j),
+        }
+    }
+}
+
+/// The shift in force, kept while a cycle is.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Shift {
-    /// Q, in a direction that the control has in a setting.
-    q: Option<f64>,
-    /// I and J on Haas, with their signs.
-    ij: Option<[f64; 2]>,
+    /// By the words of the program. A number without a decimal point is in the smallest unit here,
+    /// where the control may read it so.
+    sure: Option<Off>,
+    /// The size of the same words in whole units, when one has no decimal point.
+    whole: Option<f64>,
+    /// The size of a Q that may be in force too, and why.
+    other: Option<(f64, &'static str)>,
+}
+
+impl Shift {
+    fn largest(&self) -> f64 {
+        let sure = self.sure.map_or(0.0, Off::size);
+        sure.max(self.whole.unwrap_or(0.0))
+    }
+}
+
+/// A word in both readings of a number without a decimal point (mm): the smallest unit, and whole
+/// units. They are the same number when the point is there, or when the control has one reading.
+#[derive(Debug, Clone, Copy, Default)]
+struct Length {
+    small: f64,
+    whole: f64,
 }
 
 impl Interp<'_> {
@@ -80,7 +117,8 @@ impl Interp<'_> {
         for level in [r, r + z] {
             let at = self.st.transform.apply([None, None, Some(level)])[2];
             let why = t("cycle_level.why_r");
-            self.reach.may_go(line, 2, at.unwrap_or(level), why);
+            self.reach
+                .may_go(line, 2, at.unwrap_or(level), Sure::No, why);
         }
         if !self.st.retract_r {
             let higher = self.d.g98_higher_of_initial_and_r;
@@ -88,16 +126,53 @@ impl Interp<'_> {
         }
     }
 
+    /// The smallest unit is 0.001 mm or 0.0001 inch (as in `check_whole_numbers`).
+    fn length(&self, b: &Block, letter: char, scale: f64) -> Option<Length> {
+        let w = b.word(letter)?;
+        let whole = w.value? * scale;
+        let point = w.has_decimal || !self.d.whole_number_is_smallest_unit;
+        let unit = match (point, scale == 1.0) {
+            (true, _) => 1.0,
+            (false, true) => 0.001,
+            (false, false) => 0.0001,
+        };
+        let small = whole * unit;
+        Some(Length { small, whole })
+    }
+
     /// Keeps the Q, and on Haas the I and J, of a cycle block. The Q is one word for all cycles
-    /// (FANUC B-64694EN-2/01 p.47); I and J count only when there is no Q (Haas 96-8210 p.406).
+    /// (FANUC B-64694EN-2/01 p.47). I and J count only when there is no Q (Haas 96-8210 p.406); no
+    /// fact says if a Q of an earlier block still counts then, so it is kept as a doubt.
     pub(crate) fn keep_shift(&mut self, b: &Block, m: i64, scale: f64) {
-        let word = |l: char| b.word(l).and_then(|w| w.value).map(|v| v * scale);
-        let (q, i, j) = (word('Q'), word('I'), word('J'));
-        if q.is_some() {
-            self.st.cycle.shift = Shift { q, ij: None };
+        let [q, i, j] = ['Q', 'I', 'J'].map(|l| self.length(b, l, scale));
+        if let Some(q) = q {
+            self.st.cycle.shift = Shift {
+                sure: Some(Off::Any(q.small)),
+                whole: (q.small != q.whole).then_some(q.whole.abs()),
+                other: None,
+            };
         } else if self.d.control == Control::Haas && m == 760 && (i.is_some() || j.is_some()) {
-            let ij = Some([i.unwrap_or(0.0), j.unwrap_or(0.0)]);
-            self.st.cycle.shift = Shift { q: None, ij };
+            let (i, j) = (i.unwrap_or_default(), j.unwrap_or_default());
+            let (small, whole) = ([i.small, j.small], [i.whole, j.whole]);
+            let old = self.st.cycle.shift;
+            let other = match old.sure {
+                Some(Off::Any(_)) => Some((old.largest(), t("cycle_level.why_old_q"))),
+                _ => old.other,
+            };
+            self.st.cycle.shift = Shift {
+                sure: Some(Off::To(small)),
+                whole: (small != whole).then_some(Off::To(whole).size()),
+                other,
+            };
+        }
+    }
+
+    /// A FANUC block with K0 drills nothing. Its data is stored (B-64694EN-2/01 p.40), but a Q only
+    /// in a block that drills (p.47): the shift `before` it is in force, and its Q is a doubt.
+    pub(crate) fn shift_of_k0(&mut self, b: &Block, before: Shift) {
+        if self.d.control == Control::Fanuc && b.has('Q') {
+            let other = Some((self.st.cycle.shift.largest(), t("cycle_level.why_k0")));
+            self.st.cycle.shift = Shift { other, ..before };
         }
     }
 
@@ -105,23 +180,24 @@ impl Interp<'_> {
     /// not store it (B-64694EN-2/01 p.47) and Mazak does (MATRIX EIA/ISO p.204). On the others no
     /// fact says it, so the larger of the two shifts counts.
     pub(crate) fn lone_shift(&mut self, b: &Block) {
-        if self.d.control == Control::Fanuc || has_axis(b) {
+        let haas = self.d.control == Control::Haas;
+        let named = b.has('Q') || (haas && (b.has('I') || b.has('J')));
+        if self.d.control == Control::Fanuc || has_axis(b) || !named {
             return;
         }
-        let word = |l: char| b.word(l).and_then(|w| w.value);
-        let haas = self.d.control == Control::Haas;
-        let side = |l: char| word(l).filter(|_| haas).unwrap_or(0.0);
-        let new = word('Q')
-            .unwrap_or(0.0)
-            .abs()
-            .max(side('I').hypot(side('J')));
-        if new > 0.0 {
-            let Shift { q, ij } = self.st.cycle.shift;
-            let old = q
-                .map_or(0.0, f64::abs)
-                .max(ij.map_or(0.0, |[i, j]| i.hypot(j)));
-            let q = Some(old.max(new * self.scale(b.line)));
-            self.st.cycle.shift = Shift { q, ij: None };
+        let scale = self.scale(b.line);
+        let [q, i, j] = ['Q', 'I', 'J'].map(|l| self.length(b, l, scale).unwrap_or_default());
+        let side = |i: f64, j: f64| if haas { i.hypot(j) } else { 0.0 };
+        let small = q.small.abs().max(side(i.small, j.small));
+        let whole = q.whole.abs().max(side(i.whole, j.whole));
+        if whole > 0.0 {
+            let old = self.st.cycle.shift;
+            let doubt = old.whole.is_some() || small != whole;
+            self.st.cycle.shift = Shift {
+                sure: Some(Off::Any(old.sure.map_or(0.0, Off::size).max(small))),
+                whole: doubt.then_some(old.largest().max(whole)),
+                other: old.other,
+            };
         }
     }
 
@@ -143,30 +219,38 @@ impl Interp<'_> {
         if !shifts {
             return;
         }
-        let Shift { q, ij } = self.st.cycle.shift;
+        let Shift { sure, whole, other } = self.st.cycle.shift;
         let plain = matches!(self.st.transform.kind, Kind::Off | Kind::Polar { .. });
-        let by = match (q, ij) {
-            (None, Some([i, j])) if plain => {
-                let z = self.st.pos[2];
-                self.reach.see(line, [Some(x + i), Some(y + j), z]);
-                self.reach.see(line, [Some(x), Some(y), z]);
-                return;
-            }
-            (Some(q), _) => q.abs(),
-            (None, Some([i, j])) => i.hypot(j),
-            (None, None) => return,
-        };
-        let size = self.st.transform.factors();
         let why = match self.d.control {
             Control::Fanuc => t("cycle_level.why_fanuc"),
             Control::Haas => t("cycle_level.why_haas"),
             Control::Centroid => t("cycle_level.why_centroid"),
             _ => t("cycle_level.why_bore"),
         };
-        for (axis, at) in [x, y].into_iter().enumerate() {
+        match sure {
+            Some(Off::To([i, j])) if plain => {
+                let z = self.st.pos[2];
+                self.reach.see(line, [Some(x + i), Some(y + j), z]);
+                self.reach.see(line, [Some(x), Some(y), z]);
+            }
+            Some(off) => self.each_side(line, [x, y], off.size(), Sure::Yes, why),
+            None => {}
+        }
+        if let Some(by) = whole {
+            let why = t("cycle_level.why_no_point");
+            self.each_side(line, [x, y], by, Sure::No, why);
+        }
+        if let Some((by, why)) = other {
+            self.each_side(line, [x, y], by, Sure::No, why);
+        }
+    }
+
+    fn each_side(&mut self, line: usize, at: [f64; 2], by: f64, sure: Sure, why: &'static str) {
+        let size = self.st.transform.factors();
+        for (axis, at) in at.into_iter().enumerate() {
             let by = by * size[axis].max(1.0);
-            self.reach.may_go(line, axis, at - by, why);
-            self.reach.may_go(line, axis, at + by, why);
+            self.reach.may_go(line, axis, at - by, sure, why);
+            self.reach.may_go(line, axis, at + by, sure, why);
         }
     }
 
