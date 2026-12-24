@@ -51,6 +51,7 @@ const NOT_TEXT: &[&str] = &[
     "Sodick Wire EDM ",
     // The machine that a fact of the Sodick data file names.
     "Mark25",
+    "NIST RS274NGC v3",
 ];
 
 /// The literals of `source` that read as text and are in no list above.

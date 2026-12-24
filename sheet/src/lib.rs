@@ -1,6 +1,6 @@
 //! The core for 2D cutting programs (plasma, laser, waterjet, wire EDM): reads where the head cuts, takes
 //! the kerf out of the sheet and gives the parts, the skeleton and what is wrong with the cuts
-//! (#24). One control is one table in `codes.rs`; the first is the Tormach plasma table.
+//! (#24). One control is one table in `codes.rs`: Tormach plasma, Grbl laser (#25), waterjet (#26).
 //! Provenance: our own code; control facts from ncfacts (manual and page in codes.rs).
 
 pub mod checks;
@@ -8,14 +8,22 @@ pub mod codes;
 pub mod comp;
 pub mod cuts;
 pub mod field;
+pub mod gap;
 pub mod geom;
+pub mod held;
 pub mod join;
+mod judge;
 pub mod outline;
 pub mod pieces;
+pub mod process;
 pub mod read;
 pub mod ring;
 pub mod script;
+pub mod start;
 pub mod svg;
+pub mod tabs;
+pub mod trail;
+pub mod travel;
 pub mod wire;
 
 use std::collections::BTreeMap;
@@ -24,12 +32,14 @@ use gcode_sim::catalog::{f1, f2, f3, t, tr};
 use gcode_sim::issue::{Issue, Severity, Units};
 use serde::Serialize;
 
-use crate::codes::{Process, Table};
+use crate::codes::Process;
 use crate::cuts::Cut;
 use crate::field::{Field, Sheet};
 use crate::geom::P;
 use crate::join::Join;
-use crate::pieces::{Kind, Piece};
+use crate::pieces::Piece;
+use crate::process::ProcessOptions;
+use crate::read::Item;
 
 /// What the run needs besides the program.
 #[derive(Debug, Clone)]
@@ -48,12 +58,16 @@ pub struct Config {
     pub offset_path: bool,
     /// What only a wire EDM program needs.
     pub wire: wire::Options,
+    /// What only a laser, a waterjet or a cut with tabs needs.
+    pub process: ProcessOptions,
 }
 
 /// One cut, for the report.
 #[derive(Debug, Clone, Serialize)]
 pub struct CutReport {
     pub number: usize,
+    /// It only marks the sheet: its power is under `--cut-power` (a laser).
+    pub mark: bool,
     /// The lines where the cutting goes on and off.
     pub lines: [usize; 2],
     pub pierce_mm: Option<P>,
@@ -109,6 +123,7 @@ pub const LIMITS: &[&str] = &[
     "sheet.lib.straight_edges_arcs_placed",
     "sheet.lib.piece_part_scrap_comes",
     "sheet.lib.feeds_power_gas_heights",
+    "sheet.lib.power_not_computed",
     "sheet.lib.all_work_offsets_taken",
 ];
 
@@ -158,7 +173,8 @@ fn grid(
                 wire::stops::cut(&mut f, cuts, w, thin * thin)?;
                 return Ok(f);
             }
-            for (k, c) in cuts.iter().enumerate() {
+            let through = cuts.iter().enumerate().filter(|(_, c)| !c.values.mark);
+            for (k, c) in through {
                 f.cut(k as u32, c)?;
             }
             Ok(f)
@@ -214,19 +230,19 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
     if let Some(r) = cfg.resolution {
         above_zero(t("sheet.lib.resolution"), r)?;
     }
-    let table = Table::by_name(&cfg.control)?;
-    let codes = wire::codes::Codes::by_name(table.name);
-    let (read, wired) = match codes {
-        Some(w) => {
-            let rule = table.arc_radius_rule;
-            let (read, wired) = wire::read::read(program, w, rule, &cfg.wire, cfg.kerf);
-            (read, Some(wired))
-        }
-        None if !cfg.wire.is_empty() => return Err(wire::not_a_wire(table.name)),
-        None => (read::read(program, &table, cfg.kerf), None),
-    };
+    let table = cfg.process.table(&cfg.control)?;
+    let (read, wired) = wire::run::read(program, &table, cfg)?;
     let mut issues = read.issues;
-    let (paths, bad) = comp::apply(&read.items);
+    let kerfs = read.items.iter().filter_map(|i| match i {
+        Item::On { kerf, .. } => *kerf,
+        _ => None,
+    });
+    let thin = kerfs
+        .filter(|k| *k > 0.0)
+        .min_by(f64::total_cmp)
+        .unwrap_or(1.0);
+    let chord = geom::chord(cfg.resolution.unwrap_or(thin / 10.0));
+    let (paths, bad) = comp::apply(&read.items, chord);
     let fits = bad.is_empty();
     issues.extend(bad.into_iter().map(|(line, text)| Issue {
         line,
@@ -234,7 +250,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         rule: "kerf-offset",
         text,
     }));
-    let cuts = cuts::cuts(&read.items, &paths, &mut issues);
+    let (cuts, dry) = cuts::cuts(&read.items, &paths, &mut issues);
     drop(paths);
     if cuts.len() > MAX_CUTS || cuts.iter().map(|c| c.pts.len()).sum::<usize>() > MAX_POINTS {
         return Err(tr!(
@@ -274,12 +290,6 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
             s
         }
     };
-    let thin = cuts
-        .iter()
-        .map(|c| c.kerf)
-        .filter(|k| *k > 0.0)
-        .min_by(f64::total_cmp)
-        .unwrap_or(1.0);
     if cfg.resolution.is_some_and(|r| r > thin / 3.0) {
         return Err(tr!(
             "sheet.lib.resolution_must_most_third",
@@ -303,51 +313,16 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
             ),
         });
     }
-    let seen = wired.as_ref().map(|w| {
-        wire::sort::sort(&field, &mut join, &mut pieces, &cuts, w);
-        let loose = wire::look::loose_at(&field, &mut join, &pieces);
-        let loose: Vec<_> = loose.iter().map(|m| m.map(|m| m.stop)).collect();
-        let seen = wire::look::look(&field, &mut join, &pieces, &cuts, w);
-        (seen, loose)
-    });
-    let beside = checks::look(&field, &mut join, &pieces, &cuts);
     let points = (dust / (field.step[0] * field.step[1])).max(1.0) as u32;
-    let roots: Vec<u32> = pieces.iter().map(|p| p.root).collect();
-    let parts: Vec<u32> = pieces
-        .iter()
-        .filter(|p| p.kind == Kind::Part)
-        .map(|p| p.root)
-        .collect();
-    let mut effects = join.undo(&field, &cuts, &roots, &parts, points);
-    if wired.is_some() {
-        wire::closing::settle(&mut effects, &cuts, field.cell(), points);
-    }
-    for (k, e) in effects.iter().enumerate() {
-        for p in pieces.iter_mut().filter(|p| p.kind != Kind::Sheet) {
-            if e.frees.contains(&p.root) {
-                p.freed_by_cut = Some(k + 1);
-            }
+    let did = (&cuts[..], &dry[..]);
+    let (effects, found) = match &wired {
+        Some(w) => wire::run::judge(&field, join, &mut pieces, did, w, (cfg, fits), points),
+        None => {
+            let laser = table.process == Process::Laser;
+            judge::judge(&field, join, &mut pieces, did, (cfg, laser), dust, points)?
         }
-    }
-    issues.extend(match (&wired, &seen) {
-        (Some(wired), Some((seen, loose_at))) => {
-            let case = wire::check::Case {
-                cuts: &cuts,
-                wired,
-                seen,
-                effects: &effects,
-                pieces: &pieces,
-                loose_at,
-                fresh: &field.marks.fresh,
-                sheet: &sheet,
-                sheet_given: cfg.sheet.is_some(),
-                offset_path: cfg.offset_path,
-                fits,
-            };
-            wire::check::check(&field, &case)
-        }
-        _ => checks::check(&cuts, &beside, &effects, &sheet, cfg.offset_path),
-    });
+    };
+    issues.extend(found);
     issues.sort_by_key(|i| (i.severity, i.line));
     let count = |s| issues.iter().filter(|i| i.severity == s).count();
     let (errors, warnings) = (count(Severity::Error), count(Severity::Warning));
@@ -359,6 +334,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         .enumerate()
         .map(|(k, (c, e))| CutReport {
             number: k + 1,
+            mark: c.values.mark,
             lines: c.lines,
             pierce_mm: c.pts.first().copied(),
             length_mm: c.length(),
@@ -385,7 +361,11 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         thickness_mm: cfg.thickness,
         resolution_mm: field.cell(),
         cuts: list,
-        cut_length_mm: cuts.iter().map(Cut::length).sum(),
+        cut_length_mm: cuts
+            .iter()
+            .filter(|c| !c.values.mark)
+            .map(Cut::length)
+            .sum(),
         kerf_area_mm2: whole - left,
         pieces,
         errors,

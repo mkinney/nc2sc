@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use gcode_sim::catalog::{f1, f2, from_command_line, names, set_language, t, tr};
 use gcode_sim::limits;
 use nc2sc_sheet::field::Sheet;
+use nc2sc_sheet::process::{ProcessOptions, code_pair};
 use nc2sc_sheet::{Config, Report, script, svg, wire};
 
 const USAGE: &str = "sheet.main.usage";
@@ -38,6 +39,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             resolution: None,
             offset_path: false,
             wire: wire::Options::default(),
+            process: ProcessOptions::default(),
         },
         out: PathBuf::from("."),
         brief: false,
@@ -73,6 +75,10 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 });
             }
             "--offset-path" => a.cfg.offset_path = true,
+            "--tabs" => a.cfg.process.tabs = Some(num(arg, val()?)?),
+            "--cut-power" => a.cfg.process.cut_power = Some(num(arg, val()?)?),
+            "--water" => a.cfg.process.jet.water = Some(code_pair(arg, val()?)?),
+            "--abrasive" => a.cfg.process.jet.abrasive = Some(code_pair(arg, val()?)?),
             "--out" => a.out = PathBuf::from(val()?),
             "--format" => {
                 a.brief = match val()?.as_str() {

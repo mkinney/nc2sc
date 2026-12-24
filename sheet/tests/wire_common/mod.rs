@@ -23,6 +23,7 @@ pub fn config() -> Config {
             offsets: [(0, 0.0), (1, 0.2), (2, 0.18), (3, 0.17)].into(),
             ..Default::default()
         },
+        process: Default::default(),
     }
 }
 

@@ -4,6 +4,7 @@
 
 use std::f64::consts::TAU;
 
+use super::buckets::{Buckets, Span, bucket_size, entries, place};
 use crate::dexel::Stock;
 
 pub type P = [f64; 2];
@@ -226,6 +227,11 @@ impl Foot {
     fn bounds(&self) -> [P; 2] {
         // A 32nd of a circle rises at most 0.5 % of its radius over its chord.
         let (n, rise) = match self.path {
+            // A full turn or more (a P word): the points could all be at a few places (#95).
+            Path::Arc { c, r, sweep, .. } if sweep.abs() >= TAU => {
+                let m = r + self.radius;
+                return [c.map(|v| v - m), c.map(|v| v + m)];
+            }
             Path::Arc { r, .. } => (32, 0.005 * r),
             Path::Seg { .. } => (1, 0.0),
         };
@@ -242,70 +248,71 @@ impl Foot {
     }
 }
 
-/// The smallest bucket size of [`Area`] (mm).
-const BUCKET: f64 = 2.0;
-/// Most buckets of [`Area`] along one side: a large stock gets larger buckets.
-const MAX_BUCKETS: f64 = 512.0;
-
 /// All that the tools cover at one depth, with a bucket grid over the stock.
 pub struct Area {
     feet: Vec<Foot>,
     origin: P,
     /// The size of a bucket (mm).
     bucket: f64,
-    nx: usize,
-    ny: usize,
-    buckets: Vec<Vec<u32>>,
+    /// How many buckets in X and in Y.
+    n: [usize; 2],
+    buckets: Buckets,
 }
 
 impl Area {
-    /// `margin` is how far outside an area [`Area::near`] still finds it.
-    pub fn new(cutters: &[Cutter], z: f64, stock: &Stock, margin: f64) -> Area {
+    /// `margin` is how far outside an area [`Area::near`] still finds it. `take` is asked for the
+    /// work, one step for each bucket and each entry in it, before the index is made.
+    pub fn new(
+        cutters: &[Cutter],
+        z: f64,
+        stock: &Stock,
+        margin: f64,
+        take: impl FnOnce(u64) -> Result<(), String>,
+    ) -> Result<Area, String> {
         let size = [0, 1].map(|k| stock.max[k] - stock.min[k]);
-        let bucket = (size[0].max(size[1]) / MAX_BUCKETS).max(BUCKET);
+        let bucket = bucket_size(size);
         let n = size.map(|s| (s / bucket).ceil() as usize + 1);
-        let mut a = Area {
-            feet: Vec::new(),
-            origin: [stock.min[0], stock.min[1]],
-            bucket,
-            nx: n[0],
-            ny: n[1],
-            buckets: vec![Vec::new(); n[0] * n[1]],
-        };
+        let origin = [stock.min[0], stock.min[1]];
+        let at = |q: P| [0, 1].map(|k| place(q[k] - origin[k], bucket, n[k]));
+        let mut feet = Vec::new();
+        let mut spans: Vec<Span> = Vec::new();
         for f in cutters.iter().filter_map(|c| c.foot(z)) {
             let [lo, hi] = f.bounds();
             let outside = |k: usize| hi[k] + margin < stock.min[k] || lo[k] - margin > stock.max[k];
             if outside(0) || outside(1) {
                 continue;
             }
-            let (i0, j0) = a.bucket(lo.map(|v| v - margin));
-            let (i1, j1) = a.bucket(hi.map(|v| v + margin));
-            let id = a.feet.len() as u32;
-            for j in j0..=j1 {
-                for i in i0..=i1 {
-                    a.buckets[j * a.nx + i].push(id);
-                }
-            }
-            a.feet.push(f);
+            let [i0, j0] = at(lo.map(|v| v - margin));
+            let [i1, j1] = at(hi.map(|v| v + margin));
+            spans.push([i0, i1, j0, j1]);
+            feet.push(f);
         }
-        a
+        take(entries(&spans)? + (n[0] * n[1]) as u64)?;
+        Ok(Area {
+            feet,
+            origin,
+            bucket,
+            n,
+            buckets: Buckets::new(&spans, n[0], n[1]),
+        })
     }
 
-    fn bucket(&self, q: P) -> (usize, usize) {
-        let at = |k: usize, n: usize| {
-            ((q[k] - self.origin[k]) / self.bucket)
-                .floor()
-                .clamp(0.0, (n - 1) as f64) as usize
-        };
-        (at(0, self.nx), at(1, self.ny))
+    /// The numbers of the areas in the bucket of `q`.
+    fn bucket(&self, q: P) -> &[u32] {
+        let [i, j] = [0, 1].map(|k| place(q[k] - self.origin[k], self.bucket, self.n[k]));
+        self.buckets.at(j * self.n[0] + i)
     }
 
     /// The covered areas that reach within the margin of `q`.
     fn near(&self, q: P) -> impl Iterator<Item = &Foot> {
-        let (i, j) = self.bucket(q);
-        self.buckets[j * self.nx + i]
+        self.bucket(q)
             .iter()
             .filter_map(|&n| self.feet.get(n as usize))
+    }
+
+    /// How many areas [`Area::covers`] may look at for `q`.
+    pub fn load(&self, q: P) -> usize {
+        self.bucket(q).len()
     }
 
     /// `q` is covered, or within `by` of what is covered.
@@ -357,7 +364,7 @@ mod tests {
             z: [0.0, -2.0],
         };
         // At Z-1 the ramp is half way: the area starts at X0.
-        let a = Area::new(&[slot], -1.0, &stock, 1.0);
+        let a = Area::new(&[slot], -1.0, &stock, 1.0, |_| Ok(())).unwrap();
         assert!(a.covers([-2.9, 0.0], 0.0) && !a.covers([-3.1, 0.0], 0.0));
         let (q, c) = a.edge([2.0, 2.9], [2.0, 3.1]).unwrap();
         assert!((q[1] - 3.0).abs() < 1e-9 && matches!(c, Curve::Line { .. }));
@@ -372,7 +379,7 @@ mod tests {
             radius: 3.0,
             z: [-1.0, -1.0],
         };
-        let a = Area::new(&[arc], -1.0, &stock, 1.0);
+        let a = Area::new(&[arc], -1.0, &stock, 1.0, |_| Ok(())).unwrap();
         assert!(!a.covers([0.0, 10.0], 0.0));
         let (_, c) = a.edge([0.0, -7.1], [0.0, -6.9]).unwrap();
         assert_eq!(

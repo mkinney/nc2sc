@@ -8,7 +8,9 @@ use std::path::Path;
 
 use gcode_sim::issue::Units;
 use nc_lint::token::parse_code;
+use nc2sc_sheet::codes::Jet;
 use nc2sc_sheet::pieces::Kind;
+use nc2sc_sheet::process::ProcessOptions;
 use nc2sc_sheet::run;
 use nc2sc_sheet::wire::codes::{LN2W, MARK25};
 use wire_common::*;
@@ -30,6 +32,38 @@ fn each_code_of_a_table_has_a_page_checked_fact() {
                 "{name}: {code:?} ({act:?}) has no fact"
             );
         }
+    }
+}
+
+#[test]
+fn an_option_of_another_process_is_refused_and_not_dropped() {
+    let program = format!("G21 G90\nG54\n{}T90\nM02\n", opening(0.0, "G41"));
+    let with = |p: ProcessOptions| {
+        let mut cfg = config();
+        cfg.process = p;
+        run(&program, "wire.nc", &cfg)
+    };
+    assert!(with(ProcessOptions::default()).unwrap().report.pass);
+    let jet = Jet {
+        water: Some([10, 11]),
+        abrasive: None,
+    };
+    let all = [
+        ProcessOptions {
+            tabs: Some(0.5),
+            ..Default::default()
+        },
+        ProcessOptions {
+            cut_power: Some(100.0),
+            ..Default::default()
+        },
+        ProcessOptions {
+            jet,
+            ..Default::default()
+        },
+    ];
+    for p in all {
+        assert!(with(p).unwrap_err().contains("sodick-mark25"), "{p:?}");
     }
 }
 

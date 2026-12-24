@@ -63,7 +63,7 @@ cargo build --release --features step
 ./target/release/gcode-sim part.nc --control haas --stock model,2,0.5 --model part.step
 ```
 
-Plasma cutting programs: `sheet-sim` gives the cut parts and the skeleton as a SolidCraft design, and checks the cuts ([docs/sheet.md](docs/sheet.md)). It also reads wire EDM programs with an upright wire: the start holes, the offset, and what drops before its last pass ([docs/wire.md](docs/wire.md)).
+Plasma, laser (Grbl) and waterjet cutting programs: `sheet-sim` gives the cut parts and the skeleton as a SolidCraft design, and checks the cuts ([docs/sheet.md](docs/sheet.md)). It also reads wire EDM programs with an upright wire: the start holes, the offset, and what drops before its last pass ([docs/wire.md](docs/wire.md)).
 
 On Windows: install Git, and Rust with [rustup](https://rustup.rs) (the MSVC toolchain, with the C++ build tools that it asks for). Then use the same `cargo` commands; the program is `.\target\release\gcode-sim.exe`. Put a path with a space in quotes. In PowerShell, write each command on one line, without the `\` at the line ends. If you cloned before `.gitattributes` was there and the build says `carriage return`, clone again.
 
@@ -77,7 +77,7 @@ The crates `nc-lint` (its G-code tokenizer), `ncfacts` (the facts loader) and, f
 
 These are known limits of this version.
 
-- **3-axis milling with a vertical tool only.** No lathe or turning, no 4th or 5th axis, no mill-turn. Plasma and [2-axis wire EDM](docs/wire.md) programs have their own tool, [`sheet-sim`](docs/sheet.md); wire EDM with taper is an error; laser and waterjet are not here yet. An A, B, C, U, V or W word is an error, and so is G43.4.
+- **3-axis milling with a vertical tool only.** No lathe or turning, no 4th or 5th axis, no mill-turn. Plasma, laser, waterjet and [2-axis wire EDM](docs/wire.md) programs have their own tool, [`sheet-sim`](docs/sheet.md); wire EDM with taper is an error. An A, B, C, U, V or W word is an error, and so is G43.4.
 - **An editable model only of a 2.5D part, and only on the command line.** It follows 3D tool paths, and the result is a mesh (STL, 3MF) with no features or sketches. `--rebuild` adds a model with features for flat floors, walls, bores and drilled holes; ball-nose surfaces, chamfers along an edge, bull-nose corner radii and ramps are listed as not rebuilt, and the run fails. The web page does not rebuild.
 - **The SolidCraft plugin is not released yet** ([#22](https://github.com/mkinney/nc2sc/issues/22)); its code is in [plugin/](plugin/README.md). Until then use the command line or the [web page](docs/web-page.md), and open the file in SolidCraft. The web page and the plugin have lower limits and do not compare with a model.
 - **Controls:** LinuxCNC, Tormach PathPilot, FANUC, Centroid CNC12, Haas, Grbl 1.1, grblHAL, Mach3, Mach4, Mazak (EIA/ISO programs only, not MAZATROL; [what is read](docs/usage.md#mazak-eiaiso)), Okuma OSP (machining centers, with no fixed cycles yet: [what it reads](docs/usage.md#okuma-osp)) and Siemens SINUMERIK 828D, chosen with `--control`. For SINUMERIK only a first part of the language is read (straight moves, arcs, units, G90/G91 with `AC()` and `IC()`, work offsets, T numbers and M6): frames (TRANS, ROT), cycles, subprograms, variables and tool names are errors ([the list](docs/usage.md#sinumerik)). There is no setting for any other control (for example HEIDENHAIN); its program may give errors or be read wrongly.

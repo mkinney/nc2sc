@@ -5,7 +5,7 @@ use gcode_sim::catalog::{f3, t, tr};
 use gcode_sim::issue::Severity;
 use nc_lint::token::Block;
 
-use super::{Comp, Item, Reader, Values};
+use super::{Comp, Item, Open, Reader, Values};
 use crate::codes::{Act, Unit};
 
 impl Reader<'_> {
@@ -32,6 +32,8 @@ impl Reader<'_> {
                 }
                 None => self.error(b.line, "missing-word", t("sheet.read.head.code_needs_word")),
             },
+            Act::BeamSteady | Act::BeamMoving | Act::BeamOff => self.beam_mode(a),
+            Act::AbrasiveOn | Act::AbrasiveOff => self.abrasive(b.line, a),
             Act::On | Act::Off | Act::Nothing => {}
         }
     }
@@ -58,6 +60,10 @@ impl Reader<'_> {
             }
         };
         let kerf = self.kerf(line);
+        self.open = Open {
+            at: self.out.items.len(),
+            ..Open::default()
+        };
         self.out.items.push(Item::On {
             line,
             at,
@@ -65,7 +71,11 @@ impl Reader<'_> {
             values: self.values.clone(),
         });
         // The head goes to its cut height, which only the control knows when it is not set here.
-        self.z = self.values.set.get("cut_height_mm").copied();
+        // A laser and a waterjet have no height control here: their Z stays as it is.
+        if !self.is_laser() && !self.is_waterjet() {
+            self.z = self.values.set.get("cut_height_mm").copied();
+        }
+        self.jet_height(line);
     }
 
     pub(super) fn off(&mut self, line: usize) {
@@ -73,7 +83,9 @@ impl Reader<'_> {
             self.out.items.push(Item::Off { line });
         }
         self.lit = false;
-        self.z = None;
+        if !self.is_laser() && !self.is_waterjet() {
+            self.z = None;
+        }
     }
 
     pub(super) fn start_comp(&mut self, b: &Block, side: f64, direct: bool) {

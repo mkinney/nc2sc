@@ -8,8 +8,14 @@ use std::f64::consts::TAU;
 
 use crate::cuts::Cut;
 use crate::field::{Field, NEVER, Node, T};
+use crate::geom::{add, dist, mul};
+
+mod effect;
+
+pub use effect::Effect;
 
 /// The pieces of the sheet as sets of points; a tile that no cut passes is one point.
+#[derive(Clone)]
 pub struct Join {
     up: Vec<u32>,
     points: Vec<u32>,
@@ -18,38 +24,6 @@ pub struct Join {
     /// A part of the last state is in the piece.
     part: Vec<bool>,
     tiles: usize,
-}
-
-/// What one cut does to the pieces.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Effect {
-    /// The cut parts pieces from each other.
-    pub parts: bool,
-    /// The pieces (roots of the last state) that this cut is the last to let go.
-    pub frees: Vec<u32>,
-    /// It cuts in a piece that was loose already.
-    pub in_loose: bool,
-    /// After it let a part go, it cuts on in that part.
-    pub in_own: bool,
-    /// It lets a piece go that hangs on nothing, also when a later cut goes through that piece.
-    pub drops: bool,
-    /// How far it cuts with its full width in a piece that was loose before it (mm).
-    pub into_loose: f64,
-    /// After it let a part go, and after a stop at which that part was loose, it cuts on in it.
-    pub in_own_held: bool,
-    /// The steps that cut on in a part that it let go: where each one begins (mm), its points, and
-    /// whether a stop came before.
-    pub own: Vec<(f64, u32, bool)>,
-    /// Where a piece comes free, as the way along the path (mm), with its root in the last state;
-    /// no root when a later cut goes through the piece.
-    pub releases: Vec<(f64, Option<u32>)>,
-    /// The stretches of the path (mm) that cut with the full width in what hangs on the edge.
-    pub solid: Vec<[f64; 2]>,
-    /// The stretches that cut with the full width in a piece that hangs on nothing, and that no stop
-    /// has looked at.
-    pub inside: Vec<[f64; 2]>,
-    /// It takes away no material.
-    pub nothing: bool,
 }
 
 const NEAR: [Node; 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
@@ -177,20 +151,44 @@ impl Join {
             ..Effect::default()
         };
         let Some(at) = c.pts.first() else { return e };
+        // A mark takes no material: its path counts, not a kerf round it.
+        if c.values.mark {
+            for w in c.pts.windows(2) {
+                let n = (dist(w[0], w[1]) / f.cell()).ceil().max(1.0);
+                for i in 0..=n as usize {
+                    let t = i as f64 / n;
+                    let p = add(mul(w[0], 1.0 - t), mul(w[1], t));
+                    self.meet(f, f.nearest(p), sliver, &there, &mut e);
+                }
+            }
+            return e;
+        }
         let r = (c.kerf / 2.0 - f.cell()).max(0.0);
         for k in 0..=2 * ROUND {
             // The centre, then a circle at half of the way, then one at `r`.
             let far = r * k.div_ceil(ROUND) as f64 / 2.0;
             let t = TAU * k as f64 / ROUND as f64;
             let n = f.nearest([at[0] + far * t.cos(), at[1] + far * t.sin()]);
-            if there(n) {
-                e.nothing = false;
-                let id = self.id(f, n);
-                let r = self.root(id) as usize;
-                e.in_loose |= !self.held[r] && self.points[r] >= sliver;
-            }
+            self.meet(f, n, sliver, &there, &mut e);
         }
         e
+    }
+
+    /// The point `n` of a pierce or a mark.
+    fn meet(
+        &mut self,
+        f: &Field,
+        n: Node,
+        sliver: u32,
+        there: impl Fn(Node) -> bool,
+        e: &mut Effect,
+    ) {
+        if there(n) {
+            e.nothing = false;
+            let id = self.id(f, n);
+            let r = self.root(id) as usize;
+            e.in_loose |= !self.held[r] && self.points[r] >= sliver;
+        }
     }
 
     /// Puts the cuts back from the last to the first and says what each one did. `pieces` are the
@@ -238,7 +236,7 @@ impl Join {
             let lo = f.steps.partition_point(|c| (*c as usize) < k);
             let hi = f.steps.partition_point(|c| (*c as usize) <= k);
             // It takes no points away, so there is nothing to put back.
-            if list[k].pts.len() < 2 {
+            if list[k].pts.len() < 2 || list[k].values.mark {
                 out[k] = self.pierce(f, &list[k], sliver, |n| there(f, n, lo));
                 continue;
             }

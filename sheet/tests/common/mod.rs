@@ -19,6 +19,7 @@ pub fn config() -> Config {
         resolution: Some(0.1),
         offset_path: false,
         wire: Default::default(),
+        process: Default::default(),
     }
 }
 

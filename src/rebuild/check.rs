@@ -9,6 +9,7 @@ use serde::Serialize;
 use super::Floor;
 use super::holes::Hole;
 use super::outline::polygon;
+use super::sides::not_compared;
 use crate::dexel::Dexel;
 use crate::{Config, Outcome};
 
@@ -25,6 +26,8 @@ pub struct Check {
     pub rebuilt_mm3: f64,
     /// Each tool with columns that are off: its lines and the area.
     pub not_rebuilt: Vec<String>,
+    /// Cuts at a side of the stock that the features do not have and the columns do not show (#94).
+    pub not_compared: Vec<String>,
 }
 
 /// A stock side this near one cell (in cells) is a full cell: the rounding of `max - min`.
@@ -43,27 +46,31 @@ pub fn same_grid(sim: &Dexel, cfg: &Config) -> Result<(), String> {
 }
 
 /// Lowers the columns inside the rings of a floor to its depth (even-odd along each row).
-fn cut(d: &mut Dexel, f: &Floor) {
+pub(super) fn cut(d: &mut Dexel, f: &Floor) {
     let rings: Vec<_> = std::iter::once(&f.outline)
         .chain(&f.islands)
         .map(|r| polygon(r, d.cell))
         .collect();
     let z = f.z.max(d.bottom);
-    let mut xs = vec![Vec::new(); d.ny];
+    // Only the rows of the outline: a small floor costs little in a large grid (#96).
+    let row = |y: f64| d.first_at(y, 1);
+    let ys = || rings.iter().flatten().map(|p| p[1]);
+    let first = row(ys().fold(f64::MAX, f64::min));
+    let last = row(ys().fold(f64::MIN, f64::max)).max(first);
+    let mut xs = vec![Vec::new(); last - first];
     for ring in &rings {
         for (n, a) in ring.iter().enumerate() {
             let b = ring[(n + 1) % ring.len()];
             let (lo, hi) = if a[1] <= b[1] { (*a, b) } else { (b, *a) };
-            let row = |y: f64| d.first_at(y, 1);
-            for (j, row) in xs.iter_mut().enumerate().take(row(hi[1])).skip(row(lo[1])) {
+            for j in row(lo[1])..row(hi[1]) {
                 let y = d.y0 + (j as f64 + 0.5) * d.cell;
                 // The rounding margin of `first_at` can put `y` just off the end of the edge.
                 let t = ((y - lo[1]) / (hi[1] - lo[1])).clamp(0.0, 1.0);
-                row.push(lo[0] + (hi[0] - lo[0]) * t);
+                xs[j - first].push(lo[0] + (hi[0] - lo[0]) * t);
             }
         }
     }
-    for (j, row) in xs.iter_mut().enumerate() {
+    for (j, row) in (first..).zip(&mut xs) {
         row.sort_by(f64::total_cmp);
         for pair in row.as_chunks::<2>().0 {
             let col = |x: f64| d.first_at(x, 0);
@@ -149,6 +156,7 @@ pub fn compare(
         }
     }
     c.not_rebuilt = by_tool(out, cfg, &lines);
+    c.not_compared = not_compared(out, cfg, floors, holes);
     Ok(c)
 }
 

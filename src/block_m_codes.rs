@@ -1,4 +1,5 @@
-//! Two M words of one modal group in a block (#100); the G words are in `modal_groups.rs`.
+//! Two M words of one modal group in a block (#100), two M codes on a control that takes one, and M19
+//! beside M3 or M4 (#148); the G words are in `modal_groups.rs`.
 //! Provenance: ncfacts claims (data/ncfacts/*.jsonl, page-checked; the pages are named below) and the
 //! public LinuxCNC M-code page (linuxcnc.org/docs/html/gcode/m-code.html), in our own words.
 
@@ -6,8 +7,10 @@ use std::borrow::Cow;
 
 use nc_lint::token::Block;
 
+use crate::catalog::tr;
 use crate::dialect::Control;
 use crate::interp::Interp;
+use crate::issue::Severity;
 use crate::modal_groups::{clash, linuxcnc_groups, names};
 
 const SPINDLE: &[i64] = &[30, 40, 50];
@@ -34,6 +37,12 @@ fn spindle(c: Control, ms: &[i64]) -> &'static [i64] {
         Control::Tormach if starts => SPINDLE_AND_ORIENT,
         _ => SPINDLE,
     }
+}
+
+/// The control takes one M code in a block: Haas (96-8210 Rev V p.236 and p.467), Centroid (p.278)
+/// and Mach4 (p.10). What it does with two is not in the facts.
+fn one_m_code(c: Control) -> bool {
+    matches!(c, Control::Haas | Control::Centroid | Control::Mach4)
 }
 
 impl Interp<'_> {
@@ -70,9 +79,41 @@ impl Interp<'_> {
                 gone.extend(named.into_iter().filter(end));
             }
         }
+        if gone.is_empty() {
+            gone = self.other_m_pairs(b.line, &ms);
+        }
         if !gone.is_empty() {
             let gone = |c| matches!(c, Some(('M', m)) if gone.contains(&m));
             b.to_mut().words.retain(|w| !gone(w.code()));
         }
+    }
+
+    /// M codes that are not of one group (#148); gives the codes that must not be run. The block of a
+    /// call has its own check of another M code (`calls.rs`). All the codes are run, so that no
+    /// second finding follows from the first, but for an M2 or M30 beside an M0 or M1.
+    fn other_m_pairs(&mut self, line: usize, ms: &[i64]) -> Vec<i64> {
+        let control = self.d.control;
+        let starts = ms.iter().copied().find(|m| matches!(m, 30 | 40));
+        if one_m_code(control) {
+            if ms.len() < 2 || ms.iter().any(|m| matches!(m, 970 | 980)) {
+                return Vec::new();
+            }
+            let text = tr!("block_m_codes.one_m_code", names = names('M', ms));
+            self.issue(line, Severity::Error, "one-m-code", text);
+            if ms.iter().any(|m| matches!(m, 0 | 10)) {
+                let ends = ms.iter().copied().filter(|m| matches!(m, 20 | 300));
+                return ends.collect();
+            }
+        } else if let Some(start) = starts
+            && ms.contains(&190)
+            && matches!(control, Control::Fanuc | Control::Mach3 | Control::Mazak)
+        {
+            let text = tr!(
+                "block_m_codes.orient_beside_start",
+                names = names('M', &[190, start])
+            );
+            self.issue(line, Severity::Warning, "spindle-unsure", text);
+        }
+        Vec::new()
     }
 }

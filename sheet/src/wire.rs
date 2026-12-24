@@ -18,6 +18,7 @@ mod moves;
 pub mod notch;
 mod plain;
 pub mod read;
+pub(crate) mod run;
 mod skims;
 mod slits;
 pub mod sort;

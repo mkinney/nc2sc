@@ -4,7 +4,7 @@
 
 use std::f64::consts::TAU;
 
-use crate::geom::{Elem, P, area, dist, dot, left, mul, sub};
+use crate::geom::{CHORD_MM, Elem, P, area, dist, dot, left, mul, sub};
 use crate::read::Item;
 
 /// Two places nearer than this (mm) are one: more than the rounding of 0.0001 inch in X and in Y.
@@ -98,7 +98,7 @@ fn heading(e: &Elem, p: P) -> P {
 
 impl Drawn {
     pub(super) fn points(&self) -> Vec<P> {
-        self.elems.iter().flat_map(Elem::points).collect()
+        self.elems.iter().flat_map(|e| e.points(CHORD_MM)).collect()
     }
 
     /// Its two ends when it is not closed, each with the direction in which its edge goes on there.
@@ -156,7 +156,10 @@ impl Drawn {
                     return false;
                 }
                 // A slit in and back is no lap.
-                let of: Vec<P> = self.elems[i..k].iter().flat_map(Elem::points).collect();
+                let of: Vec<P> = self.elems[i..k]
+                    .iter()
+                    .flat_map(|e| e.points(CHORD_MM))
+                    .collect();
                 area(&of).abs() > SAME * round
             })
         })

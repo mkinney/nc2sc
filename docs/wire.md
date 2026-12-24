@@ -20,7 +20,7 @@ cargo run --release -p nc2sc-sheet -- die.nc --control sodick-ln2w --thickness 2
 | `--sheet xmin,ymin,xmax,ymax` | The workpiece. Give it: without it, a rapid through the work is only a warning |
 | `--offset-path` | The CAM already moved the path: a pass with no G41 or G42 is right as it is |
 
-`--thickness`, `--res`, `--out` and `--format` are as in [sheet.md](sheet.md#options).
+`--thickness`, `--res`, `--out` and `--format` are as in [sheet.md](sheet.md#options). `--tabs`, `--cut-power`, `--water` and `--abrasive` are for the other processes: with a wire control each is refused.
 
 ## Slug or part
 

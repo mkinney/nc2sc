@@ -3,7 +3,7 @@
 //! Provenance: our own rules and code; elementary plane geometry.
 
 use super::Wired;
-use crate::geom::{P, dist, seg_dist};
+use crate::geom::{CHORD_MM, P, dist, seg_dist};
 use crate::read::Item;
 
 /// Two places nearer than this (mm) are one.
@@ -39,7 +39,7 @@ pub(super) fn mark(items: &[Item], wired: &mut Wired) {
             } if c.by != 0.0 && pass > 0 => match runs.last_mut() {
                 Some((id, of, pts)) if *id == c.id => {
                     of[1] = pass - 1;
-                    pts.extend(elem.points());
+                    pts.extend(elem.points(CHORD_MM));
                 }
                 // The first move brings the offset on: the contour begins at its end.
                 _ => runs.push((c.id, [pass - 1; 2], vec![elem.end()])),
