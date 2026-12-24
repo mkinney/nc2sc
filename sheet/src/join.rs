@@ -8,8 +8,10 @@ use std::f64::consts::TAU;
 
 use crate::cuts::Cut;
 use crate::field::{Field, NEVER, Node, T};
+use crate::geom::{add, dist, mul};
 
 /// The pieces of the sheet as sets of points; a tile that no cut passes is one point.
+#[derive(Clone)]
 pub struct Join {
     up: Vec<u32>,
     points: Vec<u32>,
@@ -160,20 +162,44 @@ impl Join {
             ..Effect::default()
         };
         let Some(at) = c.pts.first() else { return e };
+        // A mark takes no material: its path counts, not a kerf round it.
+        if c.values.mark {
+            for w in c.pts.windows(2) {
+                let n = (dist(w[0], w[1]) / f.cell()).ceil().max(1.0);
+                for i in 0..=n as usize {
+                    let t = i as f64 / n;
+                    let p = add(mul(w[0], 1.0 - t), mul(w[1], t));
+                    self.meet(f, f.nearest(p), sliver, &there, &mut e);
+                }
+            }
+            return e;
+        }
         let r = (c.kerf / 2.0 - f.cell()).max(0.0);
         for k in 0..=2 * ROUND {
             // The centre, then a circle at half of the way, then one at `r`.
             let far = r * k.div_ceil(ROUND) as f64 / 2.0;
             let t = TAU * k as f64 / ROUND as f64;
             let n = f.nearest([at[0] + far * t.cos(), at[1] + far * t.sin()]);
-            if there(n) {
-                e.nothing = false;
-                let id = self.id(f, n);
-                let r = self.root(id) as usize;
-                e.in_loose |= !self.held[r] && self.points[r] >= sliver;
-            }
+            self.meet(f, n, sliver, &there, &mut e);
         }
         e
+    }
+
+    /// The point `n` of a pierce or a mark.
+    fn meet(
+        &mut self,
+        f: &Field,
+        n: Node,
+        sliver: u32,
+        there: impl Fn(Node) -> bool,
+        e: &mut Effect,
+    ) {
+        if there(n) {
+            e.nothing = false;
+            let id = self.id(f, n);
+            let r = self.root(id) as usize;
+            e.in_loose |= !self.held[r] && self.points[r] >= sliver;
+        }
     }
 
     /// Puts the cuts back from the last to the first and says what each one did. `pieces` are the
@@ -221,7 +247,7 @@ impl Join {
             let lo = f.steps.partition_point(|c| (*c as usize) < k);
             let hi = f.steps.partition_point(|c| (*c as usize) <= k);
             // It takes no points away, so there is nothing to put back.
-            if list[k].pts.len() < 2 {
+            if list[k].pts.len() < 2 || list[k].values.mark {
                 out[k] = self.pierce(f, &list[k], sliver, |n| there(f, n, lo));
                 continue;
             }

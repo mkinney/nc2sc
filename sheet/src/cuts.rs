@@ -2,12 +2,13 @@
 //! the kerf. Reports moves that cut when they must not, and moves that do not cut.
 //! Provenance: our own code.
 
-use gcode_sim::catalog::{t, tr};
+use gcode_sim::catalog::t;
 use gcode_sim::issue::{Issue, Severity};
 
 use crate::comp::Path;
-use crate::geom::{P, area, dist, seg_dist};
+use crate::geom::{Elem, P, area, dist, seg_dist};
 use crate::read::{Item, Values};
+use crate::travel::Dry;
 
 /// One cut.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +32,11 @@ impl Cut {
     /// The path goes round an area, not out and back on itself.
     pub fn encloses(&self) -> bool {
         area(&self.pts).abs() > self.kerf * self.kerf
+    }
+
+    /// Its last point is its first, to within a quarter of the kerf.
+    pub fn ends_at_start(&self) -> bool {
+        matches!((self.pts.first(), self.pts.last()), (Some(a), Some(b)) if dist(*a, *b) <= self.kerf / 4.0)
     }
 
     /// Any part of it has the kerf offset on.
@@ -72,41 +78,46 @@ fn error(line: usize, rule: &'static str, text: String) -> Issue {
     }
 }
 
-/// The lines `first` to `last`, as text.
-fn span(first: usize, last: usize) -> String {
-    if first == last {
-        tr!("sheet.cuts.line", first = first)
-    } else {
-        tr!("sheet.cuts.lines", first = first, last = last)
-    }
-}
-
-/// Puts the moves of the kerf's middle into cuts.
-pub fn cuts(items: &[Item], paths: &[Option<Path>], issues: &mut Vec<Issue>) -> Vec<Cut> {
+/// Puts the moves of the kerf's middle into cuts, and the feed moves with the cutting off into runs.
+pub fn cuts(
+    items: &[Item],
+    paths: &[Option<Path>],
+    issues: &mut Vec<Issue>,
+) -> (Vec<Cut>, Vec<Dry>) {
     let mut out = Vec::new();
     let mut open: Option<Cut> = None;
     let mut at: Option<P> = None;
-    // The feed moves in a row with the cutting off, first and last line.
-    let mut dry: Option<(usize, usize)> = None;
+    let mut runs: Vec<Dry> = Vec::new();
+    let mut dry: Option<Dry> = None;
+    // The cut that ended where the head still is.
+    let mut left: Option<usize> = None;
     let mut no_kerf = false;
-    let end_dry = |dry: &mut Option<(usize, usize)>, issues: &mut Vec<Issue>| {
-        if let Some((a, b)) = dry.take() {
-            let text = tr!("sheet.cuts.feed_moves_cutting_off", lines = span(a, b));
-            issues.push(error(a, "feed-with-head-off", text));
-        }
-    };
     for (it, path) in items.iter().zip(paths) {
         match (it, path) {
-            (Item::Move { line, rapid, .. }, Some(p)) => {
+            (
+                Item::Move {
+                    line, rapid, elem, ..
+                },
+                Some(p),
+            ) => {
                 let (Some(first), Some(last)) = (p.pts.first(), p.pts.last()) else {
                     continue;
                 };
                 at = Some(*last);
                 let Some(cut) = &mut open else {
                     if *rapid {
-                        end_dry(&mut dry, issues);
+                        runs.extend(dry.take());
+                        left = None;
                     } else {
-                        dry = Some((dry.map_or(*line, |d| d.0), *line));
+                        let d = dry.get_or_insert(Dry {
+                            lines: [*line; 2],
+                            moves: 0,
+                            arc: false,
+                            beside: [left, None],
+                        });
+                        d.lines[1] = *line;
+                        d.moves += 1;
+                        d.arc |= matches!(elem, Elem::Arc { .. });
                     }
                     continue;
                 };
@@ -134,7 +145,10 @@ pub fn cuts(items: &[Item], paths: &[Option<Path>], issues: &mut Vec<Issue>) -> 
                 },
                 _,
             ) => {
-                end_dry(&mut dry, issues);
+                if let Some(mut d) = dry.take() {
+                    d.beside[1] = Some(out.len());
+                    runs.push(d);
+                }
                 if kerf.is_none() && !no_kerf {
                     no_kerf = true;
                     let text = t("sheet.cuts.kerf_width_not_known");
@@ -150,25 +164,27 @@ pub fn cuts(items: &[Item], paths: &[Option<Path>], issues: &mut Vec<Issue>) -> 
                 });
             }
             (Item::Jump { to }, _) => {
-                end_dry(&mut dry, issues);
+                runs.extend(dry.take());
+                left = None;
                 at = Some(*to);
             }
             (Item::Off { line }, _) => {
                 if let Some(mut c) = open.take() {
                     c.lines[1] = *line;
+                    left = Some(out.len());
                     out.push(c);
                 }
             }
             _ => {}
         }
     }
-    end_dry(&mut dry, issues);
+    runs.extend(dry.take());
     // A program that ends with the cutting on (an error of the reader) has one more cut.
     if let Some(mut c) = open {
         c.lines[1] = items.iter().map(line_of).max().unwrap_or(c.lines[0]);
         out.push(c);
     }
-    out
+    (out, runs)
 }
 
 fn line_of(i: &Item) -> usize {

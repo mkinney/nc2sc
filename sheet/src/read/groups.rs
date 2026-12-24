@@ -40,6 +40,15 @@ fn name(c: Code) -> String {
 
 /// Why the codes of one block cannot be together: the rule and the text.
 pub(super) fn conflict(t: &Table, codes: &[Code]) -> Option<(&'static str, String)> {
+    let lacking = |c: &&Code| t.lacks.contains(c) && t.act(**c).is_none();
+    if let Some(&c) = codes.iter().find(lacking) {
+        let text = tr!(
+            "sheet.read.groups.not_in_standard",
+            code = name(c),
+            control = t.name
+        );
+        return Some(("not-interpreted", text));
+    }
     for (i, &b) in codes.iter().enumerate() {
         for &a in &codes[..i] {
             let both = tr!(
@@ -47,7 +56,10 @@ pub(super) fn conflict(t: &Table, codes: &[Code]) -> Option<(&'static str, Strin
                 first = name(a),
                 second = name(b)
             );
-            let torch = |c| matches!(t.act(c), Some(Act::On | Act::Off | Act::Probe));
+            let torch = |c| {
+                use Act::{AbrasiveOff, AbrasiveOn, Off, On, Probe};
+                matches!(t.act(c), Some(On | Off | Probe | AbrasiveOn | AbrasiveOff))
+            };
             if torch(a) && torch(b) {
                 let text = tr!("sheet.read.groups.comes_first_not_known", both = both);
                 return Some(("order-not-known", text));
