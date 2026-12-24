@@ -34,6 +34,11 @@
           },
           {
             "severity": "info",
+            "subject": "line 23",
+            "code": "length-offset-number"
+          },
+          {
+            "severity": "info",
             "code": "not-a-safety-check"
           }
         ]

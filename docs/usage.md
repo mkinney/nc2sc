@@ -97,6 +97,14 @@ Each cut needs a turning spindle: M3 or M4, and an S above 0. Where the facts of
 - On Haas, a canned cycle after M6, M0, M1, M19 or M89 is a warning, because the control may start the spindle for it. M3 or M4 in the block of a cut comes after the move there, so with the spindle off that cut is an error.
 - **G4** (`dwell`) with no time is an error on LinuxCNC, PathPilot, Haas, FANUC, Mach3 and Mach4 (there `word-format`), and right on Centroid. A negative time is an error on LinuxCNC, PathPilot, Haas and Centroid. A time that no fact covers is a warning.
 
+## Feed and tool length
+
+- **No feed** (`feed-unset`): a feed move with no F in the program so far, with F0 or a negative F, or with no new F after G93, G94 or G95 changed the feed mode. An error where a fact says that the control stops (LinuxCNC and PathPilot for G1 to G3, FANUC for no F and F0), a warning on the others. Grbl and grblHAL refuse the block. The size of a feed is not judged.
+- **A cut after G49** or after an H0 that cancels (on Okuma after G53 or H0) (`length-cancelled`): an error when Z was given again in G90 with the same tool, because the tool is then lower than shown by its length, else a warning. A program that never takes a length offset gets no message.
+- **An H that is not the tool number** (`T1` with `G43 H2`): a note (`length-offset-number`).
+
+The pages are in the [decision](decisions/114-feed-and-length.md).
+
 ## Subprograms
 
 A subprogram in the same program is run where it is called, as often as the call says. Modes, cycles and the position go on through a call and a return. A move or a finding in a subprogram has the line number of the subprogram.
