@@ -8,7 +8,8 @@
 //! 2.9.7 p.953, PathPilot KB 1100MX p.13, FANUC B-64694EN-2/01 p.114, Haas 96-8210 p.387, Centroid
 //! CNC12 p.250, Mazak H740PB0041E p.127, Mach3 p.127, Mach4 p.42. So does H0: FANUC p.114, Haas
 //! Workbook p.31, Centroid p.250, Mach3 p.127, Mazak p.128. Okuma G53: ME30-004-R1 p.16; H0:
-//! 5228-E-R9 p.68.
+//! 5228-E-R9 p.68. H0 is an offset number, not a code of the group of G43, so G43 stays on and the
+//! next H takes its offset: Centroid p.193, FANUC p.114 and B-64697EN/01 p.289 (P5001#0).
 
 use nc_lint::token::Block;
 
@@ -36,6 +37,8 @@ pub(crate) struct Cancelled {
     tool: Option<u32>,
     /// Z was given in G90 since: the tool is lower by its length, if it has one.
     z_given: bool,
+    /// An H came since with G43 still on, and no fact says if it takes its offset.
+    unsure: bool,
     /// The cut that was reported: a warning, an error.
     said: [bool; 2],
 }
@@ -45,6 +48,11 @@ pub(crate) struct Cancelled {
 fn zero_cancels(control: Control) -> bool {
     use Control::{Centroid, Fanuc, Haas, Mach3, Mazak, Okuma};
     matches!(control, Fanuc | Haas | Centroid | Mach3 | Mazak | Okuma)
+}
+
+/// No fact says if G43 stays on after H0 here, so an H alone after it may take its offset or not.
+fn h_after_zero_unsure(control: Control) -> bool {
+    matches!(control, Control::Haas | Control::Mazak | Control::Mach3)
 }
 
 impl Interp<'_> {
@@ -60,18 +68,33 @@ impl Interp<'_> {
         let h = b.word('H').and_then(|w| w.value);
         // H is modal on these: a bare one takes the place of the H in force.
         let modal = matches!(control, Control::Fanuc | Control::Haas | Control::Centroid);
-        let bare = h.is_some() && modal && matches!(self.lengths.now, Length::On);
-        let takes = has(on) || (bare && plain(b, control));
+        let bare = h.is_some() && modal && self.lengths.g43 && plain(b, control);
+        let takes = has(on) || bare;
+        self.lengths.g43 = !has(&[off]) && (self.lengths.g43 || has(on));
         let zero = takes && h == Some(0.0) && zero_cancels(control);
         if has(&[off]) || zero {
-            if matches!(self.lengths.now, Length::On) {
+            let was_on = match &self.lengths.now {
+                Length::Unused => false,
+                Length::On => true,
+                Length::Cancelled(c) => c.unsure,
+            };
+            if was_on {
                 self.lengths.now = Length::Cancelled(Cancelled {
                     line: b.line,
                     tool: self.st.tool,
                     z_given: false,
+                    unsure: false,
                     said: [false; 2],
                 });
             }
+        } else if self.lengths.g43
+            && !has(on)
+            && h_after_zero_unsure(control)
+            && h.is_some_and(|h| h > 0.0)
+            && plain(b, control)
+            && let Length::Cancelled(c) = &mut self.lengths.now
+        {
+            c.unsure = true;
         } else if takes || (has(&[431]) && self.d.linuxcnc_family()) {
             self.lengths.now = Length::On;
             if let (Some(h), Some(tool)) = (h, self.st.tool)
@@ -104,7 +127,7 @@ impl Interp<'_> {
             motion,
             Some(10 | 20 | 30 | 331 | 730 | 740 | 760 | 810..=890)
         );
-        let sure = c.z_given && c.tool == tool;
+        let sure = c.z_given && c.tool == tool && !c.unsure;
         if !feeds || c.said[usize::from(sure)] || c.said[1] {
             return;
         }

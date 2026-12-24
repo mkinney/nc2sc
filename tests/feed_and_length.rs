@@ -213,6 +213,44 @@ fn h0_cancels_where_a_fact_says_so() {
     }
 }
 
+/// H0 selects a length of zero and leaves G43 on, so the next H takes its offset. After a G49 it
+/// does not.
+#[test]
+fn an_h_after_h0_takes_the_offset_again() {
+    let cut = "G0 H1 Z5.\nG1 Z-1. F100.\n";
+    for control in ["haas", "mazak", "mach3"] {
+        // No fact says that G43 stays on after H0 here, so the cut is a warning, not an error.
+        let o = program(control, &format!("G43 H1 Z5.\nG43 H0\n{cut}"));
+        assert_eq!(found(&o, LENGTH), [(Warning, 8)], "{control}");
+        let o = program(control, &format!("G43 H1 Z5.\nG43 H0\nG49\n{cut}"));
+        assert_eq!(found(&o, LENGTH), [(Error, 9)], "{control}");
+    }
+    for control in ["fanuc", "centroid", "haas"] {
+        let again: &[_] = if control == "haas" {
+            &[(Warning, 8)]
+        } else {
+            &[]
+        };
+        for zero in ["G43 H0", "G0 H0 Z5."] {
+            let o = program(control, &format!("G43 H1 Z5.\n{zero}\n{cut}"));
+            assert_eq!(found(&o, LENGTH), again, "{control} {zero}");
+        }
+        for (off, line) in [
+            ("G49", 8),
+            ("G43 H0\nG49", 9),
+            ("G49\nG43 H0\nG49", 10),
+            // The offset that came back is cancelled again.
+            ("G43 H0\nG0 H1 Z5.\nG49", 10),
+        ] {
+            let o = program(control, &format!("G43 H1 Z5.\n{off}\n{cut}"));
+            assert_eq!(found(&o, LENGTH), [(Error, line)], "{control} {off}");
+        }
+        // A first G43 with H0 is no offset, the H after it is one.
+        let o = program(control, &format!("G43 H0\n{cut}G49\nG1 X5. Z-1.\n"));
+        assert_eq!(found(&o, LENGTH), [(Error, 9)], "{control}");
+    }
+}
+
 #[test]
 fn a_machine_move_after_g49_is_no_cut() {
     for control in ["linuxcnc", "haas", "fanuc"] {

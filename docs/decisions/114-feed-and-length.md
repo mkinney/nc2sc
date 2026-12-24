@@ -19,6 +19,7 @@ The first part of #114 (the Okuma forms) is in [112-codes-in-one-block.md](112-c
 
 - **An error** when a Z in G90 was given since the cancel, for the tool that had the offset: that number is now one of the spindle and not of the tip, so the tool is lower than shown by its length.
 - **A warning** for a cut with no such Z: the tool may still be where it was. FANUC can move Z at the G49 (D74F-0210-PB11/02.1 p.160). A warning too for another tool that is loaded after the cancel and takes no offset, because it may have no length.
+- **An H alone after H0** takes its offset again on FANUC and Centroid, with no finding: H0 is an offset number of zero, and G43 stays on until another code of its group (FANUC B-64694EN-2/01 p.114, and B-64697EN/01 p.289, where an H block sets the offset; Centroid p.193). On Haas, Mazak and Mach3 no fact says if G43 stays on after H0, so a cut there is the warning. After G49 a new G43 is needed on all of them.
 - **Okuma** has G53 and G56 in place of G49 and G43. A move of Z after G53 was an error already (`tool-length`); a cut in X and Y is now the warning.
 - **No finding** for a program that never takes an offset (tools set by hand), for rapids, and for Grbl, which has no G43. SINUMERIK has D, and refuses another D already.
 
@@ -33,6 +34,6 @@ The first part of #114 (the Okuma forms) is in [112-codes-in-one-block.md](112-c
 - To simulate the change of Z at G49: the length in the control is not known.
 - H0 as a cancel on LinuxCNC, where it is the offset of the tool in the spindle (p.952), and on PathPilot, Mach4 and grblHAL, where no fact says it. There a G43 H0 gives no finding.
 
-**Not covered.** A program that takes an offset for some tools only, with no cancel between them, gives no finding for the tools without one.
+**Not covered** (#154). No finding: for a tool without an offset when another tool has one and nothing cancels it between them; for `G43 H0` on PathPilot, Mach4 and grblHAL; for a cut after G28, G30 or G53 on FANUC, which clear the offset of the axis they move (B-64694EN-2/01 p.119).
 
 **Cost to change.** A new fact moves a control from a warning to an error in `page` in `src/feed_unset.rs`, or adds it to `zero_cancels` in `src/length_cancel.rs`. The tests are in `tests/feed_and_length.rs`.

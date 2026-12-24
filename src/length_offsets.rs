@@ -24,6 +24,8 @@ pub(crate) struct LengthOffsets {
     first: BTreeMap<u32, (String, usize, bool)>,
     /// Whether an offset is in force (`length_cancel.rs`).
     pub(crate) now: Length,
+    /// Whether G43 or G44 is on: an H0 leaves it on, G49 does not.
+    pub(crate) g43: bool,
 }
 
 /// Codes that give an H of their block no other meaning than a length offset: the facts of FANUC,
