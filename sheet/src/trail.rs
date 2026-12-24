@@ -5,7 +5,7 @@
 use crate::geom::{P, add, cross, dist, dot, left, mul, seg_cross, sub, unit};
 
 /// The point of the segment `a`-`b` nearest to `p`.
-fn nearest(p: P, a: P, b: P) -> P {
+pub(crate) fn nearest(p: P, a: P, b: P) -> P {
     let d = sub(b, a);
     let l2 = dot(d, d);
     let t = if l2 > 0.0 {
@@ -17,7 +17,7 @@ fn nearest(p: P, a: P, b: P) -> P {
 }
 
 /// Where the segments `a` and `b` are nearest to each other: a point on each.
-fn approach(a: [P; 2], b: [P; 2]) -> [P; 2] {
+pub(crate) fn approach(a: [P; 2], b: [P; 2]) -> [P; 2] {
     if let Some(p) = seg_cross(a[0], a[1], b[0], b[1]) {
         return [p, p];
     }

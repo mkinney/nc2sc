@@ -6,7 +6,7 @@ use findings::catalog::Entries;
 pub const ENTRIES: Entries = &[
     ("sheet.checks.cut_pierce_no_move", "cut {n} is a pierce with no move: taken as a mark, it cuts no edge"),
     ("sheet.checks.cut_piece_earlier_cuts", "cut {n} is in a piece that earlier cuts already let go: it may have moved or dropped; cut it before the outline around it"),
-    ("sheet.checks.cut_lets_part_go", "cut {n} lets a part go and then cuts on in it with no stop: it may have moved or dropped; cut the outline around it last"),
+    ("sheet.checks.cut_lets_part_go", "cut {n} lets a part go and then cuts on in it with no stop: it may have moved or dropped; cut the outline around it last. A right contour whose lead-in runs flat into it (an arc) gets this error too: a steeper lead-in avoids it"),
     ("sheet.checks.closed_path_off_sheet", "is a closed path off the sheet: it cuts no piece"),
     ("sheet.checks.closed_path_leaves_sheet", "is a closed path that leaves the sheet: the piece is cut off by the sheet's edge"),
     ("sheet.checks.cut_what", "cut {n} {what}"),
@@ -23,4 +23,7 @@ pub const ENTRIES: Entries = &[
     ("sheet.checks.cut_g41_g42_puts", "cut {n}: G41 or G42 puts the kerf on the part, not on the scrap: the part loses the kerf's width"),
     ("sheet.checks.no_kerf_offset_g41", "no kerf offset (G41 or G42) in {any}cuts {cuts}{more}: the path is taken as the middle of the kerf, so each edge is half a kerf from it; right when the CAM moved the path (say so with --offset-path), else the parts are too small and their holes too large"),
     ("sheet.checks.any_cut", "any cut: "),
+    ("sheet.checks.leads_cross_gap", "cut {n} stops {gap} mm before its start, but its leads cross in front of that gap: there is no tab, and the piece comes out with a bump"),
+    ("sheet.checks.cut_starts_edge_m3", "cut {n} starts on the edge of {pierce} with M3 and no lead-in: the beam has its full power while the head speeds up, which can scorch the edge"),
+    ("sheet.checks.cut_through_part", "cut {n} goes {way} mm through a part, with the part on both sides: a slot on purpose, or a move to the next contour with the beam on (no G0)"),
 ];

@@ -29,6 +29,7 @@ pub const NEVER: u32 = u32::MAX;
 /// A grid point; one step outside of the sheet is allowed, and is never material.
 pub type Node = (i64, i64);
 
+#[derive(Clone)]
 pub struct Field {
     pub sheet: Sheet,
     /// The last point in X and in Y.

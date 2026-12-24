@@ -3,8 +3,10 @@
 //! Provenance: our own rule; the sweep is in trail.rs.
 
 use crate::field::Sheet;
-use crate::geom::P;
-use crate::trail::Trail;
+use crate::geom::{P, dist};
+use crate::trail::{Trail, approach};
+
+pub(crate) use crate::trail::nearest;
 
 /// A part of the path that comes back to within `kerf` of its start, after more than three kerfs,
 /// goes round an area and has a point off the sheet.
@@ -23,6 +25,46 @@ pub fn leaves_sheet(pts: &[P], kerf: f64, sheet: &Sheet) -> bool {
         // Out and back on the same line goes round nothing.
         leaves && r.area > 0.01 * kerf * kerf
     })
+}
+
+/// The closed path `pts` (its last point is its first) meets itself at another place than its
+/// start, to within `kerf`. The two sides of a sharp corner are near each other too, but not nearer
+/// than a tenth of the way round that corner.
+pub fn touches_itself(pts: &[P], kerf: f64) -> bool {
+    let mut along = vec![0.0];
+    for (k, w) in pts.windows(2).enumerate() {
+        along.push(along[k] + dist(w[0], w[1]));
+    }
+    let total = along[along.len() - 1];
+    any_pair(pts, kerf, |i, j| {
+        let [p, q] = approach([pts[i], pts[i + 1]], [pts[j], pts[j + 1]]);
+        let way = along[j] + dist(pts[j], q) - along[i] - dist(pts[i], p);
+        let short = way.min(total - way);
+        short > kerf && dist(p, q) <= kerf.min(0.1 * short)
+    })
+}
+
+/// `test` holds for two segments of the path whose boxes are within `kerf` of each other.
+pub(crate) fn any_pair(pts: &[P], kerf: f64, test: impl Fn(usize, usize) -> bool) -> bool {
+    let span = |k: usize, axis: usize| {
+        let (a, b) = (pts[k][axis], pts[k + 1][axis]);
+        (a.min(b), a.max(b))
+    };
+    let mut order: Vec<usize> = (0..pts.len().saturating_sub(1)).collect();
+    order.sort_by(|a, b| span(*a, 0).0.total_cmp(&span(*b, 0).0));
+    let mut near: Vec<usize> = Vec::new();
+    for s in order {
+        let (x, y) = (span(s, 0).0, span(s, 1));
+        near.retain(|k| span(*k, 0).1 + kerf >= x);
+        for &k in &near {
+            let v = span(k, 1);
+            if v.0 <= y.1 + kerf && y.0 <= v.1 + kerf && test(k.min(s), k.max(s)) {
+                return true;
+            }
+        }
+        near.push(s);
+    }
+    false
 }
 
 #[cfg(test)]
@@ -54,6 +96,28 @@ mod tests {
         let mut back = ring(55.0, [20.0, 45.0]);
         back.reverse();
         assert!(leaves_sheet(&back, 1.0, &SHEET));
+    }
+
+    #[test]
+    fn leads_that_share_a_point_make_the_path_meet_itself() {
+        let round = |leave: P, start: P| {
+            [
+                start,
+                [10.0, 15.0],
+                [20.0, 15.0],
+                [20.0, 0.0],
+                [0.0, 0.0],
+                [0.0, 15.0],
+                leave,
+                start,
+            ]
+        };
+        assert!(touches_itself(&round([13.0, 15.0], [10.0, 12.0]), 0.2));
+        assert!(touches_itself(&round([9.9, 15.0], [12.0, 12.0]), 0.2));
+        // A notch in the outline, and a sharp corner, are no such place.
+        assert!(!touches_itself(&round([7.0, 15.0], [8.5, 12.0]), 0.2));
+        let corner = [[4.0, 4.0], [12.0, 4.0], [10.93, 8.0], [4.0, 4.0]];
+        assert!(!touches_itself(&corner, 0.2));
     }
 
     #[test]

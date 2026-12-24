@@ -19,4 +19,5 @@ pub const ENTRIES: Entries = &[
     ("sheet.lib.piece_part_scrap_comes", "which piece is a part and which is scrap comes from how the pieces lie in each other, not from the program"),
     ("sheet.lib.feeds_power_gas_heights", "feeds, power, gas, heights and pierce values are listed, not checked"),
     ("sheet.lib.all_work_offsets_taken", "all work offsets are taken as one zero (the program's work coordinates)"),
+    ("sheet.lib.power_not_computed", "what a laser's power or a jet does to the material is not computed: each cut goes through the sheet, but for a laser under --cut-power"),
 ];

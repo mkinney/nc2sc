@@ -40,7 +40,8 @@ impl Reader<'_> {
             self.pos = [None; 2];
             return;
         };
-        let mut z_moves = false;
+        self.jet_feed(b, m);
+        let (mut z_moves, mut z_known) = (false, true);
         if let Some(z) = self.word(b, 'Z') {
             let old = self.z;
             self.z = if self.absolute {
@@ -49,14 +50,20 @@ impl Reader<'_> {
                 old.map(|old| old + z * scale)
             };
             z_moves = old.is_none() || self.z != old;
+            // A step in G91 is known also from a height that is not.
+            z_known = old.is_some() || !self.absolute;
+            if old.is_none() && !self.absolute {
+                z_moves = z != 0.0;
+            }
             if self.lit && self.z_on_sheet && self.z.is_some_and(|z| z < 0.0) {
                 let text = t("sheet.read.moves.below_top_sheet_cutting");
                 self.error(b.line, "head-in-sheet", text);
             }
+            self.jet_height(b.line);
         }
         let arc_move = m >= 20;
         if !(b.has('X') || b.has('Y') || arc_move) {
-            self.z_only(b.line, z_moves);
+            self.z_only(b.line, z_moves, z_known);
             return;
         }
         let from = self.pos;
@@ -104,12 +111,18 @@ impl Reader<'_> {
             Elem::Line { a: s, b: e }
         };
         if !arc_move && dist(s, e) < 1e-9 {
-            self.z_only(b.line, z_moves);
+            self.z_only(b.line, z_moves, z_known);
             return;
         }
+        let rapid = m == 0 || self.beam_dark(b.line);
+        if !rapid {
+            self.jet_move(b.line);
+        }
+        self.open.moved = true;
+        self.beam.dark_dwell = None;
         self.out.items.push(Item::Move {
             line: b.line,
-            rapid: m == 0,
+            rapid,
             elem,
             comp: self.comp,
         });
@@ -117,7 +130,13 @@ impl Reader<'_> {
 
     /// A move in Z only is not in the path of the cuts, so its rapid is checked here (`cuts` checks
     /// the others).
-    fn z_only(&mut self, line: usize, z_moves: bool) {
+    fn z_only(&mut self, line: usize, z_moves: bool, z_known: bool) {
+        if z_moves && self.lit && self.is_laser() {
+            self.beam_in_z(line, z_known);
+        }
+        if z_moves && self.lit && self.is_waterjet() && self.motion != Some(0) {
+            self.jet_in_z(line, z_known);
+        }
         if z_moves && self.lit && self.motion == Some(0) {
             let text = t("sheet.read.moves.rapid_cutting_head_leaves");
             self.error(line, "rapid-with-head-on", text);
@@ -127,6 +146,9 @@ impl Reader<'_> {
     fn arc(&mut self, b: &Block, s: P, e: P, ccw: bool, scale: f64) -> Result<Elem, String> {
         if b.has('P') || b.has('L') || b.has('K') {
             return Err(t("sheet.read.moves.arc_word_not_interpreted").into());
+        }
+        if self.t.arc_needs_end && !(b.has('X') || b.has('Y')) {
+            return Err(t("sheet.read.moves.arc_no_end").into());
         }
         let ij = [self.word(b, 'I'), self.word(b, 'J')];
         let centre = match (self.word(b, 'R'), ij) {

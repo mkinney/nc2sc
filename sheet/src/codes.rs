@@ -7,6 +7,11 @@ use gcode_sim::catalog::tr;
 use gcode_sim::dialect::{Dialect, RadiusRule};
 use nc_lint::token::Code;
 
+mod laser;
+mod waterjet;
+
+pub use waterjet::Jet;
+
 /// How the sheet is cut.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Process {
@@ -40,6 +45,14 @@ pub enum Act {
     FromTable,
     /// Changes nothing that this program models.
     Nothing,
+    /// A laser beam in the feed moves, with S as its power; it burns also where the head stands.
+    BeamSteady,
+    /// The same, but it burns only while the head moves.
+    BeamMoving,
+    BeamOff,
+    /// The abrasive starts to flow into the water jet, or stops.
+    AbrasiveOn,
+    AbrasiveOff,
 }
 
 /// The unit of a value set with P.
@@ -59,6 +72,12 @@ pub struct Table {
     pub process: Process,
     /// The codes that this table reads before the common ones.
     pub acts: &'static [(Code, Act)],
+    /// Codes that the user states, for a control whose document leaves their numbers open.
+    pub stated: Vec<(Code, Act)>,
+    /// Codes that the reader shares between the tables and that this control does not have.
+    pub lacks: &'static [Code],
+    /// A G2 or G3 with neither X nor Y is an error on the control, not a full circle.
+    pub arc_needs_end: bool,
     /// The control refuses an arc whose start and end radii differ by more than this.
     pub arc_radius_rule: Option<RadiusRule>,
     /// Where the facts above come from (document and page), for the report.
@@ -66,7 +85,7 @@ pub struct Table {
 }
 
 /// The names that `--control` accepts.
-pub const NAMES: &str = "tormach-plasma";
+pub const NAMES: &str = "tormach-plasma, grbl-laser, waterjet-iso";
 
 const UM10770: &str = "Tormach UM10770 PathPilot User Guide for Plasma (1223A)";
 
@@ -94,6 +113,9 @@ impl Table {
                 name: "tormach-plasma",
                 process: Process::Plasma,
                 acts: TORMACH_PLASMA,
+                stated: Vec::new(),
+                lacks: &[],
+                arc_needs_end: false,
                 arc_radius_rule: Dialect::by_name("tormach")?.arc_radius_rule,
                 sources: vec![
                     tr!("sheet.codes.p_130_g15_finds_sheet", um10770 = UM10770),
@@ -105,6 +127,8 @@ impl Table {
                     tr!("sheet.codes.p_131_g28_g30_offset", um10770 = UM10770),
                 ],
             }),
+            "grbl-laser" => laser::grbl(),
+            "waterjet-iso" => Ok(waterjet::iso()),
             other => Err(tr!(
                 "sheet.codes.unknown_control_use",
                 other = other,
@@ -114,6 +138,7 @@ impl Table {
     }
 
     pub fn act(&self, c: Code) -> Option<Act> {
-        self.acts.iter().find(|(k, _)| *k == c).map(|(_, a)| *a)
+        let mut all = self.stated.iter().chain(self.acts);
+        all.find(|(k, _)| *k == c).map(|(_, a)| *a)
     }
 }
