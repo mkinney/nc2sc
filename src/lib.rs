@@ -73,6 +73,7 @@ pub mod plain_drill;
 pub mod reach;
 pub mod rebuild;
 mod repeat;
+mod shared_p;
 pub mod sim;
 mod sinumerik;
 mod sinumerik_lex;

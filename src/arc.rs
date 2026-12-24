@@ -127,15 +127,11 @@ impl Interp<'_> {
             if turns_or_offset(self.d, b, p) {
                 let text = t("block_codes.p_of_g54_1_or_arc").into();
                 self.issue(b.line, Severity::Error, "arc-turns", text);
-            } else if self.d.linuxcnc_family() && p >= 1.0 {
-                more_turns(&mut round, p.round() - 1.0);
             } else {
-                self.issue(
-                    b.line,
-                    Severity::Error,
-                    "arc-turns",
-                    t("arc.arc_not_simulated_control").into(),
-                );
+                match self.arc_turns(b, p) {
+                    Ok(turns) => more_turns(&mut round, turns - 1.0),
+                    Err(text) => self.issue(b.line, Severity::Error, "arc-turns", text),
+                }
             }
         }
         if b.has('L') {

@@ -47,14 +47,17 @@ impl Interp<'_> {
         p >= 1.0 && p.fract() == 0.0 && !(self.centroid() && p > 12.0)
     }
 
-    /// Centroid: a P that can be the number of G54, beside a G64, a G30 or a cycle code that has no P, or
+    /// Centroid: a P that can be the number of G54, beside a G64, a G30, a dwell or a cycle code, or
     /// while a cycle that may take a P is in force (`kept`). No fact says which of them gets it, and
     /// beside G81 it may be meant as a dwell. With a travel to check it is an error already.
     pub(crate) fn warn_shared_p(&mut self, b: &Block, g: i64, kept: bool) {
         let smooth = self.smoothing(b);
         let no_p = b.codes('G').any(|c| matches!(c.1, 730 | 810 | 830));
         let home = b.has_code(('G', 300));
-        let doubt = smooth || kept || no_p || home;
+        // A dwell, whose P goes before its X (p.244), and a cycle that dwells (p.265, p.272).
+        let time = b.has_code(('G', 40));
+        let dwell = time || b.codes('G').any(|c| matches!(c.1, 760 | 820 | 890));
+        let doubt = smooth || kept || no_p || home || dwell;
         if !self.centroid() || g != 540 || !doubt || self.reach.is_on() {
             return;
         }
@@ -68,6 +71,8 @@ impl Interp<'_> {
             t("block_codes.kept_cycle")
         } else if home {
             t("block_codes.home")
+        } else if dwell {
+            t("block_codes.dwell")
         } else {
             t("block_codes.own_cycle")
         };
