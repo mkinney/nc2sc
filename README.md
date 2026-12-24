@@ -15,6 +15,7 @@ You have programs from prior jobs, and the models are gone. With only the progra
 - **Check it before you run it again.** Units, rapids into the stock, the stock that it needs, and what is different on another control. [before-you-rerun](examples/before-you-rerun/README.md)
 - **Compare two versions of a program.** Run both and compare the parts and the pages. (No demo yet.)
 - **Get the tool list before you load the machine.** Each page has it: shape, size, deepest cut, first line. (No demo yet.)
+- **See where the time goes.** Cutting, air cutting, rapids, tool changes and dwells for each tool and operation, and the ten longest stretches with their lines: `--time`, or the web page. [How](docs/usage.md#cycle-time)
 - **See how much metal comes off, for a quote.** Each page has the stock, the chips and the part in cm3. (No demo yet.)
 
 ## Gallery
@@ -35,7 +36,7 @@ You have programs from prior jobs, and the models are gone. With only the progra
 
 ## What is here now
 
-Level 1: simulate, mesh, compare. Level 2, on the command line: `--rebuild` writes a 2.5D part as a SolidCraft command script with floors, walls, bores and drilled holes that can be edited ([docs/usage.md](docs/usage.md#rebuild-an-editable-model)).
+Level 1: simulate, mesh, compare. Level 2, on the command line: `--rebuild` writes a 2.5D part as a SolidCraft command script with floors, walls, bores, drilled holes and patterns of holes that can be edited ([docs/usage.md](docs/usage.md#rebuild-an-editable-model)).
 
 nc2sc started as the crate `crates/gcode-sim` of [CamCraftLabs](https://github.com/mkinney/CamCraftLabs) (CamCraftLabs#668) and moved here with its history. Issue numbers in the first three commits, `#668`, are CamCraftLabs issue numbers. It is built to [CamCraft](https://github.com/NeoTech/Camcraft)'s rules so that it can fold into CamCraft later; the fold-in plan is in [docs/decisions/668-gcode-sim.md](docs/decisions/668-gcode-sim.md).
 
@@ -78,7 +79,7 @@ These are known limits of this version.
 
 - **3-axis milling with a vertical tool only.** No lathe or turning, no 4th or 5th axis, no mill-turn. Plasma and [2-axis wire EDM](docs/wire.md) programs have their own tool, [`sheet-sim`](docs/sheet.md); wire EDM with taper is an error; laser and waterjet are not here yet. An A, B, C, U, V or W word is an error, and so is G43.4.
 - **An editable model only of a 2.5D part, and only on the command line.** It follows 3D tool paths, and the result is a mesh (STL, 3MF) with no features or sketches. `--rebuild` adds a model with features for flat floors, walls, bores and drilled holes; ball-nose surfaces, chamfers along an edge, bull-nose corner radii and ramps are listed as not rebuilt, and the run fails. The web page does not rebuild.
-- **No SolidCraft plugin yet** ([#22](https://github.com/mkinney/nc2sc/issues/22)). Use the command line or the [web page](docs/web-page.md), and open the file in SolidCraft. The web page has lower limits and does not compare with a model.
+- **The SolidCraft plugin is not released yet** ([#22](https://github.com/mkinney/nc2sc/issues/22)); its code is in [plugin/](plugin/README.md). Until then use the command line or the [web page](docs/web-page.md), and open the file in SolidCraft. The web page and the plugin have lower limits and do not compare with a model.
 - **Controls:** LinuxCNC, Tormach PathPilot, FANUC, Centroid CNC12, Haas, Grbl 1.1, grblHAL, Mach3, Mach4, Mazak (EIA/ISO programs only, not MAZATROL; [what is read](docs/usage.md#mazak-eiaiso)), Okuma OSP (machining centers, with no fixed cycles yet: [what it reads](docs/usage.md#okuma-osp)) and Siemens SINUMERIK 828D, chosen with `--control`. For SINUMERIK only a first part of the language is read (straight moves, arcs, units, G90/G91 with `AC()` and `IC()`, work offsets, T numbers and M6): frames (TRANS, ROT), cycles, subprograms, variables and tool names are errors ([the list](docs/usage.md#sinumerik)). There is no setting for any other control (for example HEIDENHAIN); its program may give errors or be read wrongly.
 - **No undercuts.** The stock keeps one material height for each grid cell (Z-dexels), so a cut under a ledge also removes the ledge in the result.
 - **Tool shapes:** flat, ball, bull-nose, drill and chamfer, and taps and thread mills, which are checked but cut nothing (see Threads below). T-slot, dovetail, lollipop and back-chamfer mills cannot be described. A tool comes from the `--tools` table or from a CamCraft tool comment; without one, its moves are not simulated (an error). Moves before the first tool change (M6) are not simulated either, except on Grbl, which has no tool change: its first T names the one tool (tool 0 without a T).
@@ -117,7 +118,8 @@ These are known limits of this version.
 - **Comparison:** the stock bottom, and the sides below the cut, are not compared with the model.
 - **Holder, shank and fixtures: only what you describe.** The shank, the flute length and the holder are checked against the stock for a tool whose `--tools` line gives them, and vise jaws and clamps are checked as the boxes given with `--fixture` ([usage](docs/usage.md)). The web page takes the holder in its tool list and has no field for fixtures.
 - **Machine travel is checked only when you give it** (`--travel`, command line only). With the travel alone, the program's extent is compared with it. With the machine position of each work offset too (`--work-offset`, `--tool-length`), each move is checked. No machine is built in. Rotary axes, the tool changer and what is on the table are not part of the check. On SINUMERIK there is no travel check yet: `--travel` is an error.
-- **Not checked:** the spindle head, feeds and speeds, and cycle time.
+- **The cycle time is an estimate** ([how](docs/usage.md#cycle-time)): rapids and tool changes take the times that you give, or assumed ones that are named. Acceleration, the pecks of a drilling cycle, and moves to a machine position have no time.
+- **Not checked:** the spindle head, and feeds and speeds.
 
 **A pass is not a safety certificate.** Check every program with the control's own graphics and an air cut before you cut a part.
 

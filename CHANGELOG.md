@@ -11,6 +11,7 @@ The first numbered version.
 - See what a posted 3-axis milling program cuts: `gcode-sim` removes the material from a stock block with the program's tools and writes the part as STL and 3MF, which SolidCraft imports.
 - Compare the part with your model (STL): the worst over-cut, the worst material left, the program lines that cause them, pass or fail at your tolerance, and a colour map.
 - Get an editable SolidCraft model of a 2.5D part from its program (`--rebuild`): floors, walls, bores and drilled holes.
+- See where a program spends its time (`--time`, and on the web page): cutting, air cutting, rapids, tool changes and dwells, and the longest stretches. It is an estimate, and it names what it assumes.
 - Do the first of these in your browser, with nothing uploaded, on the [web page](https://mkinney.github.io/nc2sc/). It also saves a SolidCraft design with the part and the toolpath.
 
 **Controls**
@@ -30,7 +31,7 @@ These checks have gaps that we know of: a wrong program can still pass. They are
 
 **What is not checked**
 
-- Feeds and speeds, cycle time, the spindle head, and the holder, fixtures or travel when you did not describe them.
+- Feeds and speeds, the spindle head, and the holder, fixtures or travel when you did not describe them.
 - The values in the control itself: tool lengths, work offsets and cutter compensation. The simulation takes your tool list, and all work offsets as one zero.
 - The bottom of the stock and its sides below the cut, in the comparison with a model.
 - No lathe, no 4th or 5th axis, no undercuts, no macros or variables, no probing.

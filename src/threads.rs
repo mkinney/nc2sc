@@ -141,7 +141,7 @@ pub(crate) struct Rates {
     pub(crate) surface_speed: bool,
     /// FANUC M29 is in force: G74 and G84 turn the spindle themselves, with no M3 or M4 (FANUC
     /// America D74F-0210-PB11/02.1 p.189).
-    rigid: bool,
+    pub(crate) rigid: bool,
     /// The G74 or G84 in force began or went on with M29. M5 and M6 do not end it.
     rigid_cycle: bool,
     /// No M3 or M4 since the last M6. M6 stops the spindle (LinuxCNC p.606 and p.979, Haas 96-8210
@@ -149,6 +149,8 @@ pub(crate) struct Rates {
     pub(crate) after_change: bool,
     /// The S and the stops, for every cut (`spindle.rs`).
     pub(crate) spindle: Spindle,
+    /// The words that give the time of a feed move (#21).
+    pub(crate) words: crate::pace::FeedWords,
 }
 
 impl Rates {
@@ -181,6 +183,7 @@ impl Interp<'_> {
             (r.rigid, r.rigid_cycle) = (false, false);
             r.speed = Some(0.0);
             r.spindle.clear_speed();
+            r.words.clear_speed();
         }
         for (_, g) in b.codes('G') {
             let mode = match g {
@@ -226,6 +229,7 @@ impl Interp<'_> {
         let start = has(30) || has(40);
         (r.spindle).note(self.d.control, b.line, s, has(60), start);
         self.spindle_order(b, start);
+        self.note_times(b);
     }
 
     /// The feed down from `top` to `bottom` and back up, for a hole of a tapping cycle: noted as a
@@ -246,10 +250,12 @@ impl Interp<'_> {
             self.st.rates.spindle.start();
             (self.st.spindle_on, self.st.rates.after_change) = (true, false);
         }
-        self.tap(b.line, code, at, [top, bottom], pitch);
+        let out = self.tap_out(b);
+        self.tap(b.line, code, at, [top, bottom], pitch, out);
         (self.st.spindle_on, self.st.rates) = before;
     }
 
+    /// `out`: how many times faster the way up is (#21).
     fn tap(
         &mut self,
         line: usize,
@@ -257,12 +263,15 @@ impl Interp<'_> {
         at: [f64; 2],
         [top, bottom]: [f64; 2],
         pitch: Option<f64>,
+        out: f64,
     ) {
         let first = self.out.moves.len();
-        for z in [bottom, top] {
+        for (z, times) in [(bottom, 1.0), (top, out)] {
+            self.st.rates.words.turn = Some(pitch.map(|p| p * times));
             let to = [Some(at[0]), Some(at[1]), Some(z)];
             self.emit(line, MoveKind::Feed, to, true);
         }
+        self.st.rates.words.turn = None;
         // Where the transform in force puts the hole, as it does the moves.
         if let [down, up] = &self.out.moves[first..] {
             let hole = Tapped {
@@ -333,7 +342,7 @@ impl Interp<'_> {
         if bottom >= top {
             return Err(t("threads.g33_1_does_not_go").into());
         }
-        self.tap(b.line, "G33.1", [x, y], [top, bottom], Some(pitch));
+        self.tap(b.line, "G33.1", [x, y], [top, bottom], Some(pitch), 1.0);
         Ok(())
     }
 

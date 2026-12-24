@@ -7,6 +7,7 @@
 mod angles;
 mod arc;
 mod arc_offset;
+mod block_codes;
 mod block_words;
 pub mod body;
 mod calls;
@@ -18,6 +19,10 @@ pub mod comp;
 mod comp_run;
 mod comp_words;
 mod cycle_block;
+mod cycle_hold;
+pub mod cycle_time;
+mod cycle_time_notes;
+pub mod cycle_time_text;
 pub mod cycles;
 pub mod deviation;
 pub mod dexel;
@@ -45,12 +50,17 @@ mod mazak_words;
 pub mod mesh;
 pub mod model;
 pub mod motion;
+mod offset_p;
 mod okuma;
 mod okuma_line;
 mod okuma_motion;
+mod okuma_skip;
 mod okuma_sources;
+pub mod operations;
 mod options;
 mod oword;
+pub mod pace;
+mod pace_rules;
 pub mod plain_drill;
 pub mod reach;
 pub mod rebuild;
@@ -84,6 +94,7 @@ use std::path::PathBuf;
 use crate::catalog::{f3, t};
 use serde::Serialize;
 
+use crate::cycle_time::CycleTime;
 use crate::deviation::{Deviation, Region};
 use crate::dexel::{Dexel, Stock};
 use crate::dialect::Dialect;
@@ -165,6 +176,9 @@ pub struct Report {
     /// The rebuilt model (`--rebuild`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rebuild: Option<rebuild::Rebuilt>,
+    /// Where the program spends its time (#21), from the command line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time: Option<CycleTime>,
     pub limits: Vec<&'static str>,
 }
 
@@ -181,6 +195,7 @@ pub const LIMITS: &[&str] = &[
     "lib.fanuc_haas_mazak_okuma",
     "lib.shank_flute_length_holder",
     "lib.feeds_speeds_not_checked",
+    "lib.cycle_time_estimate",
     "lib.machine_travel_checked_only",
     "lib.threads_not_drawn_tap",
     "lib.stock_bottom_sides_below",
@@ -340,6 +355,7 @@ pub fn run_with_fixtures(
         deviation: deviation.clone(),
         pass,
         rebuild: None,
+        time: None,
         limits: limits_text(),
     };
     Ok(Outcome {

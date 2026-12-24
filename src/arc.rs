@@ -7,11 +7,12 @@ use std::f64::consts::TAU;
 use crate::catalog::{f4, t, tr};
 use nc_lint::token::Block;
 
+use crate::block_codes::{offset_takes_p, turns_or_offset};
 use crate::comp::Path;
 use crate::cycles::CycleState;
-use crate::dialect::Control;
+use crate::dialect::{Control, LCNC_RADIUS};
 use crate::interp::{Interp, MoveKind};
-use crate::issue::{Severity, Units};
+use crate::issue::{Issue, Severity, Units};
 use crate::motion::{MAX_COORD_MM, in_range};
 
 /// What gives the circle of an arc: its signed radius, or its centre (mm).
@@ -98,10 +99,20 @@ impl Interp<'_> {
         let Some(mut round) = self.arc_path(b.line, ccw, start, e, by)? else {
             return Ok(false);
         };
-        if let Some(p) = word('P') {
+        let of_offset = offset_takes_p(self.d, b);
+        if let Err(e) = of_offset {
+            // The check of the work offset has said so already (`check_offset_number`); not for G154.
+            let said = |i: &Issue| i.line == b.line && i.rule == "work-offset";
+            if !self.out.issues.iter().rev().take(32).any(said) {
+                self.issue(b.line, Severity::Error, "arc-turns", e);
+            }
+        } else if let Some(p) = word('P').filter(|_| of_offset == Ok(false)) {
             // On grblHAL P is a count of full turns (p.4), and no fact says if the arc itself is
             // one of them: an error. No Mach fact names P on an arc.
-            if self.d.linuxcnc_family() && p >= 1.0 {
+            if turns_or_offset(self.d, b, p) {
+                let text = t("block_codes.p_of_g54_1_or_arc").into();
+                self.issue(b.line, Severity::Error, "arc-turns", text);
+            } else if self.d.linuxcnc_family() && p >= 1.0 {
                 more_turns(&mut round, p.round() - 1.0);
             } else {
                 self.issue(
@@ -199,9 +210,10 @@ impl Interp<'_> {
         if let Some(rule) = self.d.arc_radius_rule
             && rule.refuses(r0, r1, self.st.units == Some(Units::Inch))
         {
-            let who = match self.d.control {
-                Control::Sinumerik => t("arc.over_linuxcnc_limits_control"),
-                _ => t("arc.control_refuses_arc"),
+            let who = if rule == LCNC_RADIUS && self.d.control != Control::LinuxCnc {
+                t("arc.over_linuxcnc_limits_control")
+            } else {
+                t("arc.control_refuses_arc")
             };
             let text = tr!(
                 "arc.start_end_radii_differ",

@@ -110,6 +110,9 @@ impl Interp<'_> {
             }
             return;
         }
+        if kind == MoveKind::Feed {
+            self.note_pace(line);
+        }
         self.out.moves.push(Move {
             line,
             kind,
@@ -176,6 +179,7 @@ impl Interp<'_> {
     pub(crate) fn home_or_machine(&mut self, b: &Block, g: i64) {
         self.st.cycle = CycleState::default();
         let all = g != 530 && !has_axis(b);
+        self.note_home(b.line);
         if g == 530 {
             self.see_g53(b);
         }

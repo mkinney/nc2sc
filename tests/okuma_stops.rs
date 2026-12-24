@@ -59,11 +59,12 @@ fn a_dwell_needs_one_time_above_zero() {
 }
 
 #[test]
-fn a_dwell_is_1_to_99999999_hundredths_of_a_second() {
-    for word in ["F1000000.", "F999999.991", "P1000000.", "F0.009", "P0.001"] {
+fn a_dwell_is_from_0_01_to_99999_999_seconds() {
+    // The lower one of the two limits of the manuals (#114).
+    for word in ["F500000.", "F100000.", "P100000.", "F0.009", "P0.001"] {
         refused(&format!("G4 {word}\n"), "dwell");
     }
-    for word in ["F999999.99", "P999999.99", "F0.01", "P0.01"] {
+    for word in ["F99999.999", "P99999.999", "F0.01", "P0.01"] {
         let o = after_head(&format!("G4 {word}\n"));
         assert_eq!(errors(&o), [], "{word}: {:?}", o.report.issues);
     }

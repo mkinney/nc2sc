@@ -28,6 +28,7 @@ impl Interp<'_> {
         b: &Line,
         does: &Does,
     ) -> bool {
+        self.sinumerik_times(line, b, does);
         if !has_arc_word(b) && !AXES.iter().any(|a| b.has(a)) {
             return true;
         }
