@@ -50,6 +50,20 @@ pub struct RunSummary {
     /// The threads of the program (#16), the first [`crate::thread_check::MAX_THREADS`] of them.
     pub threads: Vec<Thread>,
     pub threads_count: usize,
+    /// What each move of the program met (#21).
+    #[serde(skip)]
+    pub met: Vec<Met>,
+}
+
+/// What a move met on its way.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Met {
+    /// No stock, or it only touched it ([`TOUCH_MM`]).
+    #[default]
+    Air,
+    Stock,
+    /// Its tool has no shape, so it was not simulated.
+    NoShape,
 }
 
 /// A tool that takes an assumed point angle (#54).
@@ -192,6 +206,7 @@ pub fn run_with_fixtures(
 ) -> (RunSummary, Vec<Issue>) {
     let mut sum = RunSummary {
         moves: prog.moves.len(),
+        met: vec![Met::Air; prog.moves.len()],
         assumed_angles: assumed_angles(prog, table),
         ..RunSummary::default()
     };
@@ -214,8 +229,10 @@ pub fn run_with_fixtures(
     for (i, m) in prog.moves.iter().enumerate() {
         let tool = prog.tool_of(m, table);
         let from = start(m, above);
+        let cuts = sum.cutting_moves;
         let threaded = threads.step(i, [from, m.to], tool, dex, &mut sum);
         let Some(tool) = tool else {
+            sum.met[i] = Met::NoShape;
             *missing.entry(m.tool).or_insert(0) += 1;
             sum.moves_without_tool += 1;
             continue;
@@ -225,6 +242,14 @@ pub fn run_with_fixtures(
             .or_insert_with(|| tool.origin.clone());
         coarse.see(m.line, [from, m.to], tool, dex);
         if threaded {
+            // The feed out of a tapped hole follows the feed in, which is the one that counts.
+            let out = matches!(tool.shape, Shape::Tap(_))
+                && m.cycle
+                && i > 0
+                && sum.met[i - 1] == Met::Stock;
+            if sum.cutting_moves > cuts || (out && m.kind == MoveKind::Feed) {
+                sum.met[i] = Met::Stock;
+            }
             // A thread removes nothing, but its shank, holder and fixtures are still checked.
             checker.pass(dex, tool, from, m.to, m.line);
             continue;
@@ -235,6 +260,7 @@ pub fn run_with_fixtures(
             sum.removed_mm3 += cut.wall;
             continue;
         }
+        sum.met[i] = Met::Stock;
         sum.cutting_moves += 1;
         sum.removed_mm3 += cut.volume - again;
         let what = tr!(

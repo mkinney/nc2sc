@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use gcode_sim::catalog::{t, tr};
+use gcode_sim::cycle_time::Machine;
 use gcode_sim::dexel::Stock;
 use gcode_sim::issue::Units;
 use gcode_sim::tools::{self, AssumedAngles, Tool};
@@ -45,6 +46,8 @@ pub struct ImportOptions {
     /// The point angles of drills and spot drills that the program names without one; `None`
     /// (the default, and an empty field on the page) assumes nothing (#54).
     pub assumed: AssumedAngles,
+    /// The machine times for the cycle time; `None` in it takes an assumed one (#21).
+    pub machine: Machine,
 }
 
 impl Default for ImportOptions {
@@ -56,6 +59,7 @@ impl Default for ImportOptions {
             cell_mm: DEFAULT_CELL_MM,
             tools: BTreeMap::new(),
             assumed: AssumedAngles::default(),
+            machine: Machine::default(),
         }
     }
 }
@@ -121,6 +125,19 @@ pub fn parse(v: &Value) -> Result<ImportOptions, Refusal> {
     }
     o.assumed.drill = angle(v, "drill_angle")?;
     o.assumed.spot = angle(v, "spot_angle")?;
+    if let Some(r) = text(v, "rapid")?.filter(|r| !r.trim().is_empty()) {
+        (o.machine.set_rapid(r)).map_err(|e| Refusal::invalid("rapid", e))?;
+    }
+    match v.get("tool_change_s") {
+        None | Some(Value::Null) => {}
+        Some(n) => {
+            let bad = |e: String| Refusal::invalid("tool_change_s", e);
+            let s = n
+                .as_f64()
+                .ok_or_else(|| bad(t("convert.options.must_number").into()))?;
+            o.machine.set_tool_change(s).map_err(bad)?;
+        }
+    }
     if let Some(t) = text(v, "tools")? {
         o.tools =
             tools::parse_table(&t.replace(';', "\n")).map_err(|e| Refusal::invalid("tools", e))?;
@@ -198,7 +215,7 @@ mod tests {
         let o = parse(
             &json!({"control": "LinuxCNC", "units": "inch", "stock": "60,40,10",
             "cell_mm": 0.2, "tools": "T2 flat 6; T1 drill 6 angle=118",
-            "drill_angle": 135, "spot_angle": 90}),
+            "drill_angle": 135, "spot_angle": 90, "rapid": "9000,8000,5000", "tool_change_s": 4}),
         )
         .unwrap();
         assert_eq!(o.control, "linuxcnc");
@@ -206,6 +223,8 @@ mod tests {
         assert_eq!(o.stock.unwrap().min, [-30.0, -20.0, -10.0]);
         assert_eq!(o.cell_mm, 0.2);
         assert_eq!(o.tools.len(), 2);
+        assert_eq!(o.machine.rapid_mm_min, Some([9000.0, 8000.0, 5000.0]));
+        assert_eq!(o.machine.tool_change_s, Some(4.0));
         assert_eq!((o.assumed.drill, o.assumed.spot), (Some(135.0), Some(90.0)));
     }
 
@@ -223,6 +242,11 @@ mod tests {
             (json!({"drill_angle": 180}), "drill_angle"),
             (json!({"spot_angle": -90}), "spot_angle"),
             (json!({"spot_angle": "90"}), "spot_angle"),
+            (json!({"rapid": "0"}), "rapid"),
+            (json!({"rapid": "1,2"}), "rapid"),
+            (json!({"rapid": 9000}), "rapid"),
+            (json!({"tool_change_s": -1}), "tool_change_s"),
+            (json!({"tool_change_s": "4"}), "tool_change_s"),
         ] {
             match parse(&v) {
                 Err(Refusal::Invalid { field: f, .. }) => assert_eq!(f, field, "{v}"),

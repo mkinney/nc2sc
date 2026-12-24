@@ -26,6 +26,10 @@ pub(crate) struct CycleState {
     pub code: Option<i64>,
     pub q: Option<f64>,
     pub p: Option<f64>,
+    /// The P word in force, which is the dwell of some cycles (#21).
+    pub dwell: Option<nc_lint::token::Word>,
+    /// The J in force of a tapping cycle: the speed of the way out (#21).
+    pub tap_out: Option<f64>,
     /// X and Y that a block with a repeat count of 0 named and no hole used (`cycle_hold.rs`).
     pub held: [bool; 2],
 }
@@ -69,6 +73,10 @@ impl Interp<'_> {
         if let Some(r) = word('R') {
             self.st.cycle.r = Some(r * scale);
         }
+        if let Some(p) = b.word('P') {
+            self.st.cycle.dwell = Some(p.clone());
+        }
+        self.keep_tap_out(b, m);
         let (Some(zw), Some(rw)) = (self.st.cycle.z, self.st.cycle.r) else {
             self.issue(
                 b.line,
@@ -193,6 +201,7 @@ impl Interp<'_> {
                 self.emit(b.line, MoveKind::Feed, down, true);
                 self.emit(b.line, kind, [Some(x), Some(y), Some(r)], true);
             }
+            self.note_hole(b.line, m);
             let back = if self.st.retract_r {
                 Some(r)
             } else if self.d.g98_higher_of_initial_and_r {

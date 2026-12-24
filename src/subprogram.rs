@@ -88,6 +88,7 @@ impl Interp<'_> {
                     break;
                 }
             }
+            self.out.clock.called_at = (!r.frames.is_empty()).then_some(r.from.1);
             ended = !self.step(&mut r, &b, here) || self.full;
         }
         if let Some(f) = r.frames.last() {

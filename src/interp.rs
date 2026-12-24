@@ -76,6 +76,7 @@ pub struct Program {
     pub travel: Option<TravelReport>,
     /// The moves of each call of the main program, and the line of that call (#9).
     pub subs: Vec<(Range<usize>, usize)>,
+    pub clock: crate::pace::Clock,
 }
 
 #[derive(Debug, Clone)]

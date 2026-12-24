@@ -13,6 +13,7 @@ pub const ENTRIES: Entries = &[
             [--drill-angle <deg>] [--spot-angle <deg>] [--rebuild]
             [--travel <spec>] [--work-offset G54=X,Y[,Z]]... [--tool-length T1=<mm>]...
             [--fixture xmin,ymin,zmin,xmax,ymax,zmax]... [--lang <tag>]
+            [--time] [--rapid <mm/min>|X,Y,Z] [--tool-change <s>]
   gcode-sim --version
 
 --stock: X,Y,Z (a size in mm, centred on X0 Y0, top at Z0), or xmin,ymin,zmin,xmax,ymax,zmax
@@ -32,6 +33,8 @@ the limits; needs --travel with 6 numbers. On Okuma the name is G15 H1 to G15 H2
 also give the --tool-length (the length offset, mm) of each tool; T0 is before the first tool
 change. Without a Z, Z is checked by size.
 --fixture: a box (mm, work coordinates), such as a vise jaw, that no part of a tool may go into.
+--time: with --format brief, also print where the program spends its time. The JSON report always
+has it (`time`). --rapid and --tool-change are your machine's; without them assumed numbers are used.
 --other-setup: a rectangle (mm) whose uncut stock another setup removes; without it, stock over
 the model that the program never cut fails the run.
 A STEP model is meshed to within a tenth of --tol; an STL model is compared as it is.
