@@ -38,9 +38,9 @@ At a stop (M00, or M01 when it is on) a loose slug or a piece of waste is taken 
 | `overlap` | note or warning | A pass goes on along a part for a short way after it came free. A warning from 10 mm on |
 | `optional-stop` | warning | Only an M01 stops for a loose piece, and no `FLAG2D1` says that M01 is on |
 | `no-slug` | note | A closed opening with no slug: it is so narrow that the kerf takes all of it |
-| `kerf-wrong-side` | error | The start hole is on one side of the path, and G41 or G42 puts the wire on the other |
-| `not-closed` | error | A contour comes back near itself, but nothing comes free, and no later pass cuts the rest. Each contour of a threading is looked at. With G41 or G42 also a contour that stops short of its start, so that only its leads close it: a wedge stays on the piece |
-| `open-cut` | warning | A pass or a contour that lets nothing go |
+| `kerf-wrong-side` | error | The start hole is on one side of the path, and G41 or G42 puts the wire on the other. Also a skim along the edge of an earlier pass with the wire on its other side |
+| `not-closed` | error | A contour comes back near itself, but nothing comes free, and no later pass cuts the rest. Each contour of a threading is looked at. With G41 or G42 also a contour that stops short of its start, so that only its leads close it: a wedge stays on the piece. A warning when that cut comes after M00 or M01 with the offset off: the cut-off of a part, which leaves a nib |
+| `open-cut` | warning | A pass or a contour that lets nothing go, also one that runs out over the edge of the workpiece |
 | `tab` | note | A pass leaves a piece on a tab that a later pass cuts |
 | `cut-in-two` | warning | Both pieces reach the edge of the workpiece: which one is clamped is not known |
 | `rapid-with-wire` | error | G00 through solid material with the wire threaded. A warning without `--sheet`. With no T91, the wire is in the work before the first rapid, unless an M00 comes after the rapid (after an M01: a warning). A wire that was threaded by hand can be cut and threaded again by hand: an M00 before the rapid and one after it |
@@ -48,7 +48,7 @@ At a stop (M00, or M01 when it is on) a loose slug or a piece of waste is taken 
 | `start-hole` | note | The places where the workpiece needs a start hole |
 | `start-on-edge` | error | The start hole is on the contour |
 | `lead-out-in-part` | error | A lead goes into what you keep, also when it comes back. With G41 or G42 it is measured from the programmed edge, from 0.02 mm on; a warning when only the kerf, and not the middle of the wire, goes past the edge. A warning also for a slit from one opening to the next, and for a slit in a path with no offset |
-| `skim-order` | warning | A skim with a larger offset than the pass before it, or a later pass from the same start hole that cuts beside the first contour in solid material |
+| `skim-order` | warning | A skim with a larger offset than the pass before it, or a later pass from the same start hole that cuts beside the first contour in solid material. With G41 or G42 also a pass that goes round an earlier contour again with a stretch of its programmed edge beside that one, from 0.02 mm on: a wrong coordinate |
 | `kerf-width` | warning or note | The kerf is wider than the offset allows (with `--offset-path`, an offset under a quarter of the kerf is taken as wear), two conditions have one width, or the width comes from the offset |
 | `no-kerf-offset` | warning or note | No G41 or G42, and no `--offset-path`. With it, a note that says what cannot be checked |
 | `wire-offset` | error | A register with no value, a negative H number, or an offset switched in a way that no fact covers |
@@ -66,8 +66,12 @@ At a stop (M00, or M01 when it is on) a loose slug or a piece of waste is taken 
 - A tab that is cut from the same start hole, after a lead-out that already closes the path round the piece, can be refused as `kerf-wrong-side`.
 - Not read yet, each an error: automatic corner rounding (`R` in a G01 block), mirror and rotation (G05 to G09, G26, G126), scaling (`FLAG3D`), the offset change `FLAG7D`, subprograms (M98), Q routines and variables.
 - How the wire comes to the first point with the offset on is a setting of the control (`Approach Pattern`). Within one offset of that point the edge can differ.
+- An opening that the workpiece has before the first cut (a finished bore that gets a keyway) cannot be given. The program is refused as `kerf-wrong-side` or `open-cut`, also when its offset is right.
+- A contour whose first line is shorter than the offset needs is refused as `kerf-offset`, also when the wire would fit. Start it on a longer line.
+- A skim is compared with an earlier contour when at least a fifth of its edge is on that one. A skim that is off by the same small amount on every side is not told: it can be stock that the CAM left.
+- A cut-off beside a contour that begins with an arc lead can be refused, or leave a small nib with no warning.
 - A piece that reaches the edge of the workpiece is never loose here, so a part that is cut off at the edge is not checked for a drop.
-- With no offset (`--offset-path`), a start hole in the wrong piece cannot be seen: a punch with its hole inside looks like an opening. A small notch of a lead, and a contour that only its leads close, are not told there either. Read the list of the pieces. A contour with less than three sides beside others in one threading, and a notch that a lead cuts after a stop, look like leads and contours too.
+- With no offset (`--offset-path`), a start hole in the wrong piece cannot be seen: a punch with its hole inside looks like an opening. A small notch of a lead, a contour that only its leads close, and a skim with a wrong coordinate are not told there either. Read the list of the pieces. A contour with less than three sides beside others in one threading, and a notch that a lead cuts after a stop, look like leads and contours too.
 - Cutting conditions, flushing, the tank and the height of the upper head (Z) are not checked.
 
 **A pass is not a safety certificate.** Make a dry run before you cut.

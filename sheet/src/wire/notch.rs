@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use super::Pass;
+use super::again::Contour;
 use super::look::{Look, Seen, along};
 use crate::cuts::Cut;
 use crate::geom::{P, add, cross, dist, left, mul, seg_dist, sub, unit};
@@ -24,6 +25,14 @@ pub struct Notch {
     pub sure: bool,
 }
 
+/// How a lead closes a contour that is not whole.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Wedge {
+    Lead,
+    /// The program stopped between the contour and the cut, and the offset is off: a cut-off.
+    CutOff,
+}
+
 /// A piece of the wire's path: its pass, its ends, and the offset in force.
 #[derive(Clone, Copy)]
 pub(super) struct Seg {
@@ -31,37 +40,50 @@ pub(super) struct Seg {
     a: P,
     b: P,
     by: f64,
+    /// In a lead: a stop came between the contour before it and here.
+    stopped: bool,
 }
 
 /// A piece of the programmed edge, with something to keep along it, and the side of the wire (1 is left).
+#[derive(Clone, Copy)]
 pub(super) struct Edge {
-    a: P,
-    b: P,
-    side: f64,
+    pub a: P,
+    pub b: P,
+    pub side: f64,
 }
 
 /// What a contour leaves: its edge, the pieces that you keep, and its smallest offset.
 struct Kept {
     edges: Vec<Edge>,
+    /// The edge that had something to keep beside it before the later passes.
+    then: Vec<Edge>,
     pieces: BTreeSet<usize>,
     by: f64,
 }
 
 /// The path of one chain as leads and contours in turn; the line that brings the offset on is a lead.
-pub(super) fn runs(cuts: &[Cut], of: Range<usize>) -> Vec<(bool, Vec<Seg>)> {
+pub(super) fn runs(cuts: &[Cut], of: Range<usize>, passes: &[Pass]) -> Vec<(bool, Vec<Seg>)> {
     let mut out: Vec<(bool, Vec<Seg>)> = Vec::new();
     let mut on = false;
+    // The number of stops before the lead began.
+    let mut before = 0;
     // A pass with no known width takes nothing.
     for pass in of.filter(|k| cuts[*k].kerf > 0.0) {
         let cut = &cuts[pass];
-        for (w, by) in cut.pts.windows(2).zip(&cut.by) {
+        for (n, (w, by)) in cut.pts.windows(2).zip(&cut.by).enumerate() {
+            let inside = cut.stops.iter().filter(|s| **s <= n + 1).count();
+            let stops = passes[pass].stops + inside;
             let contour = on && *by != 0.0;
             on = *by != 0.0;
+            if contour || out.is_empty() {
+                before = stops;
+            }
             let s = Seg {
                 pass,
                 a: w[0],
                 b: w[1],
                 by: *by,
+                stopped: stops > before,
             };
             match out.last_mut() {
                 Some((c, list)) if *c == contour => list.push(s),
@@ -93,39 +115,99 @@ fn from_edge(p: P, edges: &[Edge]) -> f64 {
 /// has its offset on in some leads too: no such piece is beside those, so they give no edge.
 fn kept(l: &mut Look, contour: &[Seg], cuts: &[Cut]) -> Kept {
     let mut ways: BTreeMap<usize, f64> = BTreeMap::new();
-    let mut beside: Vec<BTreeMap<usize, f64>> = Vec::with_capacity(contour.len());
+    // For each line, the pieces at its places on the side away from the wire, and how many of them a
+    // later pass took away.
+    let mut beside: Vec<(Vec<Option<usize>>, usize, f64)> = Vec::with_capacity(contour.len());
     for s in contour {
         let half = cuts[s.pass].kerf / 2.0;
         let off = half + 2.0 * l.f.cell();
         let wire = mul(left(unit(s.a, s.b)), off * s.by.signum());
         let (points, step) = along(s.a, s.b, half.max(l.f.cell()));
-        let mut own: BTreeMap<usize, f64> = BTreeMap::new();
+        let (mut own, mut late) = (Vec::new(), 0);
         for q in points {
             if let Some(p) = l.at(add(q, wire)) {
                 *ways.entry(p).or_default() -= step;
             }
-            if let Some(p) = l.at(sub(q, wire)) {
+            let away = l.at(sub(q, wire));
+            if let Some(p) = away {
                 *ways.entry(p).or_default() += step;
-                *own.entry(p).or_default() += step;
             }
+            late += usize::from(l.taken_after(sub(q, wire), s.pass));
+            own.push(away);
         }
-        beside.push(own);
+        beside.push((own, late, step));
     }
     let pieces: BTreeSet<usize> = ways.iter().filter(|w| *w.1 > 0.0).map(|w| *w.0).collect();
-    let mut edges = Vec::new();
-    for (s, own) in contour.iter().zip(beside) {
+    let (mut edges, mut then) = (Vec::new(), Vec::new());
+    for (n, (s, (own, late, step))) in contour.iter().zip(beside).enumerate() {
         let long = dist(s.a, s.b);
-        let way: f64 = own
-            .iter()
-            .filter(|w| pieces.contains(w.0))
-            .map(|w| w.1)
-            .sum();
-        if long > 1e-9 && way > 0.5 * long {
-            edges.push(edge(s));
+        let keeps = |p: &Option<usize>| p.is_some_and(|p| pieces.contains(&p));
+        let count = own.iter().filter(|p| keeps(p)).count();
+        if long > 1e-9 && 2 * (count + late) > own.len() {
+            then.push(edge(s));
+        }
+        let way = step * count as f64;
+        let ends = own.iter().position(keeps).zip(own.iter().rposition(keeps));
+        let Some((first, last)) = ends.filter(|_| long > 1e-9) else {
+            continue;
+        };
+        if way > 0.5 * long || way > 4.0 * cuts[s.pass].kerf {
+            let after = own.len() - 1 - last;
+            let past = [first, after].map(|n| n as f64 * step);
+            edges.push(within(contour, n, past, step));
         }
     }
     let by = contour.iter().map(|s| s.by.abs()).fold(f64::MAX, f64::min);
-    Kept { edges, pieces, by }
+    Kept {
+        edges,
+        then,
+        pieces,
+        by,
+    }
+}
+
+/// The edge of the line `n` without what goes past a corner of the contour: `past` is about how long
+/// that is at its start and at its end, to within `step`.
+fn within(contour: &[Seg], n: usize, past: [f64; 2], step: f64) -> Edge {
+    let e = edge(&contour[n]);
+    let long = dist(e.a, e.b);
+    let u = unit(e.a, e.b);
+    let near = 2.0 * step + contour[n].by.abs();
+    // The corner is where the edge of another line crosses this one; a lead that meets that line at an
+    // angle can hide its last bit.
+    let corner = |way: f64| {
+        let all = contour.iter().enumerate().filter(|(k, _)| *k != n);
+        let ways = all.filter_map(|(_, s)| {
+            let o = edge(s);
+            let v = unit(o.a, o.b);
+            let turn = cross(u, v);
+            if turn.abs() < 0.1 {
+                return None;
+            }
+            let at = cross(sub(o.a, e.a), v) / turn;
+            let there = seg_dist(add(e.a, mul(u, at)), o.a, o.b) < 1.5 * s.by.abs();
+            (there && (at - way).abs() < near).then_some(at)
+        });
+        let best = ways.min_by(|a, b| (a - way).abs().total_cmp(&(b - way).abs()));
+        best.unwrap_or(way).clamp(0.0, long)
+    };
+    // At its two ends the contour can go past a corner by less than a step.
+    let from = if past[0] > 0.0 || n == 0 {
+        corner(past[0])
+    } else {
+        0.0
+    };
+    let to = if past[1] > 0.0 || n + 1 == contour.len() {
+        corner(long - past[1])
+    } else {
+        long
+    };
+    let at = |way: f64| add(e.a, mul(u, way));
+    Edge {
+        a: at(from),
+        b: at(to.max(from)),
+        side: e.side,
+    }
 }
 
 /// The worst place of a lead beside one of its contours, and its pass. `far` is the end of the lead
@@ -150,6 +232,10 @@ fn worst(
         let room = by.min(kerf / 2.0);
         let (points, _) = along(s.a, s.b, kerf / 4.0);
         for p in points.chain([s.a, s.b]) {
+            // Beside the end of the other contour, that one says where the wire belongs.
+            if far.is_some_and(|f| dist(p, f) < 2.0 * by) {
+                continue;
+            }
             let to = from_edge(p, &k.edges);
             let depth = room - to;
             if depth <= SMALL || out.is_some_and(|(_, n)| n.depth >= depth) {
@@ -176,8 +262,8 @@ fn edge(s: &Seg) -> Edge {
 }
 
 /// The edges of all contours of the program.
-pub(super) fn all_edges(cuts: &[Cut], chains: &[Range<usize>]) -> Vec<Edge> {
-    let all = chains.iter().flat_map(|of| runs(cuts, of.clone()));
+pub(super) fn all_edges(cuts: &[Cut], chains: &[Range<usize>], passes: &[Pass]) -> Vec<Edge> {
+    let all = chains.iter().flat_map(|of| runs(cuts, of.clone(), passes));
     let contours = all.filter(|r| r.0).flat_map(|r| r.1);
     contours
         .filter(|s| dist(s.a, s.b) > 1e-9)
@@ -196,32 +282,36 @@ fn short(pass: &Pass, kerf: f64, all: &[Edge]) -> Option<f64> {
 }
 
 /// Away from the edge of each of its contours, the lead still has the piece that you keep beside it.
-fn wedge(l: &mut Look, lead: &[Seg], of: [Option<&Kept>; 2], cuts: &[Cut]) -> bool {
-    let mut way = 0.0;
+/// `None`: it has not. A cut-off with the offset off, after a stop of the program, is `Wedge::CutOff`.
+fn wedge(l: &mut Look, lead: &[Seg], of: [Option<&Kept>; 2], cuts: &[Cut]) -> Option<Wedge> {
+    let mut ways = [0.0; 2];
     for s in lead {
+        let off = usize::from(s.stopped && s.by == 0.0);
         let kerf = cuts[s.pass].kerf;
         let cell = l.f.cell();
-        let off = mul(left(unit(s.a, s.b)), kerf / 2.0 + 2.0 * cell);
+        let side = mul(left(unit(s.a, s.b)), kerf / 2.0 + 2.0 * cell);
         let (points, step) = along(s.a, s.b, kerf / 4.0);
         for p in points {
             let far = |k: &&Kept| from_edge(p, &k.edges) > 0.6 * kerf + 3.0 * cell;
             if !of.iter().flatten().all(far) {
                 continue;
             }
-            let beside = [l.at(add(p, off)), l.at(sub(p, off))];
+            let beside = [l.at(add(p, side)), l.at(sub(p, side))];
             let kept = |n: &usize| of.iter().flatten().any(|k| k.pieces.contains(n));
             if beside.iter().flatten().any(kept) {
-                way += step;
+                ways[off] += step;
             }
         }
-        if way > kerf / 2.0 {
-            return true;
-        }
     }
-    false
+    let wide = lead.iter().map(|s| cuts[s.pass].kerf).fold(0.0, f64::max);
+    // The way from the contour to the place of the stop can be beside the nib too.
+    if ways[1] > wide / 2.0 {
+        return Some(Wedge::CutOff);
+    }
+    (ways[0] > wide / 2.0).then_some(Wedge::Lead)
 }
 
-/// Finds the notches of the passes `of`, which follow each other with no rapid.
+/// Finds the notches of the passes `of`, which follow each other with no rapid, and gives their contours.
 pub(super) fn find(
     l: &mut Look,
     cuts: &[Cut],
@@ -229,8 +319,8 @@ pub(super) fn find(
     passes: &[Pass],
     edges: &[Edge],
     seen: &mut [Seen],
-) {
-    let runs = runs(cuts, of);
+) -> Vec<Contour> {
+    let runs = runs(cuts, of, passes);
     let mut all: Vec<Option<Kept>> = Vec::with_capacity(runs.len());
     for (contour, list) in &runs {
         if let Some(s) = list.last().filter(|_| *contour)
@@ -240,6 +330,8 @@ pub(super) fn find(
         }
         all.push(contour.then(|| kept(l, list, cuts)));
     }
+    // The first lead goes by the nib of a cut-off too: the lead after its contour says which it is.
+    let mut way_in: Option<usize> = None;
     for (n, (_, lead)) in runs.iter().enumerate().filter(|(_, r)| !r.0) {
         let before = n.checked_sub(1).and_then(|n| all[n].as_ref());
         let after = all.get(n + 1).and_then(Option::as_ref);
@@ -259,8 +351,22 @@ pub(super) fn find(
             .flatten()
             .filter_map(|n| runs.get(*n)?.1.first());
         let mut open = beside.filter(|s| passes[s.pass].open.is_some());
-        if open.next().is_some() && wedge(l, lead, of, cuts) {
-            seen[first.pass].wedge = true;
+        let open = open.next().is_some();
+        let found = if open { wedge(l, lead, of, cuts) } else { None };
+        if before.is_none() && found == Some(Wedge::Lead) {
+            way_in = Some(first.pass);
+        } else {
+            let whole = way_in.take().filter(|_| found != Some(Wedge::CutOff));
+            let both = [
+                whole.map(|k| (k, Wedge::Lead)),
+                found.map(|w| (first.pass, w)),
+            ];
+            for (k, w) in both.into_iter().flatten() {
+                // The worse of two in one pass stays.
+                if seen[k].wedge != Some(Wedge::Lead) {
+                    seen[k].wedge = Some(w);
+                }
+            }
         }
         let by = of.iter().flatten().map(|k| k.by).fold(f64::MAX, f64::min);
         for (contour, far) in of.into_iter().zip([end, start]) {
@@ -274,4 +380,19 @@ pub(super) fn find(
             }
         }
     }
+    if let Some(k) = way_in {
+        seen[k].wedge = Some(Wedge::Lead);
+    }
+    let both = runs.iter().zip(all);
+    both.filter_map(|((_, list), kept)| {
+        let (first, kept) = (list.first()?, kept?);
+        Some(Contour {
+            pass: first.pass,
+            kerf: cuts[first.pass].kerf,
+            all: list.iter().map(edge).collect(),
+            kept: kept.edges,
+            then: kept.then,
+        })
+    })
+    .collect()
 }

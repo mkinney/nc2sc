@@ -227,6 +227,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
     };
     let mut issues = read.issues;
     let (paths, bad) = comp::apply(&read.items);
+    let fits = bad.is_empty();
     issues.extend(bad.into_iter().map(|(line, text)| Issue {
         line,
         severity: Severity::Error,
@@ -341,6 +342,7 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
                 sheet: &sheet,
                 sheet_given: cfg.sheet.is_some(),
                 offset_path: cfg.offset_path,
+                fits,
             };
             wire::check::check(&field, &case)
         }

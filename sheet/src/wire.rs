@@ -4,6 +4,7 @@
 //! switched on, and the workpiece round an opening can be the part.
 //! Provenance: our own code; the control facts are in codes.rs.
 
+pub mod again;
 pub mod check;
 pub mod closing;
 pub mod codes;
@@ -15,6 +16,7 @@ mod moves;
 pub mod notch;
 mod plain;
 pub mod read;
+mod skims;
 mod slits;
 pub mod sort;
 pub mod stops;

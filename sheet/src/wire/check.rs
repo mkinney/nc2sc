@@ -9,12 +9,13 @@ use std::collections::BTreeSet;
 use gcode_sim::catalog::{f2, f3, t, tr};
 use gcode_sim::issue::{Issue, Severity};
 
+use super::Wired;
 use super::drops;
 use super::laps;
 use super::look::{Seen, blocked};
+use super::notch::Wedge;
+use super::skims;
 use super::slits;
-use super::stops::around;
-use super::{Pass, Wired};
 use crate::cuts::Cut;
 use crate::field::{Field, Sheet};
 use crate::geom::{P, area, dist};
@@ -37,6 +38,8 @@ pub struct Case<'a> {
     /// The user gave the size of the workpiece.
     pub sheet_given: bool,
     pub offset_path: bool,
+    /// The offset could be put on each path: else an edge is not where the program has it.
+    pub fits: bool,
 }
 
 /// The issues of the checks, in no order.
@@ -79,7 +82,7 @@ pub fn check(f: &Field, c: &Case) -> Vec<Issue> {
     }
     drops::dropped(c, &mut out);
     sides(c, &mut out);
-    order(c, &mut out);
+    skims::order(c, &mut out);
     widths(c, &mut out);
     out.0
 }
@@ -163,9 +166,36 @@ fn inner<'a>(pts: &'a [P], sheet: &Sheet) -> &'a [P] {
     }
 }
 
+/// How much of the path is on the workpiece (mm).
+fn on_sheet(pts: &[P], sheet: &Sheet) -> f64 {
+    let way = |w: &[P]| {
+        // The stretch of the line between the four edges.
+        let (mut from, mut to) = (0.0_f64, 1.0_f64);
+        for k in 0..2 {
+            let d = w[1][k] - w[0][k];
+            let ends = [sheet.min[k] - w[0][k], sheet.max[k] - w[0][k]];
+            if d.abs() < 1e-12 {
+                if ends[0] > 0.0 || ends[1] < 0.0 {
+                    return 0.0;
+                }
+                continue;
+            }
+            let at = ends.map(|e| e / d);
+            from = from.max(at[0].min(at[1]));
+            to = to.min(at[0].max(at[1]));
+        }
+        (to - from).max(0.0) * dist(w[0], w[1])
+    };
+    pts.windows(2).map(way).sum()
+}
+
 /// The passes `of` follow each other with no rapid: does what they cut come free?
 fn closed(c: &Case, of: std::ops::Range<usize>, out: &mut Say) {
-    let new = |k: usize| c.seen[k].taken > 0.3 * c.cuts[k].length() * c.cuts[k].kerf;
+    // Off the workpiece the wire takes nothing: only the way in it counts.
+    let new = |k: usize| {
+        let cut = &c.cuts[k];
+        c.seen[k].taken > 0.3 * on_sheet(&cut.pts, c.sheet) * cut.kerf && c.seen[k].taken > 0.0
+    };
     let known = |k: usize| c.cuts[k].kerf > 0.0;
     for k in of.clone() {
         let cut = &c.cuts[k];
@@ -249,16 +279,25 @@ fn closed(c: &Case, of: std::ops::Range<usize>, out: &mut Say) {
 /// A contour that only its leads close: the piece keeps a wedge.
 fn not_whole(c: &Case, of: std::ops::Range<usize>, out: &mut Say) -> bool {
     let sided = |k: &usize| c.seen[*k].wrong <= c.seen[*k].right;
-    let mut found = of.filter(sided);
-    let Some(k) = found.find(|k| c.seen[*k].wedge || c.seen[*k].short.is_some()) else {
+    let wedge = |k: &usize, w: Wedge| c.seen[*k].wedge == Some(w);
+    let bad = |k: &usize| wedge(k, Wedge::Lead) || c.seen[*k].short.is_some();
+    let mut all = of.filter(sided);
+    // A cut-off must not hide another contour that is not whole.
+    let (severity, k, text) = if let Some(k) = all.clone().find(bad) {
+        let text = match c.seen[k].short {
+            Some(gap) => tr!("sheet.wire.check.stops_short", n = k + 1, gap = f3(gap)),
+            None => tr!("sheet.wire.check.closed_by_lead", n = k + 1),
+        };
+        (Severity::Error, k, text)
+    } else if let Some(k) = all.find(|k| wedge(k, Wedge::CutOff)) {
+        // After a stop, with the offset off, it is what a program does to cut a part off.
+        let text = tr!("sheet.wire.check.cut_off", n = k + 1);
+        (Severity::Warning, k, text)
+    } else {
         return false;
     };
-    let text = match c.seen[k].short {
-        Some(gap) => tr!("sheet.wire.check.stops_short", n = k + 1, gap = f3(gap)),
-        None => tr!("sheet.wire.check.closed_by_lead", n = k + 1),
-    };
-    out.say(Severity::Error, c.cuts[k].lines[1], "not-closed", text);
-    true
+    out.say(severity, c.cuts[k].lines[1], "not-closed", text);
+    severity == Severity::Error
 }
 
 /// The side of the offset, and a path that ends in what stays.
@@ -308,60 +347,6 @@ fn sides(c: &Case, out: &mut Say) {
     }
 }
 
-fn size(cut: &Cut) -> [f64; 2] {
-    let b = around(&cut.pts, 0.0);
-    [0, 1].map(|k| b[1][k] - b[0][k])
-}
-
-/// The passes `a` and `b` go round the same outline with the same start hole.
-fn same_outline(c: &Case, a: usize, b: usize) -> bool {
-    let (p, q): (&Pass, &Pass) = (&c.wired.passes[a], &c.wired.passes[b]);
-    let (s, t) = (size(&c.cuts[a]), size(&c.cuts[b]));
-    let near = 2.0 * (p.offset.max(q.offset) + c.cuts[a].kerf);
-    p.chain == q.chain && (0..2).all(|k| (s[k] - t[k]).abs() < near)
-}
-
-/// A skim with a larger offset than the pass before it.
-fn order(c: &Case, out: &mut Say) {
-    let passes = &c.wired.passes;
-    for k in 1..passes.len() {
-        let (a, b) = (&passes[k - 1], &passes[k]);
-        let both = a.offset > 0.0 && b.offset > 0.0;
-        if both && b.offset > a.offset + 1e-9 && same_outline(c, k - 1, k) {
-            let text = tr!(
-                "sheet.wire.check.skim_order",
-                n = k + 1,
-                offset = f3(b.offset),
-                before = f3(a.offset)
-            );
-            out.say(Severity::Warning, b.line, "skim-order", text);
-        }
-    }
-    for k in 1..passes.len() {
-        let cut = &c.cuts[k];
-        let new = c.seen[k].taken > 0.3 * cut.length() * cut.kerf;
-        if let Some(j) = (0..k).rev().find(|j| new && beside(c, *j, k)) {
-            let text = tr!("sheet.wire.check.no_skim", n = k + 1, before = j + 1);
-            out.say(Severity::Warning, passes[k].line, "skim-order", text);
-        }
-    }
-}
-
-/// The pass `k` goes round the opening of the pass `j`, or nearly along its contour, from the same
-/// start hole.
-fn beside(c: &Case, j: usize, k: usize) -> bool {
-    let (p, q) = (&c.wired.passes[j], &c.wired.passes[k]);
-    if !c.effects[j].parts || dist(p.start, q.start) > c.cuts[k].kerf {
-        return false;
-    }
-    let (a, b) = (around(&c.cuts[j].pts, 0.0), around(&c.cuts[k].pts, 0.0));
-    let past = [0, 1].map(|n| [a[0][n] - b[0][n], b[1][n] - a[1][n]]);
-    let kerf = c.cuts[k].kerf;
-    let round = past.iter().flatten().all(|d| *d > -kerf);
-    let near = past.iter().flatten().all(|d| d.abs() < 5.0 * kerf);
-    near || round && slits::from_slug(c, j)
-}
-
 /// Where the kerf width of a pass comes from, when that can be wrong.
 fn widths(c: &Case, out: &mut Say) {
     let passes = &c.wired.passes;
@@ -387,7 +372,7 @@ fn widths(c: &Case, out: &mut Say) {
     let other = (1..passes.len()).find(|k| {
         let (a, b) = (&passes[k - 1], &passes[*k]);
         let same = c.cuts[k - 1].kerf == c.cuts[*k].kerf && !b.derived;
-        same && a.condition != b.condition && same_outline(c, k - 1, *k)
+        same && a.condition != b.condition && skims::same_outline(c, k - 1, *k)
     });
     if let Some(k) = other {
         let text = t("sheet.wire.check.one_width").into();
