@@ -16,7 +16,8 @@ pub const ENTRIES: Entries = &[
     ("dialect.p_133_always_incremental_from", "{fanuc_doc} p.133: I, J and K are always incremental from the arc start"),
     ("dialect.p_42_canned_cycle_measured", "{fanuc_0if} p.42: in a canned cycle, R is measured from the initial level in G91"),
     ("dialect.p_40_g98_returns_initial", "{fanuc_0if} p.40: G98 returns to the initial level after the hole"),
-    ("dialect.p_128_g41_g42_start", "{fanuc_0if} p.128-129: G41/G42 start and G40 ends on a straight move; only a D that is not zero starts the offset"),
+    ("dialect.p_77_g84_2_rigid_tapping", "{fanuc_0if} p.77: G84.2 is a rigid tapping cycle in the Series 15 format, and G84.3 the left-hand one (p.40); each is run as one hole to Z"),
+    ("dialect.p_128_g41_g42_start","{fanuc_0if} p.128-129: G41/G42 start and G40 ends on a straight move; only a D that is not zero starts the offset"),
     ("dialect.p_256_parameter_bit_sets", "{fanuc_handbook} p.256: parameter 3401 bit 0 sets if a number without a decimal point is in mm or in the least input increment"),
     ("dialect.p_242_incremental_from_start", "{centroid_doc} p.242: I/J/K are incremental from the start; a negative R is the larger arc; a full circle needs I/J/K"),
     ("dialect.p_274_g98_returns_initial", "{centroid_doc} p.274: G98 returns to the initial level, G99 to R; G98 is the power-on default"),
@@ -26,6 +27,7 @@ pub const ENTRIES: Entries = &[
     ("dialect.p_259_g98_returns_level", "{haas_doc} p.259: G98 returns Z to the level before the cycle"),
     ("dialect.p_371_g28_no_axis", "{haas_doc} p.371: G28 with no axis word moves all axes together"),
     ("dialect.p_249_g41_g42_need", "{haas_doc} p.249-252: G41/G42 need D; D0 is no offset"),
-    ("dialect.p_34_last_digit_without", "{haas_workbook} p.34: the last digit of X, Y or Z without a decimal point is 0.001 mm or 0.0001 inch (gcode-sim takes I, J, K and R the same way; no fact confirms that yet)"),
+    ("dialect.p_78_row_of_holes", "{haas_workbook} p.78: a row of holes, G91 X or Y with L after a G90 cycle, is drilled at the Z and R of that cycle"),
+    ("dialect.p_34_last_digit_without","{haas_workbook} p.34: the last digit of X, Y or Z without a decimal point is 0.001 mm or 0.0001 inch (gcode-sim takes I, J, K and R the same way; no fact confirms that yet)"),
     ("dialect.unknown_control_use", "unknown control `{other}`; use one of: {names}"),
 ];
