@@ -12,7 +12,6 @@ pub mod geom;
 pub mod held;
 pub mod join;
 pub mod outline;
-mod own;
 pub mod pieces;
 pub mod process;
 pub mod read;

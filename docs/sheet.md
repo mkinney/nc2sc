@@ -57,7 +57,7 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 |---|---|---|
 | `not-closed` | error | The path comes back near itself, but not to within a kerf: the piece stays on the sheet |
 | `open-cut` | warning | A path that parts nothing (a slot, or a forgotten side) |
-| `cut-after-drop` | error | A cut, or a pierce with no move, in a piece that an earlier cut already let go, or a cut that goes on in a part that it let go itself |
+| `cut-after-drop` | error | A cut, or a pierce with no move, in a piece that an earlier cut already let go, or a cut that goes on in a part that it let go itself. A right contour with a flat lead-in gets it too (see the limits) |
 | `cuts-nothing` | warning | A cut or a pierce that meets no material |
 | `pierce-on-edge` | error | The pierce is on the edge of a part. Not for a laser that starts in a move: it makes no pierce hole |
 | `start-on-edge` | warning | Laser: M3 with no dwell starts on the edge of a part, at full power while the head speeds up |
@@ -73,7 +73,9 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 | `z-feed-with-beam-on` | warning | Laser: a feed in Z only after the first move of a cut, or from a height that the program does not give |
 | `dwell-with-water-on` | warning | Waterjet: a dwell after the first move of a cut, with the jet cutting (not after the abrasive is off) |
 | `z-feed-with-water-on` | warning | Waterjet: a feed in Z only after the first move of a cut, with the jet cutting |
-| `stop-with-water-on` | warning | Waterjet: M0 or M1 with the water on |
+| `stop-with-water-on` | warning | Waterjet: M0, M1 or M6 with the water on |
+| `inverse-time` | error | Waterjet: G93 is in force and a G1, G2 or G3 move has no F (NIST RS274NGC v3 p.37) |
+| `after-end` | error | Laser: program text after M2 or M30, which is never run |
 | `stop-with-beam-on`, `beam-armed-at-end` | warning | Laser: M0 or M1 while M3 burns; the text ends with M3 or M4 in force |
 | `feed-with-s0` | note | Laser: feed moves with S0; the beam is off in them |
 | `not-on-control`, `block-refused`, `word-format`, `macro`, `axis-not-simulated` | error | Laser: Grbl refuses the block |
@@ -93,8 +95,10 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 ## Limits
 
 - The kerf is a slot of one width with upright walls: no taper, no wider pierce hole, and no rounding of corners by the control.
-- A cut that goes on in a part that it let go itself counts from one kerf squared of material; less is taken as the roughness of the grid. The path is followed in steps of half a kerf, and the place where it closes can split a step, so up to about two kerfs squared is not reported, and in rare cases (a circle of long chords) up to three. The last side of a contour can meet the kerf of its own lead-in (an arc that leaves the contour slowly) before its end: what it still takes from the part's edge up to its end does not count. Beside the first side of the contour it does count. A last side that comes back to the path at 15 degrees or more does not count either: at 16 degrees that is a wedge of up to about 1.7 kerfs squared.
-- A right contour can be refused with `cut-after-drop` when its lead-in has a corner and its last piece, a few kerfs long, meets the contour at less than 15 degrees: that corner looks like the start of the first side. So can one whose nearly tangent lead-in passes close beside a sharp tip.
+- A cut that goes on in a part that it let go itself counts from one kerf squared of material; less is taken as the roughness of the grid. The path is followed in steps of half a kerf, and the place where it closes can split a step, so up to about one and a half kerfs squared is not reported.
+- **A right contour with a flat lead-in is refused** with `cut-after-drop`: an arc with a radius of about five kerfs or more (at a laser's kerf of 0.2 mm, from about 1 mm), or a straight lead at a small angle. Its last side meets the kerf of the lead-in before its end, and that looks the same as a last side that is too low and takes the edge off a loose part. `sheet-sim` does not guess which one it is ([#156](https://github.com/mkinney/nc2sc/issues/156)). A steeper lead-in passes; with M4 a laser needs none.
+- Leads that cross at a corner of a closed contour part a small piece between them. It is in the list of parts, with no message of its own.
+- On `tormach-plasma` and `waterjet-iso` program text after M2 or M30 is not reported. On `tormach-plasma` G93 with no F and M6 in a cut are not either.
 - Edges are placed to within a twentieth of the grid step, sharp corners to within one step.
 - Not read yet, each an error: lasers other than Grbl v1.1 (LinuxCNC, grblHAL, Cincinnati, Mazak), waterjets with a language of their own (MatCam, FlowCUT, Hypertherm), gas and frequency codes, low-pressure pierce codes, `G4 X`, and settings lines such as `$32=1` in the program.
 - Taper compensation, jet lag and the depth of a mark are not modelled. A contour in several cuts with tabs between them gives an `open-cut` warning for each; with `--tabs`, their leads and the holes inside are checked as for a contour that closes. Without `--tabs`, what falls out of a hole in such a part is taken for a part.

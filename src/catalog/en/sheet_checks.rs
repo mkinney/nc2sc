@@ -6,7 +6,7 @@ use findings::catalog::Entries;
 pub const ENTRIES: Entries = &[
     ("sheet.checks.cut_pierce_no_move", "cut {n} is a pierce with no move: taken as a mark, it cuts no edge"),
     ("sheet.checks.cut_piece_earlier_cuts", "cut {n} is in a piece that earlier cuts already let go: it may have moved or dropped; cut it before the outline around it"),
-    ("sheet.checks.cut_lets_part_go", "cut {n} lets a part go and then cuts on in it with no stop: it may have moved or dropped; cut the outline around it last"),
+    ("sheet.checks.cut_lets_part_go", "cut {n} lets a part go and then cuts on in it with no stop: it may have moved or dropped; cut the outline around it last. A right contour whose lead-in runs flat into it (an arc) gets this error too: a steeper lead-in avoids it"),
     ("sheet.checks.closed_path_off_sheet", "is a closed path off the sheet: it cuts no piece"),
     ("sheet.checks.closed_path_leaves_sheet", "is a closed path that leaves the sheet: the piece is cut off by the sheet's edge"),
     ("sheet.checks.cut_what", "cut {n} {what}"),

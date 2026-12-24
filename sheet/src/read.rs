@@ -313,7 +313,8 @@ impl Reader<'_> {
             ('G', 0 | 10 | 20 | 30) => self.motion = Some(c.1),
             ('G', 800) => self.motion = None,
             ('G', 40) => self.dwell(b),
-            ('G', 170 | 200 | 210 | 430 | 490 | 610 | 611 | 640 | 930 | 940 | 950 | 980 | 990) => {}
+            ('G', 930 | 940) => self.nozzle.inverse_time = c.1 == 930,
+            ('G', 170 | 200 | 210 | 430 | 490 | 610 | 611 | 640 | 950 | 980 | 990) => {}
             ('G', 281 | 301) => {
                 if ['X', 'Y', 'Z', 'I', 'J'].iter().any(|l| b.has(*l)) {
                     let text = t("sheet.read.axis_words_beside_g28_1");

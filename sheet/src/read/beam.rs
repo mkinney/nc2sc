@@ -16,8 +16,9 @@ use super::{Item, Reader, Values};
 use crate::codes::{Act, Process};
 use crate::start::Start;
 
-/// The errors of gcode-sim's Grbl reader for a block that the control refuses (#3), and the one
-/// that ends its run: after it, no block is checked.
+/// The errors of gcode-sim's Grbl reader for a block that the control refuses (#3). Two more are
+/// passed on: the one that ends its run (after it, no block is checked), and text after M2 or M30,
+/// which is not run (#111).
 const REFUSED: &[&str] = &[
     "not-on-control",
     "block-refused",
@@ -25,7 +26,7 @@ const REFUSED: &[&str] = &[
     "macro",
     "axis-not-simulated",
 ];
-const ENDS_RUN: &str = "too-many-moves";
+const PASSED_ON: &[&str] = &["too-many-moves", "after-end"];
 
 #[derive(Debug, Default)]
 pub(super) struct Beam {
@@ -57,7 +58,7 @@ impl Reader<'_> {
         for i in interpret(text, &grbl, &options).issues {
             if REFUSED.contains(&i.rule) {
                 self.beam.refused.insert(i.line);
-            } else if i.rule != ENDS_RUN {
+            } else if !PASSED_ON.contains(&i.rule) {
                 continue;
             }
             self.out.issues.push(i);

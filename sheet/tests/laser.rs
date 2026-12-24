@@ -259,6 +259,16 @@ fn what_grbl_refuses_or_what_is_not_read_never_passes() {
 }
 
 #[test]
+fn text_after_the_end_is_an_error() {
+    // A second outline below the M30 is never cut.
+    let r = read(&format!("{}{OUTLINE}M30\n", program(OUTLINE)), &laser());
+    assert_eq!(rules(&r), ["after-end"], "{:?}", r.issues);
+    assert!(!r.pass);
+    let r = read(&format!("%\n{}%\n", program(OUTLINE)), &laser());
+    assert_eq!(rules(&r), NONE, "{:?}", r.issues);
+}
+
+#[test]
 fn options_that_do_not_fit_the_control_are_refused() {
     let plasma = Config {
         process: marking(5.0).process,

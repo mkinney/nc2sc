@@ -8,8 +8,7 @@ use std::f64::consts::TAU;
 
 use crate::cuts::Cut;
 use crate::field::{Field, NEVER, Node, T};
-use crate::geom::{add, dist, left, mul, unit};
-use crate::own::Own;
+use crate::geom::{add, dist, mul};
 
 /// The pieces of the sheet as sets of points; a tile that no cut passes is one point.
 pub struct Join {
@@ -146,13 +145,6 @@ impl Join {
         })
     }
 
-    /// The point is in a part that hangs on nothing.
-    fn in_loose_part(&mut self, f: &Field, n: Node) -> bool {
-        let id = self.id(f, n);
-        let r = self.root(id) as usize;
-        self.part[r] && !self.held[r]
-    }
-
     /// The piece hangs on the sheet's edge.
     pub fn is_held(&mut self, root: u32) -> bool {
         let r = self.root(root);
@@ -273,8 +265,7 @@ impl Join {
             }
             beside.retain(|r| self.points[*r as usize] >= sliver);
             // Step by step from its end, and count the points in a part that hangs on nothing.
-            let lines = f.steps_of(&list[k]);
-            let mut own = Own::new(&lines, &list[k]);
+            let mut own = 0;
             for step in of[k].chunk_by(|a, b| a.0 == b.0).rev() {
                 for (s, n) in step {
                     let id = self.id(f, *n);
@@ -294,23 +285,13 @@ impl Join {
                         }
                     }
                 }
-                let mut points = 0;
                 for (_, n) in step {
-                    points += u32::from(self.in_loose_part(f, *n));
+                    let id = self.id(f, *n);
+                    let r = self.root(id) as usize;
+                    own += u32::from(self.part[r] && !self.held[r]);
                 }
-                let s = step[0].0 as usize;
-                let Some([a, b]) = lines.get(s - lo).filter(|_| points > 0) else {
-                    continue;
-                };
-                let off = mul(left(unit(*a, *b)), list[k].kerf / 2.0 + 2.0 * f.cell());
-                let middle = mul(add(*a, *b), 0.5);
-                let both = [off, mul(off, -1.0)].iter().all(|o| {
-                    let n = f.nearest(add(middle, *o));
-                    there(f, n, s) && self.in_loose_part(f, n)
-                });
-                own.taken.push((s - lo, points, both));
             }
-            e.in_own = own.cuts_on(sliver);
+            e.in_own = own >= sliver;
             let after: BTreeSet<u32> = beside.iter().map(|r| self.root(*r)).collect();
             e.parts = after.len() < beside.len();
             if e.parts {

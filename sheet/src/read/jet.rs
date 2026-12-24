@@ -1,7 +1,8 @@
 //! The abrasive of a waterjet (#26): it flows only into an open water jet, and a cut without it
 //! does not go through the sheet.
 //! Provenance: general abrasive waterjet practice as CamCraft's own waterjet post states it (the
-//! water first, then the abrasive; at the end the abrasive stops first); our own rules.
+//! water first, then the abrasive; at the end the abrasive stops first); our own rules. G93, M6 and
+//! the order in a block: NIST RS274NGC v3 (public), p.37, p.39 and p.41.
 
 use gcode_sim::catalog::t;
 use gcode_sim::issue::Severity;
@@ -15,6 +16,8 @@ pub(super) struct Nozzle {
     abrasive: bool,
     /// The warning for its height is given.
     told_low: bool,
+    /// G93 is in force.
+    pub(super) inverse_time: bool,
 }
 
 impl Reader<'_> {
@@ -123,12 +126,25 @@ impl Reader<'_> {
         self.pierce_time(name, p);
     }
 
-    /// M0 or M1 with the water on. The stop is the last item of a block (p.41).
+    /// M0, M1 or M6 with the water on. The stop is the last item of a block (p.41); a tool change
+    /// stops the program's path too, and the axes may move in it (p.39).
     pub(super) fn jet_stop(&mut self, b: &Block) {
-        let stops = b.has_code(('M', 0)) || b.has_code(('M', 10));
-        if self.lit && stops && !self.t.stated.is_empty() {
-            let text = t("sheet.read.jet.stop_water_on");
+        let text = if b.has_code(('M', 0)) || b.has_code(('M', 10)) {
+            t("sheet.read.jet.stop_water_on")
+        } else if b.has_code(('M', 60)) {
+            t("sheet.read.jet.change_water_on")
+        } else {
+            return;
+        };
+        if self.lit && !self.t.stated.is_empty() {
             self.issue(b.line, Severity::Warning, "stop-with-water-on", text.into());
+        }
+    }
+
+    /// A move in the motion `m`: in G93 a line with G1, G2 or G3 and no F is an error (p.37).
+    pub(super) fn jet_feed(&mut self, b: &Block, m: i64) {
+        if self.is_waterjet() && self.nozzle.inverse_time && m != 0 && !b.has('F') {
+            self.error(b.line, "inverse-time", t("sheet.read.jet.g93_no_feed"));
         }
     }
 

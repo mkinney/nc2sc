@@ -124,28 +124,21 @@ impl Field {
         let half = cut.kerf / 2.0;
         // The points beside the kerf need their distance too: the edge is found between points.
         let reach = half + 2.5 * self.cell();
-        for [a, b] in self.steps_of(cut) {
-            let step = self.steps.len() as u32;
-            self.steps.push(k);
-            self.piece(step, a, b, half, reach)?;
-        }
-        Ok(())
-    }
-
-    /// The steps of a cut, in order.
-    pub fn steps_of(&self, cut: &Cut) -> Vec<[P; 2]> {
         // Half a kerf: what a cut takes from a part after it let it go is counted by whole steps.
-        let longest = (cut.kerf / 2.0).max(self.cell());
-        let mut out = Vec::new();
+        let longest = half.max(self.cell());
         for w in cut.pts.windows(2) {
             let n = (crate::geom::dist(w[0], w[1]) / longest).ceil().max(1.0) as usize;
             let at = |i: usize| {
                 let f = i as f64 / n as f64;
                 [0, 1].map(|c| w[0][c] + (w[1][c] - w[0][c]) * f)
             };
-            out.extend((0..n).map(|i| [at(i), at(i + 1)]));
+            for i in 0..n {
+                let step = self.steps.len() as u32;
+                self.steps.push(k);
+                self.piece(step, at(i), at(i + 1), half, reach)?;
+            }
         }
-        out
+        Ok(())
     }
 
     fn piece(&mut self, step: u32, a: P, b: P, half: f64, reach: f64) -> Result<(), String> {

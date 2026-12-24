@@ -40,6 +40,7 @@ impl Reader<'_> {
             self.pos = [None; 2];
             return;
         };
+        self.jet_feed(b, m);
         let (mut z_moves, mut z_known) = (false, true);
         if let Some(z) = self.word(b, 'Z') {
             let old = self.z;

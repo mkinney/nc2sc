@@ -166,53 +166,92 @@ fn a_low_last_side_that_never_meets_the_first_one_cuts_a_loose_part() {
 }
 
 #[test]
-fn right_contours_with_flat_leads_give_no_message() {
-    // A circle that is smaller than its leads.
-    let path = format!("G3 X0. Y10. I20. J0.\nG1\n{}G3 X20. Y30. I0. J20.\nG1\n", {
-        round(10.0, 10.0, 60, 0)
-    });
-    let r = read("grbl-laser", 0.2, "X-20. Y30.", &path);
-    assert_eq!(rules(&r), NONE, "{:?}", r.issues);
-    // An arc as chords of 0.02 mm, with the points rounded to 0.001 mm.
-    let mut chords = String::new();
-    for i in 1..=150 {
-        let a = std::f64::consts::FRAC_PI_2 * (1.0 - f64::from(i) / 150.0);
-        let (x, y) = (50.0 - 1.9 * a.sin(), 60.0 + 1.9 * (1.0 - a.cos()));
-        chords += &format!("X{x:.3} Y{y:.3}\n");
+fn a_flat_lead_in_does_not_hide_a_last_side_that_cuts_a_loose_part() {
+    // The first side is as good as a part of the lead-in: 10 to 28 degrees, and with no corner at
+    // the end of that side. The last side starts at Y58.6 and slants back, or slants all the way.
+    let low = "Y58.6\nX50.\nX65. Y60.\nY66.\n";
+    let slant = "Y54.5\nX65. Y60.\nY66.\n";
+    for deg in [10.0_f64, 16.0, 20.0, 25.0, 28.0, 35.0] {
+        let a = deg.to_radians();
+        for long in [6.0, 10.0] {
+            let at = format!(
+                "X{:.3} Y{:.3}",
+                50.0 - long * a.cos(),
+                60.0 + long * a.sin()
+            );
+            for step in ["Y55.\n", ""] {
+                for last in [low, slant] {
+                    let path = format!("X50. Y60.\nX65.\n{step}X100.\nY0.\nX0.\n{last}");
+                    let r = plasma(&at, &path);
+                    let got = rules(&r);
+                    assert!(
+                        got.contains(&"cut-after-drop"),
+                        "{deg} {long} {path}: {got:?}"
+                    );
+                    assert!(!r.pass);
+                }
+            }
+        }
     }
-    let path = format!("{chords}X100.\nY0.\nX0.\nY60.\nX50.\nY66.\n");
-    let r = read("grbl-laser", 0.1, "X48.1 Y61.9", &path);
-    assert_eq!(rules(&r), NONE, "{:?}", r.issues);
-    // A sharp tip shortly before the start.
-    let path =
-        "X27.404 Y1.49\nX50.383 Y2.739\nX48.516 Y-8.245\nX0. Y0.\nX27.404 Y1.49\nX30. Y12.\n";
-    let r = plasma("X8.187 Y5.186", path);
-    assert_eq!(rules(&r), NONE, "{:?}", r.issues);
-    // The control moves the path: a lead-in of 16 degrees, a lead-out of 30.
-    let mut cfg = on("tormach-plasma", 1.5);
-    cfg.offset_path = false;
-    let text = "G21 G90 G17 G40\nG0 X-17.224 Y23.36\nG15\nG16\nG1 F2000.\nG41.1 D1.5\nX0. Y18.421\nX59.147\nY-18.421\nX-59.147\nY18.421\nX0.\nG40\nX10.282 Y24.357\nM205\nG30\nM30\n";
-    let r = run(text, "offset.nc", &cfg).unwrap().report;
-    assert_eq!(rules(&r), NONE, "{:?}", r.issues);
+    let r = read(
+        "waterjet-iso",
+        1.0,
+        "X4.362 Y17.052",
+        "X10. Y15.\nX15.\nY11.\nX30.\nY0.\nX-10.\nY14.1\nX10.\nX15. Y15.\nY20.\n",
+    );
+    assert_eq!(rules(&r), ["cut-after-drop"], "{:?}", r.issues);
+    // With M4 and no lead-in there is no corner at all.
+    let path = "X13.\nY12.\nX20.\nY0.\nX0.\nY14.8\nX10.\nX13. Y15.\n";
+    let r = read("grbl-laser", 0.2, "X10. Y15.", path);
+    assert_eq!(rules(&r), ["cut-after-drop"], "{:?}", r.issues);
 }
 
 #[test]
-fn a_last_side_beside_its_lead_in_is_right() {
-    // Arcs, also as chords, and a straight lead of 10 degrees; and a last side that goes on 5 mm.
-    let chords = "X47.228 Y61.852\nX47.879 Y60.879\nX48.852 Y60.228\nX50. Y60.\nX100.\nY0.\nX0.\n";
-    for (at, sides) in [
-        ("X50. Y66.", SIDES),
-        ("X47. Y63.", ARC),
-        ("X47. Y63.", chords),
-        ("X44. Y61.058", "X50. Y60.\nX100.\nY0.\nX0.\n"),
-    ] {
-        for last in ["Y60.\nX50.\nY66.\n", "Y60.\nX55.\nY66.\n"] {
-            for (control, kerf) in [("tormach-plasma", 1.5), ("grbl-laser", 0.2)] {
-                let r = read(control, kerf, at, &format!("{sides}{last}"));
-                assert_eq!(rules(&r), NONE, "{control} {at} {last}: {:?}", r.issues);
-                assert_eq!(of(&r, Kind::Part).len(), 1);
-            }
+fn a_cut_that_goes_on_from_its_own_corner_into_the_part_is_an_error() {
+    // From the bottom of a notch round the plate, and then into the loose part and back.
+    let notch = "X13. Y15.\nX20.\nY0.\nX0.\nY15.\nX7.\nX10. Y10.\n";
+    let r = read("grbl-laser", 0.2, "X10. Y10.", notch);
+    assert_eq!(rules(&r), NONE, "{:?}", r.issues);
+    let r = read(
+        "grbl-laser",
+        0.2,
+        "X10. Y10.",
+        &format!("{notch}Y6.\nY10.\n"),
+    );
+    assert_eq!(rules(&r), ["cut-after-drop"], "{:?}", r.issues);
+}
+
+#[test]
+fn a_right_contour_with_a_steep_lead_in_gives_no_message() {
+    // An arc of two kerfs is steep enough.
+    let r = plasma("X47. Y63.", &format!("{ARC}Y60.\nX50.\nY66.\n"));
+    assert_eq!(rules(&r), NONE, "{:?}", r.issues);
+    // Also with a last side that goes on 5 mm over the start.
+    for last in ["Y60.\nX50.\nY66.\n", "Y60.\nX55.\nY66.\n"] {
+        for (control, kerf) in [
+            ("tormach-plasma", 1.5),
+            ("waterjet-iso", 1.0),
+            ("grbl-laser", 0.2),
+        ] {
+            let r = read(control, kerf, "X50. Y66.", &format!("{SIDES}{last}"));
+            assert_eq!(rules(&r), NONE, "{control} {last}: {:?}", r.issues);
+            assert_eq!(of(&r, Kind::Part).len(), 1);
         }
+    }
+}
+
+#[test]
+fn a_right_contour_with_a_flat_lead_in_is_refused_not_guessed() {
+    // The known limit: its last side meets the kerf of the lead-in before its end, and that looks
+    // like a last side that cuts a loose part. The error says what to do.
+    let two = "G3 X10. Y15. I3. J0.\nG1 X20.\nY0.\nX0.\nY15.\nX10.\nY18.\nX37.\nG3 X40. Y15. I3. J0.\nG1 X50.\nY0.\nX30.\nY15.\nX40.\nY18.\n";
+    for (at, path) in [
+        ("X47. Y63.", format!("{ARC}Y60.\nX50.\nY66.\n")),
+        ("X7. Y18.", two.into()),
+    ] {
+        let r = read("grbl-laser", 0.2, at, &path);
+        assert_eq!(rules(&r), ["cut-after-drop"], "{path}: {:?}", r.issues);
+        assert!(r.issues[0].text.contains("steeper lead-in"));
     }
 }
 

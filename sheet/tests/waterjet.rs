@@ -167,6 +167,39 @@ fn a_stop_with_the_water_on_is_a_warning() {
 }
 
 #[test]
+fn a_tool_change_with_the_water_on_is_a_warning() {
+    let r = read(&with("X0.\n", "X0.\nM6\n"), &abrasive());
+    assert_eq!(rules(&r), ["stop-with-water-on"], "{:?}", r.issues);
+    let r = read(&with("G0 X10. Y20.\n", "M6\nG0 X10. Y20.\n"), &abrasive());
+    assert_eq!(rules(&r), NONE, "{:?}", r.issues);
+}
+
+#[test]
+fn inverse_time_needs_a_feed_in_each_feed_move() {
+    // One F for the whole outline is right in G94 only (NIST p.37).
+    let text = program(OUTLINE).replace("G94", "G93");
+    let r = read(&text, &abrasive());
+    assert_eq!(rules(&r), ["inverse-time"; 6], "{:?}", r.issues);
+    assert!(!r.pass);
+    // With an F in each one, and with the rapids left alone, it is right.
+    let mut each = String::new();
+    let mut feeds = false;
+    for l in text.lines() {
+        feeds = (feeds || l.starts_with("G1")) && !l.starts_with('M');
+        let f = if feeds && !l.contains('F') {
+            " F20."
+        } else {
+            ""
+        };
+        each += &format!("{l}{f}\n");
+    }
+    let r = read(&each, &abrasive());
+    assert_eq!(rules(&r), NONE, "{each}: {:?}", r.issues);
+    let r = read(&text.replace("G1 Y15.", "G94 G1 Y15."), &abrasive());
+    assert_eq!(rules(&r), NONE, "{:?}", r.issues);
+}
+
+#[test]
 fn a_dwell_in_a_cut_is_a_warning() {
     let r = read(&with("X20.\n", "X20.\nG4 P5\n"), &abrasive());
     assert_eq!(rules(&r), ["dwell-with-water-on"], "{:?}", r.issues);
