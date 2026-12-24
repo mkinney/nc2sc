@@ -5,6 +5,8 @@
 mod common;
 #[path = "transforms/first_move.rs"]
 mod first_move;
+#[path = "transforms/one_block.rs"]
+mod one_block;
 #[path = "transforms/refused.rs"]
 mod refused_uses;
 #[path = "transforms/with_main.rs"]

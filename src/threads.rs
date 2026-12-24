@@ -3,6 +3,7 @@
 //! plane, which a thread mill cuts. `thread_check.rs` compares them with the tool and the hole.
 //! Provenance: our own code; the control facts are ncfacts claims, cited where they are used.
 
+use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 use std::ops::Range;
 
@@ -118,7 +119,7 @@ pub(crate) fn rises_at(want: f64, rise: f64, turn: f64, round: f64) -> bool {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-enum FeedMode {
+pub(crate) enum FeedMode {
     #[default]
     PerMinute,
     PerTurn,
@@ -129,11 +130,15 @@ enum FeedMode {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Rates {
     /// F as written, with the unit in force when it was read.
-    feed: Option<(f64, Option<Units>)>,
-    speed: Option<f64>,
-    mode: FeedMode,
+    pub(crate) feed: Option<(f64, Option<Units>)>,
+    pub(crate) speed: Option<f64>,
+    pub(crate) mode: FeedMode,
+    /// The program gave G94 or G95: on Mazak a parameter sets which one is in force at power-on.
+    pub(crate) stated: bool,
+    /// On Mazak, for each tap with a `f=`: the H of its first cycle, and that no other H came since.
+    pub(crate) taps: BTreeMap<u32, (Option<f64>, bool)>,
     /// G96: S is a surface speed, so the turns per minute are not known.
-    surface_speed: bool,
+    pub(crate) surface_speed: bool,
     /// FANUC M29 is in force: G74 and G84 turn the spindle themselves, with no M3 or M4 (FANUC
     /// America D74F-0210-PB11/02.1 p.189).
     rigid: bool,
@@ -193,6 +198,7 @@ impl Interp<'_> {
                 }
                 _ => continue,
             };
+            r.stated |= g != 930;
             if mode != r.mode {
                 r.mode = mode;
                 r.feed = None;
@@ -222,30 +228,6 @@ impl Interp<'_> {
         self.spindle_order(b, start);
     }
 
-    /// The pitch (mm) that a block of a tapping cycle cuts: F over S in feed per minute (LinuxCNC p.972,
-    /// Haas Mill Programming Workbook 2015 p.88 and p.89), F itself in feed per turn (FANUC America
-    /// p.187), or on Centroid the thread lead Q of rigid tapping (CNC12 mill manual p.259). On Mazak
-    /// F is a feed or the pitch, by H and a parameter (H740PB0041E p.208, p.216, p.220 and p.221), and
-    /// a parameter sets G94 or G95 at power-on (p.34). Only after a G95 is F the pitch in each case.
-    fn cycle_pitch(&mut self, b: &Block) -> Option<f64> {
-        let scale = self.scale(b.line);
-        let lead = b.word('Q').and_then(|w| w.value);
-        let pitch = if let (Control::Centroid, Some(q)) = (self.d.control, lead) {
-            q * scale
-        } else {
-            let r = &self.st.rates;
-            let (f, units) = r.feed?;
-            let f = f * units.map_or(scale, |u| u.scale());
-            match r.mode {
-                FeedMode::PerTurn => f,
-                _ if self.d.control == Control::Mazak => return None,
-                FeedMode::PerMinute if !r.surface_speed => f / r.speed?,
-                _ => return None,
-            }
-        };
-        (pitch.is_finite() && pitch > 0.0).then_some(pitch)
-    }
-
     /// The feed down from `top` to `bottom` and back up, for a hole of a tapping cycle: noted as a
     /// thread when both moves are in the program's moves.
     pub(crate) fn tap_cycle(&mut self, b: &Block, m: i64, at: [f64; 2], top: f64, bottom: f64) {
@@ -257,7 +239,10 @@ impl Interp<'_> {
         };
         let pitch = self.cycle_pitch(b);
         let before = (self.st.spindle_on, self.st.rates.clone());
-        if self.st.rates.rigid {
+        // Haas starts the spindle for G74 and G84 itself, with no M3 or M4 before them, at the S in
+        // force (Mill Programming Workbook 2015 p.82 and p.83).
+        let starts = self.d.control == Control::Haas && matches!(m, 740 | 840);
+        if starts || self.st.rates.rigid {
             self.st.rates.spindle.start();
             (self.st.spindle_on, self.st.rates.after_change) = (true, false);
         }

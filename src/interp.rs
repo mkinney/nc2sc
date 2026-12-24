@@ -9,6 +9,7 @@ use std::ops::Range;
 use crate::catalog::{t, tr};
 use nc_lint::token::Block;
 
+use crate::block_codes;
 use crate::comments::{Reading, Refused, quote};
 use crate::cycles::CycleState;
 use crate::dialect::{self, Control, Dialect};
@@ -84,6 +85,8 @@ pub(crate) struct State {
     pub arc_absolute: bool,
     pub plane: u8,
     pub motion: Option<i64>,
+    /// The last G0 to G3, which a G80 of Centroid goes back to (`block_codes.rs`).
+    pub path: Option<i64>,
     /// Programmed coordinates; `transform` gives the place of the tool.
     pub pos: [Option<f64>; 3],
     pub transform: Transform,
@@ -118,6 +121,7 @@ pub(crate) struct Interp<'a> {
     pub max_moves: usize,
     pub full: bool,
     pub reach: Reach,
+    pub lengths: crate::length_offsets::LengthOffsets,
 }
 
 pub use crate::limits::MAX_MOVES;
@@ -185,6 +189,7 @@ fn run<'a>(
             plane: 17,
             // Grbl starts in G0 (wiki p.2).
             motion: (d.control == Control::Grbl).then_some(0),
+            path: None,
             pos: [None; 3],
             transform: Transform::default(),
             spindle_on: false,
@@ -206,6 +211,7 @@ fn run<'a>(
         max_moves,
         full: false,
         reach,
+        lengths: Default::default(),
     };
     it.note_once(0, "assume-high", t("interp.tool_taken_above_stock").into());
     match d.control {
@@ -250,6 +256,7 @@ impl Interp<'_> {
             );
             return true;
         }
+        self.check_shared_p(b);
         let checked = self.mazak_checked(b);
         let b = checked.as_ref();
         // A block with no word but with other text (`123`) is reported on Grbl and grblHAL only.
@@ -264,6 +271,8 @@ impl Interp<'_> {
         if refused {
             return true;
         }
+        let checked = self.words_checked(b);
+        let b = checked.as_ref();
         self.note_rates(b);
         self.check_hal_codes(b);
         let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
@@ -312,10 +321,10 @@ impl Interp<'_> {
                 730 | 740 | 760 | 810..=890 if !self.d.runs_cycle(g) => {
                     self.tapping_not_run(b.line, g)
                 }
-                0 | 10 | 20 | 30 | 730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
+                730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
+                0 | 10 | 20 | 30 => self.path_code(g, &gs),
                 800 => {
-                    // Back to G1 on grblHAL (p.13).
-                    self.st.motion = (self.d.control == Control::GrblHal).then_some(10);
+                    self.st.motion = block_codes::after_g80(self.d.control, &gs, self.path_back());
                     self.st.cycle = CycleState::default();
                 }
                 382..=385 => {
@@ -345,7 +354,9 @@ impl Interp<'_> {
                 ),
             }
         }
+        let clash80 = self.g80_clash(b, &gs);
         self.note_cycle(b, &gs);
+        self.note_tap_h(b);
         self.mach_lost_motion(b, &gs);
         let axes = !self.dwell_with_x(b);
         if axes {
@@ -357,11 +368,12 @@ impl Interp<'_> {
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
         let arc = matches!(self.st.motion, Some(20 | 30)) && has_centre(b);
         let tap = self.st.motion == Some(331) && gs.contains(&331);
-        if self.rigid_tap_clash(b, &gs) {
+        let (stopped, here) = self.motion_stopped(b, &gs, non_modal, clash80);
+        if stopped {
             // An error: no motion of the block is run.
         } else if let Some(g) = non_modal.filter(|_| axes) {
             self.home_or_machine(b, g);
-        } else if axes && (has_axis(b) || arc || tap) {
+        } else if axes && (has_axis(b) || arc || tap || here) {
             self.mach_feed(b);
             match self.st.motion {
                 Some(331) => self.rigid_tap(b),
@@ -377,12 +389,7 @@ impl Interp<'_> {
                 Some(m @ (730 | 740 | 760 | 810..=890)) if self.d.runs_cycle(m) => self.cycle(b, m),
                 // A tapping code or cycle that is not run (`tapping_not_run`): its axes are not known after.
                 Some(_) => self.unknown_axes(b),
-                None => self.issue(
-                    b.line,
-                    Severity::Error,
-                    "no-motion-mode",
-                    t("interp.axis_words_no_motion").into(),
-                ),
+                None => self.no_motion(b, &gs),
             }
         }
         self.program_stop(b.line, &ms);

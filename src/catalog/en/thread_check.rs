@@ -6,7 +6,7 @@ use findings::catalog::Entries;
 pub const ENTRIES: Entries = &[
     ("thread_check.g33_1_spindle_stopped_needs", "G33.1 with the spindle stopped{why}: it needs a turning one"),
     ("thread_check.tool_at", "T{tool} at X{x} Y{y}"),
-    ("thread_check.program_does_not_give", "{name}: the program does not give the pitch (F and S must be in force, and on Mazak F in G95), so it is not checked against the tool's {want} mm"),
+    ("thread_check.program_does_not_give", "{name}: the program does not give the pitch (F and S must be in force; on Mazak F in G95, or f=feed or f=pitch with the tap in the tools list, a G94 for f=feed, and one H for all its cycles), so it is not checked against the tool's {want} mm"),
     ("thread_check.program_moves_each_turn", "{name}: the program moves {given} mm for each turn, and the tool's pitch is {want} mm"),
     ("thread_check.cut_spindle_stopped", "cut with the spindle stopped{why}: {metal}"),
     ("thread_check.rapid_move_cuts_stock", "rapid move cuts stock: {metal}"),

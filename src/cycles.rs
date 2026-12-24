@@ -26,6 +26,8 @@ pub(crate) struct CycleState {
     pub code: Option<i64>,
     pub q: Option<f64>,
     pub p: Option<f64>,
+    /// X and Y that a block with a repeat count of 0 named and no hole used (`cycle_hold.rs`).
+    pub held: [bool; 2],
 }
 
 impl Interp<'_> {
@@ -78,26 +80,24 @@ impl Interp<'_> {
         };
         self.start_cycle();
         let initial = self.st.cycle.initial.flatten();
-        // The repeat count is K on FANUC (0i-F Plus MC manual p.48), L on the others
-        // (LinuxCNC p.966, Haas NGC p.412, Mazak MATRIX EIA/ISO p.202, Mach3 p.130, Mach4 p.59; no fact yet for Tormach and Centroid); Haas K on G83
-        // is a peck depth.
-        let rep = if self.d.control == Control::Fanuc {
-            word('K').or(word('L'))
-        } else {
-            word('L')
+        let repeats = match self.repeat_count(b, m) {
+            Ok(n) => n,
+            Err(e) => {
+                self.issue(b.line, Severity::Error, "cycle", e);
+                self.unknown_axes(b);
+                return;
+            }
         };
-        // grblHAL's own document marks its L as uncertain (p.12).
-        if self.d.control == Control::GrblHal && rep.is_some_and(|l| l != 1.0) {
-            let text = t("cycles.repeat_cycle_not_simulated");
-            self.issue(b.line, Severity::Error, "cycle", text.into());
-            self.unknown_axes(b);
+        // Nothing is drilled, so the levels are not checked: the next hole can give others.
+        if repeats == 0 {
+            if self.l0_move(b, polar, scale) {
+                return;
+            }
+            self.hold_xy(b, scale, before.kind);
+            // Nothing moves, so the next move is still the first one after a transform.
+            self.st.transform = before;
             return;
         }
-        let repeats = match rep {
-            Some(l) if l >= 0.0 => l.round() as usize,
-            Some(_) => 0,
-            None => 1,
-        };
         if repeats > MAX_REPEATS {
             self.issue(
                 b.line,
@@ -143,27 +143,14 @@ impl Interp<'_> {
             );
             return;
         }
-        if repeats == 0 {
-            // Nothing moves, so the next move is still the first one after a transform.
-            self.st.transform = before;
+        if self.held_xy_fault(b) {
             return;
         }
         let tapping = dialect::tapping_codes(self.d.control).contains(&m);
         // Rigid tapping (G84.2, G84.3) gears Z to the spindle (Mach4 p.67), so it feeds out too.
         let feed_out = matches!(m, 740 | 840 | 842 | 843 | 850 | 890);
         for _ in 0..repeats {
-            let mut xy = [self.st.pos[0], self.st.pos[1]];
-            for (i, l) in ['X', 'Y'].into_iter().enumerate() {
-                if let Some(p) = polar {
-                    xy[i] = Some(p[i]);
-                } else if let Some(v) = word(l) {
-                    xy[i] = if self.st.absolute {
-                        Some(v * scale)
-                    } else {
-                        xy[i].map(|p| p + v * scale)
-                    };
-                }
-            }
+            let xy = self.cycle_xy(b, polar, scale);
             let (Some(x), Some(y)) = (xy[0], xy[1]) else {
                 self.issue(
                     b.line,
@@ -189,14 +176,7 @@ impl Interp<'_> {
                     true,
                 );
             }
-            if self.st.absolute {
-                for (axis, l) in ['X', 'Y'].into_iter().enumerate() {
-                    // In polar coordinates X or Y gives both.
-                    if polar.is_some() || b.has(l) {
-                        self.reach.written(axis, self.st.tool);
-                    }
-                }
-            }
+            self.cycle_xy_written(b, polar.is_some());
             let z_now = self.st.pos[2];
             self.emit(b.line, MoveKind::Rapid, [Some(x), Some(y), z_now], true);
             self.reach_levels(initial);
