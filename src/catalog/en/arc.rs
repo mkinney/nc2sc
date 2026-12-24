@@ -18,4 +18,5 @@ pub const ENTRIES: Entries = &[
     ("arc.start_end_radii_differ", "start and end radii differ by {by} mm: {who} ({control})"),
     ("arc.arc_goes_more_from", "the arc goes more than {max_coord_mm} mm from zero: not simulated"),
     ("arc.r_beside_centre_word", "R beside a centre word that is not of the plane of the arc"),
+    ("arc.grbl_may_refuse_block", "; Grbl may refuse this block, with its work offset and its modes, so the travel of the lines after it is not checked for sure"),
 ];

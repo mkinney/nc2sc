@@ -8,6 +8,7 @@ use std::borrow::Cow;
 use crate::catalog::{names, t, tr};
 use nc_lint::token::Block;
 
+use crate::block_codes::{after_g80, is_path};
 use crate::comments::quote;
 use crate::dialect::{Control, Dialect, LCNC_RADIUS};
 use crate::interp::Interp;
@@ -31,6 +32,8 @@ pub(crate) struct Seen {
     /// This block is a cycle block that is not run, and it may drill on the machine: its tool is in
     /// the cycle (`Interp::runs_kept_cycle`), although the block has lost its words.
     pub held_cycle: bool,
+    /// The one P of this block can be of G54.1 or of another code (`block_words.rs`, #104).
+    pub shared_p: bool,
 }
 
 pub(crate) fn dialect() -> Dialect {
@@ -67,7 +70,7 @@ pub(crate) fn is_cycle(g: i64) -> bool {
 /// The motion of a block with these codes, after `before`.
 pub(crate) fn motion_after(before: Option<i64>, gs: &[i64]) -> Option<i64> {
     gs.iter().fold(before, |m, &g| match g {
-        800 => None,
+        800 => after_g80(Control::Mazak, gs, before.filter(|&g| is_path(g))),
         g if is_motion(g) => Some(g),
         _ => m,
     })

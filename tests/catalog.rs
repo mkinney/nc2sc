@@ -65,7 +65,13 @@ fn texts(name: &str, source: &str) -> Vec<String> {
 
 fn code() -> Vec<(String, String)> {
     let all = sources(Path::new(env!("CARGO_MANIFEST_DIR")));
-    for part in ["src/", "convert/src/", "sheet/src/", "web/src/"] {
+    for part in [
+        "src/",
+        "convert/src/",
+        "plugin/src/",
+        "sheet/src/",
+        "web/src/",
+    ] {
         assert!(all.iter().any(|(n, _)| n.starts_with(part)), "{part}");
     }
     all

@@ -13,10 +13,10 @@ pub struct Literal<'a> {
     pub said: &'a str,
 }
 
-/// The code of the four crates, without tests and without the catalogs: name and source.
+/// The code of the five crates, without tests and without the catalogs: name and source.
 pub fn sources(root: &Path) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    let mut dirs: Vec<PathBuf> = ["src", "convert/src", "sheet/src", "web/src"]
+    let mut dirs: Vec<PathBuf> = ["src", "convert/src", "plugin/src", "sheet/src", "web/src"]
         .map(|d| root.join(d))
         .into();
     while let Some(dir) = dirs.pop() {

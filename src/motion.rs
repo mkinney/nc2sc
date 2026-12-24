@@ -83,7 +83,7 @@ impl Interp<'_> {
         if from[0].is_none() || from[1].is_none() {
             // From an unknown XY, the tool is taken to come down at the end point. After a repeat
             // count of zero its Z is known, and `sim.rs` reports a move that needs the start.
-            let from = if std::mem::take(&mut self.after_zero) {
+            let from = if std::mem::take(&mut self.zero.left) {
                 from
             } else {
                 [Some(x), Some(y), None]
@@ -91,7 +91,7 @@ impl Interp<'_> {
             self.push(line, kind, from, [x, y, z], cycle);
             return;
         }
-        self.after_zero = false;
+        self.zero.left = false;
         self.push(line, kind, from, [x, y, z], cycle);
     }
 
@@ -115,6 +115,9 @@ impl Interp<'_> {
                 );
             }
             return;
+        }
+        if kind == MoveKind::Feed {
+            self.note_pace(line);
         }
         self.out.moves.push(Move {
             line,
@@ -183,6 +186,7 @@ impl Interp<'_> {
     pub(crate) fn home_or_machine(&mut self, b: &Block, g: i64) {
         self.st.cycle = CycleState::default();
         let all = g != 530 && !has_axis(b);
+        self.note_home(b.line);
         if g == 530 {
             self.see_g53(b);
         }

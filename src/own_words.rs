@@ -13,6 +13,7 @@ use crate::comp::Path;
 use crate::dialect::{Control, LCNC_RADIUS};
 use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
+use crate::mazak::is_cycle;
 use crate::mazak_words::whole;
 use crate::words::{has_axis, has_centre, has_comma};
 
@@ -51,6 +52,11 @@ impl Interp<'_> {
     /// The checks of a block whose modes are set and whose motion has not run. True: its axis words
     /// belong to a code that moves nothing.
     pub(crate) fn own_words(&mut self, b: &Block, ms: &[i64], gs: &[i64]) -> bool {
+        // A cycle goes on from the count of zero itself (`cycles.rs`).
+        let ends = |g: &i64| matches!(g, 0..=30 | 280 | 300 | 510 | 511 | 530 | 680 | 800);
+        if gs.iter().any(ends) || !self.st.motion.is_some_and(is_cycle) {
+            self.settle_zero_count();
+        }
         self.check_m61(b, ms);
         self.mach_unnamed(b, ms, gs);
         self.arc_without_end(b, ms, gs);
@@ -123,23 +129,25 @@ impl Interp<'_> {
     fn arc_without_end(&mut self, b: &Block, ms: &[i64], gs: &[i64]) {
         let own = self.mach() || self.d.is_grbl_family() || self.d.control == Control::Mazak;
         let arc = matches!(self.st.motion, Some(20 | 30));
-        if own || !arc || has_axis(b) || has_centre(b) {
+        if own || !arc || has_axis(b) || has_centre(b) || gs.iter().any(|g| is_cycle(*g)) {
             return;
         }
         let named = gs.iter().any(|g| matches!(g, 20 | 30));
-        let p = named && b.has('P') && !self.p_of_another(ms, gs);
+        let p = named && b.has('P') && !self.arc_p_taken(ms, gs);
         if p || (b.has('R') && !self.r_of_another(ms, gs)) {
             let text = t("own_words.arc_no_end");
             self.issue(b.line, Severity::Error, "arc", text.into());
         }
     }
 
-    /// The P is that of another code: G4, G8, G10, G30, G51, G54, G54.1, G64, G103 and G187, a
-    /// call, or an M code that takes a P on this control. LinuxCNC p.980 to p.982 and p.987 (M100 to
+    /// The P is that of another code: a G code that takes a P on this control (LinuxCNC p.937, p.941
+    /// and p.955; PathPilot KB 1100MX p.8 and p.13; FANUC D74F-0210 p.106, p.139, p.145, p.153 and
+    /// p.160; Centroid p.244, p.247, p.253 and p.254; Haas 96-8210 p.366, p.387, p.424, p.441 and p.447), a
+    /// call, or an M code that does. LinuxCNC p.980 to p.982 and p.987 (M100 to
     /// M199); PathPilot KB 1100MX p.7 (M7 and M8, with an option) and p.21; Centroid CNC12 mill
     /// manual p.228, p.285 to p.301; Haas 96-8210 p.472 to p.496, Workbook p.122 to p.131. No FANUC
     /// fact names a P but that of a call.
-    fn p_of_another(&self, ms: &[i64], gs: &[i64]) -> bool {
+    fn arc_p_taken(&self, ms: &[i64], gs: &[i64]) -> bool {
         let of_m = |m: i64| match (self.d.control, m / 10) {
             (_, 98 | 99) => true,
             (Control::LinuxCnc, n) => matches!(n, 19 | 50..=53 | 62..=66 | 100..=199),
@@ -154,7 +162,16 @@ impl Interp<'_> {
             ),
             _ => false,
         };
-        let of_g = |g: i64| matches!(g, 40 | 80 | 100 | 300 | 510 | 540 | 541 | 640 | 1030 | 1870);
+        // G10 is an error of its own on each of them.
+        let of_g = |g: i64| match self.d.control {
+            _ if matches!(g, 40 | 100) => true,
+            Control::LinuxCnc => g == 640,
+            Control::Tormach => matches!(g, 541 | 640),
+            Control::Fanuc => matches!(g, 80 | 300 | 510 | 541),
+            Control::Centroid => matches!(g, 300 | 540 | 640),
+            Control::Haas => matches!(g, 510 | 1030 | 1540 | 1870),
+            _ => false,
+        };
         ms.iter().any(|m| of_m(*m)) || gs.iter().any(|g| of_g(*g))
     }
 
@@ -173,11 +190,32 @@ impl Interp<'_> {
             })
     }
 
+    /// A motion that needs no axis word: a full circle, and G33.1.
+    pub(crate) fn runs_without_axis(&self, b: &Block, gs: &[i64]) -> bool {
+        match self.st.motion {
+            Some(20 | 30) => has_centre(b),
+            Some(331) => gs.contains(&331),
+            _ => false,
+        }
+    }
+
+    /// G53, G28 or G30 (`g`), with the checks of its words.
+    pub(crate) fn machine_move(&mut self, b: &Block, g: i64) {
+        self.inverse_g53(b, g);
+        self.home_or_machine(b, g);
+        self.words_on_a_line(b);
+    }
+
     /// The axis words of a code that sets a mode or an offset. Mach and Mazak have their own check,
     /// FANUC its G50.1 (`transform_codes.rs`) and grblHAL its G43.1 (`grbl.rs`).
     fn words_of_no_move(&mut self, b: &Block, gs: &[i64]) -> bool {
         let control = self.d.control;
-        if !has_axis(b) || self.mach() || control == Control::Mazak {
+        if self.mach() || control == Control::Mazak {
+            return false;
+        }
+        // G43.1 lets no motion run beside it.
+        let runs = gs.contains(&431) && self.runs_without_axis(b, gs);
+        if !has_axis(b) && !runs {
             return false;
         }
         let own = |g: &&i64| match **g {
@@ -186,11 +224,13 @@ impl Interp<'_> {
             501 => control != Control::Fanuc,
             _ => false,
         };
-        let Some(&g) = gs.iter().find(own) else {
+        let found = gs.iter().filter(own).find(|g| !runs || **g == 431);
+        let Some(&g) = found else {
             return false;
         };
         if g == 431 && self.d.linuxcnc_family() {
-            self.length_offset(b, gs);
+            let motion = runs || gs.iter().any(|g| moves(*g) || lcnc_motion(*g));
+            self.length_offset(b, motion);
             return true;
         }
         let text = tr!(
@@ -205,9 +245,9 @@ impl Interp<'_> {
 
     /// G43.1 on LinuxCNC and PathPilot: its axis words are the new tool length offset. Nothing moves,
     /// and a motion in the same block is an error (LinuxCNC p.952).
-    fn length_offset(&mut self, b: &Block, gs: &[i64]) {
+    fn length_offset(&mut self, b: &Block, motion: bool) {
         let value = |l: char| b.word(l).and_then(|w| w.value).unwrap_or(0.0);
-        if gs.iter().any(|g| moves(*g) || lcnc_motion(*g)) {
+        if motion {
             let text = t("own_words.g43_1_with_motion");
             self.issue(b.line, Severity::Error, "not-simulated", text.into());
             self.unknown_axes(b);
@@ -273,6 +313,10 @@ impl Interp<'_> {
         };
         if self.d.control == Control::Mazak {
             return Ok(());
+        }
+        // The scaling makes the gap between the two larger or smaller, so it is not compared.
+        if self.st.transform.factors() != [1.0; 3] {
+            return Err(t("own_words.scaled_r_and_centre").into());
         }
         let (at, misfit) = middle(start, end, centre, ccw);
         let by_r = round.point(0.5);

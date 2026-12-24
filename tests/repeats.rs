@@ -35,7 +35,6 @@ fn a_count_that_is_not_a_whole_number_from_zero_up_is_an_error() {
         ("linuxcnc", 'L'),
         ("tormach", 'L'),
         ("haas", 'L'),
-        ("fanuc", 'L'),
         ("fanuc", 'K'),
         ("centroid", 'K'),
     ] {
@@ -168,6 +167,51 @@ fn the_travel_check_sees_the_place_of_a_count_of_zero() {
     }
 }
 
+/// How far the tool goes is not known, so the travel cannot be checked.
+#[test]
+fn an_incremental_count_of_zero_from_an_unknown_place_is_an_error() {
+    let zero = [("haas", "L0"), ZERO[0]];
+    for (control, zero) in zero {
+        for travel in [None, Some("-50,-50,-50,50,50,50")] {
+            let go = |lines: &str| {
+                let mut cfg = config(control);
+                cfg.travel = Travel::parse(travel, &[], &[]).unwrap();
+                let text = format!("{START}G0 X0. Y0. Z5.\n{lines}\nG80\nM30\n");
+                errors(&gcode_sim::run(&text, "t.nc", None, &cfg).unwrap())
+            };
+            let cycle = |xy: &str| format!("G91 G98 G81 {xy} Z-3. R-4. {zero} F100.");
+            let one = go(&format!("G53 G0 X0.\n{}", cycle("X100. Y0.")));
+            assert_eq!(one, [("cycle", 6)], "{control}");
+            // A step of zero says nothing about the place.
+            let none = go(&format!("G53 G0 X0.\n{}", cycle("Y0.")));
+            assert_eq!(none, [], "{control}");
+        }
+    }
+    // The second step counts from a place that the first one leaves open.
+    let two = "G91 G98 G81 X5. Z-3. R-4. K0 F100.\nX5. K0";
+    assert_eq!(errors(&go("fanuc", two)), [("cycle", 6)]);
+}
+
+/// X0 of G55 is not X0 of G54, so what is counted from it is not known (Codex, 4ff866d4).
+#[test]
+fn a_count_of_zero_at_the_same_number_of_another_work_offset() {
+    for (control, zero) in ZERO {
+        let go = |offset: &str, next: &str| {
+            let mut cfg = config(control);
+            let offsets = ["G54=0,0".to_string(), "G55=45,0".to_string()];
+            cfg.travel = Travel::parse(Some("-50,-50,-50,50,50,50"), &offsets, &[]).unwrap();
+            let text = format!(
+                "{START}G54 G0 X0. Y0. Z5.\n{offset} G98 G81 X0. Y0. Z-2. R1. {zero} F100.\nG80\n{next}\nM30\n"
+            );
+            errors(&gcode_sim::run(&text, "t.nc", None, &cfg).unwrap())
+        };
+        assert_eq!(go("G55", "G91 G0 X10."), [("position", 7)], "{control}");
+        assert_eq!(go("G54", "G91 G0 X10."), [], "{control}");
+        assert_eq!(go("G55", "G90 G0 X4. Y0."), [], "{control}");
+        assert_eq!(go("G55", "G90 G0 X10. Y0."), [("travel", 7)], "{control}");
+    }
+}
+
 #[test]
 fn a_count_of_zero_in_polar_coordinates() {
     let go = |zero: &str, next: &str| {
@@ -183,6 +227,9 @@ fn a_count_of_zero_in_polar_coordinates() {
     // Another radius: no fact says which one the next hole has.
     assert_eq!(errors(&go("X15. Y0.", "Y90.")), [("cycle", 8)]);
     assert_eq!(errors(&go("X15. Y0.", "X15. Y90.")), []);
+    // The same for a move after the cycle.
+    assert_eq!(errors(&go("X15. Y0.", "G80\nG0 Y90.")), [("position", 9)]);
+    assert_eq!(errors(&go("X15. Y0.", "G80\nG0 X10. Y90.")), []);
 }
 
 #[test]
@@ -222,8 +269,8 @@ fn m66_with_l_in_the_block_of_a_hole_is_an_error() {
 }
 
 #[test]
-fn an_l_on_fanuc_is_a_warning() {
-    let o = go("fanuc", &format!("{HOLE} L1"));
-    assert_eq!(errors(&o), []);
-    assert_eq!(o.report.warnings, 1, "{:?}", o.report.issues);
+fn an_l_on_fanuc_is_no_count() {
+    // L is of the Series 15 format only (B-64694EN-2/01 p.207); L1 is one hole either way.
+    assert_eq!(errors(&go("fanuc", &format!("{HOLE} L1"))), []);
+    assert_eq!(errors(&go("fanuc", &format!("{HOLE} L2"))), [("cycle", 5)]);
 }

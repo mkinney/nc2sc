@@ -156,6 +156,7 @@ impl Interp<'_> {
         };
         self.st.tool_sel = t.or(self.st.tool_sel);
         if change {
+            self.note_change(b.line, self.st.tool_sel);
             self.st.tool = self.st.tool_sel;
             self.forget(2);
         } else if self.d.control == Control::Grbl
@@ -187,6 +188,9 @@ impl Interp<'_> {
         }
         for h in &mut self.out.helices {
             h.tool = h.tool.or(Some(tool));
+        }
+        for s in &mut self.out.clock.stops {
+            s.tool = s.tool.or(Some(tool));
         }
     }
 }

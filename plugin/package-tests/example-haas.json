@@ -1,0 +1,26 @@
+{
+  "entry": "open",
+  "file": "haas.nc",
+  "params": {
+    "control": "haas",
+    "stock": "0,0,-9.525,50.8,38.1,0"
+  },
+  "expect": {
+    "reply": {
+      "bodies": 1,
+      "errors": 0,
+      "loss_report": {
+        "details": {
+          "errors": 0
+        }
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 15898.361
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

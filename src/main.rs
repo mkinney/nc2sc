@@ -6,13 +6,15 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use gcode_sim::catalog::{f4, from_command_line, names, set_language, t, tr};
+use gcode_sim::cycle_time::{self, Machine};
 use gcode_sim::deviation::Region;
 use gcode_sim::dexel::Stock;
 use gcode_sim::fixture::Fixture;
 use gcode_sim::issue::Units;
 use gcode_sim::tools::AssumedAngles;
 use gcode_sim::travel::Travel;
-use gcode_sim::{Config, StockSpec, limits, mesh, model, rebuild, tools, write};
+use gcode_sim::{Config, StockSpec, cycle_time_text, limits, mesh, model, operations};
+use gcode_sim::{rebuild, tools, write};
 
 const USAGE: &str = "main.usage";
 
@@ -27,6 +29,8 @@ struct Args {
     probes: Vec<[f64; 2]>,
     fixtures: Vec<Fixture>,
     rebuild: bool,
+    time: bool,
+    machine: Machine,
 }
 
 fn nums(s: &str) -> Result<Vec<f64>, String> {
@@ -96,6 +100,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
         probes: Vec::new(),
         fixtures: Vec::new(),
         rebuild: false,
+        time: false,
+        machine: Machine::default(),
     };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -151,6 +157,12 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 _ => return Err(t("main.fixture_takes_xmin_ymin").into()),
             },
             "--rebuild" => a.rebuild = true,
+            "--time" => a.time = true,
+            "--rapid" => (a.machine.set_rapid(&val()?)).map_err(|e| format!("{arg}: {e}"))?,
+            "--tool-change" => {
+                let s = num(val()?)?;
+                (a.machine.set_tool_change(s)).map_err(|e| format!("{arg}: {e}"))?;
+            }
             // Taken before the options are read, so that their errors are in the language too.
             "--lang" => drop(val()?),
             "-h" | "--help" => return Err(String::new()),
@@ -261,6 +273,10 @@ fn go(a: &Args) -> Result<bool, String> {
         save(&a.out, format!("{stem}.solidcraft.json"), script.as_bytes())?;
         out.report.rebuild = Some(r);
     }
+    let (ops, _) = operations::operations(&text, &out.program, usize::MAX);
+    let (met, errors) = (&out.report.run.met, out.report.errors);
+    let time = cycle_time::cycle_time(&out.program, met, &ops, &a.machine, errors);
+    out.report.time = Some(time);
     let json = serde_json::to_string_pretty(&out.report).map_err(|e| e.to_string())?;
     save(&a.out, format!("{stem}.report.json"), json.as_bytes())?;
     for [x, y] in &a.probes {
@@ -326,6 +342,9 @@ fn go(a: &Args) -> Result<bool, String> {
         if let Some(b) = &r.rebuild {
             println!("{}", b.brief());
         }
+        if let Some(t) = r.time.as_ref().filter(|_| a.time) {
+            print!("{}", cycle_time_text::text(t));
+        }
         // An assumed angle is never cut (#54): it comes first, then the first 20 other findings.
         let (assumed, rest): (Vec<_>, Vec<_>) =
             r.issues.iter().partition(|i| i.rule == "assumed-angle");
@@ -351,6 +370,13 @@ fn go(a: &Args) -> Result<bool, String> {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     set_language(&from_command_line(&args));
+    if args == ["--version"] {
+        println!(
+            "{}",
+            tr!("main.version", version = env!("CARGO_PKG_VERSION"))
+        );
+        return ExitCode::SUCCESS;
+    }
     let a = match parse(&args) {
         Ok(a) => a,
         Err(e) => {

@@ -7,6 +7,7 @@ use crate::catalog;
 use crate::catalog::tr;
 use nc_lint::token::Block;
 
+use crate::block_codes::{own_motion, start_fault};
 use crate::dialect::Control;
 use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
@@ -70,13 +71,11 @@ impl Interp<'_> {
         let mut words_used = false;
         // A cycle takes the X and Y of a mirror cancel too. The motion codes of the block count, and
         // they are not run yet.
-        let motion = gs
-            .iter()
-            .rfind(|g| matches!(g, 0 | 10 | 20 | 30 | 800) || is_cycle(**g));
-        let cycle = motion.map_or(self.in_cycle(), |g| is_cycle(*g));
+        let motion = own_motion(self.d.control, gs, self.path_back());
+        let cycle = motion.map_or(self.in_cycle(), is_cycle);
         for &g in gs {
             if takes_axes(self.d.control, g)
-                && let Some(what) = lost_move(b, g, motion.copied(), self.st.motion)
+                && let Some(what) = lost_move(b, g, motion, self.st.motion)
             {
                 self.no_transform(
                     b,
@@ -93,7 +92,7 @@ impl Interp<'_> {
                         by, mirror: false, ..
                     },
                 ) => {
-                    if by[2] != 1.0 && self.in_cycle() {
+                    if by[2] != 1.0 && cycle {
                         self.no_transform(
                             b,
                             catalog::t("transform_codes.g50_canned_cycle_force").into(),
@@ -212,7 +211,9 @@ impl Interp<'_> {
                 let why = catalog::t("transform_codes.transform_starts_while_compensation");
                 self.comp_fail(b.line, format!("G{}: {why}", fmt_code(g)));
             }
-            let started = self.may_start(g, gs).and_then(|()| match g {
+            let clear = start_fault(self.d.control, b, g, gs);
+            let started = clear.and_then(|()| self.may_start(g, gs));
+            let started = started.and_then(|()| match g {
                 680 => self.rotation(b),
                 510 => self.scaling(b),
                 160 => Ok(Kind::Polar {

@@ -142,3 +142,23 @@ fn an_assumed_angle_is_printed_after_twenty_other_findings() {
     let assumed = shown.iter().find(|l| l.contains("Warning assumed-angle:"));
     assert!(assumed.is_some_and(|l| l.contains("T8")), "{text}");
 }
+
+/// #21: `--time` prints the table, with the machine times that were given or assumed.
+#[test]
+fn the_time_is_printed_when_it_is_asked_for() {
+    let program = "G21 G90 G94\nG0 X0 Y0 Z5\nG1 X100 F600\nM30\n";
+    let (text, _) = brief("no-time", program);
+    assert!(!text.contains("estimated time"), "{text}");
+    let (text, code) = brief_with("time", program, &["--time", "--tool-change", "7"]);
+    assert_eq!(code, brief("same", program).1, "{text}");
+    let first = text.lines().find(|l| l.starts_with("estimated time"));
+    assert_eq!(
+        first,
+        Some(
+            "estimated time: 10.0 s, with rapids at 10000 mm/min (assumed, --rapid) and 7 s for a tool change (given, --tool-change)"
+        )
+    );
+    assert!(text.contains("line 3, no tool yet"), "{text}");
+    let (text, code) = brief_with("bad-time", program, &["--rapid", "0"]);
+    assert_eq!((text.as_str(), code), ("", Some(2)));
+}

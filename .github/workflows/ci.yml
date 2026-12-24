@@ -29,7 +29,7 @@ jobs:
         run: sh sheet/tests/solidcraft.sh
       - name: Files under 400 lines (AGENTS.md)
         run: |
-          long=$(find src tests convert sheet web \( -name '*.rs' -o -name '*.js' -o -name '*.mjs' \) -exec wc -l {} + | awk '$2 != "total" && $1 >= 400')
+          long=$(find src tests convert plugin sheet web \( -name '*.rs' -o -name '*.js' -o -name '*.mjs' \) -exec wc -l {} + | awk '$2 != "total" && $1 >= 400')
           if [ -n "$long" ]; then
             echo "files of 400 lines or more:" >&2
             echo "$long" >&2

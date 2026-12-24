@@ -13,12 +13,15 @@ pub const ENTRIES: Entries = &[
             [--drill-angle <deg>] [--spot-angle <deg>] [--rebuild]
             [--travel <spec>] [--work-offset G54=X,Y[,Z]]... [--tool-length T1=<mm>]...
             [--fixture xmin,ymin,zmin,xmax,ymax,zmax]... [--lang <tag>]
+            [--time] [--rapid <mm/min>|X,Y,Z] [--tool-change <s>]
+  gcode-sim --version
 
 --stock: X,Y,Z (a size in mm, centred on X0 Y0, top at Z0), or xmin,ymin,zmin,xmax,ymax,zmax
 (mm), or model[,XY,TOP] (the model's box grown by XY mm on each side and TOP mm on top).
 --tools: one tool per line `<T> <flat|ball|bull|drill|chamfer|tap|threadmill> <diameter>
-[r=<corner>] [angle=<deg>] [pitch=<pitch>|tpi=<n>] [flute=<length>] [shank=<diameter>]
-[stickout=<length> holder=<diameter>x<length>,...]`, `units mm|inch` lines. flute, shank, stickout
+[r=<corner>] [angle=<deg>] [pitch=<pitch>|tpi=<n>] [f=feed|pitch] [flute=<length>]
+[shank=<diameter>] [stickout=<length> holder=<diameter>x<length>,...]`, `units mm|inch` lines.
+f: what F is for a tap on Mazak in G94. flute, shank, stickout
 and holder: report where they go into stock; tools not in the table come from CamCraft tool comments.
 --drill-angle, --spot-angle: the point angle to assume for a drill or a spot drill (its comment
 has the word `spot`) whose comment gives no angle, for example 118 and 90. Off unless given: such
@@ -30,6 +33,8 @@ the limits; needs --travel with 6 numbers. On Okuma the name is G15 H1 to G15 H2
 also give the --tool-length (the length offset, mm) of each tool; T0 is before the first tool
 change. Without a Z, Z is checked by size.
 --fixture: a box (mm, work coordinates), such as a vise jaw, that no part of a tool may go into.
+--time: with --format brief, also print where the program spends its time. The JSON report always
+has it (`time`). --rapid and --tool-change are your machine's; without them assumed numbers are used.
 --other-setup: a rectangle (mm) whose uncut stock another setup removes; without it, stock over
 the model that the program never cut fails the run.
 A STEP model is meshed to within a tenth of --tol; an STL model is compared as it is.
@@ -42,6 +47,7 @@ floors, walls, bores and drilled holes), and checks it against the simulation.
 LANG; a language that has no texts here is English.
 Writes <out>/<name>.part.stl, .part.3mf, .deviation.ply, .deviation.3mf and .report.json.
 Exit 0: no error and within tolerance (and the rebuilt model matches the cut); 1: not so; 2: usage."),
+    ("main.version", "gcode-sim {version}"),
     ("main.bad_number_in", "bad number `{number}` in `{given}`"),
     ("main.unit_use_inch", "unit `{given}`: use mm or inch"),
     ("main.stock_model_takes_two", "--stock model takes two margins: model,XY,TOP"),

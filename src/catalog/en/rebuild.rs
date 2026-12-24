@@ -9,6 +9,7 @@ pub const ENTRIES: Entries = &[
     ("rebuild.pocket", "Pocket"),
     ("rebuild.bore", "Bore"),
     ("rebuild.rebuilt_model_floors_holes", "rebuilt model: {floors} floors, {holes} holes, {rebuilt_mm3} mm3 removed ({simulated_mm3} simulated): {verdict}"),
+    ("rebuild.pattern", "\n  pattern: {name}"),
     ("rebuild.not_rebuilt", "\n  not rebuilt: {what}"),
     ("rebuild.matches", "MATCHES"),
     ("rebuild.differs", "DIFFERS"),

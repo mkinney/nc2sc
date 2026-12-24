@@ -13,15 +13,15 @@
 | M61 with no whole Q from zero up | error, and no tool is known | LinuxCNC p.982, PathPilot p.21 |
 | An arc with R and a centre that give two arcs | error | Haas uses the centre (Workbook p.41), Mazak the R (p.52, so no error there); no fact for the others |
 | The same, when both give one arc | warning | the cut is the same either way |
+| R beside a centre word under a scaling (G51 with a factor that is not 1) | error; not on Mazak | the scaling changes the gap between the two arcs, and a program needs only one of the words |
 | R beside a centre word that is not of the plane (K in G17) | error; not on Mazak | no fact for a K there; Mazak uses the R (p.52) |
 | R, I, J or K on a G0 or G1, or on a G53, G28 or G30 | error | a corner word on Haas (p.246, p.357) and FANUC (p.131); no fact for the others |
 | G2 or G3 with R or P, no end and no centre | error | LinuxCNC p.937, PathPilot p.6, Haas p.359, FANUC p.101, Centroid p.242 |
-| The same, with an M code beside it | error, but where the M code takes the word: R of M19 on LinuxCNC, PathPilot and Haas; P of the M codes that the facts name | LinuxCNC p.980 to p.982 and p.987, PathPilot p.7 and p.21, Centroid p.228 and p.285 to p.301, Haas p.472 to p.496. No fact gives M19 an R on FANUC and Centroid |
+| The same, with another code beside it | error, but where that code takes the word on this control: R of M19 on LinuxCNC, PathPilot and Haas; P of the G and M codes that the facts name (the P of G54 on Centroid only) | LinuxCNC p.980 to p.982 and p.987, PathPilot p.7 and p.21, Centroid p.228 and p.285 to p.301, Haas p.472 to p.496. No fact gives M19 an R on FANUC and Centroid |
 | X, Y or Z beside G5.1, G43.1 or G50.1 | error, and no move | no fact says that it is a move. FANUC G50.1 is run as before (#11) |
-| G43.1 Z on LinuxCNC and PathPilot | warning, and no move | it is the new length offset (LinuxCNC p.952). X or Y, or a motion code beside it (G33.1 too), is an error |
-| Repeat count below zero or not whole | error | LinuxCNC p.963, PathPilot p.16, FANUC p.40, Haas Workbook p.32 |
-| Repeat count 0 | error on LinuxCNC, PathPilot and Centroid; drills nothing on FANUC and Haas | the same pages; Haas also goes to the X and Y of the block (96-8210 p.465) |
-| The place after a count of 0, but on Haas | kept on each axis where the block names the place of the tool; else not known, and a move below the top of the stock or the fixtures that needs it is an error, the cycle block too | no fact says if the tool goes to the X and Y |
+| G43.1 Z on LinuxCNC and PathPilot | warning, and no move | it is the new length offset (LinuxCNC p.952). X or Y, or a motion beside it, is an error, also one with no axis word (a full circle, G33.1) |
+| The place after a count of 0 on FANUC, Mach3 and Mach4 | kept on each axis where the block names the place of the tool, in the same work offset; else not known, and a move below the top of the stock or the fixtures that needs it is an error, the cycle block too | no fact says if the tool goes to the X and Y |
+| G91 with a count of 0 and an X or Y that is not zero, from a place that is not known | error, on Haas too | how far the tool goes is not known, so the travel cannot be checked |
 | The same, with `--travel` | the X and Y of the block are checked as a place where the tool goes, with a note | the tool may go there, so a place out of the travel is an error |
 | M66 with L, or with the Q of a peck cycle, in the block of a hole | error on LinuxCNC, PathPilot and FANUC | both can own the word (LinuxCNC p.982). M66 has no L on Haas (p.480) |
 | Mach3 and Mach4: M61, M72 | error | no fact names them |
@@ -29,8 +29,8 @@
 | G53 with no G0 or G1 in force | error on Mach3, warning on Mach4 | Mach3 p.128; no fact for Mach4 |
 | Haas: a G41 or G42 lead-in with G0 | warning | Workbook p.73 takes G0 or G1; 96-8210 p.256 names G1 only |
 
-- **Centroid repeats a cycle with K** (p.259), not L. Before, `K3` drilled one hole and the L of G83, a dwell (p.267), drilled more. An L on another Centroid cycle is an error.
-- **FANUC counts with K.** L is the word of the Series 15 program format (p.207): it is still taken when there is no K, with a warning.
+- **The repeat count itself** (which word, which numbers) is decided in [112-codes-in-one-block.md](112-codes-in-one-block.md), which came first.
+- **This replaces three points of #112.** (1) G54.1 on Haas and Centroid is an error, as #101 asks; #112 left it read as on FANUC. (2) After `X20. K0`, `G80` on FANUC, a move that leaves out X does not start from where the tool was: that place is not known. (3) After `X20. K0`, `G0`, the next cycle needs its own X: #112 took the X before the K0.
 - **"One arc"** means that the middle points and the two radii differ by no more than LinuxCNC's limits for the radii of an arc (`LCNC_RADIUS`, p.934), so rounded words do not fail. A centre with the end at the angle of the start is a full circle, as where the arc is cut, and an R is not.
 - **A count of 0 at another X or Y.** Above the stock and the fixtures it does not matter where a move starts, so nothing is reported there. Below, the move is an error and is not cut: before, it came down at its end, and a rapid through a wall passed. In polar coordinates a radius or an angle that such a block changes is not known afterwards.
 - **The coordinate limit** (#35) holds for the programmed end of a compensated move, not only for the tool centre.
@@ -41,6 +41,7 @@
 - *An error for R beside I and J that agree.* The cut is the same whichever word the control uses.
 - *Corner rounding for R on a Haas G1.* It needs the next move, and is a feature of its own.
 - *An error for the Haas G0 lead-in.* One manual allows it. A person has to read both pages again (#108).
+- *Comparing R and the centre at the size that is cut.* A rare form: an error says so, and the simulator learns nothing new.
 - *Making X and Y unknown after each count of 0.* It refused the ordinary use, the data stored where the tool is and then a list of holes.
 - *R alone in a canned cycle* (#101, third case). It is fixed with #98.
 

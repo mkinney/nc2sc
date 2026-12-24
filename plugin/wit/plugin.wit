@@ -1,0 +1,53 @@
+// The part of SolidCraft's plugin interface that an importer uses: a copy of
+// crates/craft-plugin/wit/plugin.wit of tangency-labs/solidcraft at v0.67.0 (MIT OR Apache-2.0),
+// without the interfaces, the worlds and most of the comments that this plugin does not need.
+package craft:plugin@0.2.0;
+
+interface types {
+    type json = string;
+    record command-failure { command: string, reason: string }
+    record field-failure { field: string, reason: string }
+    variant plugin-error {
+        permission-denied(string),
+        command-failed(command-failure),
+        limit-exceeded(string),
+        invalid-manifest(field-failure),
+        invalid-input(field-failure),
+        trap(string),
+        cancelled,
+        unsupported(string),
+    }
+}
+interface log {
+    enum level { debug, info, warn, error }
+    log: func(level: level, message: string);
+}
+interface control {
+    progress: func(fraction: f32, message: string);
+    cancelled: func() -> bool;
+}
+// The file an importer converts. `path` "" is the file being imported.
+interface source {
+    use types.{plugin-error};
+    record file-info { name: string, size: u64 }
+    // At most `len` bytes (up to 1 MiB) at `offset`; empty at the end of the file.
+    read: func(path: string, offset: u64, len: u32) -> result<list<u8>, plugin-error>;
+}
+// Where an importer writes its result: a SolidCraft design file, in order, at most 1 MiB per call.
+interface design {
+    use types.{plugin-error};
+    write: func(bytes: list<u8>) -> result<_, plugin-error>;
+}
+interface importer {
+    use types.{json, plugin-error};
+    use source.{file-info};
+    // The result is the loss report, as JSON.
+    import-file: func(entry: string, file: file-info, options: json) -> result<json, plugin-error>;
+}
+world importer-plugin {
+    import log;
+    import control;
+    import source;
+    import design;
+    export importer;
+}

@@ -4,6 +4,7 @@
 //! between the lowest and the highest position is.
 //! Provenance: our own checks.
 
+mod arc;
 mod cycle;
 mod past;
 

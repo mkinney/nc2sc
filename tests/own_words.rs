@@ -189,6 +189,31 @@ fn an_arc_with_r_and_another_centre_is_an_error() {
     }
 }
 
+/// The scaling changes the gap between the two arcs, so they are not compared (one word is enough).
+#[test]
+fn an_arc_with_r_and_a_centre_under_a_scaling_is_an_error() {
+    for (control, scaling) in [
+        ("haas", "G51 X0. Y0. Z0. P0.5"),
+        ("haas", "G51 X0. Y0. Z0. P500."),
+        ("fanuc", "G51 X0. Y0. Z0. P2."),
+        ("centroid", "G51 X0. Y0. I2. J2."),
+    ] {
+        let start = format!("{scaling}\nG0 X0. Y0. Z0.01\nG1 Z-0.002 F100.");
+        // The two differ by 0.01 mm at most before the scaling.
+        for arc in ["G2 X0.01 I0.005 J-0.01 R0.005", "G2 X0.01 I0.005 R0.005"] {
+            refused(&[control], "arc", &format!("{start}\n{arc}"));
+        }
+        for arc in ["G2 X0.01 I0.005", "G2 X0.01 R0.005"] {
+            let o = go(control, &format!("{start}\n{arc}"));
+            assert_eq!(found(&o, Severity::Error), [], "{control}: {arc}");
+        }
+        // The factor 1 again.
+        if control == "haas" {
+            warned(&["haas"], "arc", &format!("{DOWN}G2 X4. Y0. I2. R2."));
+        }
+    }
+}
+
 #[test]
 fn r_or_a_centre_on_a_straight_move_is_an_error() {
     for line in ["G1 X10. R5.", "G1 X10. I5. J0.", "G0 Z5. R1.", "X10. K1."] {
@@ -247,6 +272,16 @@ fn an_r_arc_with_no_end_is_an_error() {
     refused(&FIVE, "arc", &with("M9"));
     clean(&["haas", "tormach"], &with("M8"));
     clean(&["linuxcnc"], &with("M64"));
+    // So does a G code: the P of G54 is an offset on Centroid only (p.253).
+    for g in ["G54", "G55", "G17"] {
+        let block = format!("{DOWN}{g} G2 P2");
+        refused(&["linuxcnc", "tormach", "haas"], "arc", &block);
+    }
+    clean(&["centroid"], &format!("{DOWN}G54 G2 P2"));
+    let o = go("fanuc", &format!("{DOWN}G54 G2 P2"));
+    assert_eq!(found(&o, Severity::Error), [("arc", 7)]);
+    clean(&["linuxcnc", "tormach"], &format!("{DOWN}G64 G2 P2"));
+    refused(&["linuxcnc", "tormach"], "arc", &format!("{DOWN}G61 G2 P2"));
 }
 
 /// The axis words move nothing: no cut to X0 Y0, and no hole under a kept cycle.
@@ -286,6 +321,25 @@ fn g43_1_on_linuxcnc_and_pathpilot_moves_nothing() {
     refused(&FAMILY, "not-simulated", "G43.1 X1. Z1.");
     refused(&FAMILY, "not-simulated", "G0 G43.1 Z1.");
     refused(&FAMILY, "not-simulated", "G43.1 G33.1 Z-4. K1.");
+    // A full circle needs no axis word; nothing of it is cut.
+    let down = "G1 Z-1. F100.";
+    for circle in ["G43.1 G2 I5. F100.", "G2 G43.1 J5. F100."] {
+        refused(&FAMILY, "not-simulated", &format!("{down}\n{circle}"));
+        refused(
+            &["fanuc", "haas"],
+            "not-simulated",
+            &format!("{down}\n{circle}"),
+        );
+        for control in FAMILY {
+            let moves = |line: &str| go(control, line).report.run.moves;
+            assert_eq!(
+                moves(&format!("{down}\n{circle}")),
+                moves(down),
+                "{control}"
+            );
+        }
+    }
+    refused(&FAMILY, "not-simulated", "G43.1 G33.1 K1.");
 }
 
 #[test]
@@ -299,9 +353,11 @@ fn the_same_gaps_on_mach3_and_mach4() {
         warned(&both, "code-not-in-facts", g);
     }
     // Mach3 p.128: G53 needs G0 or G1.
-    for lines in ["G80\nG53 Z0", "G2 X14 Y5 R5 F100\nG53 Z0"] {
-        refused(&["mach3"], "no-motion-mode", lines);
-        warned(&["mach4"], "no-motion-mode", lines);
-    }
+    let after_arc = "G2 X14 Y5 R5 F100\nG53 Z0";
+    refused(&["mach3"], "no-motion-mode", "G80\nG53 Z0");
+    refused(&["mach3"], "no-motion-mode", after_arc);
+    warned(&["mach4"], "no-motion-mode", after_arc);
+    // On Mach4 the G0 before a G80 alone stays (`shared_words.rs`).
+    clean(&["mach4"], "G80\nG53 Z0");
     clean(&both, "G53 Z0");
 }
