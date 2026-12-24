@@ -37,6 +37,9 @@ pub struct Effect {
     pub into_loose: f64,
     /// After it let a part go, and after a stop at which that part was loose, it cuts on in it.
     pub in_own_held: bool,
+    /// The steps that cut on in a part that it let go: where each one begins (mm), its points, and
+    /// whether a stop came before.
+    pub own: Vec<(f64, u32, bool)>,
     /// Where a piece comes free, as the way along the path (mm), with its root in the last state;
     /// no root when a later cut goes through the piece.
     pub releases: Vec<(f64, Option<u32>)>,
@@ -290,6 +293,7 @@ impl Join {
                     }
                 }
                 let (mut solid, mut inside) = (0, 0);
+                let before = (own, own_held);
                 for (_, n) in step {
                     let id = self.id(f, *n);
                     let r = self.root(id) as usize;
@@ -307,6 +311,11 @@ impl Join {
                 let (Some(end), Some(long)) = (ends.get(at), lengths.get(at)) else {
                     continue;
                 };
+                for (n, held) in [(own - before.0, false), (own_held - before.1, true)] {
+                    if n > 0 {
+                        e.own.push((end - long, n, held));
+                    }
+                }
                 let full = |n: usize| n as f64 * f.step[0] * f.step[1] > 0.5 * long * list[k].kerf;
                 if full(solid) {
                     e.solid.push([end - long, *end]);

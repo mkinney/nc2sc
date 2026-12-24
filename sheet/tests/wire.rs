@@ -313,8 +313,8 @@ fn a_kerf_wider_than_the_offset_allows_is_a_warning() {
 fn the_options_of_a_wire_are_read_with_care() {
     let list = |t: &str| wire::Options::list("--offset", 'H', t);
     assert_eq!(
-        list("H001=0.2, h2=-0.1").unwrap(),
-        [(1, 0.2), (2, -0.1)].into()
+        list("H001=0.2, h2=0.1").unwrap(),
+        [(1, 0.2), (2, 0.1)].into()
     );
     for bad in [
         "",

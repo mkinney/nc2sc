@@ -13,10 +13,11 @@ use super::drops;
 use super::laps;
 use super::look::{Seen, blocked};
 use super::slits;
+use super::stops::around;
 use super::{Pass, Wired};
 use crate::cuts::Cut;
 use crate::field::{Field, Sheet};
-use crate::geom::P;
+use crate::geom::{P, area, dist};
 use crate::join::Effect;
 use crate::pieces::{Kind, Piece};
 use crate::ring::leaves_sheet;
@@ -120,9 +121,15 @@ fn starts(c: &Case, out: &mut Say) {
             line = p.line;
         }
         holes.push(p.start);
-        let stays = 1.0 - ring.share(c.pieces, Kind::Scrap);
-        let falls = 1.0 - ring.share(c.pieces, Kind::Sheet);
-        if stays > 0.2 && falls > 0.2 {
+        // Beside a punch both the workpiece and the piece between two leads are waste.
+        let mut of = c.wired.passes.iter().zip(c.seen);
+        let punch = of.any(|(q, s)| {
+            let mut by = s.beside.keys();
+            q.thread == p.thread && by.any(|n| c.pieces[*n].kind == Kind::Part)
+        });
+        let kept = if punch { Kind::Part } else { Kind::Sheet };
+        let stays = ring.share(c.pieces, kept);
+        if !ring.none() && stays > 0.2 && stays < 0.8 {
             let text = tr!(
                 "sheet.wire.check.start_on_edge",
                 x = f3(p.start[0]),
@@ -178,7 +185,7 @@ fn closed(c: &Case, of: std::ops::Range<usize>, out: &mut Say) {
         out.say(Severity::Warning, line, "cuts-nothing", text);
         return;
     }
-    if slits::open(c, of.clone(), out) {
+    if slits::open(c, of.clone(), out) || not_whole(c, of.clone(), out) {
         return;
     }
     // The passes up to the last one that lets a piece go belong to it: a lead-in with a condition
@@ -214,7 +221,15 @@ fn closed(c: &Case, of: std::ops::Range<usize>, out: &mut Say) {
     let back = cut
         .closest_return()
         .filter(|(d, along)| *d <= 5.0 * cut.kerf && *d < 0.25 * along);
+    // It is closed, and nothing came free: the kerf took all that was inside of it.
+    let round = area(&cut.pts).abs() > 0.01 * cut.kerf * cut.length();
+    let ends = cut.pts.first().zip(cut.pts.last());
+    let meet = ends.is_some_and(|(a, b)| dist(*a, *b) < cut.kerf);
     match back {
+        _ if round && (meet || back.is_some_and(|(gap, _)| gap < cut.kerf)) => {
+            let text = tr!("sheet.wire.check.no_slug", n = k + 1);
+            out.say(Severity::Note, cut.lines[1], "no-slug", text);
+        }
         Some((gap, _)) => {
             let text = tr!(
                 "sheet.wire.check.does_not_close",
@@ -229,6 +244,21 @@ fn closed(c: &Case, of: std::ops::Range<usize>, out: &mut Say) {
             out.say(Severity::Warning, cut.lines[1], "open-cut", text);
         }
     }
+}
+
+/// A contour that only its leads close: the piece keeps a wedge.
+fn not_whole(c: &Case, of: std::ops::Range<usize>, out: &mut Say) -> bool {
+    let sided = |k: &usize| c.seen[*k].wrong <= c.seen[*k].right;
+    let mut found = of.filter(sided);
+    let Some(k) = found.find(|k| c.seen[*k].wedge || c.seen[*k].short.is_some()) else {
+        return false;
+    };
+    let text = match c.seen[k].short {
+        Some(gap) => tr!("sheet.wire.check.stops_short", n = k + 1, gap = f3(gap)),
+        None => tr!("sheet.wire.check.closed_by_lead", n = k + 1),
+    };
+    out.say(Severity::Error, c.cuts[k].lines[1], "not-closed", text);
+    true
 }
 
 /// The side of the offset, and a path that ends in what stays.
@@ -248,25 +278,39 @@ fn sides(c: &Case, out: &mut Say) {
         if last && (part || slug && s.end.within(c.pieces, Kind::Sheet)) {
             let text = tr!("sheet.wire.check.ends_in_part", n = k + 1);
             out.say(Severity::Error, cut.lines[1], "lead-out-in-part", text);
+        } else if let Some(notch) = s
+            .notch
+            .filter(|_| s.wrong <= s.right && !c.effects[k].in_own)
+        {
+            let way = f2(notch.depth);
+            let text = tr!("sheet.wire.check.lead_past_edge", n = k + 1, way = way);
+            let severity = if notch.sure {
+                Severity::Error
+            } else {
+                Severity::Warning
+            };
+            out.say(severity, cut.lines[1], "lead-out-in-part", text);
         }
         if !cut.offset() && c.effects[k].parts && cut.kerf > 0.0 {
             plain.push(k);
         }
     }
-    if let Some(k) = plain.first()
-        && !c.offset_path
-    {
-        let text = tr!("sheet.wire.check.no_offset", passes = list(&plain));
-        let line = c.cuts[*k].lines[0];
-        out.say(Severity::Warning, line, "no-kerf-offset", text);
+    if let Some(k) = plain.first() {
+        let passes = list(&plain);
+        let (severity, text) = if c.offset_path {
+            let text = tr!("sheet.wire.check.edge_not_known", passes = passes);
+            (Severity::Note, text)
+        } else {
+            let text = tr!("sheet.wire.check.no_offset", passes = passes);
+            (Severity::Warning, text)
+        };
+        out.say(severity, c.cuts[*k].lines[0], "no-kerf-offset", text);
     }
 }
 
 fn size(cut: &Cut) -> [f64; 2] {
-    [0, 1].map(|k| {
-        let of = cut.pts.iter().map(|p| p[k]);
-        of.clone().fold(f64::MIN, f64::max) - of.fold(f64::MAX, f64::min)
-    })
+    let b = around(&cut.pts, 0.0);
+    [0, 1].map(|k| b[1][k] - b[0][k])
 }
 
 /// The passes `a` and `b` go round the same outline with the same start hole.
@@ -293,6 +337,29 @@ fn order(c: &Case, out: &mut Say) {
             out.say(Severity::Warning, b.line, "skim-order", text);
         }
     }
+    for k in 1..passes.len() {
+        let cut = &c.cuts[k];
+        let new = c.seen[k].taken > 0.3 * cut.length() * cut.kerf;
+        if let Some(j) = (0..k).rev().find(|j| new && beside(c, *j, k)) {
+            let text = tr!("sheet.wire.check.no_skim", n = k + 1, before = j + 1);
+            out.say(Severity::Warning, passes[k].line, "skim-order", text);
+        }
+    }
+}
+
+/// The pass `k` goes round the opening of the pass `j`, or nearly along its contour, from the same
+/// start hole.
+fn beside(c: &Case, j: usize, k: usize) -> bool {
+    let (p, q) = (&c.wired.passes[j], &c.wired.passes[k]);
+    if !c.effects[j].parts || dist(p.start, q.start) > c.cuts[k].kerf {
+        return false;
+    }
+    let (a, b) = (around(&c.cuts[j].pts, 0.0), around(&c.cuts[k].pts, 0.0));
+    let past = [0, 1].map(|n| [a[0][n] - b[0][n], b[1][n] - a[1][n]]);
+    let kerf = c.cuts[k].kerf;
+    let round = past.iter().flatten().all(|d| *d > -kerf);
+    let near = past.iter().flatten().all(|d| d.abs() < 5.0 * kerf);
+    near || round && slits::from_slug(c, j)
 }
 
 /// Where the kerf width of a pass comes from, when that can be wrong.

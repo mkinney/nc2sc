@@ -13,7 +13,7 @@ use nc_lint::token::{Block, tokenize};
 use super::codes::Codes;
 use super::plain::{Plain, plain};
 use super::stops::Stop;
-use super::{Options, Pass, Rapid, Wired};
+use super::{Options, Pass, Rapid, Wired, whole};
 use crate::geom::P;
 use crate::read::{Comp, Item, Read, Values};
 
@@ -112,6 +112,7 @@ pub fn read(
         let text = t("sheet.wire.read.no_end").into();
         r.issue(last, Severity::Warning, "no-end", text);
     }
+    whole::mark(&r.out.items, &mut r.wired);
     (r.out, r.wired)
 }
 
@@ -247,6 +248,7 @@ impl Reader<'_> {
             register: self.comp.and(self.register),
             offset: self.comp.map_or(0.0, |c| c.by.abs()),
             derived,
+            open: None,
         });
         let mut values = Values::default();
         if let Some(c) = self.condition {
@@ -300,9 +302,16 @@ impl Reader<'_> {
         if self.wired.passes.last().is_some_and(|p| p.offset != 0.0) {
             self.off(b.line);
         }
-        let h = self
-            .word(b, 'H')
-            .filter(|h| h.fract() == 0.0 && (0.0..1e6).contains(h));
+        let h = self.word(b, 'H');
+        if h.is_some_and(|h| h < 0.0) {
+            self.error(
+                b.line,
+                "wire-offset",
+                t("sheet.wire.read.negative_register"),
+            );
+            return;
+        }
+        let h = h.filter(|h| h.fract() == 0.0 && (0.0..1e6).contains(h));
         let Some(h) = h.map(|h| h as u32) else {
             self.error(b.line, "wire-offset", t("sheet.wire.read.offset_needs_h"));
             return;

@@ -5,6 +5,7 @@ use findings::catalog::Entries;
 #[rustfmt::skip]
 pub const ENTRIES: Entries = &[
     ("sheet.wire.bad_list", "{option} {given}: give each {letter} number once with its value in mm, such as {letter}001=0.165,{letter}002=0.145"),
+    ("sheet.wire.negative_offset", "--offset {given}: a negative offset (the wire past the programmed edge, as for a die clearance) is not read yet; program the size with its clearance, and give the offset as a positive value"),
     ("sheet.wire.bad_unit", "--units {given}: use mm or inch"),
     ("sheet.wire.options_for_wire_only", "{options} are for a wire EDM control, not for {control}"),
     ("sheet.wire.option_names", "--offset, --units and --kerf with C numbers"),

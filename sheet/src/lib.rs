@@ -317,7 +317,10 @@ pub fn run(program: &str, name: &str, cfg: &Config) -> Result<Outcome, String> {
         .filter(|p| p.kind == Kind::Part)
         .map(|p| p.root)
         .collect();
-    let effects = join.undo(&field, &cuts, &roots, &parts, points);
+    let mut effects = join.undo(&field, &cuts, &roots, &parts, points);
+    if wired.is_some() {
+        wire::closing::settle(&mut effects, &cuts, field.cell(), points);
+    }
     for (k, e) in effects.iter().enumerate() {
         for p in pieces.iter_mut().filter(|p| p.kind != Kind::Sheet) {
             if e.frees.contains(&p.root) {

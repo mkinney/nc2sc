@@ -121,30 +121,6 @@ impl<'a> Chain<'a> {
         self.solid(|k| self.c.seen[k].slits.clone())
     }
 
-    /// With an offset: the stretches of the leads with something to keep beside them.
-    fn leads(&self, contours: &[[f64; 2]]) -> Vec<Slit> {
-        let of = |k: usize| {
-            let runs = self.c.seen[k]
-                .runs
-                .iter()
-                .filter(|(p, _)| self.keeps(**p, k));
-            let all = runs.flat_map(|(p, list)| list.iter().map(|r| (*p, *r)));
-            all.collect()
-        };
-        let mut out = Vec::new();
-        for s in self.solid(of) {
-            // What is left of it between the contours.
-            let mut from = s.at[0];
-            for r in contours.iter().chain([&[f64::MAX; 2]]) {
-                if let Some(at) = overlap([from, r[0]], s.at) {
-                    out.push(Slit { at, ..s });
-                }
-                from = from.max(r[1]);
-            }
-        }
-        out
-    }
-
     /// The piece is one that you keep: a part, or the workpiece round an opening.
     fn keeps(&self, piece: usize, k: usize) -> bool {
         let kind = self.c.pieces[piece].kind;
@@ -337,17 +313,15 @@ fn in_part(chain: &Chain, slits: &[Slit]) -> Vec<[f64; 2]> {
     part
 }
 
-/// A slit in what you keep, or a lead that takes a corner out of it. `told` has another error.
+/// A slit in what you keep; the leads of a path with an offset are in notch.rs. `told` has another
+/// error.
 fn kept(chain: &Chain, slits: &[Slit], told: &[[f64; 2]], out: &mut Say) {
     let c = chain.c;
     let offset = c.cuts[chain.of.clone()].iter().any(Cut::offset);
-    let mut all: Vec<(Slit, bool)> = slits.iter().map(|s| (*s, false)).collect();
-    if offset {
-        let leads = chain.leads(&chain.contours());
-        all.extend(leads.into_iter().map(|s| (s, true)));
-    }
+    let contours = chain.contours();
+    let on = |s: &&Slit| contours.iter().any(|r| overlap(*r, s.at).is_some());
     let mut said: Vec<[f64; 2]> = told.to_vec();
-    for (s, lead) in all {
+    for s in slits.iter().filter(|s| !offset || on(s)) {
         let k = chain.pass((s.at[0] + s.at[1]) / 2.0);
         let (cut, way) = (&c.cuts[k], s.at[1] - s.at[0]);
         let room = 4.0 * cut.kerf;
@@ -358,11 +332,11 @@ fn kept(chain: &Chain, slits: &[Slit], told: &[[f64; 2]], out: &mut Say) {
         }
         // The path ends in it: `sides` tells that.
         let ends = s.at[1] > chain.end() - 2.0 * cut.kerf;
-        if !lead && ends && chain.on_sheet(chain.at(chain.end())) {
+        if ends && chain.on_sheet(chain.at(chain.end())) {
             continue;
         }
         said.push(s.at);
-        let severity = if offset && (lead || chain.comes_back(&s)) {
+        let severity = if offset && chain.comes_back(s) {
             Severity::Error
         } else {
             Severity::Warning

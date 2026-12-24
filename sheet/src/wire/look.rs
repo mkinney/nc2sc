@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 
 use super::marks::Mark;
+use super::notch::{self, Notch};
 use super::{Pass, Rapid, Wired};
 use crate::cuts::Cut;
 use crate::field::{Field, NEVER};
@@ -62,6 +63,12 @@ pub struct Seen {
     /// Round the place where the wire was threaded, when that place was still solid.
     pub start: Option<Ring>,
     pub end: Ring,
+    /// A lead goes past the programmed edge into what you keep.
+    pub notch: Option<Notch>,
+    /// Its contour stops this far (mm) before its start.
+    pub short: Option<f64>,
+    /// A lead goes along what you keep where no contour is: it closes a contour that is not whole.
+    pub wedge: bool,
 }
 
 pub(super) struct Look<'a> {
@@ -188,6 +195,18 @@ pub fn look(f: &Field, join: &mut Join, pieces: &[Piece], cuts: &[Cut], w: &Wire
             }
         }
         out.push(s);
+    }
+    let mut from = 0;
+    let chains = w.passes.chunk_by(|a, b| a.chain == b.chain);
+    let chains: Vec<_> = chains
+        .map(|c| {
+            from += c.len();
+            from - c.len()..from
+        })
+        .collect();
+    let edges = notch::all_edges(cuts, &chains);
+    for chain in chains {
+        notch::find(&mut l, cuts, chain, &w.passes, &edges, &mut out);
     }
     out
 }

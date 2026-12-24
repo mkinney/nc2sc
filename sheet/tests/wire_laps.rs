@@ -189,8 +189,9 @@ fn a_cut_into_a_part_after_a_stop_in_the_pass_is_a_warning() {
         ))
     };
     assert_eq!(errors(&with("")), ["cut-after-drop"]);
+    // The stop makes the cut in the loose part possible; the lead is in the part all the same.
     let r = with("M00\n");
-    assert_eq!(errors(&r), Vec::<&str>::new(), "{:?}", r.issues);
+    assert_eq!(errors(&r), ["lead-out-in-part"], "{:?}", r.issues);
     assert_eq!(warnings(&r), ["cut-after-drop"], "{:?}", r.issues);
     // The stop is before the punch came free.
     let early = format!(

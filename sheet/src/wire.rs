@@ -5,17 +5,20 @@
 //! Provenance: our own code; the control facts are in codes.rs.
 
 pub mod check;
+pub mod closing;
 pub mod codes;
 mod drops;
 mod laps;
 pub mod look;
 pub mod marks;
 mod moves;
+pub mod notch;
 mod plain;
 pub mod read;
 mod slits;
 pub mod sort;
 pub mod stops;
+mod whole;
 
 use std::collections::BTreeMap;
 
@@ -60,6 +63,9 @@ impl Options {
                 .and_then(|n| n.parse().ok())
                 .ok_or_else(bad)?;
             let value: f64 = value.trim().parse().map_err(|_| bad())?;
+            if letter == 'H' && value < 0.0 {
+                return Err(tr!("sheet.wire.negative_offset", given = one.trim()));
+            }
             if !value.is_finite() || (letter == 'C' && value <= 0.0) {
                 return Err(bad());
             }
@@ -99,6 +105,8 @@ pub struct Pass {
     pub offset: f64,
     /// The kerf width is twice the offset: nobody gave it.
     pub derived: bool,
+    /// Its programmed contour does not close: the end and the start of the contour.
+    pub open: Option<[P; 2]>,
 }
 
 /// A rapid while the wire is threaded.

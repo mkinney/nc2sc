@@ -12,6 +12,7 @@ pub const ENTRIES: Entries = &[
     ("sheet.wire.read.kerf_not_known", "the kerf width of this pass is not known: give --kerf (one width, or C001=0.33 for each condition), or run the pass with G41 or G42 and give --offset"),
     ("sheet.wire.read.offset_while_on", "G41 or G42 while one is on: what the control does is not known; put G40 in a straight move first"),
     ("sheet.wire.read.offset_needs_h", "G41 or G42 needs an H word with the number of the offset register"),
+    ("sheet.wire.read.negative_register", "a negative H number (the register taken with its sign turned) is not read yet: use the number of the register, and G41 or G42 for the side"),
     ("sheet.wire.read.register_not_known", "the value of {register} is in the control, or in the program's head in digits whose scale is a setting: give --offset {register}=<mm>"),
     ("sheet.wire.read.offset_off_needs_line", "G40 with the offset on: {rule}"),
 ];

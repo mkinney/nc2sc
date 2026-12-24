@@ -35,7 +35,8 @@ struct Done<'a> {
     boxes: Vec<[P; 2]>,
 }
 
-fn around(pts: &[P], room: f64) -> [P; 2] {
+/// The box round the points, `room` wider on each side.
+pub(super) fn around(pts: &[P], room: f64) -> [P; 2] {
     let mut b = [[f64::MAX; 2], [f64::MIN; 2]];
     for p in pts {
         for k in 0..2 {
