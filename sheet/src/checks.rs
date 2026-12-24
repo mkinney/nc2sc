@@ -11,7 +11,7 @@ use gcode_sim::issue::{Issue, Severity};
 
 use crate::cuts::Cut;
 use crate::field::Field;
-use crate::gap::{Metal, bridge};
+use crate::gap::{Metal, bridge, scrap_stays};
 use crate::geom::{P, add, dist, left, mul, unit};
 use crate::held::Held;
 use crate::join::{Effect, Join};
@@ -19,7 +19,7 @@ use crate::pieces::{Kind, Piece};
 use crate::ring::leaves_sheet;
 use crate::start::{Start, on_own_corner};
 use crate::tabs;
-use crate::trail::Return;
+use crate::trail::{Return, Trail};
 
 /// What lies beside one cut, read from the last state of the sheet.
 #[derive(Debug, Clone, Default)]
@@ -34,6 +34,8 @@ pub struct Beside {
     pub right_side: usize,
     /// A bridge that still holds what is inside of the path; a gap that `--tabs` allows is none.
     pub bridge: Option<Return>,
+    /// The width of a bridge that only holds scrap: the tongue in the notch of a part that came out.
+    pub scrap: Option<f64>,
     /// The way (mm) that the cut goes with one part on both of its sides.
     pub through: f64,
 }
@@ -135,11 +137,20 @@ pub fn look(
             let loose = e.frees.iter().filter_map(|r| l.of.get(r));
             let loose = loose.filter(|p| p.kind != Kind::Sheet);
             let freed = loose.map(|p| (p.root, p.area_mm2)).collect();
-            b.bridge = bridge(&c.pts, c.kerf, half + gap, &freed, |p| {
+            let mut metal = |p| {
                 let piece = l.join.piece(l.f, l.f.nearest(p))?;
                 let held = l.join.is_held(piece);
-                Some(Metal { piece, held })
-            });
+                let part = l.of.get(&piece).is_some_and(|p| p.kind == Kind::Part);
+                Some(Metal { piece, held, part })
+            };
+            let found = bridge(&c.pts, c.kerf, half + gap, &freed, &mut metal);
+            b.bridge = found.holds;
+            let t = Trail::new(&c.pts);
+            let end = t.end_returns(3.0 * c.kerf);
+            let end = end.min_by(|a, b| a.gap.total_cmp(&b.gap));
+            let end = end.filter(|r| r.gap > c.kerf && r.gap <= 5.0 * c.kerf);
+            let end = end.filter(|r| scrap_stays(&t, r, [half + gap, c.kerf], &mut metal));
+            b.scrap = end.or(found.scrap).map(|r| r.gap);
             if c.kerf > 0.0 {
                 b.through = l.through(c, half + gap);
             }
@@ -243,7 +254,7 @@ pub fn check(
             let linked = held.linked.contains(&k);
             // Nearly back at its own path: a piece was meant to come out, and it does not.
             let end = back.filter(|(d, along)| *d <= 5.0 * c.kerf && *d < 0.25 * along);
-            let end = end.filter(|(d, _)| *d <= c.kerf || !linked);
+            let end = end.filter(|(d, _)| *d <= c.kerf || !linked && b.scrap.is_none());
             // With leads the ends are far from the outline: then any two places of the path.
             let near = end
                 .map(|(d, _)| {
@@ -269,13 +280,19 @@ pub fn check(
                     bridge = None;
                 }
                 None => {
-                    let text = tr!("sheet.checks.cut_open_cut_parts", n = n);
+                    let text = match b.scrap {
+                        Some(gap) => tr!("sheet.checks.cut_leaves_scrap", n = n, gap = f3(gap)),
+                        None => tr!("sheet.checks.cut_open_cut_parts", n = n),
+                    };
                     say(Severity::Warning, off, "open-cut", text);
                 }
             }
             if !linked {
                 continue;
             }
+        } else if !e.parts && !gone && bridge.is_none() && c.only_a_lead_closes() {
+            let text = tr!("sheet.checks.cut_side_missing", n = n);
+            say(Severity::Warning, off, "open-cut", text);
         }
         // It parts something, a slug at a corner for example, and a larger piece was meant to come
         // out.

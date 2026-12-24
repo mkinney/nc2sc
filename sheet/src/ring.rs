@@ -20,11 +20,16 @@ pub fn leaves_sheet(pts: &[P], kerf: f64, sheet: &Sheet) -> bool {
     for (k, p) in pts.iter().enumerate() {
         outside.push(outside[k] + usize::from(off(*p)));
     }
-    Trail::new(pts).any_return(kerf, 3.0 * kerf, |i, j, r| {
-        let leaves = outside[j + 1] > outside[i + 1] || r.at.into_iter().any(off);
-        // Out and back on the same line goes round nothing.
-        leaves && r.area > 0.01 * kerf * kerf
-    })
+    Trail::new(pts).any_return(
+        kerf,
+        3.0 * kerf,
+        |_, _| false,
+        |i, j, r| {
+            let leaves = outside[j + 1] > outside[i + 1] || r.at.into_iter().any(off);
+            // Out and back on the same line goes round nothing.
+            leaves && r.area > 0.01 * kerf * kerf
+        },
+    )
 }
 
 /// The closed path `pts` (its last point is its first) meets itself at another place than its

@@ -57,9 +57,9 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 
 | Rule | Level | What it finds |
 |---|---|---|
-| `not-closed` | error | The path comes back near itself (5 kerfs), but not to within a kerf: the piece stays on the sheet. Leads do not hide it. The sides of a slot in the shape of a U, a zigzag or a spiral do not count, and neither does a place where a later cut lets the piece go, unless an end of the cut is that near |
+| `not-closed` | error | The path comes back near itself (5 kerfs), but not to within a kerf: the piece stays on the sheet. Leads do not hide it. The sides of a slot in the shape of a U, a zigzag or a spiral do not count, and neither does a place where a later cut lets the piece go, unless an end of the cut is that near. The tongue in a notch that the same cut makes in a part that came out is meant to stay: that is the warning `open-cut`. The text says how to allow a tab on purpose (`--tabs`) |
 | `not-closed` | warning | The same in a cut that does part a piece, when what it leaves on the sheet is larger than what came off along that part of its path (a small loop at a corner, or a missed part in a chain of parts). Not seen in such a cut, and nothing is said: a gap of nearly half the width of the piece |
-| `open-cut` | warning | A path that parts nothing (a slot, or a forgotten side) |
+| `open-cut` | warning | A path that parts nothing: a slot, a forgotten side (also when a lead ends beside a side of the outline), or the edge of a notch whose scrap stays on the sheet. The text says how wide the metal is that holds such scrap: a piece that you want does not come out |
 | `cut-after-drop` | error | A cut, or a pierce with no move, in a piece that an earlier cut already let go, or a cut that goes on in a part that it let go itself. A right contour with a flat lead-in gets it too (see the limits) |
 | `cuts-nothing` | warning | A cut or a pierce that meets no material |
 | `pierce-on-edge` | error | The pierce is on the edge of a part. Not for a laser that starts in a move: it makes no pierce hole |

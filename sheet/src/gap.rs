@@ -14,12 +14,24 @@ const WIDEST: f64 = 5.0;
 const ROUND: usize = 64;
 /// Most places looked at for the pieces along the path.
 const MOST: f64 = 20_000.0;
+/// The share of the places beside the path that must be one piece in [`scrap_stays`]. The leads of
+/// the cut are in it, with the sheet on both sides.
+const MOSTLY: f64 = 0.75;
 
 /// The metal at a place after the last cut: the piece it is in, and whether that hangs on the sheet.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Metal {
     pub piece: u32,
     pub held: bool,
+    /// It is a part, not scrap or the sheet.
+    pub part: bool,
+}
+
+/// What [`bridge`] finds: the bridge that holds a piece, and one that only holds scrap.
+#[derive(Debug, Clone, Default)]
+pub struct Bridges {
+    pub holds: Option<Return>,
+    pub scrap: Option<Return>,
 }
 
 /// The path stops short: at one of the two places it runs towards the other one, to 60 degrees.
@@ -96,28 +108,69 @@ fn crossed(t: &Trail, r: &Return) -> bool {
 /// along the outside too, as a loose part is round a hole that does not close.
 fn holds(t: &Trail, r: &Return, beside: f64, metal: &mut impl FnMut(P) -> Option<Metal>) -> bool {
     let inner = if r.on_left { beside } else { -beside };
-    let mut look = |way: f64, off: f64| t.beside(way, off).and_then(&mut *metal);
-    let mut side = |off: f64| -> Vec<Metal> {
-        let round = (1..ROUND).map(|k| r.from + r.way * k as f64 / ROUND as f64);
-        round.filter_map(|way| look(way, off)).collect()
-    };
-    let (inside, outside) = (side(inner), side(-inner));
     let mut near = Vec::new();
     for k in 1..=4 {
         let s = (0.5 * r.gap * f64::from(k)).min(r.way / 2.0);
-        near.extend(look(r.from + s, -inner));
-        near.extend(look(r.from + r.way - s, -inner));
+        for way in [r.from + s, r.from + r.way - s] {
+            near.extend(t.beside(way, -inner).and_then(&mut *metal));
+        }
     }
+    // A different cut can have split the bridge along its length: each strip can hold.
+    let mut strips: Vec<Metal> = Vec::new();
+    for k in 1..16 {
+        let across = mul(sub(r.at[1], r.at[0]), f64::from(k) / 16.0);
+        let strip = metal(add(r.at[0], across));
+        strips.extend(strip.filter(|b| near.contains(b)));
+    }
+    // Asked before the way round, which takes long: a path that closes has many such places.
+    if strips.is_empty() {
+        return false;
+    }
+    let mut side = |off: f64| -> Vec<Metal> {
+        let round = (1..ROUND).map(|k| r.from + r.way * k as f64 / ROUND as f64);
+        let round = round.filter_map(|way| t.beside(way, off));
+        round.filter_map(&mut *metal).collect()
+    };
+    let (inside, outside) = (side(inner), side(-inner));
     let most = |of: &[Metal], b: Metal| {
         let same = of.iter().filter(|m| m.piece == b.piece).count();
         same > 0 && 2 * same >= of.len()
     };
-    // A different cut can have split the bridge along its length: each strip can hold.
-    (1..16).any(|k| {
-        let across = mul(sub(r.at[1], r.at[0]), f64::from(k) / 16.0);
-        metal(add(r.at[0], across))
-            .is_some_and(|b| most(&inside, b) && near.contains(&b) && (b.held || most(&outside, b)))
-    })
+    let holds = |b: &Metal| most(&inside, *b) && (b.held || most(&outside, *b));
+    strips.iter().any(holds)
+}
+
+/// What is inside of the path between the two places is meant to stay: it hangs on the sheet, the
+/// outside of the path is the edge of a part that came out, and the same cut goes on along that part
+/// past the two places. So it is the tongue in a notch of that part. A piece of its own that fills
+/// such a notch has only a lead there, and it can be wanted (#155).
+pub fn scrap_stays(
+    t: &Trail,
+    r: &Return,
+    [beside, step]: [f64; 2],
+    mut metal: impl FnMut(P) -> Option<Metal>,
+) -> bool {
+    let inner = if r.on_left { beside } else { -beside };
+    let mut most = |off: f64| -> Option<Metal> {
+        let round = (1..ROUND).map(|k| r.from + r.way * k as f64 / ROUND as f64);
+        let all: Vec<Metal> = round
+            .filter_map(|way| t.beside(way, off).and_then(&mut metal))
+            .collect();
+        let same = |m: &Metal| all.iter().filter(|n| *n == m).count();
+        let found = all.iter().max_by_key(|m| same(m))?;
+        (same(found) as f64 >= MOSTLY * all.len() as f64).then_some(*found)
+    };
+    if !most(inner).is_some_and(|m| m.held) {
+        return false;
+    }
+    let Some(part) = most(-inner).filter(|m| m.part && !m.held) else {
+        return false;
+    };
+    let count = (t.length() / step).ceil().min(MOST) as usize;
+    let ways = (0..count).map(|k| (k as f64 + 0.5) * t.length() / count as f64);
+    let past = ways.filter(|way| *way < r.from || *way > r.from + r.way);
+    let along = past.filter(|way| t.beside(*way, -inner).and_then(&mut metal) == Some(part));
+    along.count() as f64 * t.length() / count as f64 > WIDEST * step
 }
 
 /// The area of the pieces in `freed` that lie along the path between the two places, on either side.
@@ -144,19 +197,23 @@ fn freed_along(
 /// and narrower than the piece is on average. Places within a kerf of each other are no bridge, and
 /// they do not hide one. Of two bridges, the one that holds much more counts, else the narrower
 /// one. `beside` and `metal`: see [`holds`]. `freed` has the pieces that this cut let go, with their
-/// areas: the bridge must hold more than what came off round it.
+/// areas: the bridge must hold more than what came off round it. A bridge of [`scrap_stays`] is kept
+/// apart, and hides no other one.
 pub fn bridge(
     pts: &[P],
     kerf: f64,
     beside: f64,
     freed: &BTreeMap<u32, f64>,
     mut metal: impl FnMut(P) -> Option<Metal>,
-) -> Option<Return> {
+) -> Bridges {
     let t = Trail::new(pts);
     let mut best: Option<Return> = None;
+    let mut scrap: Option<Return> = None;
     let better =
         |r: &Return, b: &Return| r.area > 2.0 * b.area || (r.gap < b.gap && 2.0 * r.area >= b.area);
-    t.any_return(WIDEST * kerf, 3.0 * kerf, |_, _, r| {
+    // Too wide for the way between them, or within a kerf of each other.
+    let skip = |[least, most]: [f64; 2], way: f64| least >= 0.25 * way || most <= kerf;
+    t.any_return(WIDEST * kerf, 3.0 * kerf, skip, |_, _, r| {
         if r.gap > kerf
             && r.gap < 0.25 * r.way
             && r.gap * (r.way + r.gap) < 2.0 * r.area
@@ -168,11 +225,15 @@ pub fn bridge(
             && !crossed(&t, &r)
             && r.area > 2.0 * freed_along(&t, &r, [beside, kerf], freed, &mut metal)
         {
-            best = Some(r);
+            if !scrap_stays(&t, &r, [beside, kerf], &mut metal) {
+                best = Some(r);
+            } else if scrap.as_ref().is_none_or(|b| better(&r, b)) {
+                scrap = Some(r);
+            }
         }
         false
     });
-    best
+    Bridges { holds: best, scrap }
 }
 
 #[cfg(test)]
@@ -185,8 +246,11 @@ mod tests {
         let sheet = Metal {
             piece: 0,
             held: true,
+            part: false,
         };
-        bridge(pts, 1.0, 0.7, &BTreeMap::new(), |_| Some(sheet)).map(|r| r.gap)
+        let found = bridge(pts, 1.0, 0.7, &BTreeMap::new(), |_| Some(sheet));
+        assert_eq!(found.scrap, None);
+        found.holds.map(|r| r.gap)
     }
 
     /// A clockwise outline with a lead-in, whose last side stops at `x`, and then a lead-out.
@@ -214,7 +278,7 @@ mod tests {
         assert_eq!(at(&outline(19.5)), None);
         assert_eq!(at(&outline(10.0)), None);
         assert_eq!(
-            bridge(&outline(18.0), 1.0, 0.7, &BTreeMap::new(), |_| None),
+            bridge(&outline(18.0), 1.0, 0.7, &BTreeMap::new(), |_| None).holds,
             None
         );
     }
