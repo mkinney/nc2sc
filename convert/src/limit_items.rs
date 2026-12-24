@@ -17,7 +17,8 @@ use crate::shown_path::{LEAST_POINTS, ShownPath};
 /// The grid cells of the part that the page shows and of the one in the design.
 fn cells(s: &Simulated) -> (f64, f64) {
     let view = s.dexel.cell;
-    (view, s.in_design.as_ref().map_or(view, |d| d.cell))
+    let design = s.in_design.as_ref().map_or(view, |d| d.cell);
+    (round(view, 3), round(design, 3))
 }
 
 /// The run's own limits: the moves, the operations, the grid and the stock.

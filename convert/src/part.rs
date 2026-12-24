@@ -67,7 +67,7 @@ fn fitting(
 ) -> Result<Option<(Dexel, Size)>, Refusal> {
     let (mut cell, mut size, mut made) = (fine.cell, of_fine, None);
     while !fits(size) {
-        cell = limits::coarser_cell(cell, size.1, most);
+        cell = limits::dividing_cell(stock, limits::coarser_cell(cell, size.1, most));
         let d = coarser(fine, stock, cell)?;
         size = mesh(&d);
         made = Some((d, size));

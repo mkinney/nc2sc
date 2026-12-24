@@ -40,6 +40,7 @@ fn a_long_surface_takes_at_most_half_of_the_memory() {
     let (done, v, bytes) = design(&surface(400), options);
     assert!(told("surface", &v, bytes, &done.report) <= SOLIDCRAFT / 2);
     println!("{}", done.report["details"]["design"]);
+    is_as_large_as_the_stock(&v);
     // Cut and checked on the grid asked for, with every move; only what is shown is less.
     assert_eq!(done.report["details"]["cell_mm"], 0.1);
     assert_eq!(done.report["details"]["run"]["moves"], 240_003);
@@ -74,6 +75,17 @@ fn the_most_moves_in_the_most_pieces_take_at_most_half_of_the_memory() {
     );
 }
 
+/// The part shown for a stock of 100 mm by 100 mm around the origin is no larger than it.
+fn is_as_large_as_the_stock(v: &Value) {
+    let all = v["features"][0]["meshes"][0]["positions"]
+        .as_array()
+        .unwrap();
+    for (k, x) in all.iter().enumerate().filter(|(k, _)| k % 3 < 2) {
+        let x = x.as_f64().unwrap();
+        assert!(x.abs() <= 50.002, "number {k}: {x}");
+    }
+}
+
 /// The volume of the design's part (mm3).
 fn volume(v: &Value) -> f64 {
     let m = &v["features"][0]["meshes"][0];
@@ -103,6 +115,7 @@ fn a_coarser_part_has_the_volume_that_was_cut() {
     let shown = volume(&v);
     println!("{left} {shown} {}", details["design"]);
     assert!((shown - left).abs() < 1e-3 * left, "{shown} {left}");
+    is_as_large_as_the_stock(&v);
 
     let slot = "G21 G90\nT1 M6\nS900 M3\nG0 X0. Y0. Z5.\nG1 Z-1. F100.\nX5.\nX10.\nG0 Z5.\nM30\n";
     let options = json!({"control": "haas", "tools": "1 flat 4", "stock": "40,40,10"});
