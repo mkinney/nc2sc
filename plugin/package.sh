@@ -37,10 +37,12 @@ cp examples/lost-model/bracket.nc examples/compare-with-model/first-part.nc exam
   examples/caught-it/before.nc examples/caught-it/after.nc examples/planted-mistakes/planted.nc \
   examples/two-controls/arc.nc examples/job-library/programs/hole-work.nc examples/job-library/programs/slots.nc \
   examples/part4/part4-cut.nc tests/fixtures/testpart/haas/haas.nc "$out/tests/"
-# One byte over the 16 MiB that nc2sc takes, and a long surfacing program; both too big to keep in git.
+# One byte over the 16 MiB that nc2sc takes, a long surfacing program, and one of the most moves that
+# nc2sc takes; all too big to keep in git.
 head -c 16777217 /dev/zero | tr '\0' ' ' > "$out/tests/too-large.nc"
 sh plugin/ci/surface.sh > "$out/tests/surface.nc"
-cp plugin/ci/surface.json "$out/tests/"
+sh plugin/ci/pecks.sh > "$out/tests/pecks.nc"
+cp plugin/ci/surface.json plugin/ci/pecks.json "$out/tests/"
 
 if grep -rlaF -e "$HOME" "$out"; then
   echo "a path of this machine is in the files above" >&2

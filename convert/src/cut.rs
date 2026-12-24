@@ -10,22 +10,21 @@ use gcode_sim::dexel::{Dexel, Stock};
 use gcode_sim::dialect::Dialect;
 use gcode_sim::guess::guess_stock;
 use gcode_sim::interp::{Options, Program, interpret_up_to};
-use gcode_sim::issue::{Issue, Severity};
-use gcode_sim::surface::Surface;
+use gcode_sim::issue::Severity;
+use gcode_sim::mesh;
 use gcode_sim::tools::{self, Shape, Tool};
-use gcode_sim::{mesh, sim};
 use serde_json::{Value, json};
 
 use crate::design::{self, Parts, Written};
 use crate::json::Writer;
-use crate::limits::{
-    self, CHORD_MM, MAX_CELLS, MAX_MOVES, MAX_OPERATIONS, MAX_PROGRAM_BYTES, MAX_TRIANGLES,
-    QUANT_MM,
-};
+use crate::limit_items::{limit_items, shown_details, shown_items};
+use crate::limits::{CHORD_MM, MAX_MOVES, MAX_PROGRAM_BYTES, QUANT_MM};
 use crate::options::ImportOptions;
-use crate::report::{clip, issue_items, item};
+use crate::part::simulate;
+use crate::report::{clip, issue_items};
+use crate::shown_path::ShownPath;
 use crate::toolpath::{Operation, operations};
-use crate::{Host, Refusal, facts};
+use crate::{Host, Refusal, budget, facts};
 
 /// The converter's version, in the design properties and the report.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -42,7 +41,11 @@ pub struct Cut {
     pub prog: Program,
     pub ops: Vec<Operation>,
     pub tool_names: BTreeMap<u32, String>,
+    /// The part for the page's view and the STL.
     pub dexel: Dexel,
+    /// The part of the design, where its mesh has to be smaller (`part.rs`).
+    in_design: Option<Dexel>,
+    path: ShownPath,
     pub stock: Stock,
     /// A summary, the items to show the user and the details.
     pub report: Value,
@@ -71,7 +74,7 @@ pub fn tool_name(t: &Tool) -> String {
     )
 }
 
-fn round(v: f64, digits: i32) -> f64 {
+pub(crate) fn round(v: f64, digits: i32) -> f64 {
     let f = 10f64.powi(digits);
     (v * f).round() / f
 }
@@ -80,137 +83,9 @@ fn stock_json(s: &Stock) -> Value {
     json!({"min": s.min.map(|v| round(v, 4)), "max": s.max.map(|v| round(v, 4))})
 }
 
-fn size(s: &Stock) -> String {
+pub(crate) fn size(s: &Stock) -> String {
     let d = |k: usize| round(s.max[k] - s.min[k], 3);
     tr!("convert.cut.size", x = d(0), y = d(1), z = d(2))
-}
-
-/// What the stock simulation gave, and how fine its grid is.
-struct Simulated {
-    dexel: Dexel,
-    run: sim::RunSummary,
-    issues: Vec<Issue>,
-    cell: f64,
-    /// The mesh size at a finer grid, when that mesh was too large.
-    too_many_triangles: Option<u64>,
-}
-
-/// Cuts the stock; a grid whose mesh is too large to hand over is made coarser (#19).
-fn simulate(
-    prog: &Program,
-    opts: &ImportOptions,
-    stock: &Stock,
-    host: &mut dyn Host,
-) -> Result<Simulated, Refusal> {
-    let mut cell = limits::cell_size(stock, opts.cell_mm);
-    let mut too_many_triangles = None;
-    host.progress(0.4, t("convert.cut.cutting_stock"));
-    loop {
-        let mut dexel = Dexel::new(stock, cell).map_err(|e| Refusal::invalid("stock", e))?;
-        let (run, issues) = sim::run(prog, &opts.tools, &mut dexel);
-        if host.cancelled() {
-            return Err(Refusal::Cancelled);
-        }
-        let triangles = Surface::new(&dexel, QUANT_MM).triangles();
-        if triangles <= MAX_TRIANGLES {
-            return Ok(Simulated {
-                dexel,
-                run,
-                issues,
-                cell,
-                too_many_triangles,
-            });
-        }
-        too_many_triangles.get_or_insert(triangles);
-        cell = limits::coarser_cell(cell, triangles);
-        host.progress(0.4, t("convert.cut.cutting_stock_again_coarser"));
-    }
-}
-
-/// What a limit or a guess changed, as report items in front of the program's own issues.
-fn limit_items(
-    opts: &ImportOptions,
-    stock: &Stock,
-    sim: (f64, Option<u64>),
-    moves_cut: Option<usize>,
-    ops_merged: bool,
-) -> Vec<Value> {
-    let mut items = Vec::new();
-    if let Some(line) = moves_cut {
-        let msg = tr!(
-            "convert.cut.program_more_tool_moves",
-            max_moves = MAX_MOVES,
-            line = line
-        );
-        let at = tr!("convert.cut.line", line = line);
-        items.push(item(
-            "degraded",
-            t("convert.cut.cut_short"),
-            &at,
-            &msg,
-            "moves-cut-short",
-        ));
-    }
-    if ops_merged {
-        let msg = tr!(
-            "convert.cut.program_more_operations_moves",
-            max_operations = MAX_OPERATIONS
-        );
-        let code = "operations-merged";
-        items.push(item(
-            "degraded",
-            t("convert.cut.operations_merged"),
-            t("convert.cut.timeline"),
-            &msg,
-            code,
-        ));
-    }
-    let (cell, too_many_triangles) = sim;
-    if cell > opts.cell_mm {
-        let why = match too_many_triangles {
-            Some(n) => {
-                tr!(
-                    "convert.cut.finer_cell_mesh_had",
-                    count = n,
-                    max_triangles = MAX_TRIANGLES
-                )
-            }
-            None => tr!(
-                "convert.cut.finer_grid_stock_would",
-                stock = size(stock),
-                max_cells = MAX_CELLS
-            ),
-        };
-        let msg = tr!(
-            "convert.cut.grid_cell_not_asked",
-            cell = cell,
-            cell_mm = opts.cell_mm,
-            why = why
-        );
-        items.push(item(
-            "info",
-            t("convert.cut.coarser_grid"),
-            t("convert.cut.grid"),
-            &msg,
-            "cell-coarsened",
-        ));
-    }
-    if opts.stock.is_none() {
-        let msg = tr!(
-            "convert.cut.no_stock_given_guess",
-            stock = size(stock),
-            min = format_args!("{:?}", stock.min.map(|v| round(v, 3))),
-            max = format_args!("{:?}", stock.max.map(|v| round(v, 3)))
-        );
-        items.push(item(
-            "info",
-            t("convert.cut.stock_guessed"),
-            t("convert.cut.stock"),
-            &msg,
-            "stock-guessed",
-        ));
-    }
-    items
 }
 
 /// Reads the program and cuts it from its stock.
@@ -263,17 +138,18 @@ pub fn cut(
         .stock
         .or_else(|| guess_stock(&prog, &tools))
         .ok_or_else(|| Refusal::Unsupported(no_guess.into()))?;
-    let s = simulate(&prog, opts, &stock, host)?;
+    let mut s = simulate(&prog, opts, &stock, host)?;
+    let path = ShownPath::new(&prog.moves, &ops, stock.max[2], budget::path(s.memory));
 
     let mut issues = std::mem::take(&mut prog.issues);
-    issues.extend(s.issues);
+    issues.append(&mut s.issues);
     issues.sort_by_key(|i| (i.severity, i.line));
     let count = |v: Severity| issues.iter().filter(|i| i.severity == v).count();
     let (errors, warnings) = (count(Severity::Error), count(Severity::Warning));
     let moves_cut = issues.iter().find(|i| i.rule == "too-many-moves");
     let moves_cut = moves_cut.map(|i| i.line);
-    let sim = (s.cell, s.too_many_triangles);
-    let mut items = limit_items(opts, &stock, sim, moves_cut, ops_merged);
+    let mut items = limit_items(opts, &stock, s.cell, moves_cut, ops_merged);
+    items.extend(shown_items(&s, &path));
     items.extend(issue_items(&issues));
 
     let tools_list: Vec<Value> = tools
@@ -348,7 +224,7 @@ pub fn cut(
             "moves_stopped_at_line": moves_cut, "operations_merged": ops_merged,
             "operations": ops_list, "tools": tools_list,
             "operations_count": ops.len(), "tools_count": tools.len(),
-            "time": time, "time_tools_count": time_tools,
+            "time": time, "time_tools_count": time_tools, "design": shown_details(&s, &path),
         }
     });
     let tool_names = tools.values().map(|t| (t.number, tool_name(t))).collect();
@@ -358,6 +234,8 @@ pub fn cut(
         ops,
         tool_names,
         dexel: s.dexel,
+        in_design: s.in_design,
+        path,
         stock,
         report,
         metadata,
@@ -369,8 +247,8 @@ impl Cut {
     pub fn write_design(&self, host: &mut dyn Host) -> Result<Written, Refusal> {
         let parts = Parts {
             file_name: &self.file_name,
-            dexel: &self.dexel,
-            prog: &self.prog,
+            dexel: self.in_design.as_ref().unwrap_or(&self.dexel),
+            path: &self.path,
             ops: &self.ops,
             tool_names: &self.tool_names,
             metadata: &self.metadata,
