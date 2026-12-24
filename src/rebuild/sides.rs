@@ -16,22 +16,29 @@ use crate::{Config, Outcome};
 /// the rounding of the program's numbers, cuts nothing there.
 const IN: f64 = 0.02;
 
+/// How many columns the row has for each cell. With one for each cell, a cut narrower than a cell
+/// could be between two of them, or between the first one and the corner of the stock.
+const PER_CELL: usize = 8;
+
 /// One row of columns along a side, each with its centre just inside that side. `axis` is the axis
-/// that the side is across; the row ends as near to the other far side.
+/// that the side is across; the row starts and ends as near to the two other sides.
 fn row(sim: &Dexel, axis: usize) -> Dexel {
-    let end = sim.far.map(|f| f - IN * sim.cell);
+    let inset = IN * sim.cell;
+    let end = sim.far.map(|f| f - inset);
     let along = 1 - axis;
-    let first = [sim.x0, sim.y0][along];
-    let n = (((end[along] - first) / sim.cell).floor().max(0.0) as usize + 1)
-        .min([sim.nx, sim.ny][along]);
+    let long = end[along] - [sim.x0, sim.y0][along] - inset;
+    let steps = (long / sim.cell * PER_CELL as f64).ceil().max(1.0);
+    // At most `sim.cell / PER_CELL`, and such that both ends have a column.
+    let cell = long / steps;
+    let n = steps as usize + 1;
     let mut count = [1, 1];
     count[along] = n;
     // The last centre is at `end`, on both axes.
-    let origin = [0, 1].map(|k| end[k] - (count[k] as f64 - 0.5) * sim.cell);
+    let origin = [0, 1].map(|k| end[k] - (count[k] as f64 - 0.5) * cell);
     Dexel {
         x0: origin[0],
         y0: origin[1],
-        cell: sim.cell,
+        cell,
         nx: count[0],
         ny: count[1],
         inside: count,
@@ -71,7 +78,7 @@ pub fn not_compared(out: &Outcome, cfg: &Config, floors: &[Floor], holes: &[Hole
             }
         }
         // As in the check, the end of a cut is placed to a cell.
-        let round = |k: usize| k.saturating_sub(1)..(k + 2).min(made.h.len());
+        let round = |k: usize| k.saturating_sub(PER_CELL)..(k + PER_CELL + 1).min(made.h.len());
         let left: Vec<usize> = (0..made.h.len())
             .filter(|k| {
                 real.h[*k] + cfg.tolerance
@@ -91,7 +98,7 @@ pub fn not_compared(out: &Outcome, cfg: &Config, floors: &[Floor], holes: &[Hole
             from = a,
             to = b,
             deep = f3(deepest.fold(0.0, f64::max)),
-            long = f2(left.len() as f64 * sim.cell),
+            long = f2(left.len() as f64 * made.cell),
             wide = f3(wide)
         ));
     }

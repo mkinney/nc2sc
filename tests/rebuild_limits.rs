@@ -51,6 +51,32 @@ fn a_cut_only_in_the_last_partial_cell_is_not_silent() {
     }
 }
 
+/// Cuts at the side that are narrower than a cell: at its near corner, at its far one, and between
+/// two cells.
+#[test]
+fn a_short_cut_in_the_last_partial_cell_is_not_silent() {
+    for (tool, from, to, across) in [
+        ("flat 6", -4.0, 0.0, 4.3),
+        ("flat 6", 14.0, 10.0, 4.3),
+        ("flat 0.6", 5.48, 5.48, 1.4),
+        ("flat 0.6", 5.0, 5.0, 1.4),
+    ] {
+        for (axis, side) in ["the +X side", "the +Y side"].into_iter().enumerate() {
+            let at = |along: f64| match axis {
+                0 => format!("X{across} Y{along}"),
+                _ => format!("X{along} Y{across}"),
+            };
+            let [x, y] = [[1.4, 10.0], [10.0, 1.4]][axis];
+            let (a, b) = (at(from), at(to));
+            let p = format!("{HEAD}G0 {a}\nG1 Z-2 F100\nG1 {b}\nG0 Z5\nM30\n");
+            let r = go(&p, &with(tool, x, y, 1.0));
+            let said = &r.check.not_compared;
+            assert_eq!(said.len(), 1, "{tool} {a} {b}: {said:?}");
+            assert!(said[0].contains(side), "{said:?}");
+        }
+    }
+}
+
 /// A level cut with a 6 mm flat tool along a side of a square stock, its centre at `centre`.
 fn beside(axis: usize, size: f64, centre: f64) -> Rebuilt {
     let at = |along: f64| match axis {
