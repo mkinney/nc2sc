@@ -353,9 +353,7 @@ impl Interp<'_> {
             if by[axis] == 1.0 {
                 continue;
             }
-            if self.d.control == Control::Fanuc && !b.has(['X', 'Y', 'Z'][axis]) {
-                return Err(catalog::t("transform_codes.without_all_no_fact").into());
-            }
+            self.needs_axis_centre(b, ['X', 'Y', 'Z'][axis])?;
             centre[axis] = self.centre(b, axis)?;
         }
         if self.d.control == Control::Fanuc {
