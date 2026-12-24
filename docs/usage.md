@@ -117,7 +117,26 @@ Two things are warnings: a Haas `M98` (`subprogram-file`: the control runs a pro
 
 On Grbl, grblHAL, Mazak, Okuma and SINUMERIK no call is run: each is an error. A call or a return while cutter compensation (G41/G42) is on is a `cutter-comp` error, because no fact says how the control looks ahead through it; G41 to G40 inside one subprogram is run.
 
-On the five controls of the table the closing `%` ends the program. Program text after it is an error (`after-end`), and it is not run. On Grbl, grblHAL, Mazak and Okuma no fact says that, so what follows a `%` is run. SINUMERIK has its own rule ([SINUMERIK](#sinumerik)).
+On the five controls of the table the closing `%` ends the program. Program text after it is an error (`after-end`), and it is not run. On Grbl, grblHAL, Mach4, Mazak and Okuma no fact says that, so what follows a `%` is run, with a warning (`after-end`). On Mach3 a line that starts with `%` is a comment. SINUMERIK has its own rule ([SINUMERIK](#sinumerik)).
+
+On every control M2 or M30 ends the run. Program text after it is an error (`after-end`) at its first line, also when it is on a `%` line or after one: the program may end too early, or the file has a second program. A subprogram there that was called gives no message, and one that no call runs is a warning. An `endsub` or `return` with no `sub` above it is program text. Blank lines, comments, `%`, and blocks with only M2, M30, M99, M5 or M9 are no program text.
+
+A comment between `M98` and `P` is a comment (`M98 (drill) P9`). `M98 (name)` with no number is an error.
+
+## Blocks with a slash
+
+A block that starts with `/` is run, as with the block delete switch off. The report has one warning for each program (`block-skip`), at the first such block: with the switch on, the part can be another one. When the `/` stands before the end of the program or of a subprogram (`/M30`, `/M99`, `/o9 return`), and other blocks follow before the next end, it is an error: with the switch on, the control runs into blocks that were not checked. After a `/` before a return, an M5 before the next return, or an M30 in place of it, is such a block too, because the caller goes on. A `/` before the start of a subprogram that stands above its call (`/o9 sub`) is an error too, unless each block of the subprogram has one.
+
+## Words that nothing uses
+
+These words are an error (`word-not-read`), because the program asks for something that the part does not show. The list is the whole rule: other lost words, such as an L alone in its block, are not found on every control. The words of [#109](https://github.com/mkinney/nc2sc/issues/109), such as I on a straight move with no G4, are the error `not-simulated`.
+
+- I, J or K beside G4, G28, G30, G53 or G50.1. No arc is cut. A G4 may stand beside an arc, which uses the word, but on a straight move beside a G4 the word is an error.
+- L beside these codes, or on a G0 or G1 move. On Centroid the L of G28, G30 and G53 is a feed, and is no error. An L beside a G4 is of the canned cycle when the block drills a hole of it.
+- I, J or K in a canned cycle that does not read it (`G81 X5. I5.`). A zero is only a warning.
+- the centre word across the plane of an arc (K in G17). A zero is only a warning. Centroid and grblHAL ignore the word: a note. Mazak ignores it beside an R, but not on a full circle.
+
+Okuma and SINUMERIK refuse each word that they do not read. The reasons are in the [decision](decisions/113-silent-words.md).
 
 ## Mazak EIA/ISO
 
@@ -153,7 +172,7 @@ Errors, for example: X, Y, Z, I, J, K, R or L twice in one block (`word-twice`: 
 | M3, M4, M5, M19 | The spindle |
 | M2, M17, M30 | The end of the run. Program text after it is not run, and is an error (`after-end`): a file with a subprogram first (it ends with M17) does not run its main program. Blank lines, comments and a line with only `%` and a name are no error |
 
-Errors, for example: `T="NAME"`, G41 and G42, G58 and G59 (their meaning differs between SINUMERIK controls), G74, G75, thread codes (G33, G63, G331, G332), CYCLE and MCALL, TRANS, ROT and the other frames, R parameters and expressions, subprogram calls, a comment in brackets. No fact gives the limit of this control's arc radius check, so LinuxCNC's is used. A block that starts with `/` is run. The reasons are in the [decision](decisions/5-sinumerik.md).
+Errors, for example: `T="NAME"`, G41 and G42, G58 and G59 (their meaning differs between SINUMERIK controls), G74, G75, thread codes (G33, G63, G331, G332), CYCLE and MCALL, TRANS, ROT and the other frames, R parameters and expressions, subprogram calls, a comment in brackets. No fact gives the limit of this control's arc radius check, so LinuxCNC's is used. A block that starts with `/` is run, with a warning ([Blocks with a slash](#blocks-with-a-slash)). The reasons are in the [decision](decisions/5-sinumerik.md).
 
 ## Okuma OSP
 
@@ -258,6 +277,6 @@ FANUC scales only the axes that a parameter names: gcode-sim scales X, Y and Z, 
 
 ## Limits
 
-Each word that a control reads in another way, or that nothing in its block uses, is reported: a work offset or a tool number that the control does not have, a feed move with no F in G93, R beside I, J or K (always an error under a scaling), R, I, J or K on a straight move (also with G53, G28 or G30), an R arc with no end, axis words beside G5.1, G43.1 or G50.1, and a repeat count that is not whole. After a cycle with a repeat count of zero at another X or Y (or at the same number of another work offset), a move below the top of the stock or the fixtures that depends on where the tool then is, is an error, except on Haas, whose manual says that the tool goes there; `--travel` checks that X and Y as a place of the tool. The rules of each control, with their pages, are in [101-silent-words.md](decisions/101-silent-words.md).
+Each word that a control reads in another way, or that nothing in its block uses, is reported: a work offset or a tool number that the control does not have, a feed move with no F in G93, R beside I, J or K (a warning when they give one arc within the rounding of the words, else an error, and always an error under a scaling), R, I, J or K on a straight move (also with G53, G28 or G30), an R arc with no end, axis words beside G5.1, G43.1 or G50.1, and a repeat count that is not whole. After a cycle with a repeat count of zero at another X or Y (or at the same number of another work offset), a move below the top of the stock or the fixtures that depends on where the tool then is, is an error, except on Haas, whose manual says that the tool goes there; `--travel` checks that X and Y as a place of the tool. The rules of each control, with their pages, are in [101-silent-words.md](decisions/101-silent-words.md).
 
 3 axes with a vertical tool only (no undercut, T-slot or side cutter); cutter compensation (G41/G42) is applied in G17 only and not on Grbl, grblHAL, Mazak or Okuma, with the radius of tool `D` of `--tools`, a straight lead-in and lead-out and one move of lookahead, and each case that is not followed is an error (`cutter-comp`) after which the path is simulated as programmed (the list is in the [README](../README.md#what-the-converter-does-not-do-not-bugs)); G10, G52, G92, the uses of G68, G51, G51.1, G101 and G16 that the section above does not name, calls to a program in another file, macro statements, probing moves and any other G code that gcode-sim does not interpret are not applied, and each is an error where it appears, so the run cannot pass; on FANUC, Haas, Mazak and Okuma a length without a decimal point is an error, because the control may read `Z-5` as 0.005 mm; a G28, G30 or G53 move of X or Y with Z below the stock top is an error; all work offsets are taken as one zero; the shank and the holder are checked only for a tool whose `--tools` line gives them, and fixtures only as the boxes given; machine travel is checked only with `--travel`. A STEP model read with `--features step` is meshed to within a tenth of `--tol` of its curved faces, so a round wall reads right at the tolerance; the number of mesh steps each way is limited on a freeform, cone, sphere or torus face, so a very large one can be further off. An STL model is compared as it is: export it with a chord error well below `--tol`, because coarse facets show as a false deviation on round walls and can hide a real one.

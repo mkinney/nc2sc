@@ -4,10 +4,13 @@
 //! a 2.5D part as an editable SolidCraft model (level 2, `rebuild`).
 //! Provenance: our own code; control facts from ncfacts (manual and page in dialect.rs).
 
+mod after_end;
 mod angles;
 mod arc;
+mod arc_far;
 mod arc_offset;
 mod block_codes;
+mod block_skip;
 mod block_words;
 pub mod body;
 mod calls;
@@ -88,6 +91,8 @@ mod transform;
 mod transform_codes;
 mod transform_tell;
 pub mod travel;
+mod two_centres;
+mod unused_words;
 pub mod words;
 pub mod write;
 pub mod zip;

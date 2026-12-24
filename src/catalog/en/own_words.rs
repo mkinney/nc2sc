@@ -19,4 +19,6 @@ pub const ENTRIES: Entries = &[
     ("own_words.two_different_arcs", "R and I, J or K in one arc give two different arcs, {gap} mm apart: no fact says that {name} uses the R"),
     ("own_words.scaled_r_and_centre", "R and I, J or K in one arc under a scaling (G51): gcode-sim does not check that the two give one arc; use only one of them"),
     ("own_words.arcs_agree", "R and I, J or K in one arc: they agree, but {name} may refuse both"),
+    ("own_words.arcs_rounded", "R and I, J or K in one arc: they agree only within the rounding of the words and are {gap} mm apart, because near a half circle a rounded R gives the centre badly. gcode-sim cut the arc of the R; {name} may cut the other one, or refuse both"),
+    ("own_words.arcs_rounded_haas", "R and I, J or K in one arc: they agree only within the rounding of the words and are {gap} mm apart, because near a half circle a rounded R gives the centre badly. gcode-sim cut the arc of the I, J and K, which haas uses (Workbook p.41)"),
 ];

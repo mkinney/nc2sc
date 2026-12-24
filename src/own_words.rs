@@ -1,20 +1,18 @@
 //! Words that belong to no motion of their block, or to another code than the motion in force (#108,
-//! #109, #110): the axis words of G5.1, G43.1 and G50.1, the Q of M61, R or a centre on a straight
-//! move, an R arc with no end, and an arc with an R and a centre that do not agree. And the codes
-//! that the Mach facts do not name.
+//! #109, #110): the axis words of G5.1 and G43.1, the Q of M61, R or a centre on a straight move, and
+//! an R arc with no end. And the codes that the Mach facts do not name.
 //! Provenance: ncfacts claims (data/ncfacts, page-checked; the pages are named below), in our own
-//! words; the comparison of two arcs is plane geometry.
+//! words.
 
 use nc_lint::token::Block;
 
-use crate::arc::turn;
-use crate::catalog::{f4, t, tr};
-use crate::comp::Path;
-use crate::dialect::{Control, LCNC_RADIUS};
+use crate::catalog::{t, tr};
+use crate::dialect::Control;
 use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
 use crate::mazak::is_cycle;
 use crate::mazak_words::whole;
+use crate::unused_words::takes_no_centre;
 use crate::words::{has_axis, has_centre, has_comma};
 
 /// A code that takes the axis words of its block, or moves the tool, times ten.
@@ -30,22 +28,6 @@ fn moves(g: i64) -> bool {
 /// probing move ends its block before.
 fn lcnc_motion(g: i64) -> bool {
     matches!(g, 50 | 51 | 52 | 330 | 331)
-}
-
-/// The arc from `start` to `end` about `centre`, in the axes of the plane: its middle point, and how
-/// far its two radii differ.
-fn middle(start: [f64; 2], end: [f64; 2], centre: [f64; 2], ccw: bool) -> ([f64; 2], f64) {
-    let from = [start[0] - centre[0], start[1] - centre[1]];
-    let to = [end[0] - centre[0], end[1] - centre[1]];
-    let (r0, r1) = (from[0].hypot(from[1]), to[0].hypot(to[1]));
-    let (a0, a1) = (from[1].atan2(from[0]), to[1].atan2(to[0]));
-    let half = turn(a0, a1, ccw) / 2.0;
-    let at = if ccw { a0 + half } else { a0 - half };
-    let r = (r0 + r1) / 2.0;
-    (
-        [centre[0] + r * at.cos(), centre[1] + r * at.sin()],
-        (r0 - r1).abs(),
-    )
 }
 
 impl Interp<'_> {
@@ -177,14 +159,14 @@ impl Interp<'_> {
 
     /// The R is that of another code: the angle of M19 (LinuxCNC p.980, PathPilot KB 1100MX p.7,
     /// Haas p.473; no fact gives M19 an R on the others) or G68, a value of G10, the level of FANUC
-    /// G5.1 (B-64694EN-2/01 p.208), the path deviation of PathPilot G64 (KB G64/M59 Guide p.1).
+    /// G5.1 and G8 (B-64694EN-2/01 p.208), the path deviation of PathPilot G64 (KB G64/M59 Guide p.1).
     fn r_of_another(&self, ms: &[i64], gs: &[i64]) -> bool {
         let control = self.d.control;
         let angle = self.d.linuxcnc_family() || control == Control::Haas;
         (angle && ms.contains(&190))
             || gs.iter().any(|g| match g {
                 100 | 680 => true,
-                51 => control == Control::Fanuc,
+                51 | 80 => control == Control::Fanuc,
                 640 => control == Control::Tormach,
                 _ => false,
             })
@@ -207,10 +189,9 @@ impl Interp<'_> {
     }
 
     /// The axis words of a code that sets a mode or an offset. Mach and Mazak have their own check,
-    /// FANUC its G50.1 (`transform_codes.rs`) and grblHAL its G43.1 (`grbl.rs`).
+    /// and grblHAL its G43.1 (`grbl.rs`). G50.1 is in `unused_words.rs`.
     fn words_of_no_move(&mut self, b: &Block, gs: &[i64]) -> bool {
-        let control = self.d.control;
-        if self.mach() || control == Control::Mazak {
+        if self.mach() || self.d.control == Control::Mazak {
             return false;
         }
         // G43.1 lets no motion run beside it.
@@ -221,7 +202,6 @@ impl Interp<'_> {
         let own = |g: &&i64| match **g {
             51 => !self.d.linuxcnc_codes(),
             431 => !self.d.is_grbl_family(),
-            501 => control != Control::Fanuc,
             _ => false,
         };
         let found = gs.iter().filter(own).find(|g| !runs || **g == 431);
@@ -263,7 +243,8 @@ impl Interp<'_> {
     /// R, I, J or K on a G0 or G1 that moves, or on a G53, G28 or G30, where no fact names them.
     /// On Haas the R of a G1 rounds the corner (96-8210 p.246), and FANUC and Haas have a corner word after a comma (D74F-0210 p.131, 96-8210 p.357).
     /// No fact gives the words a meaning on the others; perhaps a G2 or G3 was meant. Cutter
-    /// compensation reports the I, J and K that it does not follow, and Mazak its comma words.
+    /// compensation reports the I, J and K that it does not follow, `unused_words` those beside G4,
+    /// G28, G30, G53 and G50.1, and Mazak its comma words.
     pub(crate) fn words_on_a_line(&mut self, b: &Block) {
         let codes = |l: char| b.codes(l).map(|c| c.1).collect::<Vec<_>>();
         let (ms, gs) = (codes('M'), codes('G'));
@@ -282,7 +263,8 @@ impl Interp<'_> {
             let mut here = last.take_while(|i| i.line == b.line && i.rule != "not-simulated");
             here.any(|i| i.rule == "cutter-comp")
         };
-        let centre = has_centre(b) && !corner && !told();
+        let other = gs.iter().any(|g| takes_no_centre(*g));
+        let centre = has_centre(b) && !corner && !other && !told();
         if !r && !centre {
             return;
         }
@@ -295,41 +277,5 @@ impl Interp<'_> {
             words = crate::comments::quote(&words.join(" "))
         );
         self.issue(b.line, Severity::Error, "not-simulated", text);
-    }
-
-    /// An arc `round` made from the R of its block, which has a centre word too: `centre` in the
-    /// axes of the plane, `start` and `end` as well. Haas uses the centre and not the R (Workbook
-    /// p.41), Mazak the R (p.52), and for the others no fact says which. So the two must give one
-    /// arc, within LinuxCNC's limits for the radii of an arc.
-    pub(crate) fn two_centres(
-        &mut self,
-        line: usize,
-        round: &Path,
-        [start, end, centre]: [[f64; 2]; 3],
-        ccw: bool,
-    ) -> Result<(), String> {
-        let Path::Arc { r0, .. } = *round else {
-            return Ok(());
-        };
-        if self.d.control == Control::Mazak {
-            return Ok(());
-        }
-        // The scaling makes the gap between the two larger or smaller, so it is not compared.
-        if self.st.transform.factors() != [1.0; 3] {
-            return Err(t("own_words.scaled_r_and_centre").into());
-        }
-        let (at, misfit) = middle(start, end, centre, ccw);
-        let by_r = round.point(0.5);
-        let gap = (at[0] - by_r[0]).hypot(at[1] - by_r[1]).max(misfit);
-        if LCNC_RADIUS.refuses(r0, r0 + gap, false) {
-            return Err(tr!(
-                "own_words.two_different_arcs",
-                gap = f4(gap),
-                name = self.d.name
-            ));
-        }
-        let text = tr!("own_words.arcs_agree", name = self.d.name);
-        self.once(line, Severity::Warning, "arc", text);
-        Ok(())
     }
 }

@@ -368,7 +368,7 @@ impl Interp<'_> {
         // The axis words of an offset are no move, nor are those of a transform code.
         let axes = !self.own_words(b, &ms, &gs) && axes;
         let axes = axes && !self.only_sets_offset(b, &gs) && !self.mach_no_move(b, &gs);
-        let axes = !self.transform_on(b, &gs) && !cancel_words && axes;
+        let axes = !self.transform_on(b, &gs) & !self.unused_words(b, &gs) && !cancel_words && axes;
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
         let (stopped, here) = self.motion_stopped(b, &gs, non_modal, clash80);
         let axes = axes && !stopped; // an error: no motion of the block is run

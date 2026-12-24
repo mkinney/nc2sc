@@ -34,6 +34,7 @@ impl Interp<'_> {
     /// False: Grbl refuses the arc, and with it the whole block (wiki p.25 and p.27).
     pub(crate) fn arc(&mut self, b: &Block, ccw: bool) -> bool {
         self.st.cycle = CycleState::default();
+        self.unused_centre(b, b.has('R'));
         if let Err(mut e) = self.check_arc_start(b) {
             // The control knows the start and we do not, so it is not known if Grbl refuses the block,
             // with its work offset (#120). The block is taken as run.
@@ -80,10 +81,8 @@ impl Interp<'_> {
         let closed = (0..3).all(|i| (e[i] - start[i]).abs() < 1e-9);
         let centred = offs[a].is_some() || offs[bb].is_some();
         let no_r = self.d.control == Control::Mazak && closed && centred;
-        // Mazak uses the R (p.52); no fact says what the others do with both.
-        let stray = (0..3).any(|i| i != a && i != bb && offs[i].is_some());
-        if stray && b.has('R') && self.d.control != Control::Mazak {
-            return Err(t("arc.r_beside_centre_word").into());
+        if no_r && b.has('R') {
+            self.unused_centre(b, false);
         }
         let mut centre = start;
         for axis in [a, bb] {
@@ -104,9 +103,16 @@ impl Interp<'_> {
         let Some(mut round) = self.arc_path(b.line, ccw, start, e, by)? else {
             return Ok(false);
         };
-        if centred && b.has('R') && !no_r {
+        if let Some(r) = word('R').filter(|_| centred && !no_r) {
             let (from, to) = ([start[a], start[bb]], [e[a], e[bb]]);
-            self.two_centres(b.line, &round, [from, to, [centre[a], centre[bb]]], ccw)?;
+            self.two_centres(b.line, r * scale, [from, to, [centre[a], centre[bb]]], ccw)?;
+            // Haas does not use the R beside a centre (Workbook p.41).
+            if self.d.control == Control::Haas
+                && let Some(by_centre) =
+                    self.arc_path(b.line, ccw, start, e, ArcBy::Centre(centre))?
+            {
+                round = by_centre;
+            }
         }
         let of_offset = offset_takes_p(self.d, b);
         if let Err(e) = of_offset {
@@ -189,11 +195,8 @@ impl Interp<'_> {
                         half = f4(half)
                     ));
                 }
-                let h = h2.max(0.0).sqrt();
-                // Centre left of the chord for a CCW minor arc; a negative R or CW flips it.
-                let side = if ccw == (r > 0.0) { 1.0 } else { -1.0 };
-                c[a] = start[a] + dx / 2.0 - side * h * dy / chord;
-                c[bb] = start[bb] + dy / 2.0 + side * h * dx / chord;
+                let (from, to) = ([start[a], start[bb]], [e[a], e[bb]]);
+                [c[a], c[bb]] = centre_by_radius(from, to, r, ccw);
                 false
             }
             ArcBy::Centre(at) => {
@@ -269,7 +272,19 @@ impl Interp<'_> {
             p
         };
         // Before the first chord is cut: a refused arc makes no move.
-        if !(1..=count).all(|k| point(k).into_iter().all(in_range)) {
+        // Its farthest points lie between two chord ends (#111).
+        let far = |f: f64| {
+            let at = round.point(f);
+            let mut p: [f64; 3] = std::array::from_fn(|i| start[i] + (e[i] - start[i]) * f);
+            (p[a], p[bb]) = (at[0], at[1]);
+            let placed = self.st.transform.apply(p.map(Some));
+            !p.into_iter()
+                .chain(placed.into_iter().flatten())
+                .all(in_range)
+        };
+        if self.farthest(round, n == 2).into_iter().any(far)
+            || !(1..=count).all(|k| point(k).into_iter().all(in_range))
+        {
             return Err(tr!("arc.arc_goes_more_from", max_coord_mm = MAX_COORD_MM));
         }
         let first = self.out.moves.len();
@@ -281,6 +296,21 @@ impl Interp<'_> {
         }
         Ok(())
     }
+}
+
+/// The centre of the arc from `start` to `end` with the signed radius `r`. A radius under half the
+/// chord gives the middle of the chord.
+pub(crate) fn centre_by_radius(start: [f64; 2], end: [f64; 2], r: f64, ccw: bool) -> [f64; 2] {
+    let (dx, dy) = (end[0] - start[0], end[1] - start[1]);
+    let chord = dx.hypot(dy);
+    let half = chord / 2.0;
+    let h = (r * r - half * half).max(0.0).sqrt();
+    // Centre left of the chord for a CCW minor arc; a negative R or CW flips it.
+    let side = if ccw == (r > 0.0) { 1.0 } else { -1.0 };
+    [
+        start[0] + dx / 2.0 - side * h * dy / chord,
+        start[1] + dy / 2.0 + side * h * dx / chord,
+    ]
 }
 
 /// The angle from `a0` to `a1` in the direction of the arc: above zero, and a full circle when the

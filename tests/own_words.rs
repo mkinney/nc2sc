@@ -158,35 +158,14 @@ fn m61_needs_a_whole_q() {
     clean(&["centroid", "haas"], "M61");
 }
 
+/// One lost word is one finding: `unused_words.rs` (#113) has the I, J and K beside these codes.
 #[test]
-fn an_arc_with_r_and_another_centre_is_an_error() {
-    for arc in [
-        "G2 X4. Y0. I-2. R2.",
-        "G2 X4. Y0. I2. R3.",
-        "G2 X4. Y0. I2. J1. R2.",
-        "G3 X4. Y4. I4. R4.",
-    ] {
-        refused(&FIVE, "arc", &format!("{DOWN}{arc}"));
+fn a_centre_word_beside_another_code_is_reported_once() {
+    for line in ["G53 G0 Z5. I1.", "G4 P1 G1 X5. I1."] {
+        refused(&FIVE, "word-not-read", &format!("{DOWN}{line}"));
     }
-    // Both give the same arc: the minor one, the major one, and with rounded words.
-    for arc in [
-        "G2 X4. Y0. I2. R2.",
-        "G2 X4. Y4. I4. J0. R4.",
-        "G2 X4. Y4. I0. J4. R-4.",
-        "G3 X6. Y2. I2.293 J3.122 R3.874",
-    ] {
-        warned(&FIVE, "arc", &format!("{DOWN}{arc}"));
-    }
-    clean(&FIVE, &format!("{DOWN}G2 X4. Y0. R2."));
-    clean(&FIVE, &format!("{DOWN}G2 X4. Y0. I2."));
-    // The end is almost the start: the centre gives a full circle, the R a very short arc.
-    for arc in ["G2 X0.001 I8. R8.", "G3 X0.001 Y0. I8. J0. R8."] {
-        refused(&FIVE, "arc", &format!("{DOWN}{arc}"));
-    }
-    // A centre word that is not of the plane of the arc.
-    for arc in ["G2 X4. Y0. R2. K5.", "G18 G2 X4. Z-1. R2. J5."] {
-        refused(&FIVE, "arc", &format!("{DOWN}{arc}"));
-    }
+    let four = ["linuxcnc", "tormach", "centroid", "haas"];
+    refused(&four, "not-simulated", "G50.1 X0. Y0.");
 }
 
 /// The scaling changes the gap between the two arcs, so they are not compared (one word is enough).
@@ -220,16 +199,16 @@ fn r_or_a_centre_on_a_straight_move_is_an_error() {
         refused(&FIVE, "not-simulated", &format!("{DOWN}{line}"));
     }
     // On a move to a machine position too.
-    for line in [
-        "G53 G0 Z0. R5.",
-        "G53 G1 Z0. I5. J2. F100.",
-        "G91 G28 Z0. R5.",
-        "G91 G30 Z0. K1.",
+    for (line, rule) in [
+        ("G53 G0 Z0. R5.", "not-simulated"),
+        ("G53 G1 Z0. I5. J2. F100.", "word-not-read"),
+        ("G91 G28 Z0. R5.", "not-simulated"),
+        ("G91 G30 Z0. K1.", "word-not-read"),
     ] {
         for control in FIVE {
             let o = go(control, &format!("{DOWN}{line}\nG90 G0 X0. Y0."));
             let errors = found(&o, Severity::Error);
-            assert_eq!(errors, [("not-simulated", 7)], "{control}: {line}");
+            assert_eq!(errors, [(rule, 7)], "{control}: {line}");
         }
     }
     // The comma of a corner word is not read (FANUC D74F-0210 p.131, Haas 96-8210 p.357).
@@ -264,7 +243,12 @@ fn an_r_arc_with_no_end_is_an_error() {
         clean(&FIVE, &format!("{arc}\n{other}"));
     }
     clean(&FIVE, &format!("{DOWN}G2\nX10. Y0. R5."));
-    clean(&["fanuc"], &format!("{arc}\nG5.1 Q1 R5."));
+    // The R of these is a level from 1 to 10 (B-64694EN-2/01 p.208), on FANUC only.
+    for level in ["G5.1 Q1 R5.", "G8 P1 R5."] {
+        clean(&["fanuc"], &format!("{arc}\n{level}"));
+    }
+    clean(&["fanuc"], &format!("{DOWN}G1 X10.\nG8 P1 R5."));
+    refused(&["centroid", "haas"], "arc", &format!("{arc}\nG8 P1 R5."));
     refused(&["fanuc", "centroid"], "arc", &format!("{DOWN}G2 R5. M19"));
     // An M code hides the P only where it takes one.
     let with = |m: &str| format!("{DOWN}G2 P2 {m}");
