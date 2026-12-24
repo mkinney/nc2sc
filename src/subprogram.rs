@@ -18,6 +18,7 @@ use crate::interp::Interp;
 use crate::issue::Severity;
 use crate::labels;
 use crate::limits::MAX_PROGRAM_BYTES;
+use crate::macro_line::Solved;
 use crate::modal_groups::has_exact_m;
 use crate::oword::{Keyword, OWord, oword};
 
@@ -154,6 +155,12 @@ impl Interp<'_> {
             return false;
         }
         r.started |= b.is_macro || !b.words.is_empty();
+        let solved = match self.solve(b) {
+            Solved::Set => return true,
+            Solved::Block(with_values) => Some(with_values),
+            Solved::No => None,
+        };
+        let b = solved.as_ref().unwrap_or(b);
         // An M2 or M30 ends the run, but not before the call and the return in its block are checked.
         let goes_on = self.block(b);
         if self.full {
@@ -225,7 +232,12 @@ impl Interp<'_> {
         let target = Target::Sub(w.name);
         match (w.keyword, r.frames.last()) {
             (Keyword::Call, _) => {
+                let values = self.call_values(b, &w.values, false);
+                let open = r.frames.len();
                 self.call(r, b.line, Call { target, repeats: 1 });
+                if r.frames.len() > open {
+                    self.vars.enter(values);
+                }
                 true
             }
             (Keyword::Sub, Some(f)) if f.start == here => true,
@@ -240,6 +252,8 @@ impl Interp<'_> {
             }
             (Keyword::Sub, None) => self.skip_sub(r, b, &target),
             (_, Some(f)) if f.target == target => {
+                // Read before the caller has its own variables again.
+                self.call_values(b, &w.values, true);
                 self.finish(r, b.line);
                 true
             }
@@ -284,6 +298,7 @@ impl Interp<'_> {
             Target::Program(_) => start.line,
             Target::Block(_) | Target::Sub(_) => r.scope(),
         };
+        self.forget_locals(&c.target);
         r.called.insert(start.line);
         r.frames.push(Frame {
             target: c.target,
@@ -359,10 +374,15 @@ impl Interp<'_> {
         f.left -= 1;
         if f.left > 0 {
             r.at = f.start;
+            self.forget_locals(&f.target);
             return;
         }
         r.at = f.back;
-        r.frames.pop();
+        match r.frames.pop() {
+            Some(f) if matches!(f.target, Target::Sub(_)) => self.vars.leave(),
+            Some(f) => self.forget_locals(&f.target),
+            None => {}
+        }
         if r.frames.is_empty() {
             self.out
                 .subs
