@@ -73,6 +73,30 @@ impl Interp<'_> {
         self.issue(b.line, Severity::Error, "cycle", text);
     }
 
+    /// A block that names a canned cycle and has no X, Y, Z or R (#138). It is an error on Mach3
+    /// (Using Mach3Mill, Release 1.84, p.10-26). The Mach4 Mill Programming Guide (Version 1.1, p.56
+    /// to p.75) has no rule for it. Beside G28, G30 or G53, beside a code whose words are no move, and
+    /// in a dwell block of Mach4 it is an error already.
+    fn mach_bare_cycle(&mut self, b: &Block, gs: &[i64]) {
+        let Some(m @ (730 | 740 | 810..=890)) = self.st.motion.filter(|m| gs.contains(m)) else {
+            return;
+        };
+        let reported =
+            |g: &i64| NO_MOVE.contains(g) || OTHER_MOVE.contains(g) || matches!(g, 280 | 300 | 530);
+        if !self.d.runs_cycle(m) || has_axis(b) || b.has('R') || self.mach4_dwell(b) {
+            return;
+        }
+        if gs.iter().any(reported) {
+            return;
+        }
+        let code = fmt_code(m);
+        let text = match self.d.control {
+            Control::Mach3 => tr!("mach_modes.cycle_no_axis_mach3", code = code),
+            _ => tr!("mach_modes.cycle_no_axis_mach4", code = code),
+        };
+        self.issue(b.line, Severity::Error, "cycle-no-axis", text);
+    }
+
     /// An arc or a hole that the block asks for and that is not run. Beside G28, G30 or G53, the axis
     /// words go to the machine position (Mach3 p.128: G53 needs G0 or G1). R or P under G2 or G3
     /// with no end and no centre word is no arc (Mach3 p.121, Mach4 p.15); that P can be the P of
@@ -83,6 +107,7 @@ impl Interp<'_> {
         if !self.mach() {
             return;
         }
+        self.mach_bare_cycle(b, gs);
         if gs.contains(&501) && has_axis(b) {
             let text = t("mach_modes.beside_g50_1_mirror_off");
             self.issue(b.line, Severity::Error, "not-simulated", text.into());
