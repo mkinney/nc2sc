@@ -42,6 +42,7 @@ impl Interp<'_> {
         self.check_m61(b, ms);
         self.mach_unnamed(b, ms, gs);
         self.arc_without_end(b, ms, gs);
+        self.numbers_and_shared_words(b, gs);
         self.words_of_no_move(b, gs)
     }
 
@@ -160,7 +161,7 @@ impl Interp<'_> {
     /// The R is that of another code: the angle of M19 (LinuxCNC p.980, PathPilot KB 1100MX p.7,
     /// Haas p.473; no fact gives M19 an R on the others) or G68, a value of G10, the level of FANUC
     /// G5.1 and G8 (B-64694EN-2/01 p.208), the path deviation of PathPilot G64 (KB G64/M59 Guide p.1).
-    fn r_of_another(&self, ms: &[i64], gs: &[i64]) -> bool {
+    pub(crate) fn r_of_another(&self, ms: &[i64], gs: &[i64]) -> bool {
         let control = self.d.control;
         let angle = self.d.linuxcnc_family() || control == Control::Haas;
         (angle && ms.contains(&190))

@@ -100,6 +100,35 @@ fn fanuc_taps_on_r_alone() {
 }
 
 #[test]
+fn a_fanuc_g84_with_r_alone_is_an_error_and_its_words_are_kept() {
+    // #118: no fact says that G84 taps there, so the block is an error. Its F holds for the next
+    // hole, where the pitch of 1.8 mm is seen.
+    let table = format!("{TABLE}8 tap 6 pitch=1\n");
+    let cfg = Config {
+        tools: tools::parse_table(&table).unwrap(),
+        ..config("fanuc")
+    };
+    for spindle in ["S500 M3", "M29 S500"] {
+        let at = |second: &str| {
+            let p = format!(
+                "G21 G90 G17 G94\nT4 M6\nS2000 M3\nG0 X0. Y0. Z5.\nG81 X0. Y0. Z-9. R1. F100.\nG80\nT8 M6\nG0 X0. Y0. Z5.\n{spindle}\nG84 X0. Y0. Z-6. R1. F500.\n{second}\nG80\nM30\n"
+            );
+            found(
+                &gcode_sim::run(&p, "tap.nc", None, &cfg).unwrap(),
+                Severity::Error,
+            )
+        };
+        assert_eq!(at("X0."), [], "{spindle}");
+        assert_eq!(at("R2."), [("cycle-no-axis", 11)], "{spindle}");
+        assert_eq!(
+            at("R2. F900.\nX0."),
+            [("cycle-no-axis", 11), ("thread-pitch", 12)],
+            "{spindle}"
+        );
+    }
+}
+
+#[test]
 fn a_cycle_block_with_no_axis_is_an_error_where_the_control_does_not_surely_drill() {
     for control in ["linuxcnc", "tormach", "centroid", "haas"] {
         for block in ["R2.", "G81 R1. F100.", "G81", "G83 R1."] {

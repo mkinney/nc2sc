@@ -57,6 +57,14 @@ pub fn svg(o: &Outcome) -> String {
     for (k, c) in o.cuts.iter().enumerate() {
         let mut d = String::new();
         data(&mut d, r, &c.pts, false);
+        if c.values.mark {
+            let _ = writeln!(
+                out,
+                "<path class=\"mark\" fill=\"none\" stroke=\"#3d5a80\" stroke-width=\"{:.3}\" d=\"{d}\"/>",
+                size / 20.0
+            );
+            continue;
+        }
         let _ = writeln!(
             out,
             "<path fill=\"none\" stroke=\"#c0392b\" stroke-width=\"{:.3}\" d=\"{d}\"/>",

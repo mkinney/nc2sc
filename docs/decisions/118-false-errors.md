@@ -33,4 +33,4 @@ Travel (#120):
 
 **Cost to change.** `f=` is a field of the tools list that users write, so its two words must stay. The rule name `grid-too-coarse` is new in the report. The rest is inside the checks.
 
-**Not done here.** A cutter compensation and a thread mill (#118, item 3), and the way that a cycle takes between two levels (#120, item 1), belong to #98 and #101.
+**Decided elsewhere.** A FANUC block with only R under G74 or G84 (#118, item 3) is point 1 of [98-cycle-blocks.md](98-cycle-blocks.md): G74 taps there and its pitch is checked, and G84 is an error, because no fact says that it taps. A cycle block with only R and the travel check (#120, item 1) belongs to #98 and #101.
