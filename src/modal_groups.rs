@@ -344,7 +344,8 @@ impl Interp<'_> {
             .retain(|w| !matches!(w.code(), Some(('G', 280 | 300 | 530))));
     }
 
-    /// A block with no word that is run. Text with no address letter is an error (#102): the line
+    /// A block with no word that is run; Grbl and grblHAL report it themselves (`report_words`).
+    /// Text with no address letter is an error (#102): the line
     /// may be a move that lost its letter. A tape mark has a line of its own on LinuxCNC (p.908) and
     /// Haas (Workbook p.28); no fact of the other controls allows or forbids text after it.
     pub(crate) fn text_only(&mut self, b: &Block) {

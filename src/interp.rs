@@ -260,7 +260,6 @@ impl Interp<'_> {
         }
         self.check_shared_p(b);
         let b: &Block = &self.mazak_checked(b);
-        // Grbl and grblHAL report a block with no word but with other text (`123`) below.
         let stray = self.d.is_grbl_family() && !b.format_issues.is_empty();
         if b.is_percent || (b.words.is_empty() && !stray) {
             self.text_only(b);
