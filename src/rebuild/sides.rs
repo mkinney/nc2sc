@@ -80,6 +80,7 @@ fn strip(sim: &Dexel, axis: usize, per: usize, partial: f64) -> Dexel {
         // Only the depth that a sweep tells needs these (#119); here only the columns count.
         edges: Edges::default(),
         proper: false,
+        work: 0,
     }
 }
 

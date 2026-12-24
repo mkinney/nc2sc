@@ -31,7 +31,8 @@ offset: the wire's radius and its gap on each side.
 --res: the step of the grid (mm), at most a third of the kerf. Without it, a tenth of the kerf.
 --lang: the language of the texts, for example en. Without it, the one of LC_ALL, LC_MESSAGES or
 LANG; a language that has no texts here is English.
-Writes <out>/<name>.solidcraft.json, .svg and .sheet.json.
+Writes <out>/<name>.sheet.solidcraft.json, .svg and .sheet.json. These files of an earlier run are
+removed first. An output is never written over an input.
 Exit 0: no error; 1: an error in the program; 2: usage."),
     ("sheet.main.bad_number", "{name}: bad number `{number}`"),
     ("sheet.main.needs_value", "{arg} needs a value"),

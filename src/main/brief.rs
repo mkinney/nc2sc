@@ -1,0 +1,94 @@
+//! What `--format brief` prints. Provenance: our own code.
+
+use gcode_sim::Report;
+use gcode_sim::catalog::{f4, names, t, tr};
+use gcode_sim::cycle_time_text;
+use gcode_sim::found::STOPS;
+use gcode_sim::issue::Issue;
+
+/// The whole run passes: the simulation, and the rebuilt model when one was asked for.
+pub fn passes(r: &Report) -> bool {
+    r.pass && r.rebuild.as_ref().is_none_or(|b| b.matches)
+}
+
+/// The run's verdict for the brief output: PASS only when the whole run passes, else what failed
+/// it (#43). With `--rebuild`, a model that is not the whole cut fails the run too (#75).
+fn verdict(r: &Report) -> String {
+    if passes(r) {
+        return t("main.pass").into();
+    }
+    let mut why = Vec::new();
+    match r.errors {
+        0 => {}
+        1 => why.push(t("main.error").to_string()),
+        n => why.push(tr!("main.errors", count = n)),
+    }
+    if r.deviation.as_ref().is_some_and(|d| !d.pass) {
+        why.push(t("main.out_tolerance").into());
+    }
+    if r.rebuild.as_ref().is_some_and(|b| !b.matches) {
+        why.push(t("main.rebuilt_model_differs").into());
+    }
+    if why.is_empty() {
+        t("main.fail_only").into()
+    } else {
+        tr!("main.fail", why = why.join(", "))
+    }
+}
+
+/// The counts, the deviation, the time when `time` asks for it, the first findings and the verdict.
+pub fn text(r: &Report, time: bool) -> String {
+    let mut out = tr!(
+        "main.counts",
+        program = r.program,
+        errors = r.errors,
+        warnings = r.warnings,
+        rapid_into_stock = r.run.rapid_into_stock,
+        feed_plunges = r.run.feed_plunges
+    );
+    out.push('\n');
+    if let Some(d) = &r.deviation {
+        out += &tr!(
+            "main.deviation_line",
+            tolerance_mm = d.tolerance_mm,
+            resolution_mm = d.resolution_mm,
+            over = f4(d.max_overcut.amount_mm),
+            over_line = d.max_overcut.line,
+            under = f4(d.max_undercut.amount_mm),
+            under_line = d.max_undercut.line,
+            left = f4(d.max_stock_left_uncut.amount_mm),
+            uncut_columns_over_tol = d.uncut_columns_over_tol,
+            uncut_columns_excluded = d.uncut_columns_excluded,
+            result = if d.pass {
+                t("main.within_tolerance")
+            } else {
+                t("main.out_tolerance")
+            }
+        );
+        out.push('\n');
+    }
+    if let Some(b) = &r.rebuild {
+        out += &b.brief();
+        out.push('\n');
+    }
+    if let Some(t) = r.time.as_ref().filter(|_| time) {
+        out += &cycle_time_text::text(t);
+    }
+    // An assumed angle is never cut (#54), nor is the error of a run that ended early: they come
+    // first, then the first 20 other findings.
+    let always = |i: &&Issue| i.rule == "assumed-angle" || STOPS.contains(&i.rule);
+    let (first, rest): (Vec<_>, Vec<_>) = r.issues.iter().partition(always);
+    for i in first.into_iter().chain(rest.into_iter().take(20)) {
+        out += &tr!(
+            "main.issue_line",
+            line = i.line,
+            severity = names::severity(i.severity),
+            rule = i.rule,
+            text = i.text
+        );
+        out.push('\n');
+    }
+    out += &tr!("main.verdict", verdict = verdict(r));
+    out.push('\n');
+    out
+}

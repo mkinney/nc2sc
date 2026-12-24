@@ -13,4 +13,5 @@ pub const ENTRIES: Entries = &[
     ("sheet.read.beam.feed_s0", "a feed move with S0: the beam is off and nothing is cut (the first of them)"),
     ("sheet.read.beam.z_feed_in_cut", "a feed in Z only in a cut: the beam burns on in one place"),
     ("sheet.read.beam.z_feed_unknown", "a feed in Z only with the beam on, from a height that the program does not give: if Z moves, the beam burns in one place"),
+    ("sheet.read.beam.more_refused", "Grbl refuses {count} more blocks for this rule than are named here: the picture shows them as if they were run"),
 ];
