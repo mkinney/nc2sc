@@ -241,7 +241,7 @@ impl Dexel {
                     }
                     let (x, y) = self.centre(i, j);
                     let edge = || Edge::of(tool, [q0, q1], (x, y), self.bottom);
-                    let Some(f) = lowest(tool, q0, q1, x, y) else {
+                    let Some(f) = lowest_under(tool, q0, q1, (x, y), old) else {
                         if line.is_some()
                             && self.proper
                             && let Some(edge) = edge()
@@ -284,6 +284,18 @@ pub(crate) fn stl_step(v: f64) -> f64 {
 /// The lowest point of the tool's lower envelope over the column (x, y) while the tip moves from
 /// `q0` to `q1`, or `None` when the tool does not pass over the column.
 pub fn lowest(tool: &Tool, q0: [f64; 3], q1: [f64; 3], x: f64, y: f64) -> Option<f64> {
+    lowest_under(tool, q0, q1, (x, y), f64::INFINITY)
+}
+
+/// [`lowest`] for a column whose top is `old`: where the tool plainly stays above that, any height from
+/// `old` up, without the search (#151: most columns under a ball nose are already cut lower).
+fn lowest_under(
+    tool: &Tool,
+    q0: [f64; 3],
+    q1: [f64; 3],
+    (x, y): (f64, f64),
+    old: f64,
+) -> Option<f64> {
     let r = tool.radius();
     let (ux, uy, dz) = (q1[0] - q0[0], q1[1] - q0[1], q1[2] - q0[2]);
     let (wx, wy) = (x - q0[0], y - q0[1]);
@@ -316,6 +328,13 @@ pub fn lowest(tool: &Tool, q0: [f64; 3], q1: [f64; 3], x: f64, y: f64) -> Option
     if dz.abs() < 1e-12 {
         return Some(g((wu / uu).clamp(lo, hi)));
     }
+    // No point of the move is lower than its lowest tip with the tool at its nearest to the column.
+    let s = (wu / uu).clamp(lo, hi);
+    let nearest = g(s) - s * dz;
+    let bound = nearest + (lo * dz).min(hi * dz);
+    if bound >= old {
+        return Some(bound);
+    }
     // g is convex on [lo, hi]: golden-section search.
     let phi = 0.5 * (5f64.sqrt() - 1.0);
     let (mut a, mut b) = (lo, hi);
@@ -339,3 +358,7 @@ pub fn lowest(tool: &Tool, q0: [f64; 3], q1: [f64; 3], x: f64, y: f64) -> Option
     }
     Some(gc.min(gd).min(g(lo)).min(g(hi)))
 }
+
+#[cfg(test)]
+#[path = "dexel_tests.rs"]
+mod tests;

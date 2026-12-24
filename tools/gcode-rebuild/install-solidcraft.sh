@@ -1,15 +1,21 @@
 #!/bin/sh
 # Installs SolidCraft's command line for Linux x86_64 into the given folder, checked against a pinned
-# SHA-256: the same release and digest as web/tests/solidcraft.sh (move the two together). SolidCraft
+# SHA-256: the same release and digest as web/tests/solidcraft.sh, and the oldest that the plugin takes
+# (MIN_HOST_VERSION in plugin/src/manifest.rs; a test compares them). Move the three together. SolidCraft
 # (MIT OR Apache-2.0) runs as a separate program. Prints the program's path and, in GitHub Actions,
 # adds its folder to PATH. Our own script, ported from CamCraftLabs tools/mold-make (#75).
-# Usage: install-solidcraft.sh <folder>
+# Another release: give its version and SHA-256 (plugin/ci/newest-solidcraft.sh prints the newest's).
+# Usage: install-solidcraft.sh <folder> [<version> <sha256>]
 set -eu
 
 VERSION=0.67.0
 SHA256=076366be33fae472c6a4ab91b7b465c89a1896c7c0a6c92b2fffb9cc0ad1d022
 
-dest=${1:?usage: install-solidcraft.sh <folder>}
+dest=${1:?usage: install-solidcraft.sh <folder> [<version> <sha256>]}
+if [ $# -gt 1 ]; then
+  VERSION=$2
+  SHA256=${3:?a version needs its SHA-256}
+fi
 mkdir -p "$dest"
 asset=solidcraft-cli-$VERSION-linux-x86_64.tar.gz
 curl -fsSL --retry 3 -o "$dest/$asset" \

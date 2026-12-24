@@ -28,7 +28,7 @@ It is not released yet. It needs SolidCraft 0.67.0 or later and asks for no perm
 
 ## Limits
 
-A program over 16 MiB is refused with a message before it is read. After 250,000 moves the program is cut short, and the report says at which line. The other limits, and what is not simulated: [docs/web-page.md](../docs/web-page.md), [README](../README.md#what-the-converter-does-not-do-not-bugs).
+A program over 16 MiB is refused with a message before it is read. After 250,000 moves the program is cut short, and the report says at which line. A program of that size opens: where SolidCraft could not open all of it, the design shows the part on a coarser grid (at most about 700,000 triangles) and the path with fewer points, and the report says which. The simulation and the checks use every move and the full grid ([why](../docs/decisions/151-design-size.md)). The other limits, and what is not simulated: [docs/web-page.md](../docs/web-page.md), [README](../README.md#what-the-converter-does-not-do-not-bugs).
 
 ## Build and test
 
@@ -42,7 +42,7 @@ solidcraft-cli plugin test target/plugin/nc2sc --require-cases
 cargo test -p nc2sc-plugin                                     # the same cases without SolidCraft
 ```
 
-[The cases](package-tests/README.md) are the repository's examples and ten programs of our own. `.github/workflows/plugin.yml` runs all of this and draws the pictures in `docs/`.
+[The cases](package-tests/README.md) are the repository's examples and ten programs of our own; `package.sh` adds two at the limits, `ci/surface.sh` and `ci/pecks.sh`. `.github/workflows/plugin.yml` runs all of this, with SolidCraft 0.67.0 and with its newest release, and draws the pictures in `docs/`.
 
 ## Where the files come from
 

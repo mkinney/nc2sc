@@ -49,6 +49,6 @@ The Haas page does not say in words that the levels stay. Its example gives Z an
 - *Reading `:1234` on FANUC as `O1234`.* It needs a page of a control manual.
 - *Taking a kept Z or R as the level that it was in the first mode, on every control.* Only the Haas page supports it.
 
-**What it does not check.** Haas (p.236), Centroid (p.278) and Mach4 (p.10) take one M code in a block. A block with two M codes of different groups (`M3 M8`) is still run there with no message. PathPilot's facts disagree about G88 on a mill (Post Processor Guidelines p.1 and p.5), so it is still run.
+**What it does not check.** Haas (p.236), Centroid (p.278) and Mach4 (p.10) take one M code in a block. A block with two M codes of different groups (`M3 M8`) is an error there since #148 ([148-two-m-codes.md](148-two-m-codes.md)). PathPilot's facts disagree about G88 on a mill (Post Processor Guidelines p.1 and p.5), so it is still run.
 
 **Cost to change.** The groups are tables in `src/modal_groups.rs` and `src/block_m_codes.rs`, and the cycles one list for each control in `src/dialect.rs`. Tests: `tests/modal_groups.rs`, `tests/block_codes_controls.rs`, `tests/block_codes_groups.rs`, `tests/block_codes_last.rs` and `tests/cycle_codes.rs`. A fact for a Z or R kept across G90 and G91 would replace one check in `src/cycles.rs`.
