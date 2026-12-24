@@ -11,6 +11,7 @@ use crate::dialect::Control;
 use crate::interp::{Interp, fmt_code};
 use crate::issue::Severity;
 use crate::mach::{NO_MOVE, OTHER_MOVE};
+use crate::mazak_words::whole;
 use crate::words::{has_axis, has_centre};
 
 impl Interp<'_> {
@@ -38,7 +39,9 @@ impl Interp<'_> {
                 return;
             }
         };
-        if !p.is_some_and(|p| p.fract() == 0.0 && (low..=high).contains(&p)) {
+        // The text is read too: P2.00000000000000001 is 2 as a floating-point number.
+        let written = b.word('P').is_some_and(|w| whole(&w.raw));
+        if !written || !p.is_some_and(|p| (low..=high).contains(&p)) {
             let text = tr!(
                 "mach_modes.needs_whole_from",
                 code = code,
