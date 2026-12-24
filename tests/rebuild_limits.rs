@@ -86,6 +86,35 @@ fn a_short_cut_in_the_last_partial_cell_is_not_silent() {
     }
 }
 
+/// Cuts in the partial cell that do not reach the side (#155): a slot along it, and a plunge. Then
+/// ones that go over the side and are narrower than an eighth of a cell.
+#[test]
+fn a_cut_behind_the_side_or_a_very_narrow_one_is_not_silent() {
+    let (slot, narrow) = ("flat 0.3", "flat 0.1");
+    let mut cuts = vec![
+        (slot, [10.23, 3.0], [10.23, 7.0]),
+        (slot, [10.23, 5.3], [10.23, 5.3]),
+    ];
+    cuts.extend((0..8).map(|n| {
+        let y = 5.0 + 0.03 * f64::from(n);
+        (narrow, [10.6, y], [10.3, y])
+    }));
+    for (tool, from, to) in cuts {
+        for (axis, side) in ["the +X side", "the +Y side"].into_iter().enumerate() {
+            let at = |p: [f64; 2]| format!("X{:.3} Y{:.3}", p[axis], p[1 - axis]);
+            let (a, b) = (at(from), at(to));
+            let p = format!("{HEAD}G0 {a}\nG1 Z-2 F100\nG1 {b}\nG0 Z5\nM30\n");
+            let r = go(&p, &with(tool, 10.45, 10.45, 1.0));
+            let said = &r.check.not_compared;
+            assert_eq!(said.len(), 1, "{tool} {a} {b}: {said:?}");
+            assert!(
+                said[0].contains(side) && said[0].contains("up to 2.000 mm deep"),
+                "{said:?}"
+            );
+        }
+    }
+}
+
 /// A level cut with a 6 mm flat tool along a side of a square stock, its centre at `centre`.
 fn beside(axis: usize, size: f64, centre: f64) -> Rebuilt {
     let at = |along: f64| match axis {
