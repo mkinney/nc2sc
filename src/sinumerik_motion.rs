@@ -9,6 +9,7 @@ use nc_lint::token::{Block, tokenize};
 use crate::arc::{ArcBy, more_turns};
 use crate::interp::{Interp, MoveKind};
 use crate::issue::{Severity, Units};
+use crate::motion::{MAX_COORD_MM, in_range};
 use crate::sinumerik::{Does, Modes, whole};
 use crate::sinumerik_lex::{Line, Value, header, read};
 
@@ -28,6 +29,7 @@ impl Interp<'_> {
         b: &Line,
         does: &Does,
     ) -> bool {
+        self.sinumerik_times(line, b, does);
         if !has_arc_word(b) && !AXES.iter().any(|a| b.has(a)) {
             return true;
         }
@@ -78,14 +80,20 @@ impl Interp<'_> {
             Some(m @ (20 | 30)) => self.sinumerik_arc(line, b, m == 30).map_err(|e| ("arc", e)),
             m => self
                 .sinumerik_target(line, b)
-                .map(|to| {
+                .map_err(|e| ("position", e))
+                .and_then(|to| {
+                    // Before the move, so that the block is refused like the others (#111).
+                    if !to.into_iter().flatten().all(in_range) {
+                        let text = tr!("sinumerik_motion.end_too_far", max_coord_mm = MAX_COORD_MM);
+                        return Err(("out-of-range", text));
+                    }
                     let kind = match m {
                         Some(0) => MoveKind::Rapid,
                         _ => MoveKind::Feed,
                     };
                     self.emit(line, kind, to, false);
-                })
-                .map_err(|e| ("position", e)),
+                    Ok(())
+                }),
         };
         if let Err((rule, text)) = done {
             self.error(line, rule, text);
@@ -130,7 +138,10 @@ impl Interp<'_> {
     fn sinumerik_target(&mut self, line: usize, b: &Line) -> Result<[Option<f64>; 3], String> {
         let scale = self.scale(line);
         let mut to = self.st.pos;
-        for (axis, at) in AXES.iter().zip(&mut to) {
+        for (i, (axis, at)) in AXES.iter().zip(&mut to).enumerate() {
+            if self.sinumerik_absolute(b, axis) {
+                self.reach.written(i, self.st.tool);
+            }
             *at = match b.get(axis) {
                 None => continue,
                 Some(Value::Plain(v)) if self.st.absolute => Some(v * scale),
@@ -147,8 +158,21 @@ impl Interp<'_> {
         Ok(to)
     }
 
+    /// The axis has a number that counts from the zero of the work offset.
+    fn sinumerik_absolute(&self, b: &Line, axis: &str) -> bool {
+        match b.get(axis) {
+            Some(Value::Plain(_)) => self.st.absolute,
+            v => matches!(v, Some(Value::Ac(_))),
+        }
+    }
+
     fn sinumerik_arc(&mut self, line: usize, b: &Line, ccw: bool) -> Result<(), String> {
         let scale = self.scale(line);
+        let from = [0, 1, 2].map(|i| {
+            let centre = matches!(b.get(CENTRES[i]), Some(Value::Ac(_)));
+            centre || self.sinumerik_absolute(b, AXES[i])
+        });
+        self.check_arc_offset(line, from)?;
         let to = self.sinumerik_target(line, b)?;
         let ([Some(sx), Some(sy), Some(sz)], [Some(ex), Some(ey), Some(ez)]) = (self.st.pos, to)
         else {

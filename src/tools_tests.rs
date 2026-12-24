@@ -65,6 +65,7 @@ fn profiles() {
         assumed: None,
         body: Body::default(),
         comp: None,
+        tap_feed: None,
     };
     assert_eq!(ball.profile(0.0), Some(0.0));
     assert!((ball.profile(5.0).unwrap() - 5.0).abs() < 1e-12);

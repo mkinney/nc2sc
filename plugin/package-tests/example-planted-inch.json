@@ -1,0 +1,50 @@
+{
+  "entry": "open",
+  "file": "planted.nc",
+  "params": {
+    "control": "haas",
+    "units": "inch",
+    "stock": "76.2,50.8,12.7",
+    "tools": "T1 drill 6 angle=118; T2 flat 6"
+  },
+  "expect": {
+    "reply": {
+      "bodies": 1,
+      "errors": 0,
+      "loss_report": {
+        "details": {
+          "errors": 1
+        },
+        "items": [
+          {
+            "severity": "degraded",
+            "title": "Errors in the program",
+            "subject": "line 15",
+            "message": "rapid move cuts stock: T2 removes 382.194 mm3, up to 2.540 mm deep at X-26.050 Y6.950 Z-2.540 (mm)",
+            "code": "rapid-into-stock"
+          },
+          {
+            "severity": "info",
+            "code": "assume-high"
+          },
+          {
+            "severity": "info",
+            "subject": "line 8",
+            "code": "units-unset"
+          },
+          {
+            "severity": "info",
+            "code": "not-a-safety-check"
+          }
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 46804.529
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

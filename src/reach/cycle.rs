@@ -15,6 +15,12 @@ pub(super) struct Initial {
 }
 
 impl Reach {
+    /// The current number of this axis was written in another work offset than the one in force. It
+    /// is known with or without a travel to check.
+    pub(crate) fn in_other_offset(&self, axis: usize) -> bool {
+        self.at.offset[axis] != self.now
+    }
+
     /// A cycle starts from this Z.
     pub(crate) fn cycle_starts(&mut self, z: Option<f64>) {
         self.initial = z.map(|z| Initial {

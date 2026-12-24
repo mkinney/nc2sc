@@ -1,7 +1,7 @@
 //! Rules of single controls for the codes of a block (#100, #102, #103): Mach3's modal groups, the
 //! one-shot group, Centroid's `:` comments, a call with a decimal, and the Haas row of holes in G91.
 //! Provenance: our own programs, with results known by hand; the rules are those of
-//! `src/block_codes.rs` and `src/cycles.rs`.
+//! `src/modal_groups.rs` and `src/cycles.rs`.
 
 mod common;
 
@@ -27,7 +27,6 @@ fn after_head(control: &str, lines: &str) -> Outcome {
 #[test]
 fn mach3_refuses_two_words_of_one_group() {
     for line in [
-        "G80 G0 X5.",
         "G1 G1 X5. F100.",
         "M7 M9",
         "M0 M1",

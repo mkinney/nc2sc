@@ -1,7 +1,7 @@
 //! The one-shot group of FANUC and Mach4 in full, the output pins of LinuxCNC and PathPilot (#100),
 //! and a Haas cycle code on a line of its own before a row of holes in G91 (#103).
 //! Provenance: our own programs, with results known by hand; the rules are those of
-//! `src/block_codes.rs` and `src/cycles.rs`.
+//! `src/modal_groups.rs` and `src/cycles.rs`.
 
 mod common;
 

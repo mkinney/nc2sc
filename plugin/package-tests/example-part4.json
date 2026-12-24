@@ -1,0 +1,28 @@
+{
+  "entry": "open",
+  "file": "part4-cut.nc",
+  "params": {
+    "control": "tormach",
+    "stock": "-50.8,-31.75,-19.05,50.8,31.75,0",
+    "drill_angle": 118,
+    "spot_angle": 90
+  },
+  "expect": {
+    "reply": {
+      "bodies": 1,
+      "errors": 0,
+      "loss_report": {
+        "details": {
+          "errors": 0
+        }
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 91300
+      }
+    },
+    "tolerance": 0.001
+  }
+}

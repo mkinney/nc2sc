@@ -1,4 +1,4 @@
-//! Two M words of one modal group in a block (#100); the G words are in `block_codes.rs`.
+//! Two M words of one modal group in a block (#100); the G words are in `modal_groups.rs`.
 //! Provenance: ncfacts claims (data/ncfacts/*.jsonl, page-checked; the pages are named below) and the
 //! public LinuxCNC M-code page (linuxcnc.org/docs/html/gcode/m-code.html), in our own words.
 
@@ -6,9 +6,9 @@ use std::borrow::Cow;
 
 use nc_lint::token::Block;
 
-use crate::block_codes::{clash, linuxcnc_groups, names};
 use crate::dialect::Control;
 use crate::interp::Interp;
+use crate::modal_groups::{clash, linuxcnc_groups, names};
 
 const SPINDLE: &[i64] = &[30, 40, 50];
 const SPINDLE_AND_ORIENT: &[i64] = &[30, 40, 50, 190];

@@ -1,7 +1,7 @@
 //! M words of one group (tool change, orient, user codes, an end beside a stop), a G33.1 clash that
 //! leaves no motion in force, a lone R between Haas holes, and a FANUC number after `:` (#100, #102,
 //! #103). Provenance: our own programs, with results known by hand; the rules are those of
-//! `src/block_codes.rs`, `src/block_m_codes.rs`, `src/threads.rs` and `src/cycles.rs`.
+//! `src/modal_groups.rs`, `src/block_m_codes.rs`, `src/threads.rs` and `src/cycles.rs`.
 
 mod common;
 
@@ -68,7 +68,7 @@ fn an_end_beside_a_stop_does_not_end_the_run() {
         }
         // Each of the two ends the program, so it ends.
         let found = errors(&after_head(control, "M2 M30\nG0 Z-1."));
-        assert_eq!(found, [("modal-group", 5)], "{control}");
+        assert_eq!(found, [("modal-group", 5), ("after-end", 6)], "{control}");
     }
 }
 

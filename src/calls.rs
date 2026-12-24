@@ -8,8 +8,8 @@ use std::fmt;
 use crate::catalog::{t, tr};
 use nc_lint::token::{Block, Word, tokenize};
 
-use crate::block_codes::{has_exact_m, line_comments};
 use crate::dialect::{Control, Dialect};
+use crate::modal_groups::{has_exact_m, line_comments};
 use crate::oword::{Keyword, OWord, oword};
 
 /// Most different subprograms that one program may call. A bound of the simulation (it keeps the
@@ -41,7 +41,10 @@ pub(crate) fn read(text: &str, c: Cursor, d: &Dialect) -> Option<(Block, Cursor)
     let end = rest.find('\n').map_or(rest.len(), |i| i + 1);
     let line = rest[..end].lines().next().unwrap_or_default();
     let block = tokenize(&line_comments(d, line)).into_iter().next();
-    let block = block.unwrap_or_default();
+    let mut block = block.unwrap_or_default();
+    if d.control == Control::Okuma {
+        block = crate::okuma_skip::plain(block);
+    }
     let next = Cursor {
         at: c.at + end,
         line: c.line + 1,
@@ -221,13 +224,15 @@ fn read_call(b: &Block, d: &Dialect, local: bool) -> Result<Call, String> {
     if local && d.control != Control::Haas {
         return Err(t("calls.m97_call_haas_only").into());
     }
-    if b.bracketed.contains(&('M', 980)) {
+    // With the number to call in the block, the text in brackets is a comment (LinuxCNC p.925).
+    let tormach = d.control == Control::Tormach;
+    let numbered = b.has('P') || (tormach && b.has('O'));
+    if b.bracketed.contains(&('M', 980)) && !numbered {
         return Err(t("calls.call_file_not_simulated").into());
     }
     if b.codes('M').count() != 1 {
         return Err(t("calls.another_code_block_call").into());
     }
-    let tormach = d.control == Control::Tormach;
     let fits = |w: &Word| match w.letter {
         'N' | 'P' | 'L' | 'M' => true,
         'O' | 'Q' => tormach,
@@ -265,7 +270,8 @@ fn read_call(b: &Block, d: &Dialect, local: bool) -> Result<Call, String> {
         (l, n) = (Some(n / 10_000), n % 10_000);
     }
     let repeats = l.unwrap_or(1);
-    if n == 0 {
+    // A PathPilot label is 0 to 99999 (CNC Programming Subroutines Reference p.1).
+    if n == 0 && !tormach {
         return Err(t("calls.number_call").into());
     }
     if d.control == Control::Haas && n > HAAS_MAX_NUMBER {

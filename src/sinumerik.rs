@@ -142,6 +142,9 @@ impl Interp<'_> {
             }
             let b = read(line);
             modes.begun |= !b.words.is_empty() || b.refused.is_some();
+            if line.trim_start().starts_with('/') && !b.words.is_empty() {
+                self.skip_warning(i + 1);
+            }
             let goes_on = self.sinumerik_block(&mut modes, i + 1, &b);
             if !goes_on && !self.full {
                 self.sinumerik_after_end(text, i + 1);
@@ -159,7 +162,7 @@ impl Interp<'_> {
     /// One block; false ends the run. A refused block is not run: the state before it is put back.
     fn sinumerik_block(&mut self, modes: &mut Modes, line: usize, b: &Line) -> bool {
         let gs = b.numbers("G");
-        let (state, was) = (self.st.clone(), *modes);
+        let (state, was, mark) = (self.st.clone(), *modes, self.reach.mark());
         // The unit of a block holds for the whole block, its comment included. The comments that
         // wait for a unit are read after it (`set_units`), when the block is not refused.
         let units = gs.iter().copied().filter_map(unit).next_back();
@@ -202,6 +205,7 @@ impl Interp<'_> {
                 ..state
             };
             *modes = was;
+            self.reach.back_to(mark);
             does.end = false;
         } else {
             if let Some(u) = units {
@@ -306,8 +310,10 @@ impl Interp<'_> {
                 t("sinumerik.cutter_compensation_g41_g42").into(),
             ),
             53 | 153 => does.machine = true,
-            54..=57 | 505..=599 => modes.no_offset = false,
-            500 => modes.no_offset = true,
+            54..=57 | 500 | 505..=599 => {
+                modes.no_offset = g == 500;
+                self.reach.select(&format!("G{g}"));
+            }
             58 | 59 => {
                 let text = tr!("sinumerik.not_simulated_selects_work", g = g);
                 self.error(line, "not-simulated", text);
@@ -333,6 +339,7 @@ impl Interp<'_> {
             5 => self.st.spindle_on = false,
             6 => {
                 does.tool_change = true;
+                self.note_change(line, self.st.tool_sel);
                 self.st.tool = self.st.tool_sel;
                 self.st.pos[2] = None;
             }

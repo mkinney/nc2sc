@@ -1,0 +1,27 @@
+{
+  "entry": "open",
+  "file": "before.nc",
+  "params": {
+    "control": "fanuc",
+    "stock": "-50,-30,0,50,30,20",
+    "tools": "T2 flat 6; T3 flat 10"
+  },
+  "expect": {
+    "reply": {
+      "bodies": 1,
+      "errors": 0,
+      "loss_report": {
+        "details": {
+          "errors": 0
+        }
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 69009.9
+      }
+    },
+    "tolerance": 0.0001
+  }
+}
