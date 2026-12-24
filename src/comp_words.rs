@@ -10,6 +10,8 @@ use nc_lint::token::Block;
 use crate::comp::Path;
 use crate::dialect::Control;
 use crate::interp::{Interp, MoveKind};
+use crate::issue::Severity;
+use crate::motion::{MAX_COORD_MM, in_range};
 use crate::reach::Frame;
 use crate::threads::Rates;
 use crate::transform::Kind;
@@ -143,6 +145,35 @@ impl Interp<'_> {
             Control::Fanuc if m(&[20, 300]) => Some(t("comp_words.m2_m30")),
             _ => None,
         }
+    }
+
+    /// Why a move to `to` is not followed, by the words of its block and its programmed end: the
+    /// offset can bring the tool centre back inside the range that is simulated (#108). A `lead_in`
+    /// at G0 is a warning on Haas: the Workbook (p.73) takes G00 or G01, and 96-8210 (p.256) names a
+    /// G01 move only.
+    pub(crate) fn comp_move_fault(
+        &mut self,
+        b: &Block,
+        kind: MoveKind,
+        line: bool,
+        to: [Option<f64>; 3],
+        lead_in: bool,
+    ) -> Result<(), String> {
+        // FANUC p.165: I, J or K on G0 or G1 sets the offset vector. Not followed.
+        if line && has_centre(b) {
+            return Err(t("comp_words.straight_move_while_compensation").into());
+        }
+        if !to.into_iter().flatten().all(in_range) {
+            return Err(tr!(
+                "comp_words.move_goes_more_mm",
+                max_coord_mm = MAX_COORD_MM
+            ));
+        }
+        if lead_in && kind == MoveKind::Rapid && self.d.control == Control::Haas {
+            let text = t("comp_words.lead_move_g0_haas");
+            self.issue(b.line, Severity::Warning, "cutter-comp", text.into());
+        }
+        Ok(())
     }
 
     /// Why the first move after G41 or G42 is not a lead-in for the control.
