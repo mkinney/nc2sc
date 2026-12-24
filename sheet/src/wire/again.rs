@@ -6,7 +6,7 @@
 use super::look::Seen;
 use super::notch::Edge;
 use super::stops::around;
-use crate::geom::{P, dist, dot, left, mul, sub, unit};
+use crate::geom::{P, add, cross, dist, dot, left, mul, seg_dist, sub, unit};
 
 /// Two edges nearer than this (mm) are one.
 const SAME: f64 = 0.02;
@@ -116,6 +116,52 @@ fn beside(k: &Contour, j: &Contour) -> Option<Off> {
     })
 }
 
+/// How far from `p` the line `n` goes through each of the edges, and whether that edge has the wire on the
+/// same side. An edge that is nearly along `n` is left out.
+fn hits(p: P, n: P, of: &[Edge]) -> impl Iterator<Item = (f64, bool)> {
+    of.iter().filter_map(move |e| {
+        let v = unit(e.a, e.b);
+        let turn = cross(n, v);
+        if turn.abs() < 0.1 {
+            return None;
+        }
+        let far = cross(sub(e.a, p), v) / turn;
+        let there = far > SAME && seg_dist(add(p, mul(n, far)), e.a, e.b) < SAME;
+        there.then_some((far, dot(n, wire(e)) > 0.0))
+    })
+}
+
+/// The stretch of the edge of `j` that `k` does not reach, since its own edge lies in front of that one
+/// or behind it. In front of it nothing stays beside `k`, so `beside` does not see it. Where `k` has no
+/// edge there, it does only a part of the contour, such as a tab.
+fn missed(k: &Contour, j: &Contour) -> Option<Off> {
+    let nearest = |hits: &mut dyn Iterator<Item = f64>| hits.fold(f64::MAX, f64::min);
+    let (mut way, mut far) = (0.0, 0.0_f64);
+    for (p, e, step) in places(&j.then, k.kerf) {
+        let n = wire(e);
+        let mut same = k.all.iter().filter(|o| dot(wire(o), n) > 0.5);
+        if same.any(|o| seg_dist(p, o.a, o.b) < SAME) {
+            continue;
+        }
+        let to = [(n, true), (mul(n, -1.0), false)].map(|(to, same)| {
+            // Past the next edge of `j` is another place.
+            let next = nearest(&mut hits(p, to, &j.then).map(|h| h.0));
+            let own = hits(p, to, &k.all).filter(|h| h.1 == same && h.0 <= next + SAME);
+            nearest(&mut own.map(|h| h.0))
+        });
+        let off = to[0].min(to[1]);
+        if off < f64::MAX {
+            way += step;
+            far = far.max(off);
+        }
+    }
+    (way > 2.0 * k.kerf).then_some(Off {
+        before: j.pass,
+        way,
+        far,
+    })
+}
+
 fn touch(a: &Contour, b: &Contour) -> bool {
     let of = |c: &Contour| {
         let pts: Vec<P> = c.all.iter().flat_map(|e| [e.a, e.b]).collect();
@@ -136,14 +182,21 @@ pub(super) fn compare(contours: &[Contour], seen: &mut [Seen]) {
             seen[k.pass].across = Some(j.pass);
             continue;
         }
+        // Nothing was ever beside it: it goes through air.
+        let air = k.then.is_empty() && k.kept.is_empty();
         let mut best: Option<(f64, &Contour)> = None;
-        for j in near {
+        for j in near.iter().copied() {
             let way = on(&k.kept, &j.then, k.kerf, true);
             if way > SHARE * long(&k.kept) && best.is_none_or(|b| way > b.0) {
                 best = Some((way, j));
             }
         }
-        if let Some(off) = best.and_then(|(_, j)| beside(k, j)) {
+        let off = match best {
+            Some((_, j)) => beside(k, j).or_else(|| missed(k, j)),
+            None if air => near.iter().find_map(|j| missed(k, j)),
+            None => None,
+        };
+        if let Some(off) = off {
             seen[k.pass].off = Some(off);
         }
     }

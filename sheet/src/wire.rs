@@ -8,6 +8,7 @@ pub mod again;
 pub mod check;
 pub mod closing;
 pub mod codes;
+pub mod corner;
 mod drops;
 mod laps;
 pub mod look;

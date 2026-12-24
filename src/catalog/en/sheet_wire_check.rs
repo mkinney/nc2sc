@@ -36,6 +36,7 @@ pub const ENTRIES: Entries = &[
     ("sheet.wire.check.wrong_side", "pass {n}: the start hole is on one side of the path and G41 or G42 puts the wire on the other: the offset is on the wrong side, or the hole is in the part (a finished bore or opening that the workpiece has before the first cut is not known here)"),
     ("sheet.wire.check.ends_in_part", "pass {n} ends in the part: its last move cuts into it"),
     ("sheet.wire.check.lead_past_edge", "pass {n}: a lead cuts {way} mm past the programmed edge into what you keep: it goes the wrong way or too far, or the wire goes on to the next place with no T90"),
+    ("sheet.wire.check.begins_in_corner", "pass {n} begins and ends in an inside corner: where the wire ends beside the last edge, its kerf goes {way} mm past the first one; how the control brings the offset on and off can change that; begin on a straight edge"),
     ("sheet.wire.check.slit_in_part", "pass {n} cuts a slit of {way} mm into {piece}, which is what you keep: a lead goes the wrong way or too far, or the wire goes on to the next place with no T90"),
     ("sheet.wire.check.no_offset", "no G41 or G42 in pass {passes}: the path is taken as the middle of the wire; right when the CAM moved the path (say so with --offset-path), else each edge is half a kerf off"),
     ("sheet.wire.check.edge_not_known", "no G41 or G42 in pass {passes}: the program does not say where the edge is, so a small notch of a lead, a contour that only its leads close, or a skim with a wrong coordinate, is not told: look at the pieces"),

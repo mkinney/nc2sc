@@ -12,7 +12,7 @@ use crate::join::Effect;
 const REACH: f64 = 20.0;
 
 /// The point at a place of the path (mm).
-fn point(cut: &Cut, way: f64) -> Option<P> {
+pub(super) fn point(cut: &Cut, way: f64) -> Option<P> {
     let mut from = 0.0;
     for w in cut.pts.windows(2) {
         let long = dist(w[0], w[1]);

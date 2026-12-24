@@ -330,6 +330,11 @@ fn sides(c: &Case, out: &mut Say) {
             };
             out.say(severity, cut.lines[1], "lead-out-in-part", text);
         }
+        if let Some(tip) = s.tips.first() {
+            let way = f2(tip.past);
+            let text = tr!("sheet.wire.check.begins_in_corner", n = k + 1, way = way);
+            out.say(Severity::Note, cut.lines[1], "lead-out-in-part", text);
+        }
         if !cut.offset() && c.effects[k].parts && cut.kerf > 0.0 {
             plain.push(k);
         }

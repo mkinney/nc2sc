@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 
 use super::again::{self, Off};
+use super::corner::Tip;
 use super::marks::Mark;
 use super::notch::{self, Notch, Wedge};
 use super::{Pass, Rapid, Wired};
@@ -66,6 +67,8 @@ pub struct Seen {
     pub end: Ring,
     /// A lead goes past the programmed edge into what you keep.
     pub notch: Option<Notch>,
+    /// The inside corners where its contours begin and end.
+    pub tips: Vec<Tip>,
     /// Its contour stops this far (mm) before its start.
     pub short: Option<f64>,
     /// A lead goes along what you keep where no contour is: it closes a contour that is not whole.

@@ -47,8 +47,8 @@ At a stop (M00, or M01 when it is on) a loose slug or a piece of waste is taken 
 | `no-wire` | error | A cut after T90 with no T91 |
 | `start-hole` | note | The places where the workpiece needs a start hole |
 | `start-on-edge` | error | The start hole is on the contour |
-| `lead-out-in-part` | error | A lead goes into what you keep, also when it comes back. With G41 or G42 it is measured from the programmed edge, from 0.02 mm on; a warning when only the kerf, and not the middle of the wire, goes past the edge. A warning also for a slit from one opening to the next, and for a slit in a path with no offset |
-| `skim-order` | warning | A skim with a larger offset than the pass before it, or a later pass from the same start hole that cuts beside the first contour in solid material. With G41 or G42 also a pass that goes round an earlier contour again with a stretch of its programmed edge beside that one, from 0.02 mm on: a wrong coordinate |
+| `lead-out-in-part` | error | A lead goes into what you keep, also when it comes back. With G41 or G42 it is measured from the programmed edge, from 0.02 mm on; a warning when only the kerf, and not the middle of the wire, goes past the edge. A warning also for a slit from one opening to the next, and for a slit in a path with no offset. A note when a contour begins and ends in an inside corner: there the kerf goes past the first edge at the end, by up to one kerf in a sharp tip. Begin on a straight edge |
+| `skim-order` | warning | A skim with a larger offset than the pass before it, or a later pass from the same start hole that cuts beside the first contour in solid material. With G41 or G42 also a pass that goes round an earlier contour again with a stretch of its programmed edge beside that one, on either side of it, from 0.02 mm on and longer than two kerfs: a wrong coordinate |
 | `kerf-width` | warning or note | The kerf is wider than the offset allows (with `--offset-path`, an offset under a quarter of the kerf is taken as wear), two conditions have one width, or the width comes from the offset |
 | `no-kerf-offset` | warning or note | No G41 or G42, and no `--offset-path`. With it, a note that says what cannot be checked |
 | `wire-offset` | error | A register with no value, a negative H number, or an offset switched in a way that no fact covers |
@@ -65,10 +65,11 @@ At a stop (M00, or M01 when it is on) a loose slug or a piece of waste is taken 
 - A negative offset (`--offset H001=-0.04`, for a die clearance) is refused: it is not read yet.
 - A tab that is cut from the same start hole, after a lead-out that already closes the path round the piece, can be refused as `kerf-wrong-side`.
 - Not read yet, each an error: automatic corner rounding (`R` in a G01 block), mirror and rotation (G05 to G09, G26, G126), scaling (`FLAG3D`), the offset change `FLAG7D`, subprograms (M98), Q routines and variables.
-- How the wire comes to the first point with the offset on is a setting of the control (`Approach Pattern`). Within one offset of that point the edge can differ.
+- How the wire comes to the first point with the offset on is a setting of the control (`Approach Pattern`). Within one offset of that point the edge can differ, and further along in a sharp inside corner (a note says how deep).
 - An opening that the workpiece has before the first cut (a finished bore that gets a keyway) cannot be given. The program is refused as `kerf-wrong-side` or `open-cut`, also when its offset is right.
 - A contour whose first line is shorter than the offset needs is refused as `kerf-offset`, also when the wire would fit. Start it on a longer line.
-- A skim is compared with an earlier contour when at least a fifth of its edge is on that one. A skim that is off by the same small amount on every side is not told: it can be stock that the CAM left.
+- A skim is compared with an earlier contour when at least a fifth of its edge is on that one. A skim that is off by the same small amount on every side is not told: it can be stock that the CAM left. A pass that does only a part of the contour is not told for the rest.
+- Two openings that overlap are not told: the program does not say that it is wrong. Read the list of the pieces.
 - A cut-off beside a contour that begins with an arc lead can be refused, or leave a small nib with no warning.
 - A piece that reaches the edge of the workpiece is never loose here, so a part that is cut off at the edge is not checked for a drop.
 - With no offset (`--offset-path`), a start hole in the wrong piece cannot be seen: a punch with its hole inside looks like an opening. A small notch of a lead, a contour that only its leads close, and a skim with a wrong coordinate are not told there either. Read the list of the pieces. A contour with less than three sides beside others in one threading, and a notch that a lead cuts after a stop, look like leads and contours too.

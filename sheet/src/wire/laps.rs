@@ -6,6 +6,7 @@ use gcode_sim::catalog::{f2, tr};
 use gcode_sim::issue::Severity;
 
 use super::check::{Case, Say};
+use super::closing::point;
 use super::slits;
 use super::stops::Stop;
 use crate::cuts::Cut;
@@ -111,6 +112,14 @@ pub(super) fn goes_on(c: &Case, k: usize, out: &mut Say) -> On {
         let round: f64 = c.pieces[n].outer.windows(2).map(|w| dist(w[0], w[1])).sum();
         (round / 4.0).max(4.0 * cut.kerf)
     };
+    // In an inside corner where the contour ends, the wire takes the last bit beside both edges.
+    let tips = &c.seen[k].tips;
+    let in_tip = |s: &[f64; 2]| {
+        let at = point(cut, (s[0] + s[1]) / 2.0);
+        at.is_some_and(|p| tips.iter().any(|t| t.has(p)))
+    };
+    let solid = e.solid.iter().filter(|s| tips.is_empty() || !in_tip(s));
+    let solid: Vec<[f64; 2]> = solid.copied().collect();
     // From the place where the piece came free to the next stop, the pass cuts on.
     let cuts_on = |at: f64, n: Option<usize>, to: (f64, usize)| {
         let lead = if slug { to.0 } else { lead_out(cut, to.1) };
@@ -119,7 +128,7 @@ pub(super) fn goes_on(c: &Case, k: usize, out: &mut Say) -> On {
             let later = *way > at + 4.0 * cut.kerf && *way <= to.0;
             later && piece(r).is_some_and(|n| c.pieces[n].kind == Kind::Part)
         });
-        next || between(&e.solid, at, to.0.min(lead)) > 2.0 * cut.kerf
+        next || between(&solid, at, to.0.min(lead)) > 2.0 * cut.kerf
             || n.is_some_and(|n| between(runs(n), at, to.0) > quarter(n))
     };
     for (at, root) in &e.releases {
