@@ -14,6 +14,7 @@ The first part of #114 (the Okuma forms) is in [112-codes-in-one-block.md](112-c
 
 - On Haas it is a warning although there is no feed at power-on: an F from before the program is kept (Mill Programming Workbook 2015 p.24).
 - Not reported here: Grbl and grblHAL, which refuse the block already; a block in G93 with no F, which is `inverse-time`; a tapping feed, which is the pitch times S.
+- An F beside G4 is the feed, but on Okuma (P200M p.53) and SINUMERIK (p.369), where it is the time of the dwell: no fact of the others gives G4 an F.
 
 **2. A cut after the tool length offset is cancelled** (`length-cancelled`). The simulation takes the length of each tool as in force. After G49, or H0 where a fact says that it cancels (FANUC, Haas, Centroid, Mach3, Mazak, Okuma), that is not true.
 
@@ -34,6 +35,6 @@ The first part of #114 (the Okuma forms) is in [112-codes-in-one-block.md](112-c
 - To simulate the change of Z at G49: the length in the control is not known.
 - H0 as a cancel on LinuxCNC, where it is the offset of the tool in the spindle (p.952), and on PathPilot, Mach4 and grblHAL, where no fact says it. There a G43 H0 gives no finding.
 
-**Not covered** (#154). No finding: for a tool without an offset when another tool has one and nothing cancels it between them; for `G43 H0` on PathPilot, Mach4 and grblHAL; for a cut after G28, G30 or G53 on FANUC, which clear the offset of the axis they move (B-64694EN-2/01 p.119).
+**Not covered** (#154). No finding: for a tool without an offset when another tool has one and nothing cancels it between them; for `G43 H0` on PathPilot, Mach4 and grblHAL; for a `G43` with no H, which counts as an offset taken also where a fact says that the offset is zero (Mach3 p.127; Centroid after an H0, p.193); for a cut after G28, G30 or G53 on FANUC, which clear the offset of the axis they move (B-64694EN-2/01 p.119).
 
 **Cost to change.** A new fact moves a control from a warning to an error in `page` in `src/feed_unset.rs`, or adds it to `zero_cancels` in `src/length_cancel.rs`. The tests are in `tests/feed_and_length.rs`.

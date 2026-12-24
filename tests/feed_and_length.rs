@@ -64,6 +64,21 @@ fn a_cut_with_no_feed_is_reported() {
     }
 }
 
+/// Only Okuma reads the F of a G4 block as the time (P200M p.53); on the others it is the feed.
+#[test]
+fn the_f_beside_a_dwell_is_the_feed_but_on_okuma() {
+    for control in SHARED {
+        let o = program(control, "G4 P1 F100.\nG1 Z-1.\n");
+        assert_eq!(found(&o, "feed-unset"), NONE, "{control}");
+        let o = program(control, "G4 P1 F0\nG1 Z-1.\n");
+        assert_eq!(found(&o, "feed-unset"), [(of_cut(control), 6)], "{control}");
+    }
+    let okuma =
+        "G21 G90 G17 G94\nG15 H1\nT1 M6\nS1000 M3\nG0 X0. Y0.\nG56 H1 Z5.\nG4 F1.\nG1 Z-1.\nM2\n";
+    let o = run("okuma", okuma, None);
+    assert_eq!(found(&o, "feed-unset"), [(Warning, 8)]);
+}
+
 #[test]
 fn a_feed_mode_that_changes_needs_a_new_f() {
     for control in SHARED {

@@ -264,8 +264,8 @@ impl Interp<'_> {
         let gs: Vec<i64> = b.codes('G').map(|c| c.1).collect();
         let pause = gs.contains(&40);
         let word = |l: char| b.word(l).and_then(|w| w.value);
-        // The F of a dwell is its time (Okuma).
-        let f = word('F').filter(|_| !pause);
+        // The F of a dwell is its time on Okuma (P200M p.53); on the others no fact gives G4 an F.
+        let f = word('F').filter(|_| !pause || self.d.control != Control::Okuma);
         let units = self.st.units;
         let words = &mut self.st.rates.words;
         words.read(&gs, f, word('S'), units);
