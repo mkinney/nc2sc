@@ -1,5 +1,6 @@
 //! Rebuilds the cut part as features (CamCraftLabs#668, level 2): each flat floor is a region with
-//! an exact outline from the tool paths, each drill plunge is a hole. The features are then checked
+//! an exact outline from the tool paths, each drill plunge is a hole, and equal holes in a row, a
+//! grid or a bolt circle are a pattern of one hole. The features are then checked
 //! against the simulation, so what they leave out (3D surfaces, chamfers) is reported.
 //! Provenance: our own method.
 
@@ -7,6 +8,7 @@ pub mod check;
 pub mod holes;
 pub mod outline;
 pub mod path;
+pub mod patterns;
 pub mod script;
 pub mod sides;
 pub mod trace;
@@ -24,6 +26,7 @@ use check::Check;
 use holes::Hole;
 use outline::{Piece, outline};
 use path::{Area, Curve, Cutter, P, Path};
+use patterns::Pattern;
 use trace::{Regions, Side};
 
 /// Floors at most this far apart in Z are one floor (mm): rounding of an inch program.
@@ -88,6 +91,8 @@ pub struct Rebuilt {
     pub matches: bool,
     pub floors: Vec<Floor>,
     pub holes: Vec<Hole>,
+    /// The holes that are copies of one hole.
+    pub patterns: Vec<Pattern>,
     pub check: Check,
 }
 
@@ -107,6 +112,9 @@ impl Rebuilt {
                 t("rebuild.differs")
             }
         );
+        for p in &self.patterns {
+            s.push_str(&tr!("rebuild.pattern", name = p.name()));
+        }
         for n in &c.not_rebuilt {
             s.push_str(&tr!("rebuild.not_rebuilt", what = n));
         }
@@ -374,11 +382,15 @@ pub fn rebuild_up_to(out: &Outcome, cfg: &Config, max: u64) -> Result<Rebuilt, S
     }
     floors.reverse();
     let holes = holes::find(&out.program, cfg, &job.mill);
-    let check = check::compare(out, cfg, &floors, &holes)?;
+    let patterns = patterns::find(&holes, cfg);
+    // The check cuts each copy where its pattern puts it, as the script does.
+    let placed = patterns::placed(&holes, &patterns);
+    let check = check::compare(out, cfg, &floors, &placed)?;
     Ok(Rebuilt {
         matches: check.columns_off == 0,
         floors,
         holes,
+        patterns,
         check,
     })
 }

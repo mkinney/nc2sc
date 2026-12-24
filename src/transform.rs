@@ -5,8 +5,10 @@
 //! - FANUC (B-64694EN-2/01): G68 centre, angle and what is refused under it p.199 to p.201, G16
 //!   p.32 to p.36; (D74F-0210-PB11/02.1): G51 p.160, G51.1 and G50.1 p.161.
 //! - Haas (96-8210 Rev V): G68 p.397 to p.400, G51 p.387 to p.392, G101 p.261 and p.423.
-//! - Centroid (CNC12 mill manual): G51 p.251 and p.252. Its G68 is not run: no fact says what X
-//!   and Y mean on it.
+//! - Centroid (CNC12 mill manual): G51 p.251 and p.252. G68 (#85): M-Series Mill Operators Manual,
+//!   CNC12 V4.20, printed p.225: X and Y are the centre in G17, R is in degrees, and the figures
+//!   turn counterclockwise for R45. Its p.284: without a centre, a machine parameter decides, for
+//!   G51 too (#133; its p.219 names only the position of the tool).
 
 use crate::catalog;
 use crate::catalog::tr;
@@ -148,11 +150,6 @@ impl Transform {
         }
     }
 
-    /// The largest factor: the chords of an arc are longer by it.
-    pub fn growth(&self) -> f64 {
-        self.factors().into_iter().fold(1.0, f64::max)
-    }
-
     pub fn name(&self) -> &'static str {
         match self.kind {
             Kind::Off => catalog::t("transform.no_transform"),
@@ -241,11 +238,40 @@ impl Interp<'_> {
         Ok(())
     }
 
+    /// A G68 on Centroid needs both X and Y: bit 4 of machine parameter 2 sets whether a centre that is
+    /// not given is zero or the position of the tool (CNC12 V4.20 mill manual p.225 and p.284).
+    pub(crate) fn needs_centre(&self, b: &Block) -> Result<(), String> {
+        if self.d.control == Control::Centroid && !(b.has('X') && b.has('Y')) {
+            return Err(catalog::t("transform.no_centre_setting_control").into());
+        }
+        Ok(())
+    }
+
+    /// The same for one `axis` that a G51 on Centroid scales or mirrors (#133). The G51 section gives
+    /// the position of the tool (p.219), the table of parameter 2 zero unless its bit 4 is set (p.284).
+    /// On FANUC no fact names the centre of an axis that is not given.
+    pub(crate) fn needs_axis_centre(&self, b: &Block, axis: char) -> Result<(), String> {
+        match self.d.control {
+            Control::Centroid if !b.has(axis) => {
+                Err(tr!("transform.no_axis_setting_control", axis = axis))
+            }
+            Control::Fanuc if !b.has(axis) => {
+                Err(catalog::t("transform_codes.without_all_no_fact").into())
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// The position of the tool as the centre of a transform. The travel check keeps the work offsets
     /// apart (#18), and the centre is a place in the one in force.
     pub(crate) fn centre_here(&self, axis: usize, l: char) -> Result<f64, String> {
         match self.st.pos[axis] {
             None => Err(tr!("transform.no_axis_from_unknown", axis = l)),
+            // The facts say "current position" and "last commanded position" (Haas 96-8210 p.398 and
+            // p.388), not which value that is after a cancel (#117).
+            Some(_) if self.st.transform.loose[axis] => {
+                Err(tr!("transform.no_axis_right_after", axis = l))
+            }
             Some(_) if self.reach.of_another(axis, self.st.tool) => {
                 Err(tr!("transform.no_axis_from_other_offset", axis = l))
             }

@@ -110,6 +110,9 @@ impl Interp<'_> {
             }
             return;
         }
+        if kind == MoveKind::Feed {
+            self.note_pace(line);
+        }
         self.out.moves.push(Move {
             line,
             kind,
@@ -120,6 +123,7 @@ impl Interp<'_> {
             spindle_on: self.st.spindle_on,
             has_speed: self.st.rates.has_speed(),
             after_change: self.st.rates.after_change,
+            turning: self.turning(cycle),
         });
     }
 
@@ -150,6 +154,7 @@ impl Interp<'_> {
     }
 
     pub(crate) fn linear(&mut self, b: &Block, m: i64) {
+        self.unused_repeat(b);
         self.st.cycle = CycleState::default();
         match self.target(b) {
             Ok(t) => {
@@ -175,6 +180,7 @@ impl Interp<'_> {
     pub(crate) fn home_or_machine(&mut self, b: &Block, g: i64) {
         self.st.cycle = CycleState::default();
         let all = g != 530 && !has_axis(b);
+        self.note_home(b.line);
         if g == 530 {
             self.see_g53(b);
         }

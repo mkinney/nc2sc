@@ -7,11 +7,12 @@ use std::f64::consts::TAU;
 use crate::catalog::{f4, t, tr};
 use nc_lint::token::Block;
 
+use crate::block_codes::{offset_takes_p, turns_or_offset};
 use crate::comp::Path;
 use crate::cycles::CycleState;
-use crate::dialect::Control;
+use crate::dialect::{Control, LCNC_RADIUS};
 use crate::interp::{Interp, MoveKind};
-use crate::issue::{Severity, Units};
+use crate::issue::{Issue, Severity, Units};
 use crate::motion::{MAX_COORD_MM, in_range};
 
 /// What gives the circle of an arc: its signed radius, or its centre (mm).
@@ -33,10 +34,16 @@ impl Interp<'_> {
     /// False: Grbl refuses the arc, and with it the whole block (wiki p.25 and p.27).
     pub(crate) fn arc(&mut self, b: &Block, ccw: bool) -> bool {
         self.st.cycle = CycleState::default();
-        if let Err(e) = self.check_arc_start(b) {
+        self.unused_centre(b, b.has('R'));
+        if let Err(mut e) = self.check_arc_start(b) {
+            // The control knows the start and we do not, so it is not known if Grbl refuses the block,
+            // with its work offset (#120). The block is taken as run.
+            if self.d.control == Control::Grbl && self.reach.is_on() {
+                e += t("arc.grbl_may_refuse_block");
+            }
             self.issue(b.line, Severity::Error, "arc", e);
             self.unknown_axes(b);
-            return true; // the control itself takes it
+            return true;
         }
         // From a known position, an arc that fails is one that cannot be made: no chord is cut.
         let known = self.st.pos.iter().all(Option::is_some);
@@ -74,6 +81,9 @@ impl Interp<'_> {
         let closed = (0..3).all(|i| (e[i] - start[i]).abs() < 1e-9);
         let centred = offs[a].is_some() || offs[bb].is_some();
         let no_r = self.d.control == Control::Mazak && closed && centred;
+        if no_r && b.has('R') {
+            self.unused_centre(b, false);
+        }
         let by = if let Some(r) = word('R').filter(|_| !no_r) {
             ArcBy::Radius(r * scale)
         } else {
@@ -93,10 +103,20 @@ impl Interp<'_> {
         let Some(mut round) = self.arc_path(b.line, ccw, start, e, by)? else {
             return Ok(false);
         };
-        if let Some(p) = word('P') {
+        let of_offset = offset_takes_p(self.d, b);
+        if let Err(e) = of_offset {
+            // The check of the work offset has said so already (`check_offset_number`); not for G154.
+            let said = |i: &Issue| i.line == b.line && i.rule == "work-offset";
+            if !self.out.issues.iter().rev().take(32).any(said) {
+                self.issue(b.line, Severity::Error, "arc-turns", e);
+            }
+        } else if let Some(p) = word('P').filter(|_| of_offset == Ok(false)) {
             // On grblHAL P is a count of full turns (p.4), and no fact says if the arc itself is
             // one of them: an error. No Mach fact names P on an arc.
-            if self.d.linuxcnc_family() && p >= 1.0 {
+            if turns_or_offset(self.d, b, p) {
+                let text = t("block_codes.p_of_g54_1_or_arc").into();
+                self.issue(b.line, Severity::Error, "arc-turns", text);
+            } else if self.d.linuxcnc_family() && p >= 1.0 {
                 more_turns(&mut round, p.round() - 1.0);
             } else {
                 self.issue(
@@ -124,9 +144,10 @@ impl Interp<'_> {
     }
 
     /// The chords of a whole arc, counted at the size that is cut: scaling makes their error larger
-    /// too.
+    /// or smaller too (#120). The normal axis has no part in it.
     fn chords(&self, round: &Path) -> Result<usize, String> {
-        let cut = round.grown(self.st.transform.growth());
+        let (k, (a, bb, _)) = (self.st.transform.factors(), plane_axes(self.st.plane));
+        let cut = round.grown(k[a].max(k[bb]));
         cut.chords(1.0, self.o.chord_mm)
     }
 
@@ -193,9 +214,10 @@ impl Interp<'_> {
         if let Some(rule) = self.d.arc_radius_rule
             && rule.refuses(r0, r1, self.st.units == Some(Units::Inch))
         {
-            let who = match self.d.control {
-                Control::Sinumerik => t("arc.over_linuxcnc_limits_control"),
-                _ => t("arc.control_refuses_arc"),
+            let who = if rule == LCNC_RADIUS && self.d.control != Control::LinuxCnc {
+                t("arc.over_linuxcnc_limits_control")
+            } else {
+                t("arc.control_refuses_arc")
             };
             let text = tr!(
                 "arc.start_end_radii_differ",
@@ -246,7 +268,19 @@ impl Interp<'_> {
             p
         };
         // Before the first chord is cut: a refused arc makes no move.
-        if !(1..=count).all(|k| point(k).into_iter().all(in_range)) {
+        // Its farthest points lie between two chord ends (#111).
+        let far = |f: f64| {
+            let at = round.point(f);
+            let mut p: [f64; 3] = std::array::from_fn(|i| start[i] + (e[i] - start[i]) * f);
+            (p[a], p[bb]) = (at[0], at[1]);
+            let placed = self.st.transform.apply(p.map(Some));
+            !p.into_iter()
+                .chain(placed.into_iter().flatten())
+                .all(in_range)
+        };
+        if self.farthest(round, n == 2).into_iter().any(far)
+            || !(1..=count).all(|k| point(k).into_iter().all(in_range))
+        {
             return Err(tr!("arc.arc_goes_more_from", max_coord_mm = MAX_COORD_MM));
         }
         let first = self.out.moves.len();

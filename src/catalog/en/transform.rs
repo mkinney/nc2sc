@@ -17,6 +17,7 @@ pub const ENTRIES: Entries = &[
     ("transform.first_move_after_g68", "the first move after G68 needs both X and Y"),
     ("transform.not_first_move_after", "{axis} is not in the first move after a rotation, mirror or scaling started or ended: it is taken to stay where it is"),
     ("transform.no_axis_from_unknown", "with no {axis}, from a position that is not known"),
+    ("transform.no_axis_right_after", "with no {axis}, right after a rotation, mirror or scaling ended: no fact says which {axis} the control takes; give {axis}, or move there in G90 first"),
     ("transform.no_axis_from_other_offset", "with no {axis}, from a position of another work offset: its centre is not known"),
     ("transform.polar_coordinates_g16_g91", "polar coordinates (G16) in G91 are not simulated"),
     ("transform.first_move_after_g16", "the first move after G16 needs a radius (X) and an angle (Y)"),
@@ -24,4 +25,6 @@ pub const ENTRIES: Entries = &[
     ("transform.arc_polar_coordinates_g16", "an arc in polar coordinates (G16) needs R, and no I, J or K"),
     ("transform.arc_uneven_scaling_g51", "an arc with uneven scaling (G51) is not simulated"),
     ("transform.mirror", "mirror"),
+    ("transform.no_centre_setting_control", "without both X and Y (the centre is then a setting of the control, parameter 2)"),
+    ("transform.no_axis_setting_control", "with no {axis} for its centre (it is then work zero or the position of the tool, by a setting of the control, parameter 2): write {axis}"),
 ];

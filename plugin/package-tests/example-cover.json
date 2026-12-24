@@ -1,0 +1,27 @@
+{
+  "entry": "open",
+  "file": "cover.nc",
+  "params": {
+    "control": "tormach",
+    "stock": "-38.1,-25.4,0,38.1,25.4,15.875",
+    "tools": "T1 drill 6 angle=118; T2 flat 6"
+  },
+  "expect": {
+    "reply": {
+      "bodies": 1,
+      "errors": 0,
+      "loss_report": {
+        "details": {
+          "errors": 8
+        }
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 52838.218
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

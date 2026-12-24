@@ -1,0 +1,28 @@
+{
+  "entry": "open",
+  "file": "no-unit.nc",
+  "params": {
+    "control": "fanuc",
+    "units": "inch",
+    "stock": "40,20,30",
+    "tools": "T1 flat 10"
+  },
+  "expect": {
+    "reply": {
+      "bodies": 1,
+      "errors": 0,
+      "loss_report": {
+        "details": {
+          "errors": 0
+        }
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 13840
+      }
+    },
+    "tolerance": 0.001
+  }
+}

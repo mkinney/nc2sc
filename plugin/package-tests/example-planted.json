@@ -1,0 +1,27 @@
+{
+  "entry": "open",
+  "file": "planted.nc",
+  "params": {
+    "control": "haas",
+    "stock": "76.2,50.8,12.7",
+    "tools": "T1 drill 6 angle=118; T2 flat 6"
+  },
+  "expect": {
+    "reply": {
+      "bodies": 1,
+      "errors": 0,
+      "loss_report": {
+        "details": {
+          "errors": 2
+        }
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 49156.001
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

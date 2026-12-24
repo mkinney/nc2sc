@@ -8,6 +8,7 @@ use super::check::cut;
 use super::holes::Hole;
 use crate::catalog::{f2, f3, tr};
 use crate::dexel::Dexel;
+use crate::edges::Edges;
 use crate::sim::start;
 use crate::{Config, Outcome};
 
@@ -39,6 +40,9 @@ fn row(sim: &Dexel, axis: usize) -> Dexel {
         top: sim.top,
         h: vec![sim.top; n],
         line: vec![0; n],
+        // Only the depth that a sweep tells needs these (#119); here only the columns count.
+        edges: Edges::default(),
+        proper: false,
     }
 }
 

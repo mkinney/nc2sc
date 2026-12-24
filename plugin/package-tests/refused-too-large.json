@@ -1,0 +1,11 @@
+{
+  "entry": "open",
+  "file": "too-large.nc",
+  "params": {
+    "control": "fanuc"
+  },
+  "expect": {
+    "error": "unsupported",
+    "message": "larger than 16 MiB"
+  }
+}
