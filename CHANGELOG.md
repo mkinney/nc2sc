@@ -24,6 +24,7 @@ Each line is for `gcode-sim`, the [web page](https://mkinney.github.io/nc2sc/) a
 - Drilling cycles in G91: on LinuxCNC and PathPilot, R is now counted from where the tool is, so a tool that goes down into the stock from hole to hole is seen. On Haas and grblHAL it is a warning where R can be read in two ways.
 - `gcode-sim --travel`: the side shift of a fine boring cycle (G76) can go past the travel.
 - `sheet-sim`: an outline that stops short of its start is an error, also with a lead-out after it. A cut through the middle of a part is a warning.
+- `sheet-sim`: program text after M2 or M30 is an error in plasma and waterjet programs too.
 
 **What is refused on purpose**
 
@@ -32,7 +33,7 @@ A program with one of these can be right on your machine. It gets an error becau
 - Macros with IF, WHILE, GOTO or G65, functions such as SQRT, system variables, and a variable that has no value yet. On every control but the five above, each variable.
 - Two M codes on one line, such as `T1 M6 M3`, on Haas, Centroid and Mach4: their manuals allow one. Write them on two lines.
 - `sheet-sim`, wire EDM: taper and four axes, a negative offset, and a length with no decimal point. Also a skim or the cut of a tab in a form that it does not know ([the list](https://github.com/mkinney/nc2sc/blob/main/docs/wire.md#skims-and-tabs)).
-- `sheet-sim`: a right contour with a flat lead-in ([#156](https://github.com/mkinney/nc2sc/issues/156)); use a steeper one. A tab that you leave on purpose needs `--tabs`.
+- `sheet-sim`: a right contour with a flat lead-in that has a corner within two kerfs of the contour, or that does not close exactly ([the rule](https://github.com/mkinney/nc2sc/blob/main/docs/decisions/156-flat-lead-in.md)); use a steeper one. A tab that you leave on purpose needs `--tabs`.
 
 **Known gaps**
 
@@ -40,7 +41,7 @@ A program with one of these can be right on your machine. It gets an error becau
 - Some cuts whose tool length offset is not known give no message, such as a second tool with no G43 after a first tool with one ([#154](https://github.com/mkinney/nc2sc/issues/154)).
 - After a scaling of Z ends, the height of the next moves can be unsure, and there is only a warning ([#117](https://github.com/mkinney/nc2sc/issues/117)).
 - `sheet-sim`, wire EDM: what the first step leaves out, and what only a note says when the CAM moved the path ([#149](https://github.com/mkinney/nc2sc/issues/149)).
-- `sheet-sim`: an outline with a forgotten side can pass with no message ([#155](https://github.com/mkinney/nc2sc/issues/155)). So can program text after M2 or M30 in a plasma or waterjet program ([#156](https://github.com/mkinney/nc2sc/issues/156)).
+- `sheet-sim`: an outline with a forgotten side can pass with no message ([#155](https://github.com/mkinney/nc2sc/issues/155)).
 - Only for a `gcode-sim` that you build with the STEP reader: a STEP file from SolidCraft with drilled holes can be refused ([#140](https://github.com/mkinney/nc2sc/issues/140)). Use an STL file. The downloads read STL only.
 
 A wrong program can still pass. The other problems that we know of are in the [open problems](https://github.com/mkinney/nc2sc/issues?q=is%3Aissue+is%3Aopen+label%3Abug).

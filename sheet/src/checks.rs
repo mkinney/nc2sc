@@ -9,6 +9,7 @@ use std::f64::consts::TAU;
 use gcode_sim::catalog::{f1, f3, t, tr};
 use gcode_sim::issue::{Issue, Severity};
 
+use crate::contour;
 use crate::cuts::Cut;
 use crate::field::Field;
 use crate::gap::{Metal, bridge};
@@ -203,8 +204,16 @@ pub fn check(
         }
         // A lead-out that ends in the part has its own rule below.
         if e.in_own && !e.in_loose && !b.end.in_part() {
-            let text = tr!("sheet.checks.cut_lets_part_go", n = n);
-            say(Severity::Error, on, "cut-after-drop", text);
+            match contour::flat_lead(n, c, e, pieces) {
+                Some((severity, text)) => say(severity, off, "flat-lead-in", text),
+                None => {
+                    let text = tr!("sheet.checks.cut_lets_part_go", n = n);
+                    say(Severity::Error, on, "cut-after-drop", text);
+                }
+            }
+        }
+        for (severity, rule, text) in contour::remarks(n, c, e, pieces, f.cell()) {
+            say(severity, off, rule, text);
         }
         let back = c.closest_return();
         let gap = held.own.get(&k);

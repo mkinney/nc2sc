@@ -24,6 +24,8 @@ pub struct Cut {
     pub values: Values,
     /// For each stop of the program in the cut, the number of points before it.
     pub stops: Vec<usize>,
+    /// The number of the point where each move of the program ends.
+    pub ends: Vec<usize>,
 }
 
 impl Cut {
@@ -143,6 +145,7 @@ pub fn cuts(
                         cut.by.push(by);
                     }
                 }
+                cut.ends.push(cut.pts.len() - 1);
             }
             (
                 Item::On {
@@ -170,6 +173,7 @@ pub fn cuts(
                     by: Vec::new(),
                     values: values.clone(),
                     stops: Vec::new(),
+                    ends: Vec::new(),
                 });
             }
             (Item::Jump { to }, _) => {

@@ -141,9 +141,10 @@ impl Reader<'_> {
         }
     }
 
-    /// A move in the motion `m`: in G93 a line with G1, G2 or G3 and no F is an error (p.37).
+    /// A move in the motion `m`: in G93 a line with G1, G2 or G3 and no F is an error (p.37; for the
+    /// plasma control Tormach UM10770 p.140). A laser has this from gcode-sim's reader.
     pub(super) fn jet_feed(&mut self, b: &Block, m: i64) {
-        if self.is_waterjet() && self.nozzle.inverse_time && m != 0 && !b.has('F') {
+        if !self.is_laser() && self.nozzle.inverse_time && m != 0 && !b.has('F') {
             self.error(b.line, "inverse-time", t("sheet.read.jet.g93_no_feed"));
         }
     }

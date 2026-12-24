@@ -240,9 +240,9 @@ fn a_cut_through_a_part_is_seen_after_a_pierce_too() {
 }
 
 #[test]
-fn arc_leads_that_leave_the_contour_slowly_are_refused() {
+fn arc_leads_that_leave_the_contour_slowly_are_told_from_a_wrong_way_on() {
     // The last side meets the kerf of the lead-in before its end; the part is loose from there on.
-    // It cannot be told from a last side that cuts a loose part (docs/sheet.md).
+    // The path comes back to the end of the lead-in and stays out of the part (#156).
     for (kerf, r) in [(0.2, 1.0), (0.2, 3.0), (0.2, 5.0)] {
         let cfg = Config {
             kerf: Some(kerf),
@@ -252,12 +252,9 @@ fn arc_leads_that_leave_the_contour_slowly_are_refused() {
         let round = format!("G0 X{x} Y{y}\nM4 S800\nG3 X10. Y15. I{r} J0. F900\n{ROUND}");
         let right = format!("{round}G3 X{z} Y{y} I0. J{r}\n");
         let report = read_with(&right, &cfg);
-        assert_eq!(
-            rules(&report),
-            ["cut-after-drop"],
-            "{kerf} {r}: {:?}",
-            report.issues
-        );
+        assert_eq!(rules(&report), NONE, "{kerf} {r}: {:?}", report.issues);
+        assert!(report.pass, "{kerf} {r}: {:?}", report.issues);
+        assert!(report.issues.iter().any(|i| i.rule == "flat-lead-in"));
         assert_eq!(of(&report, Kind::Part).len(), 1);
         // Past its start and then into the part, and along its edge half a kerf too deep.
         for on in [

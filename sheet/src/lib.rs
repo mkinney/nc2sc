@@ -6,6 +6,7 @@
 pub mod checks;
 pub mod codes;
 pub mod comp;
+pub mod contour;
 pub mod cuts;
 pub mod field;
 pub mod gap;
