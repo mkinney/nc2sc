@@ -57,7 +57,7 @@ impl Interp<'_> {
         let call = b.codes('M').any(|c| matches!(c.1, 970 | 980));
         let own = |l: char| match l {
             'G' | 'M' | 'S' => true,
-            'I' | 'J' | 'K' => macro_call,
+            'I'..='K' => macro_call,
             'P' | 'L' | 'O' | 'Q' => call,
             _ => false,
         };
@@ -108,23 +108,34 @@ impl Interp<'_> {
     /// One P beside G54.1 and a G4, a G30 or a cycle that dwells, which take a P too (a time, a
     /// reference point): no fact says whose it is, so it is an error, and the report names no number
     /// for the work offset. The P of G76, G82, G88 and G89 is their dwell (FANUC B-64694EN-2/01
-    /// p.46, p.49, p.64, p.66). A dwell with its time in X leaves the P to G54.1.
+    /// p.46, p.49, p.64, p.66). A dwell with its time in X leaves the P to G54.1. An M code can take the
+    /// P too (`shared_p.rs`), and on Mach the P of G59 is the number of an offset (Mach3 p.128, Mach4
+    /// p.45).
     pub(crate) fn check_shared_p(&mut self, b: &Block) {
         let ps = b.words.iter().filter(|w| w.letter == 'P').count();
         let timed = self.x_is_dwell_time(b) && b.has('X');
         let takes_p = |g: i64| match g {
             40 => !timed,
+            80 => self.d.control == Control::Fanuc, // D74F-0210-PB11/02.1 p.145
             _ => matches!(g, 300 | 760 | 820 | 880 | 890),
         };
         let other = b.codes('G').find(|c| takes_p(c.1));
+        let other = other.map(|c| format!("G{}", fmt_code(c.1)));
+        let own = [541, 590].into_iter().find(|&g| b.has_code(('G', g)));
+        let own = own.filter(|&g| g == 541 || self.mach());
         self.seen.shared_p = false;
         // Grbl and grblHAL have no G54.1, and Mach4 refuses any code beside G4: reported elsewhere.
-        if self.d.is_grbl_family() || self.mach4_dwell(b) || ps != 1 || !b.has_code(('G', 541)) {
+        let alone = self.mach4_dwell(b) && b.codes('G').count() > 1;
+        if self.d.is_grbl_family() || alone || ps != 1 {
             return;
         }
-        if let Some((_, g)) = other {
+        if let (Some(own), Some(code)) = (own, other.or_else(|| self.m_with_p(b))) {
             self.seen.shared_p = true;
-            let text = tr!("block_words.one_p_for_two", code = fmt_code(g));
+            let text = tr!(
+                "block_words.one_p_for_two",
+                own = fmt_code(own),
+                code = code
+            );
             self.issue(b.line, Severity::Error, "work-offset", text);
         }
     }

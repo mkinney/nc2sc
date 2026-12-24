@@ -105,7 +105,7 @@ fn a_refused_unit_does_not_scale_the_tool_comments() {
 fn the_default_options_simulate_an_arc() {
     for (control, unit) in [("linuxcnc", "G21"), ("sinumerik", "G71")] {
         let d = Dialect::by_name(control).unwrap();
-        let text = format!("{unit} G17\nG0 X10 Y0 Z1\nG3 X0 Y10 I-10\n");
+        let text = format!("{unit} G17\nG0 X10 Y0 Z1\nG3 X0 Y10 I-10 F100\n");
         let p = interpret(&text, &d, &Options::default());
         assert_eq!(errors(&p), [], "{control}");
         assert_eq!(p.moves.last().unwrap().to, [0.0, 10.0, 1.0]);

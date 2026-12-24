@@ -111,6 +111,17 @@ impl Interp<'_> {
             let text = t("grblhal_block.axis_words_block_g80");
             self.issue(b.line, Severity::Error, "not-simulated", text.into());
         }
+        // An arc needs the axis words that the way home takes (p.8): no fact gives them to one (#104).
+        let home = b.codes('G').map(|c| c.1).find(|g| matches!(g, 280 | 300));
+        if let (Some(g @ (20 | 30)), Some(home)) = (named, home) {
+            let text = tr!(
+                "cycle_block.beside",
+                a = fmt_code(g),
+                b = fmt_code(home),
+                why = t("cycle_block.whose_axes")
+            );
+            self.issue(b.line, Severity::Error, "motion-codes", text);
+        }
         let Some(m) = named.or(self.st.motion).filter(|m| self.d.runs_cycle(*m)) else {
             return;
         };

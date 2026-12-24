@@ -290,7 +290,8 @@ fn a_call_that_cannot_be_followed_fails_the_run() {
 
 #[test]
 fn what_a_subroutine_would_compute_stays_an_error() {
-    let text = format!("o9 sub\nG1 Z[#1] F100\nM73\no9 endsub\n{HEAD}o9 call [-2]\nG0 Z20.\nM2\n");
+    let text =
+        format!("o9 sub\nG1 Z[ABS[#1]] F100\nM73\no9 endsub\n{HEAD}o9 call [-2]\nG0 Z20.\nM2\n");
     let o = run("linuxcnc", &text, None);
     assert!(rules(&o).contains(&("macro", 2)) && rules(&o).contains(&("not-simulated", 3)));
     let o = run(

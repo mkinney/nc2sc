@@ -1,0 +1,23 @@
+//! The English texts of `src/macro_line.rs`; the rules are in catalog/en.rs. Provenance: our own wording.
+
+use findings::catalog::Entries;
+
+#[rustfmt::skip]
+pub const ENTRIES: Entries = &[
+    ("macro_line.may_be_skipped", "a line that starts with / may be skipped, so the value is not known"),
+    ("macro_line.no_word_first", "it does not start with a word or #, so what it sets is not known"),
+    ("macro_line.after_value", "after the value, {stop}"),
+    ("macro_line.nothing_to_run", "nothing to run"),
+    ("macro_line.not_readable", "the line cannot be read"),
+    ("macro_line.call_in_block", "a subprogram call or return with a variable in its block"),
+    ("macro_line.o_number_in_block", "an O number with a variable in its block"),
+    ("macro_line.k_from_variable", "K from a variable is read on an arc only"),
+    ("macro_line.polar_angle", "Y is the angle of polar coordinates (G16) here, its value has more than 3 decimals, and no page read for this control says how it is rounded: round it in the program"),
+    ("macro_line.rounded", "the value of a variable is rounded in a word, here to 0.001 mm or 0.0001 inch, and an angle to 0.001 degree: a control that is set to another smallest unit rounds it otherwise"),
+    ("macro_line.call_value", "a value of the call is not known, in `{text}`: {why}"),
+    ("macro_line.return_value", "the value that the subroutine gives back is not known, in `{text}`: {why}"),
+    ("macro_line.feed_not_above_zero", "the feed F from a variable is zero or less"),
+    ("macro_line.speed_below_zero", "the speed S from a variable is less than zero"),
+    ("macro_line.not_whole", "{letter} is not a whole number"),
+    ("macro_line.letter_not_read", "{letter} from a variable is not read yet"),
+];

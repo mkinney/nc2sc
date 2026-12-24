@@ -2,7 +2,7 @@
 //! level can be of different work offsets and tools. Provenance: our own checks; the return levels
 //! are those of `cycles.rs`.
 
-use super::{NOISE_MM, Reach};
+use super::{Frame, NOISE_MM, Reach};
 
 /// The Z before the first hole of a cycle, with the work offset and the tool it was written in.
 #[derive(Debug, Clone, Copy)]
@@ -40,19 +40,26 @@ impl Reach {
         }
     }
 
+    /// An incremental cycle counts its levels from where the tool was at the start of the block.
+    pub(crate) fn count_from(&mut self, start: &Frame) {
+        self.level(start.delta[2], start.offset[2], start.tool);
+        self.at.doubt = start.doubt;
+    }
+
     fn level(&mut self, delta: f64, offset: usize, tool: u32) {
         (self.at.delta[2], self.at.offset[2], self.at.tool) = (delta, offset, tool);
     }
 
-    /// G98: an absolute cycle goes from R back to `back`: the Z it started from, or with `higher`
-    /// the higher of that and R. The two can be of different work offsets and tools; when the
+    /// G98: a cycle whose R is not counted from the first Z goes from R back to `back`: the Z it
+    /// started from, or with `higher` the higher of that and R. The two can be of different work offsets and tools; when the
     /// machine position of one of them is then not given, which is higher is not known.
     pub(crate) fn returns(&mut self, r: f64, back: f64, higher: bool) {
         let Some(i) = self.initial else {
             return;
         };
-        // R was written just now.
+        // R was written just now, or counted from where the tool was.
         let (now, new) = (self.at.offset[2], self.at.tool);
+        let r = r + self.at.delta[2];
         let zero = |o: usize, t: u32| self.travel.as_ref()?.level(&self.names[o], t);
         let mut doubt = i.doubt;
         let to_r = higher

@@ -117,6 +117,7 @@ impl Interp<'_> {
             return;
         }
         if kind == MoveKind::Feed {
+            self.feed_lack(line, cycle);
             self.note_pace(line);
         }
         self.out.moves.push(Move {

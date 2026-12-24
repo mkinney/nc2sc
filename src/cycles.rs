@@ -8,10 +8,12 @@
 use crate::catalog::{f4, t, tr};
 use nc_lint::token::Block;
 
+use crate::cycle_level::Shift;
 use crate::dialect::{self, Control};
 use crate::interp::{Interp, MoveKind, fmt_code};
 use crate::issue::Severity;
 use crate::modal_groups::haas_one_shot;
+use crate::reach::Frame;
 use crate::words::has_axis;
 
 /// Most holes one cycle block may repeat (a bound on the run time, not a control limit).
@@ -38,6 +40,9 @@ pub(crate) struct CycleState {
     pub tap_out: Option<f64>,
     /// X and Y that a block with a repeat count of 0 named and no hole used (`cycle_hold.rs`).
     pub held: [bool; 2],
+    /// Where Z is in the other reading of an incremental R (`cycle_level.rs`).
+    pub other: Option<f64>,
+    pub shift: Shift,
 }
 
 impl Interp<'_> {
@@ -86,6 +91,9 @@ impl Interp<'_> {
             self.st.cycle.dwell = Some(p.clone());
         }
         self.keep_tap_out(b, m);
+        let shift = self.st.cycle.shift;
+        self.keep_shift(b, m, scale);
+        self.chip_clearing(b, m);
         let (Some(zw), Some(rw)) = (self.st.cycle.z, self.st.cycle.r) else {
             self.issue(
                 b.line,
@@ -123,6 +131,7 @@ impl Interp<'_> {
         };
         // Nothing is drilled, so the levels are not checked: the next hole can give others.
         if repeats == 0 {
+            self.shift_of_k0(b, shift);
             if self.l0_move(b, polar, scale) {
                 return;
             }
@@ -156,11 +165,14 @@ impl Interp<'_> {
                 t("cycles.repeat_count_absolute_mode").into(),
             );
         }
-        // R and the bottom: absolute levels, or R from the start level and Z from R (G91).
+        // In G91 R counts from where the tool is, in this frame, or from the first Z.
+        let here = (!levels && self.r_from_here()).then_some(self.reach.at);
+        // R and the bottom: absolute levels, or R from a start level and Z from R (G91).
         let (r, bottom) = if levels {
+            self.st.cycle.other = None;
             (rw, zw)
         } else {
-            let Some(init) = initial else {
+            let Some(init) = self.r_base(b.line, initial, rw) else {
                 self.issue(
                     b.line,
                     Severity::Error,
@@ -206,7 +218,7 @@ impl Interp<'_> {
                     let text = t("cycles.cycle_starts_below_no");
                     self.once(b.line, Severity::Error, "cycle", text.into());
                 }
-                self.reach_levels(initial, levels);
+                self.reach_levels(initial, levels, here.as_ref());
                 self.emit(
                     b.line,
                     MoveKind::Rapid,
@@ -217,7 +229,7 @@ impl Interp<'_> {
             self.cycle_xy_written(b, polar.is_some());
             let z_now = self.st.pos[2];
             self.emit(b.line, MoveKind::Rapid, [Some(x), Some(y), z_now], true);
-            self.reach_levels(initial, levels);
+            self.reach_levels(initial, levels, here.as_ref());
             self.emit(b.line, MoveKind::Rapid, [Some(x), Some(y), Some(r)], true);
             if tapping {
                 self.tap_cycle(b, m, [x, y], r, bottom);
@@ -232,6 +244,7 @@ impl Interp<'_> {
                 self.emit(b.line, kind, [Some(x), Some(y), Some(r)], true);
             }
             self.note_hole(b.line, m);
+            self.bore_shift(b.line, m, [x, y]);
             let back = if self.st.retract_r {
                 Some(r)
             } else if self.d.g98_higher_of_initial_and_r {
@@ -239,7 +252,7 @@ impl Interp<'_> {
             } else {
                 initial
             };
-            if levels
+            if (levels || here.is_some())
                 && !self.st.retract_r
                 && let Some(back) = back
             {
@@ -255,6 +268,7 @@ impl Interp<'_> {
                 self.reach.see(b.line, at);
             }
         }
+        self.other_levels(b.line, initial, zw);
     }
 
     /// A cycle code is given: on Haas a hole in G91 then needs its own Z and R.
@@ -300,10 +314,13 @@ impl Interp<'_> {
     }
 
     /// The travel check takes R and the bottom as levels of the work offset in force, or (`levels` is
-    /// false, G91) as distances from the Z that the cycle started from.
-    fn reach_levels(&mut self, initial: Option<f64>, levels: bool) {
+    /// false, G91) as distances from where the tool was (`here`) or from the Z that the cycle
+    /// started from.
+    fn reach_levels(&mut self, initial: Option<f64>, levels: bool, here: Option<&Frame>) {
         if levels {
             self.reach.written(2, self.st.tool);
+        } else if let Some(start) = here {
+            self.reach.count_from(start);
         } else if let Some(z) = initial {
             let z = self.placed_z(z);
             self.reach.count_from_initial(z);

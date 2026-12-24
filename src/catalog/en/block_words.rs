@@ -15,5 +15,5 @@ pub const ENTRIES: Entries = &[
     ("block_words.first_used", "gcode-sim used the first one"),
     ("block_words.comma_word", "a comma word (corner rounding ,R or chamfer ,C) is not simulated: the corner has another shape; {run}"),
     ("block_words.word_twice", "the word {words} is in the block twice: {fact}; {run}"),
-    ("block_words.one_p_for_two", "one P for G54.1 and G{code}: no fact says which of them takes it, so the work offset is not known; write them in two blocks"),
+    ("block_words.one_p_for_two", "one P for G{own} and {code}: no fact says which of them takes it, so the work offset is not known; write them in two blocks"),
 ];
