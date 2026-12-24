@@ -8,7 +8,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$out"
 
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml" | head -n 1)
-for manifest in convert sheet web; do
+for manifest in convert plugin sheet web; do
   other=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/$manifest/Cargo.toml" | head -n 1)
   if [ "$other" != "$version" ]; then
     echo "gcode-sim is version $version and $manifest is $other: give them one version" >&2

@@ -294,7 +294,7 @@ dependencies = [
 
 [[package]]
 name = "gcode-sim"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "findings",
  "gcode-sim",
@@ -669,7 +669,7 @@ dependencies = [
 
 [[package]]
 name = "nc2sc-convert"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gcode-sim",
  "serde_json",
@@ -677,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "nc2sc-plugin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gcode-sim",
  "nc2sc-convert",
@@ -687,7 +687,7 @@ dependencies = [
 
 [[package]]
 name = "nc2sc-sheet"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gcode-sim",
  "nc-lint",
@@ -698,7 +698,7 @@ dependencies = [
 
 [[package]]
 name = "nc2sc-web"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gcode-sim",
  "nc2sc-convert",

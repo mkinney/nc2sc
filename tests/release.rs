@@ -30,7 +30,7 @@ fn the_program_says_its_version_only_when_that_is_all_it_is_asked() {
 
 #[test]
 fn every_crate_has_the_same_version() {
-    for manifest in ["convert", "sheet", "web"] {
+    for manifest in ["convert", "plugin", "sheet", "web"] {
         let line = format!("\nversion = \"{VERSION}\"\n");
         let path = format!("{manifest}/Cargo.toml");
         assert!(text(&path).contains(&line), "{path} is not {VERSION}");
@@ -45,7 +45,12 @@ fn the_changelog_has_a_part_for_this_version() {
         .split_once(&head)
         .expect("a heading for this version");
     let part = part.split("\n## ").next().unwrap();
-    for words in ["Controls", "What is checked", "What is not checked"] {
+    for words in [
+        "Controls",
+        "What is checked",
+        "What is not checked",
+        "A pass is not a safety certificate",
+    ] {
         assert!(part.contains(words), "{words}");
     }
 }
