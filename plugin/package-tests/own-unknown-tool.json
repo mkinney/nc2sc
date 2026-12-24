@@ -1,0 +1,11 @@
+{
+  "entry": "open",
+  "file": "unknown-tool.tap",
+  "params": {
+    "control": "mach3"
+  },
+  "expect": {
+    "error": "unsupported",
+    "message": "stock"
+  }
+}

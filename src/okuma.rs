@@ -54,8 +54,10 @@ pub(crate) struct Modes {
     pub machine: bool,
     /// G15 was given and no axis has moved since.
     pub after_offset: bool,
-    /// G56 with an H above 0 is in force, given after the last tool change.
-    pub length: bool,
+    /// The H of the G56 in force, above 0 and given after the last tool change.
+    pub length: Option<u32>,
+    /// `length` at the last Z word in G90, and at the last one in G90 or G91 (`okuma_motion.rs`).
+    pub z_length: [Option<u32>; 2],
 }
 
 /// The rule and the text of an error that stops a block.
@@ -132,11 +134,10 @@ fn check_words(b: &Block, gs: &[i64], arc: bool) -> Result<(), Refusal> {
     }
     if any(&[40]) {
         let times: Vec<_> = b.words.iter().filter(|w| "FP".contains(w.letter)).collect();
-        // The control counts it in 0.01 s: 1 to 99999999.
-        let ok = |v| (0.01..=999_999.99).contains(&v);
+        // The lower of two limits, and a count of 0.01 s (`crate::okuma_sources`).
+        let ok = |v| (0.01..=99_999.999).contains(&v);
         if !matches!(times[..], [w] if w.value.is_some_and(ok)) {
-            let text = t("okuma.g4_needs_time_from");
-            return refusal("dwell", text);
+            return refusal("dwell", t("okuma.g4_needs_time_from"));
         }
     }
     if b.has('T') && whole(b, 'T', 1, 9999).is_none() {
@@ -153,8 +154,7 @@ fn check_groups(b: &Block, gs: &[i64], ms: &[i64]) -> Result<(), Refusal> {
         return refusal("codes-conflict", text);
     }
     if gs.contains(&300) && gs.iter().any(|g| matches!(g, 0..=30 | 40 | 150 | 160)) {
-        let text = t("okuma.g30_another_motion_dwell");
-        return refusal("codes-conflict", text);
+        return refusal("codes-conflict", t("okuma.g30_another_motion_dwell"));
     }
     Ok(())
 }
@@ -166,6 +166,7 @@ impl Interp<'_> {
         let mut at = Cursor::START;
         while let Some((b, next)) = read(text, at, self.d) {
             at = next;
+            let b = crate::okuma_skip::plain(b);
             if !self.okuma_block(&b, &mut modes) || self.full {
                 break;
             }
@@ -239,6 +240,7 @@ impl Interp<'_> {
             self.once(b.line, Severity::Warning, "block-skip", text.into());
         }
         self.okuma_modes(b, &gs, modes);
+        self.note_times(b);
         self.note_cycle(b, &gs);
         if let Some(t) = whole(b, 'T', 1, 9999) {
             self.st.tool_sel = Some(t);
@@ -265,11 +267,13 @@ impl Interp<'_> {
             let text = t("okuma.m0_m1_can_stop");
             self.note_once(b.line, "program-stop", text.into());
         }
+        self.note_length_offset(b); // of the tool before the change
         if ms.contains(&60) {
+            self.note_change(b.line, self.st.tool_sel);
             (self.st.rates.spindle).note(control, b.line, None, true, false);
             self.st.tool = self.st.tool_sel;
             self.forget(2);
-            modes.length = false;
+            modes.length = None;
         }
         !ms.iter().any(|m| matches!(m, 20 | 300))
     }
@@ -329,8 +333,8 @@ impl Interp<'_> {
                         self.st.motion = None;
                     }
                 }
-                530 => modes.length = false,
-                560 => modes.length = whole(b, 'H', 1, 300).is_some(),
+                530 => modes.length = None,
+                560 => modes.length = whole(b, 'H', 1, 300),
                 150 | 160 => {
                     let h = whole(b, 'H', 0, 200).unwrap_or(0);
                     self.out.work_offsets.insert(format!("G{} H{h}", g / 10));

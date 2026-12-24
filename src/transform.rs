@@ -150,11 +150,6 @@ impl Transform {
         }
     }
 
-    /// The largest factor: the chords of an arc are longer by it.
-    pub fn growth(&self) -> f64 {
-        self.factors().into_iter().fold(1.0, f64::max)
-    }
-
     pub fn name(&self) -> &'static str {
         match self.kind {
             Kind::Off => catalog::t("transform.no_transform"),
@@ -254,11 +249,17 @@ impl Interp<'_> {
 
     /// The same for one `axis` that a G51 on Centroid scales or mirrors (#133). The G51 section gives
     /// the position of the tool (p.219), the table of parameter 2 zero unless its bit 4 is set (p.284).
+    /// On FANUC no fact names the centre of an axis that is not given.
     pub(crate) fn needs_axis_centre(&self, b: &Block, axis: char) -> Result<(), String> {
-        if self.d.control == Control::Centroid && !b.has(axis) {
-            return Err(tr!("transform.no_axis_setting_control", axis = axis));
+        match self.d.control {
+            Control::Centroid if !b.has(axis) => {
+                Err(tr!("transform.no_axis_setting_control", axis = axis))
+            }
+            Control::Fanuc if !b.has(axis) => {
+                Err(catalog::t("transform_codes.without_all_no_fact").into())
+            }
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     /// The position of the tool as the centre of a transform. The travel check keeps the work offsets
@@ -266,6 +267,11 @@ impl Interp<'_> {
     pub(crate) fn centre_here(&self, axis: usize, l: char) -> Result<f64, String> {
         match self.st.pos[axis] {
             None => Err(tr!("transform.no_axis_from_unknown", axis = l)),
+            // The facts say "current position" and "last commanded position" (Haas 96-8210 p.398 and
+            // p.388), not which value that is after a cancel (#117).
+            Some(_) if self.st.transform.loose[axis] => {
+                Err(tr!("transform.no_axis_right_after", axis = l))
+            }
             Some(_) if self.reach.of_another(axis, self.st.tool) => {
                 Err(tr!("transform.no_axis_from_other_offset", axis = l))
             }

@@ -1,0 +1,27 @@
+{
+  "entry": "open",
+  "file": "router.nc",
+  "params": {
+    "control": "grbl",
+    "stock": "40,20,10",
+    "tools": "T1 flat 6"
+  },
+  "expect": {
+    "reply": {
+      "bodies": 1,
+      "errors": 0,
+      "loss_report": {
+        "details": {
+          "errors": 0
+        }
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 7760
+      }
+    },
+    "tolerance": 0.001
+  }
+}

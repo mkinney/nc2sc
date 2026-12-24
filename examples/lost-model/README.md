@@ -50,7 +50,7 @@ Sizes measured on the part are good to about one grid cell, 0.1 mm (`--res` chan
 
 **5. Open the shape in SolidCraft.** Import [`bracket.part.stl`](out/bracket.part.stl) (millimetres). It is a mesh, not a model with features: use it as a template, and draw the part over it with the sizes from the page.
 
-**6. Or quote it.** The page gives 121.0 cm3 of stock, 52.7 cm3 cut to chips and the tool list. It does not give a cycle time yet ([#21](https://github.com/mkinney/nc2sc/issues/21)).
+**6. Or quote it.** The page gives 121.0 cm3 of stock, 52.7 cm3 cut to chips and the tool list. For an estimated time, run `gcode-sim` with `--time` ([how](../../docs/usage.md#cycle-time)).
 
 ## What the program cannot tell you
 

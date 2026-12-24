@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 
 const dir = resolve(process.argv[2] ?? new URL("../page", import.meta.url).pathname);
 const { facts } = await import(pathToFileURL(join(dir, "report.js")));
+const { clock, machine, rows, stretches } = await import(pathToFileURL(join(dir, "time.js")));
 
 // The details of a run, as the converter gives them; `more` replaces fields.
 function details(more = {}) {
@@ -59,4 +60,34 @@ test("every one of 101 assumed angles is shown, none cut", () => {
   assert.match(shown, /^T1 drill 118°, T2 drill 118°, .*T100 drill 118°, T101 drill 118°$/);
   assert.equal(shown.split(", ").length, 101);
   assert.equal(fact(details(), "Assumed point angles"), "none");
+});
+
+// Where the time goes (#21).
+const split = (more = {}) => ({
+  total_s: 0, cutting_s: 0, air_s: 0, feed_no_shape_s: 0, rapid_s: 0, tool_change_s: 0, dwell_s: 0, ...more,
+});
+
+test("times are written as on the command line", () => {
+  const all = [[0, "0.0 s"], [12.34, "12.3 s"], [59.96, "1:00"], [245.4, "4:05"], [3599.6, "1:00:00"], [3845, "1:04:05"]];
+  for (const [s, text] of all) assert.equal(clock(s), text);
+});
+
+test("each kind of time has its own column, and tools with no shape have one when needed", () => {
+  const row = split({ total_s: 21, cutting_s: 1, air_s: 2, rapid_s: 3, tool_change_s: 4, dwell_s: 5 });
+  const time = { total: row };
+  const [head, body] = rows(time, [row], "Tool", () => "T1");
+  assert.deepEqual(head, ["Tool", "Total", "Cutting", "Air cutting", "Rapids", "Tool changes", "Dwells"]);
+  assert.deepEqual(body, ["T1", "21.0 s", "1.0 s", "2.0 s", "3.0 s", "4.0 s", "5.0 s"]);
+  const more = split({ ...row, feed_no_shape_s: 6 });
+  const [wide, cells] = rows({ total: more }, [more], "Tool", () => "T1");
+  assert.equal(cells[wide.indexOf("Feed, no tool shape")], "6.0 s");
+});
+
+test("a stretch names its lines, and an assumed machine time says so", () => {
+  const s = { what: "air", seconds: 9, first_line: 3, last_line: 8, called_at: 2, tool: 1, operation: "Face" };
+  assert.deepEqual(stretches({ longest: [s] }), [["Face", "9.0 s", "Air cutting", "3 to 8 (called at line 2)", "T1"]]);
+  const m = { rapid_mm_min: [9, 9, 5], rapid_assumed: true, tool_change_s: 4, tool_change_assumed: false };
+  const [rapid, change] = machine({ machine: m });
+  assert.match(rapid, /X 9, Y 9, Z 5 mm\/min \(assumed/);
+  assert.match(change, /^4 s for each tool change \(as you gave it\)/);
 });

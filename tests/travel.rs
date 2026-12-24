@@ -211,8 +211,10 @@ fn an_arc_across_two_work_offsets_is_refused() {
     // An incremental arc goes on from where the tool is.
     let steps = "G0 X0 Y0 Z5\nG55 G91\nG3 X10 Y0 R45 F100\n";
     assert_eq!(arc_error(steps, on()), "");
-    // Without a travel, all work offsets are one zero, as before.
-    assert_eq!(arc_error(body, None), "");
+    // Without a travel too: the shape of the arc is not known (#141).
+    assert!(arc_error(body, None).contains("X of another work offset"));
+    assert_eq!(arc_error(placed, None), "");
+    assert_eq!(arc_error(steps, None), "");
 }
 
 #[test]
