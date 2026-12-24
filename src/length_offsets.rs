@@ -14,19 +14,24 @@ use crate::catalog::tr;
 use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::Severity;
+use crate::length_cancel::Length;
 use crate::transform_codes::runs;
 use crate::words::NO_GEOMETRY;
 
-/// The first length offset of each tool, its line, and whether a second one was reported.
 #[derive(Debug, Default)]
-pub(crate) struct LengthOffsets(BTreeMap<u32, (String, usize, bool)>);
+pub(crate) struct LengthOffsets {
+    /// The first length offset of each tool, its line, and whether a second one was reported.
+    first: BTreeMap<u32, (String, usize, bool)>,
+    /// Whether an offset is in force (`length_cancel.rs`).
+    pub(crate) now: Length,
+}
 
 /// Codes that give an H of their block no other meaning than a length offset: the facts of FANUC,
 /// Haas and Centroid name no H for them. Each code that passes with nothing said is one: those that
 /// change nothing in the simulation ([`NO_GEOMETRY`], such as the Haas G103 and G187), G5.1, and the
 /// transforms that are run. G28, G30 and G53 count too: no fact says what an H does there, so a
 /// second one is an error and not silence. Not here: G10, G37 and G65 have an H of their own.
-fn plain(b: &Block, control: Control) -> bool {
+pub(crate) fn plain(b: &Block, control: Control) -> bool {
     let plain_g = |g| {
         matches!(g, 0..=30 | 280 | 300 | 530 | 40 | 90 | 170..=210 | 400..=440 | 500..=520 | 540..=640 | 680..=690)
             || matches!(g, 51 | 730..=990)
@@ -46,6 +51,7 @@ fn given(b: &Block) -> String {
 impl Interp<'_> {
     /// Notes the length offset that a block takes for the tool in the spindle.
     pub(crate) fn note_length_offset(&mut self, b: &Block) {
+        self.follow_length(b);
         if !self.reach.is_on() {
             return;
         }
@@ -76,7 +82,7 @@ impl Interp<'_> {
             None if own && !b.has('H') => format!("H{tool}"),
             _ => return,
         };
-        let first = (self.lengths.0.entry(tool)).or_insert_with(|| (h.clone(), b.line, false));
+        let first = (self.lengths.first.entry(tool)).or_insert_with(|| (h.clone(), b.line, false));
         if h == first.0 || std::mem::replace(&mut first.2, true) {
             return;
         }

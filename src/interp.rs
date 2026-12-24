@@ -375,7 +375,7 @@ impl Interp<'_> {
         if let Some(g) = non_modal.filter(|_| axes) {
             self.machine_move(b, g);
         } else if axes && (has_axis(b) || here || self.runs_without_axis(b, &gs)) {
-            self.inverse_feed(b);
+            self.feed_checks(b);
             match self.st.motion {
                 Some(331) => self.rigid_tap(b),
                 Some(m @ (0 | 10)) => self.linear(b, m),

@@ -91,7 +91,7 @@ pub struct Clock {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-enum Mode {
+pub(crate) enum Mode {
     /// None given: taken as [`Mode::Minute`].
     #[default]
     Unset,
@@ -105,9 +105,11 @@ enum Mode {
 /// own block.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FeedWords {
-    mode: Mode,
+    pub(crate) mode: Mode,
     /// F as written, and the unit in force there.
-    feed: Option<(f64, Option<Units>)>,
+    pub(crate) feed: Option<(f64, Option<Units>)>,
+    /// The feed mode changed after the last F, which dropped it.
+    pub(crate) changed: bool,
     /// That F has no decimal point.
     whole: bool,
     /// S in turns a minute; `None` under G96, a surface speed.
@@ -136,6 +138,7 @@ impl FeedWords {
             };
             // Unset is taken as G94, so a G94 after the F keeps it.
             if mode != self.mode && (self.mode, mode) != (Mode::Unset, Mode::Minute) {
+                self.changed |= self.feed.is_some() || self.mode == Mode::Inverse;
                 self.feed = None;
             }
             self.mode = mode;
@@ -145,6 +148,7 @@ impl FeedWords {
         }
         if let Some(f) = f {
             self.feed = Some((f, units));
+            self.changed = false;
         }
         if s.is_some() {
             self.speed = s;
