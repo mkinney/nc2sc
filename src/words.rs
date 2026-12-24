@@ -319,11 +319,13 @@ impl Interp<'_> {
 /// The first G or M word that is not a code to one decimal: `G1.01` and `M2.04`, which `Word::code`
 /// rounds to G1 and M2, and a signed one (`G-0`).
 pub(crate) fn inexact_code(b: &Block) -> Option<&Word> {
-    b.words.iter().find(|w| {
-        let past = |(_, digits): (&str, &str)| digits.chars().skip(1).any(|c| c != '0');
-        matches!(w.letter, 'G' | 'M')
-            && (w.raw.contains(['+', '-']) || w.raw.split_once('.').is_some_and(past))
-    })
+    b.words.iter().find(|w| is_inexact(w))
+}
+
+pub(crate) fn is_inexact(w: &Word) -> bool {
+    let past = |(_, digits): (&str, &str)| digits.chars().skip(1).any(|c| c != '0');
+    matches!(w.letter, 'G' | 'M')
+        && (w.raw.contains(['+', '-']) || w.raw.split_once('.').is_some_and(past))
 }
 
 /// `G43.4` from 434, `G1` from 10.

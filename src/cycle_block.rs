@@ -73,12 +73,13 @@ impl Interp<'_> {
     }
 
     /// The R of the block belongs to a code that is no cycle: a level of FANUC G05.1 (B-64694EN-2/01
-    /// p.208), a path deviation of PathPilot G64 (Tormach KB, G64/M59 Guide p.1), the angle of G68.
+    /// p.208), a path deviation of PathPilot G64 (Tormach KB, G64/M59 Guide p.1), the angle of G68
+    /// or, on Haas, of M19 (96-8210 p.473).
     pub(crate) fn other_r(&self, b: &Block) -> bool {
         let code = |n: i64| b.has_code(('G', n));
         match self.d.control {
             Control::Fanuc => code(51) || code(680),
-            Control::Haas => code(680),
+            Control::Haas => code(680) || b.has_code(('M', 190)),
             Control::Tormach => code(640),
             _ => false,
         }
@@ -247,6 +248,7 @@ impl Interp<'_> {
         }
         if let Some(v) = b.word('R').and_then(|w| w.value).filter(|_| r) {
             self.st.cycle.r = Some(v * self.scale(b.line));
+            self.st.cycle.absolute[1] = self.st.absolute;
         }
         false
     }

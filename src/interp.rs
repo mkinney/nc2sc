@@ -237,6 +237,7 @@ impl Interp<'_> {
     }
 
     fn run_block(&mut self, b: &Block) -> bool {
+        let b: &Block = &self.codes_checked(b);
         // Grbl runs all of a block or nothing of it, so its check comes before the unit.
         let before = (self.st.clone(), self.reach.mark());
         let offsets = (self.d.control == Control::Grbl).then(|| self.out.work_offsets.clone());
@@ -258,11 +259,10 @@ impl Interp<'_> {
             return true;
         }
         self.check_shared_p(b);
-        let checked = self.mazak_checked(b);
-        let b = checked.as_ref();
-        // A block with no word but with other text (`123`) is reported on Grbl and grblHAL only.
+        let b: &Block = &self.mazak_checked(b);
         let stray = self.d.is_grbl_family() && !b.format_issues.is_empty();
         if b.is_percent || (b.words.is_empty() && !stray) {
+            self.text_only(b);
             return true;
         }
         self.report_words(b);
@@ -272,8 +272,7 @@ impl Interp<'_> {
         if refused {
             return true;
         }
-        let checked = self.words_checked(b);
-        let b = checked.as_ref();
+        let b: &Block = &self.words_checked(b);
         self.note_rates(b);
         self.check_hal_codes(b);
         let ms: Vec<i64> = b.codes('M').map(|c| c.1).collect();
@@ -322,7 +321,7 @@ impl Interp<'_> {
                 730 | 740 | 760 | 810..=890 if !self.d.runs_cycle(g) => {
                     self.tapping_not_run(b.line, g)
                 }
-                730 | 740 | 760 | 810..=890 => self.st.motion = Some(g),
+                730 | 740 | 760 | 810..=890 => self.cycle_code(g),
                 0 | 10 | 20 | 30 => self.path_code(g, &gs),
                 800 => {
                     self.st.motion = block_codes::after_g80(self.d.control, &gs, self.path_back());
@@ -359,6 +358,7 @@ impl Interp<'_> {
         self.note_cycle(b, &gs);
         self.note_tap_h(b);
         self.mach_lost_motion(b, &gs);
+        self.haas_lone_r(b, &gs);
         let axes = !self.dwell_with_x(b);
         if axes {
             self.check_whole_numbers(b);
