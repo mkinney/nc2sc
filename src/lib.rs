@@ -24,6 +24,7 @@ mod comp_run;
 mod comp_words;
 mod cycle_block;
 mod cycle_hold;
+mod cycle_level;
 pub mod cycle_time;
 mod cycle_time_notes;
 pub mod cycle_time_text;

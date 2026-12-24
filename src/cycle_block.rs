@@ -193,6 +193,7 @@ impl Interp<'_> {
         let Some(m) = self.st.motion.filter(|m| is_cycle(*m)) else {
             return false;
         };
+        self.lone_shift(b);
         // A word given twice has taken the axes out of the block, and is reported.
         let elsewhere = |g: &i64| matches!(g, 280 | 300 | 530) || takes_axes(self.d.control, *g);
         if !self.checks_cycle_blocks() || self.seen.held_cycle || gs.iter().any(elsewhere) {
