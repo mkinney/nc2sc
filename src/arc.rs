@@ -34,6 +34,7 @@ impl Interp<'_> {
     /// False: Grbl refuses the arc, and with it the whole block (wiki p.25 and p.27).
     pub(crate) fn arc(&mut self, b: &Block, ccw: bool) -> bool {
         self.st.cycle = CycleState::default();
+        self.unused_centre(b, b.has('R'));
         if let Err(mut e) = self.check_arc_start(b) {
             // The control knows the start and we do not, so it is not known if Grbl refuses the block,
             // with its work offset (#120). The block is taken as run.
@@ -80,6 +81,9 @@ impl Interp<'_> {
         let closed = (0..3).all(|i| (e[i] - start[i]).abs() < 1e-9);
         let centred = offs[a].is_some() || offs[bb].is_some();
         let no_r = self.d.control == Control::Mazak && closed && centred;
+        if no_r && b.has('R') {
+            self.unused_centre(b, false);
+        }
         let by = if let Some(r) = word('R').filter(|_| !no_r) {
             ArcBy::Radius(r * scale)
         } else {
@@ -264,7 +268,19 @@ impl Interp<'_> {
             p
         };
         // Before the first chord is cut: a refused arc makes no move.
-        if !(1..=count).all(|k| point(k).into_iter().all(in_range)) {
+        // Its farthest points lie between two chord ends (#111).
+        let far = |f: f64| {
+            let at = round.point(f);
+            let mut p: [f64; 3] = std::array::from_fn(|i| start[i] + (e[i] - start[i]) * f);
+            (p[a], p[bb]) = (at[0], at[1]);
+            let placed = self.st.transform.apply(p.map(Some));
+            !p.into_iter()
+                .chain(placed.into_iter().flatten())
+                .all(in_range)
+        };
+        if self.farthest(round, n == 2).into_iter().any(far)
+            || !(1..=count).all(|k| point(k).into_iter().all(in_range))
+        {
             return Err(tr!("arc.arc_goes_more_from", max_coord_mm = MAX_COORD_MM));
         }
         let first = self.out.moves.len();

@@ -21,4 +21,5 @@ pub const ENTRIES: Entries = &[
     ("sinumerik_motion.not_centre_word", "{normal} is not a centre word of G{plane}"),
     ("sinumerik_motion.arc_neither_cr_nor", "arc with neither CR nor a centre word"),
     ("sinumerik_motion.turn_arc_ends_where", "TURN on an arc that ends where it starts: no fact says if the last circle is added"),
+    ("sinumerik_motion.end_too_far", "the end is more than {max_coord_mm} mm from zero: the block is not simulated"),
 ];
