@@ -108,6 +108,11 @@ impl Interp<'_> {
         }
         self.start_cycle();
         let initial = self.st.cycle.initial.flatten();
+        if let Err(e) = self.m66_words(b, m) {
+            self.issue(b.line, Severity::Error, "cycle", e);
+            self.unknown_axes(b);
+            return;
+        }
         let repeats = match self.repeat_count(b, m) {
             Ok(n) => n,
             Err(e) => {
@@ -121,9 +126,7 @@ impl Interp<'_> {
             if self.l0_move(b, polar, scale) {
                 return;
             }
-            self.hold_xy(b, scale, before.kind);
-            // Nothing moves, so the next move is still the first one after a transform.
-            self.st.transform = before;
+            self.zero_count(b, scale, polar, before);
             return;
         }
         if mixed {
@@ -180,6 +183,7 @@ impl Interp<'_> {
         if self.held_xy_fault(b) {
             return;
         }
+        self.zero_place_open();
         let tapping = dialect::tapping_codes(self.d.control).contains(&m);
         // Rigid tapping (G84.2, G84.3) gears Z to the spindle (Mach4 p.67), so it feeds out too.
         let feed_out = matches!(m, 740 | 840 | 842 | 843 | 850 | 890);
