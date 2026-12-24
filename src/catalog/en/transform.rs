@@ -26,4 +26,5 @@ pub const ENTRIES: Entries = &[
     ("transform.arc_uneven_scaling_g51", "an arc with uneven scaling (G51) is not simulated"),
     ("transform.mirror", "mirror"),
     ("transform.no_centre_setting_control", "without both X and Y (the centre is then a setting of the control, parameter 2)"),
+    ("transform.no_axis_setting_control", "with no {axis} for its centre (it is then work zero or the position of the tool, by a setting of the control, parameter 2): write {axis}"),
 ];
