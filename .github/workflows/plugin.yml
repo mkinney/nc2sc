@@ -24,10 +24,38 @@ jobs:
           sh tools/gcode-rebuild/install-solidcraft.sh "$RUNNER_TEMP/solidcraft"
       - name: Build the package
         run: sh plugin/package.sh target/plugin/nc2sc
-      - name: SolidCraft checks the package
+      # The oldest SolidCraft that the manifest allows, pinned, and the newest release, found here (#151).
+      - name: The oldest SolidCraft checks the package
         run: solidcraft-cli plugin check target/plugin/nc2sc
-      - name: SolidCraft runs every case
+      - name: The oldest SolidCraft runs every case
         run: solidcraft-cli plugin test target/plugin/nc2sc --require-cases --out target/plugin/cases
+      - name: The newest SolidCraft checks the package and runs every case
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest=$(sh plugin/ci/newest-solidcraft.sh)
+          echo "SolidCraft $newest"
+          # Not on PATH: the steps below use the pinned one.
+          cli=$(env -u GITHUB_PATH -u GH_TOKEN sh tools/gcode-rebuild/install-solidcraft.sh "$RUNNER_TEMP/newest" $newest)
+          env -u GH_TOKEN "$cli" --version
+          env -u GH_TOKEN "$cli" plugin check target/plugin/nc2sc
+          env -u GH_TOKEN "$cli" plugin test target/plugin/nc2sc --require-cases --out target/plugin/cases-newest
+      # The two releases that refused the long program (#151). Their other cases are those of the two above.
+      - name: SolidCraft 0.68 and 0.70 open the two long programs
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p target/plugin/long
+          cp -r target/plugin/nc2sc target/plugin/long/nc2sc
+          find target/plugin/long/nc2sc/tests -type f ! -name 'surface.*' ! -name 'pecks.*' -delete
+          while read -r version sha256; do
+            cli=$(env -u GITHUB_PATH sh tools/gcode-rebuild/install-solidcraft.sh "$RUNNER_TEMP/$version" "$version" "$sha256")
+            "$cli" --version < /dev/null
+            time "$cli" plugin test target/plugin/long/nc2sc --require-cases < /dev/null
+          done <<'EOF'
+          0.68.0 84ed8fd2a6be37b5229dd54c8ce30a36759a6752ed6f496594a99c52fe27056c
+          0.70.0 673912e367351a49bf4f58559508be53e22372fbb785bbdb9a438c5c567003ff
+          EOF
       # A case prints a value only when it differs, so this one expects 0 MiB exactly and its failure
       # is the measurement. The bound itself is in the case above.
       - name: Print the memory of the long program's import

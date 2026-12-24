@@ -9,14 +9,15 @@
 //! Provenance: our own code; the sketch wire format is SolidCraft's (MIT OR Apache-2.0).
 
 use gcode_sim::catalog::t;
-use gcode_sim::interp::{Move, MoveKind, Program};
+use gcode_sim::interp::{Move, Program};
 pub use gcode_sim::operations::Operation;
 
 use crate::Refusal;
 use crate::json::Writer;
 use crate::limits::MAX_OPERATIONS;
+use crate::shown_path::ShownPath;
 
-const WIRE_MAX_PTS: usize = 500;
+pub const WIRE_MAX_PTS: usize = 500;
 const SKETCH_MAX_WIRES: usize = 20_000;
 const SKETCH_MAX_PTS: usize = 1_000_000;
 /// Rapids are red; feeds take a colour per tool, in the order the tools first cut. The colour is the
@@ -149,61 +150,44 @@ pub fn start(m: &Move, top: f64) -> [f64; 3] {
     ]
 }
 
-/// The kinds of move, their word in sketch names, and the colour of their wires.
-fn kinds(tool_colour: [u8; 3]) -> [(MoveKind, &'static str, [u8; 3]); 2] {
-    [
-        (MoveKind::Feed, t("convert.toolpath.feed"), tool_colour),
-        (MoveKind::Rapid, t("convert.toolpath.rapid"), RAPID_RGB),
-    ]
-}
-
-/// Writes the sketches of operation `op` (number `index`, from 1), each as `,{feature}`, and
+/// Writes the sketches of operation `op` (number `index`, from 0), each as `,{feature}`, and
 /// returns their feature ids. `colour` is the index of its tool's colour.
 pub fn write_operation(
     w: &mut Writer<'_>,
     ids: &mut Ids,
-    moves: &[Move],
+    path: &ShownPath,
     op: &Operation,
     index: usize,
     colour: usize,
-    top: f64,
 ) -> Result<Vec<u64>, Refusal> {
     let mut made = Vec::new();
     let tool = op.tool.map_or(String::new(), |t| format!(" T{t}"));
-    let mut pts: Vec<[f64; 3]> = Vec::new();
-    for (kind, word, rgb) in kinds(FEED_RGB[colour % FEED_RGB.len()]) {
+    // In the order of `shown_path::KINDS`.
+    let kinds = [
+        (
+            t("convert.toolpath.feed"),
+            FEED_RGB[colour % FEED_RGB.len()],
+        ),
+        (t("convert.toolpath.rapid"), RAPID_RGB),
+    ];
+    for (kind, (word, rgb)) in kinds.into_iter().enumerate() {
         let mut s = Sketches {
-            name: format!("{index}. {} - {word}{tool}", op.name),
+            name: format!("{}. {} - {word}{tool}", index + 1, op.name),
             w: &mut *w,
             ids: &mut *ids,
             rgb,
             made: Vec::new(),
             open: None,
         };
-        pts.clear();
-        for m in &moves[op.moves.clone()] {
-            if m.kind != kind {
-                s.wire(&pts)?;
-                pts.clear();
-                continue;
+        for piece in path.pieces(index, kind) {
+            // Each wire of a long piece starts at the last point of the one before.
+            let mut rest = &piece[..];
+            while rest.len() > WIRE_MAX_PTS {
+                s.wire(&rest[..WIRE_MAX_PTS])?;
+                rest = &rest[WIRE_MAX_PTS - 1..];
             }
-            let from = start(m, top);
-            if pts.last() != Some(&from) {
-                s.wire(&pts)?;
-                pts.clear();
-                pts.push(from);
-            }
-            if pts.last() != Some(&m.to) {
-                pts.push(m.to);
-            }
-            if pts.len() >= WIRE_MAX_PTS {
-                s.wire(&pts)?;
-                let last = pts[pts.len() - 1];
-                pts.clear();
-                pts.push(last);
-            }
+            s.wire(rest)?;
         }
-        s.wire(&pts)?;
         s.close()?;
         made.extend(s.made);
     }

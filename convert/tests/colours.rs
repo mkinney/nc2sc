@@ -70,7 +70,8 @@ fn every_wire_is_a_drawn_curve_so_it_takes_the_colour() {
     let mut program = String::from("G21 G90 G17\nG54\nT1 M6\nS5000 M3\nG43 H1 Z5.\nG0 X0. Y0.\n");
     program += "G1 Z-1. F500.\n";
     for k in 1..=1200 {
-        program += &format!("X{}. Y{}.\n", k % 7, k % 5);
+        // A zigzag: no point lies on the line between its neighbours, which would leave it out (#151).
+        program += &format!("X{}. Y{}.\n", k % 7, k % 2 * 3);
     }
     program += "G0 Z5.\nM5\nM30\n";
     let options = json!({"control": "fanuc", "stock": "-5,-5,-5,15,15,0", "tools": "T1 flat 4",
