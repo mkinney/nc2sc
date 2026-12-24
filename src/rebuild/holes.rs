@@ -43,7 +43,7 @@ impl Hole {
     /// Z of the hole's surface at the distance `d` from its axis.
     pub fn surface(&self, d: f64) -> Option<f64> {
         let r = self.diameter / 2.0;
-        (d <= r).then(|| self.tip + (self.shoulder - self.tip) * d / r)
+        (d <= r).then_some(self.tip + (self.shoulder - self.tip) * d / r)
     }
 
     /// Another hole on the same axis cuts all of this one.
