@@ -9,6 +9,7 @@ use nc_lint::token::Block;
 
 use crate::after_end::is_text;
 use crate::calls::{Cursor, read};
+use crate::catalog::t;
 use crate::dialect::{Control, Dialect};
 use crate::interp::Interp;
 use crate::issue::Severity;
@@ -53,8 +54,7 @@ pub(crate) fn is_return(b: &Block, d: &Dialect) -> bool {
 impl Interp<'_> {
     /// The warning, once for each program, at its first such block.
     pub(crate) fn skip_warning(&mut self, line: usize) {
-        let text =
-            "a block with / is taken as run; the block delete switch of the control can skip it";
+        let text = t("block_skip.taken_as_run");
         self.once(line, Severity::Warning, "block-skip", text.into());
     }
 
@@ -74,7 +74,7 @@ impl Interp<'_> {
             && self.said.insert(format!("block-skip-end:{}", b.line))
             && self.hides_blocks(text, next, returns)
         {
-            let text = "a / before the end of the program or of a subprogram: with the block delete switch on, the control runs on into the blocks below, and gcode-sim did not check that";
+            let text = t("block_skip.slash_before_end");
             self.issue(b.line, Severity::Error, "block-skip", text.into());
         }
     }

@@ -5,12 +5,14 @@
 
 use std::collections::BTreeMap;
 
+use crate::catalog::{f3, f4, t, tr};
 use serde::Serialize;
 
 use crate::dexel::{Cut, Dexel};
 use crate::interp::{Move, MoveKind, Program};
 use crate::issue::{Issue, Severity};
 use crate::sim::{RunSummary, TOUCH_MM};
+use crate::spindle::{self, Doubts};
 use crate::thread_hole::{hole_fits, meets, metal_text};
 use crate::thread_mill::Mill;
 use crate::threads::{Tapped, same_pitch};
@@ -50,6 +52,7 @@ pub(crate) struct Checks<'a> {
     /// Tools of another kind in a tapping code, with the first line and code.
     not_taps: BTreeMap<u32, (usize, &'static str)>,
     pub issues: Vec<Issue>,
+    doubts: Doubts,
 }
 
 impl<'a> Checks<'a> {
@@ -61,6 +64,7 @@ impl<'a> Checks<'a> {
             uses: BTreeMap::new(),
             not_taps: BTreeMap::new(),
             issues: Vec::new(),
+            doubts: Doubts::default(),
         }
     }
 
@@ -145,13 +149,18 @@ impl<'a> Checks<'a> {
             if t.code == "G33.1"
                 && let Some(why) = stopped(m)
             {
-                let text = format!("G33.1 with the spindle stopped{why}: it needs a turning one");
+                let text = tr!("thread_check.g33_1_spindle_stopped_needs", why = why);
                 self.error(t.line, "rigid-tap", text);
             }
             self.not_taps.entry(tool.number).or_insert((t.line, t.code));
             return;
         }
-        let name = format!("T{} at X{:.3} Y{:.3}", tool.number, t.at[0], t.at[1]);
+        let name = tr!(
+            "thread_check.tool_at",
+            tool = tool.number,
+            x = f3(t.at[0]),
+            y = f3(t.at[1])
+        );
         *self.uses.entry(tool.number).or_default() += 1;
         self.check_pitch(t.line, &name, tool, t.pitch);
         if cuts {
@@ -169,8 +178,10 @@ impl<'a> Checks<'a> {
             Some(p) if same_pitch(p, want) => {}
             Some(p) => self.wrong_pitch(line, name, p, want),
             None => {
-                let text = format!(
-                    "{name}: the program does not give the pitch (F and S must be in force, and on Mazak F in G95), so it is not checked against the tool's {want:.4} mm"
+                let text = tr!(
+                    "thread_check.program_does_not_give",
+                    name = name,
+                    want = f4(want)
                 );
                 self.error(line, "thread-pitch", text);
             }
@@ -178,22 +189,31 @@ impl<'a> Checks<'a> {
     }
 
     pub fn wrong_pitch(&mut self, line: usize, name: &str, given: f64, want: f64) {
-        let text = format!(
-            "{name}: the program moves {given:.4} mm for each turn, and the tool's pitch is {want:.4} mm"
+        let text = tr!(
+            "thread_check.program_moves_each_turn",
+            name = name,
+            given = f4(given),
+            want = f4(want)
         );
         self.error(line, "thread-pitch", text);
     }
 
     pub fn check_spindle(&mut self, m: &Move, tool: &Tool, metal: &Cut, sum: &mut RunSummary) {
         let Some(why) = stopped(m) else {
-            return;
+            return self.unsure(m, &metal_text(tool, metal));
         };
         sum.cut_with_spindle_off += 1;
-        let text = format!(
-            "cut with the spindle stopped{why}: {}",
-            metal_text(tool, metal)
+        let text = tr!(
+            "thread_check.cut_spindle_stopped",
+            why = why,
+            metal = metal_text(tool, metal)
         );
         self.error(m.line, "cut-spindle-off", text);
+    }
+
+    /// A cut in which the spindle may stand still: a warning, once for each cause.
+    pub fn unsure(&mut self, m: &Move, what: &str) {
+        self.issues.extend(self.doubts.see(m, what));
     }
 
     /// Metal that a threading tool meets at rapid. True when it is one.
@@ -202,7 +222,10 @@ impl<'a> Checks<'a> {
             return false;
         }
         sum.rapid_into_stock += 1;
-        let text = format!("rapid move cuts stock: {}", metal_text(tool, metal));
+        let text = tr!(
+            "thread_check.rapid_move_cuts_stock",
+            metal = metal_text(tool, metal)
+        );
         self.error(m.line, "rapid-into-stock", text);
         true
     }
@@ -226,9 +249,9 @@ impl<'a> Checks<'a> {
             return;
         }
         self.check_spindle(m, tool, &metal, sum);
-        let text = format!(
-            "a tap feeds into metal outside a tapping cycle, so its thread is not checked: {}",
-            metal_text(tool, &metal)
+        let text = tr!(
+            "thread_check.tap_feeds_into_metal",
+            metal = metal_text(tool, &metal)
         );
         self.error(m.line, "tap-no-cycle", text);
     }
@@ -241,8 +264,10 @@ impl<'a> Checks<'a> {
                 line: 0,
                 severity: Severity::Warning,
                 rule: "thread-not-shown",
-                text: format!(
-                    "T{n}: {threads} threads are checked but not shown: the metal keeps the size it had before the thread."
+                text: tr!(
+                    "thread_check.threads_checked_but_not",
+                    tool = n,
+                    threads = threads
                 ),
             });
         }
@@ -251,8 +276,10 @@ impl<'a> Checks<'a> {
                 line,
                 severity: Severity::Warning,
                 rule: "tapping-tool",
-                text: format!(
-                    "T{n} is in a tapping cycle ({code}) and its shape is not a tap: it is cut as that shape, and its hole and pitch are not checked. Give it in the tools list as `{n} tap <diameter> pitch=<pitch>`."
+                text: tr!(
+                    "thread_check.tapping_cycle_shape_not",
+                    tool = n,
+                    code = code
                 ),
             });
         }
@@ -265,11 +292,11 @@ fn stopped(m: &Move) -> Option<&'static str> {
     if !m.spindle_on {
         Some("")
     } else if m.after_change {
-        Some(" (no M3 or M4 since the tool change)")
+        Some(t("thread_check.no_m3_m4_since"))
     } else if !m.has_speed {
-        Some(" (no S above 0 is in force)")
+        Some(t("thread_check.no_above_force"))
     } else {
-        None
+        spindle::stopped(m)
     }
 }
 

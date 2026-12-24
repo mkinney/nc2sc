@@ -3,8 +3,10 @@
 //! lower envelope. Exact for flat tools and level moves; a convex minimisation along the move for
 //! the others. Provenance: our own code; the Z-map / dexel idea is public textbook knowledge.
 
+use crate::catalog::{t, tr};
 use serde::Serialize;
 
+use crate::edges::{Edge, Edges};
 use crate::tools::Tool;
 
 /// A box of stock in work coordinates (mm).
@@ -35,10 +37,18 @@ pub struct Dexel {
     pub h: Vec<f64>,
     /// The program line that last cut the column (0: never cut).
     pub line: Vec<u32>,
+    /// The columns at exactly the radius of a proper cut (#119).
+    pub(crate) edges: Edges,
+    /// The sweeps from now on are proper cuts: at feed, with the spindle on. Only these fill
+    /// `edges`; the run sets it before each move.
+    pub(crate) proper: bool,
 }
 
 /// A cell centre this near a limit (in cells) is on it: the rounding of `(v - origin) / cell`.
 const ON_LIMIT: f64 = 1e-6;
+
+/// A column this near (mm) to a tool's radius is on it: rounding decides if the tool takes it.
+pub(crate) const ON_RADIUS: f64 = 1e-9;
 
 /// The first of `n` cells from `origin` whose centre is at or past `v`: the one rule for which
 /// cells are before a limit. The sweep, the features and the check all use it.
@@ -55,22 +65,28 @@ pub struct Cut {
     pub depth: f64,
     /// Where the deepest cut of the sweep is (cell centre, new top).
     pub at: [f64; 3],
+    /// The part of `volume` that is only the rounding of a wall that a proper cut made: `depth`
+    /// leaves it out ([`Edges::has`]).
+    pub wall: f64,
 }
 
 impl Dexel {
     pub fn new(stock: &Stock, cell: f64) -> Result<Dexel, String> {
         if !(cell.is_finite() && cell > 0.0) {
-            return Err("the resolution must be above 0".into());
+            return Err(t("dexel.resolution_must_above").into());
         }
         let size = [0, 1, 2].map(|i| stock.max[i] - stock.min[i]);
         if size.iter().any(|s| !(s.is_finite() && *s > 0.0)) {
-            return Err("the stock must have a size above 0 in X, Y and Z".into());
+            return Err(t("dexel.stock_must_size_above").into());
         }
         let nx = (size[0] / cell).ceil() as usize;
         let ny = (size[1] / cell).ceil() as usize;
         if nx.saturating_mul(ny) > MAX_CELLS {
-            return Err(format!(
-                "{nx} x {ny} cells is more than {MAX_CELLS}: use a coarser --res"
+            return Err(tr!(
+                "dexel.cells_more_use_coarser",
+                nx = nx,
+                ny = ny,
+                max_cells = MAX_CELLS
             ));
         }
         let mut dexel = Dexel {
@@ -88,11 +104,15 @@ impl Dexel {
             top: stock.max[2],
             h: Vec::new(),
             line: Vec::new(),
+            edges: Edges::default(),
+            proper: false,
         };
         let finest = 8.0 * dexel.stl_step();
         if finest.is_nan() || cell < finest {
-            return Err(format!(
-                "cells of {cell} mm are too fine for a stock this far from zero in X or Y, as the numbers of an STL file are coarse there: use a --res of {finest} or more, or a work zero nearer the stock"
+            return Err(tr!(
+                "dexel.cells_too_fine_stock",
+                cell = cell,
+                finest = finest
             ));
         }
         dexel.h = vec![stock.max[2]; nx * ny];
@@ -220,17 +240,30 @@ impl Dexel {
                         continue;
                     }
                     let (x, y) = self.centre(i, j);
+                    let edge = || Edge::of(tool, [q0, q1], (x, y), self.bottom);
                     let Some(f) = lowest(tool, q0, q1, x, y) else {
+                        if line.is_some()
+                            && self.proper
+                            && let Some(edge) = edge()
+                        {
+                            self.edges.keep(k, edge);
+                        }
                         continue;
                     };
                     let new = f.max(self.bottom);
                     if new < old - 1e-9 {
+                        let volume = (old - new) * self.cell * self.cell;
+                        let wall = line.is_some()
+                            && self.edges.at(k)
+                            && edge().is_some_and(|e| self.edges.has(k, &e));
                         if let Some(line) = line {
                             self.h[k] = new;
                             self.line[k] = line;
                         }
-                        cut.volume += (old - new) * self.cell * self.cell;
-                        if old - new > cut.depth {
+                        cut.volume += volume;
+                        if wall {
+                            cut.wall += volume;
+                        } else if old - new > cut.depth {
                             cut.depth = old - new;
                             cut.at = [x, y, new];
                         }

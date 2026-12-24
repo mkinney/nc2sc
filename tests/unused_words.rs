@@ -188,9 +188,19 @@ fn m19_stops_the_spindle_until_the_next_m3_or_m4() {
             "M19"
         };
         let o = case(control, &format!("{m19}\nG1 X0.\n"));
-        assert_eq!(errors(&o), [("cut-spindle-off", 9)], "{control}");
+        // Where no fact says that M19 stops the spindle, the cut is a warning (#106).
+        if matches!(control, "linuxcnc" | "tormach" | "haas") {
+            assert_eq!(errors(&o), [("cut-spindle-off", 9)], "{control}");
+        } else {
+            assert_eq!(errors(&o), [], "{control}");
+            assert!(rules(&o).contains(&("spindle-unsure", 9)), "{control}");
+        }
         let o = case(control, &format!("{m19}\nM3\nG1 X0.\n"));
         assert_eq!(errors(&o), [], "{control}");
+        assert!(
+            !rules(&o).iter().any(|r| r.0 == "spindle-unsure"),
+            "{control}"
+        );
     }
 }
 

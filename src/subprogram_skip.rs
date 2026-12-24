@@ -2,6 +2,7 @@
 //! after the closing `%` (#9; LinuxCNC Documentation (PDF) p.908: the control ignores it).
 //! Provenance: the control facts named in `calls.rs`, in our own words; our own code.
 
+use crate::catalog::{t, tr};
 use nc_lint::token::Block;
 
 use super::Runner;
@@ -39,7 +40,7 @@ impl Interp<'_> {
             // Not again when a call runs it.
             self.said.insert(format!("block-skip-end:{}", end.line));
         } else if slash.first {
-            let text = "a / before the start of a subprogram, but not before each of its blocks: with the block delete switch on, the control runs them in the main program, and gcode-sim did not check that";
+            let text = t("subprogram_skip.slash_before_start");
             self.issue(first, Severity::Error, "block-skip", text.into());
         }
         self.note_skip(r.text, end, r.at);
@@ -66,7 +67,7 @@ impl Interp<'_> {
                 return true;
             }
         }
-        self.sub_error(b.line, format!("O{n} has no M99"));
+        self.sub_error(b.line, tr!("subprogram_skip.no_m99", n = n));
         false
     }
 
@@ -86,7 +87,10 @@ impl Interp<'_> {
             };
             match w.keyword {
                 Keyword::Sub => {
-                    let text = format!("a subroutine defined inside {target}: not allowed");
+                    let text = tr!(
+                        "subprogram_skip.subroutine_defined_inside_not",
+                        target = target
+                    );
                     self.sub_error(b.line, text);
                     return false;
                 }
@@ -97,7 +101,7 @@ impl Interp<'_> {
                 _ => {}
             }
         }
-        self.sub_error(line, format!("{target} has no endsub"));
+        self.sub_error(line, tr!("subprogram_skip.no_endsub", target = target));
         false
     }
 
@@ -109,7 +113,7 @@ impl Interp<'_> {
             r.at = next;
             self.read_comments(&s);
             if s.is_macro || !s.words.is_empty() {
-                let text = "program text after the closing %: not run";
+                let text = t("subprogram_skip.program_text_after_closing");
                 self.issue(s.line, Severity::Error, "after-end", text.into());
                 break;
             }

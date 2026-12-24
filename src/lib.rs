@@ -7,18 +7,31 @@
 mod after_end;
 mod angles;
 mod arc;
+mod arc_far;
+mod arc_offset;
+mod block_codes;
 mod block_skip;
+mod block_words;
 pub mod body;
 mod calls;
+pub mod catalog;
+mod coarse;
 pub mod collision;
 pub mod comments;
 pub mod comp;
 mod comp_run;
 mod comp_words;
+mod cycle_block;
+mod cycle_hold;
+pub mod cycle_time;
+mod cycle_time_notes;
+pub mod cycle_time_text;
 pub mod cycles;
 pub mod deviation;
 pub mod dexel;
 pub mod dialect;
+mod dwell;
+mod edges;
 pub mod fixture;
 mod grbl;
 mod grbl_block;
@@ -29,7 +42,9 @@ pub mod guess;
 pub mod interp;
 pub mod issue;
 mod labels;
+mod length_offsets;
 pub mod limits;
+mod line_ends;
 mod mach;
 mod mach_modes;
 mod main_tapping;
@@ -38,11 +53,17 @@ mod mazak_words;
 pub mod mesh;
 pub mod model;
 pub mod motion;
+mod offset_p;
 mod okuma;
+mod okuma_line;
 mod okuma_motion;
+mod okuma_skip;
 mod okuma_sources;
+pub mod operations;
 mod options;
 mod oword;
+pub mod pace;
+mod pace_rules;
 pub mod plain_drill;
 pub mod reach;
 pub mod rebuild;
@@ -50,16 +71,21 @@ pub mod sim;
 mod sinumerik;
 mod sinumerik_lex;
 mod sinumerik_motion;
+pub mod spindle;
 mod subprogram;
 pub mod surface;
+mod tap_comment;
+pub mod tap_feed;
 pub mod thread_check;
 pub mod thread_hole;
 pub mod thread_mill;
+mod thread_way;
 pub mod threads;
 pub mod tool_names;
 pub mod tools;
 mod transform;
 mod transform_codes;
+mod transform_tell;
 pub mod travel;
 mod unused_words;
 pub mod words;
@@ -69,8 +95,10 @@ pub mod zip;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use crate::catalog::{f3, t};
 use serde::Serialize;
 
+use crate::cycle_time::CycleTime;
 use crate::deviation::{Deviation, Region};
 use crate::dexel::{Dexel, Stock};
 use crate::dialect::Dialect;
@@ -152,26 +180,35 @@ pub struct Report {
     /// The rebuilt model (`--rebuild`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rebuild: Option<rebuild::Rebuilt>,
+    /// Where the program spends its time (#21), from the command line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time: Option<CycleTime>,
     pub limits: Vec<&'static str>,
 }
 
-/// What the simulation does not model (also in the decision file).
+/// What the simulation does not model (also in the decision file), as ids of the catalog.
 pub const LIMITS: &[&str] = &[
-    "3 axes with a vertical tool; one material column per XY cell (Z-dexel): no undercut, T-slot or side cutter",
-    "walls are placed to within half a cell: use a resolution at most the tolerance",
-    "cutter compensation (G41/G42) is applied in G17 with the radius of tool D of the tools list; each case that is not followed is an error, and a wall that is too close on the other side of the tool is not found",
-    "G10, G52, G92, macros, probing and calls to a program in another file are not applied; each is an error",
-    "a subprogram in the same program is run (M98, Haas M97, O-word sub); a finding or a move in it has the line of the subprogram",
-    "rotation (G68), mirror (G51.1, G101), polar (G16) and scaling (G51) are applied one at a time in the XY plane, on the controls whose facts give them; any other use, also together with cutter compensation, is an error",
-    "all work offsets are taken as one zero (the program's work coordinates)",
-    "the tool is taken to be above the stock after G53, G28, G30 and a tool change; a move of X or Y to a machine position with Z below the stock top is an error",
-    "FANUC, Haas, Mazak and Okuma may read a number without a decimal point in the smallest unit (0.001 mm): each is an error, and the run took whole units",
-    "the shank, the flute length and the holder are checked only for a tool whose line in the tools list gives them, and fixtures only as the boxes given; a holder has no upper end",
-    "feeds and speeds are not checked",
-    "machine travel is checked only when it is given (--travel); rotary axes, the tool changer and what is on the table are not part of it",
-    "threads are not drawn: a tap or a thread mill (tools list) is checked against its hole and pitch, 60 degree profile, and removes nothing; the hand of the thread and the spindle direction are not checked",
-    "the stock bottom and the sides below the cut are not compared with the model",
+    "lib.axes_vertical_tool_material",
+    "lib.walls_placed_within_half",
+    "lib.cutter_compensation_g41_g42",
+    "lib.g10_g52_g92_macros",
+    "lib.subprogram_same_program_run",
+    "lib.rotation_g68_mirror_g51_1",
+    "lib.all_work_offsets_taken",
+    "lib.tool_taken_above_stock",
+    "lib.fanuc_haas_mazak_okuma",
+    "lib.shank_flute_length_holder",
+    "lib.feeds_speeds_not_checked",
+    "lib.cycle_time_estimate",
+    "lib.machine_travel_checked_only",
+    "lib.threads_not_drawn_tap",
+    "lib.stock_bottom_sides_below",
 ];
+
+/// The texts of [`LIMITS`], for the report and the web page.
+pub fn limits_text() -> Vec<&'static str> {
+    LIMITS.iter().map(|id| t(id)).collect()
+}
 
 /// At most this many issues of one rule are listed; the counts have them all.
 pub const LIST_MAX: usize = 50;
@@ -193,7 +230,11 @@ fn cap(issues: Vec<Issue>) -> Vec<Issue> {
                 line: 0,
                 severity: Severity::Note,
                 rule,
-                text: format!("{n} issues of this rule; the first {LIST_MAX} are listed"),
+                text: tr!(
+                    "lib.issues_rule_first_listed",
+                    count = n,
+                    list_max = LIST_MAX
+                ),
             });
         }
     }
@@ -207,26 +248,18 @@ fn outside_stock(m: &Model, s: &Stock, tol: f64) -> Option<String> {
     for (k, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
         for (sign, by) in [("-", s.min[k] - m.min[k]), ("+", m.max[k] - s.max[k])] {
             if by > tol {
-                out.push(format!("{axis}{sign} by {by:.3} mm"));
+                out.push(tr!("lib.side_by", axis = axis, sign = sign, by = f3(by)));
             }
         }
     }
-    (!out.is_empty()).then(|| {
-        format!(
-            "the model is outside the stock on {}: check --stock and --model-offset",
-            out.join(", ")
-        )
-    })
+    (!out.is_empty()).then(|| tr!("lib.model_outside_stock_check", sides = out.join(", ")))
 }
 
 /// Each tool of `Config::tools` is under its own number: the key is the number the program uses,
 /// and every report names a tool by it, so a tool whose own number differs is refused (#54).
 pub fn check_tool_keys(tools: &BTreeMap<u32, Tool>) -> Result<(), String> {
     match tools.iter().find(|(k, t)| **k != t.number) {
-        Some((k, t)) => Err(format!(
-            "tools list: the tool given as T{k} is tool T{}; give each tool under its own number",
-            t.number
-        )),
+        Some((k, t)) => Err(tr!("lib.tools_list_tool_given", given = k, tool = t.number)),
         None => Ok(()),
     }
 }
@@ -274,7 +307,7 @@ pub fn run_with_fixtures(
             max: [s[0] / 2.0, s[1] / 2.0, 0.0],
         },
         StockSpec::Model { xy, top } => {
-            let m = model.ok_or("--stock model needs --model")?;
+            let m = model.ok_or(t("lib.stock_model_needs_model"))?;
             Stock {
                 min: [m.min[0] - xy, m.min[1] - xy, m.min[2]],
                 max: [m.max[0] + xy, m.max[1] + xy, m.max[2] + top],
@@ -326,7 +359,8 @@ pub fn run_with_fixtures(
         deviation: deviation.clone(),
         pass,
         rebuild: None,
-        limits: LIMITS.to_vec(),
+        time: None,
+        limits: limits_text(),
     };
     Ok(Outcome {
         report,

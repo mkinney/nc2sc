@@ -5,6 +5,8 @@
 
 use std::f64::consts::TAU;
 
+use crate::catalog;
+use crate::catalog::{f3, tr};
 use crate::dexel::{Cut, Dexel};
 use crate::sim::TOUCH_MM;
 use crate::threads::{SAME_AXIS_MM, Tapped};
@@ -42,9 +44,13 @@ pub(crate) fn meets(dex: &mut Dexel, tool: &Tool, radius: f64, [from, to]: [[f64
 }
 
 pub(crate) fn metal_text(tool: &Tool, c: &Cut) -> String {
-    format!(
-        "T{} meets metal up to {:.3} mm deep at X{:.3} Y{:.3} Z{:.3} (mm)",
-        tool.number, c.depth, c.at[0], c.at[1], c.at[2]
+    tr!(
+        "thread_hole.meets_metal_up_deep",
+        tool = tool.number,
+        depth = f3(c.depth),
+        x = f3(c.at[0]),
+        y = f3(c.at[1]),
+        z = f3(c.at[2])
     )
 }
 
@@ -81,9 +87,10 @@ pub(crate) fn too_coarse(core: f64, dex: &Dexel) -> bool {
 }
 
 pub(crate) fn coarse_text(tool: &Tool, dex: &Dexel) -> String {
-    format!(
-        "the {} mm grid is too coarse to see the hole under T{}: use a finer one",
-        dex.cell, tool.number
+    tr!(
+        "thread_hole.grid_too_coarse_see",
+        cell = dex.cell,
+        number = tool.number
     )
 }
 
@@ -98,14 +105,14 @@ pub(crate) fn hole_fits(
 ) -> Result<(), (&'static str, String)> {
     let core = tool.core_radius();
     if !cuts {
-        let why = "the tap meets no metal, so it cuts no thread: the hole is too large, or it is not over the stock";
+        let why = catalog::t("thread_hole.tap_meets_no_metal");
         return Err(("thread-no-metal", why.into()));
     }
     if too_coarse(core, dex) {
         return Err(("thread-hole", coarse_text(tool, dex)));
     }
     if !dex.holds(t.at, tool.radius()) {
-        let why = "the thread is not wholly inside the stock".to_string();
+        let why = catalog::t("thread_hole.thread_not_wholly_inside").to_string();
         return Err(("thread-hole", why));
     }
     let inner = meets(dex, tool, core, path);
@@ -115,14 +122,19 @@ pub(crate) fn hole_fits(
     let bottom = t.bottom.max(dex.bottom);
     let axis = dex.column(t.at[0], t.at[1]);
     let why = match axis.map(|k| (dex.h[k], dex.line[k])) {
-        Some((_, 0)) | None => "there is no hole under the tap".to_string(),
+        Some((_, 0)) | None => catalog::t("thread_hole.no_hole_under_tap").to_string(),
         Some((z, _)) if z > bottom + TOUCH_MM => {
-            format!("the hole goes to Z{z:.3}, and the tap to Z{bottom:.3}: it is too shallow")
+            tr!(
+                "thread_hole.hole_goes_tap_too",
+                z = f3(z),
+                bottom = f3(bottom)
+            )
         }
-        Some(_) => format!(
-            "the hole is not cut to the thread's minor diameter ({:.3} mm) down to Z{bottom:.3}: metal is left up to Z{:.3}. Drill it larger or deeper",
-            2.0 * core,
-            inner.at[2] + inner.depth
+        Some(_) => tr!(
+            "thread_hole.hole_not_cut_thread",
+            minor = f3(2.0 * core),
+            bottom = f3(bottom),
+            left = f3(inner.at[2] + inner.depth)
         ),
     };
     Err(("thread-hole", why))
@@ -131,7 +143,7 @@ pub(crate) fn hole_fits(
 /// The way of a thread mill out of its hole: the axis of the thread, and how near the tool came to it.
 #[derive(Debug)]
 pub(crate) struct WayOut {
-    centre: [f64; 2],
+    pub(crate) centre: [f64; 2],
     near: f64,
 }
 

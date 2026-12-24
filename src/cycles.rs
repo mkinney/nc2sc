@@ -5,6 +5,7 @@
 //! A control may run fewer of them ([`crate::dialect::Dialect::runs_cycle`]).
 //! Provenance: RS-274/NGC canned cycles (NIST RS274NGC v3, public) and the dialect facts.
 
+use crate::catalog::{f4, t, tr};
 use nc_lint::token::Block;
 
 use crate::dialect::{self, Control};
@@ -25,6 +26,12 @@ pub(crate) struct CycleState {
     pub code: Option<i64>,
     pub q: Option<f64>,
     pub p: Option<f64>,
+    /// The P word in force, which is the dwell of some cycles (#21).
+    pub dwell: Option<nc_lint::token::Word>,
+    /// The J in force of a tapping cycle: the speed of the way out (#21).
+    pub tap_out: Option<f64>,
+    /// X and Y that a block with a repeat count of 0 named and no hole used (`cycle_hold.rs`).
+    pub held: [bool; 2],
 }
 
 impl Interp<'_> {
@@ -34,7 +41,7 @@ impl Interp<'_> {
                 b.line,
                 Severity::Error,
                 "cycle",
-                format!("G{} outside the XY plane not simulated", fmt_code(m)),
+                tr!("cycles.outside_xy_plane_not", code = fmt_code(m)),
             );
             return;
         }
@@ -67,44 +74,49 @@ impl Interp<'_> {
         if let Some(r) = word('R') {
             self.st.cycle.r = Some(r * scale);
         }
+        if let Some(p) = b.word('P') {
+            self.st.cycle.dwell = Some(p.clone());
+        }
+        self.keep_tap_out(b, m);
         let (Some(zw), Some(rw)) = (self.st.cycle.z, self.st.cycle.r) else {
             self.issue(
                 b.line,
                 Severity::Error,
                 "cycle",
-                format!("G{} without Z or R (none in force)", fmt_code(m)),
+                tr!("cycles.without_none_force", code = fmt_code(m)),
             );
             return;
         };
         self.start_cycle();
         let initial = self.st.cycle.initial.flatten();
-        // The repeat count is K on FANUC (0i-F Plus MC manual p.48), L on the others
-        // (LinuxCNC p.966, Haas NGC p.412, Mazak MATRIX EIA/ISO p.202, Mach3 p.130, Mach4 p.59; no fact yet for Tormach and Centroid); Haas K on G83
-        // is a peck depth.
-        let rep = if self.d.control == Control::Fanuc {
-            word('K').or(word('L'))
-        } else {
-            word('L')
+        let repeats = match self.repeat_count(b, m) {
+            Ok(n) => n,
+            Err(e) => {
+                self.issue(b.line, Severity::Error, "cycle", e);
+                self.unknown_axes(b);
+                return;
+            }
         };
-        // grblHAL's own document marks its L as uncertain (p.12).
-        if self.d.control == Control::GrblHal && rep.is_some_and(|l| l != 1.0) {
-            let text =
-                "L (repeat) in a cycle not simulated: the grblHAL document is not sure of it";
-            self.issue(b.line, Severity::Error, "cycle", text.into());
-            self.unknown_axes(b);
+        // Nothing is drilled, so the levels are not checked: the next hole can give others.
+        if repeats == 0 {
+            if self.l0_move(b, polar, scale) {
+                return;
+            }
+            self.hold_xy(b, scale, before.kind);
+            // Nothing moves, so the next move is still the first one after a transform.
+            self.st.transform = before;
             return;
         }
-        let repeats = match rep {
-            Some(l) if l >= 0.0 => l.round() as usize,
-            Some(_) => 0,
-            None => 1,
-        };
         if repeats > MAX_REPEATS {
             self.issue(
                 b.line,
                 Severity::Error,
                 "cycle",
-                format!("a repeat count of {repeats} is more than gcode-sim runs ({MAX_REPEATS})"),
+                tr!(
+                    "cycles.repeat_count_more_runs",
+                    repeats = repeats,
+                    max_repeats = MAX_REPEATS
+                ),
             );
             return;
         }
@@ -113,7 +125,7 @@ impl Interp<'_> {
                 b.line,
                 Severity::Warning,
                 "cycle",
-                "a repeat count in absolute mode drills the same hole again".into(),
+                t("cycles.repeat_count_absolute_mode").into(),
             );
         }
         // R and the bottom: absolute levels, or R from the start level and Z from R (G91).
@@ -125,7 +137,7 @@ impl Interp<'_> {
                     b.line,
                     Severity::Error,
                     "cycle",
-                    "incremental cycle from a Z that is not known".into(),
+                    t("cycles.incremental_cycle_from_not").into(),
                 );
                 return;
             };
@@ -136,37 +148,24 @@ impl Interp<'_> {
                 b.line,
                 Severity::Error,
                 "cycle",
-                format!("the bottom ({bottom:.4} mm) is above R ({r:.4} mm)"),
+                tr!("cycles.bottom_above", bottom = f4(bottom), r = f4(r)),
             );
             return;
         }
-        if repeats == 0 {
-            // Nothing moves, so the next move is still the first one after a transform.
-            self.st.transform = before;
+        if self.held_xy_fault(b) {
             return;
         }
         let tapping = dialect::tapping_codes(self.d.control).contains(&m);
         // Rigid tapping (G84.2, G84.3) gears Z to the spindle (Mach4 p.67), so it feeds out too.
         let feed_out = matches!(m, 740 | 840 | 842 | 843 | 850 | 890);
         for _ in 0..repeats {
-            let mut xy = [self.st.pos[0], self.st.pos[1]];
-            for (i, l) in ['X', 'Y'].into_iter().enumerate() {
-                if let Some(p) = polar {
-                    xy[i] = Some(p[i]);
-                } else if let Some(v) = word(l) {
-                    xy[i] = if self.st.absolute {
-                        Some(v * scale)
-                    } else {
-                        xy[i].map(|p| p + v * scale)
-                    };
-                }
-            }
+            let xy = self.cycle_xy(b, polar, scale);
             let (Some(x), Some(y)) = (xy[0], xy[1]) else {
                 self.issue(
                     b.line,
                     Severity::Error,
                     "cycle",
-                    "hole at an XY that is not known".into(),
+                    t("cycles.hole_xy_not_known").into(),
                 );
                 return;
             };
@@ -175,7 +174,7 @@ impl Interp<'_> {
                 && z < r
             {
                 if self.d.control == Control::Mazak {
-                    let text = "the cycle starts below R: no fact says that this control first goes up to R";
+                    let text = t("cycles.cycle_starts_below_no");
                     self.once(b.line, Severity::Error, "cycle", text.into());
                 }
                 self.reach_levels(initial);
@@ -186,14 +185,7 @@ impl Interp<'_> {
                     true,
                 );
             }
-            if self.st.absolute {
-                for (axis, l) in ['X', 'Y'].into_iter().enumerate() {
-                    // In polar coordinates X or Y gives both.
-                    if polar.is_some() || b.has(l) {
-                        self.reach.written(axis, self.st.tool);
-                    }
-                }
-            }
+            self.cycle_xy_written(b, polar.is_some());
             let z_now = self.st.pos[2];
             self.emit(b.line, MoveKind::Rapid, [Some(x), Some(y), z_now], true);
             self.reach_levels(initial);
@@ -210,6 +202,7 @@ impl Interp<'_> {
                 self.emit(b.line, MoveKind::Feed, down, true);
                 self.emit(b.line, kind, [Some(x), Some(y), Some(r)], true);
             }
+            self.note_hole(b.line, m);
             let back = if self.st.retract_r {
                 Some(r)
             } else if self.d.g98_higher_of_initial_and_r {

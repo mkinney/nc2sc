@@ -6,6 +6,7 @@
 
 use nc_lint::token::Block;
 
+use crate::catalog::{t, tr};
 use crate::comments::quote;
 use crate::dialect::Control;
 use crate::interp::{Interp, fmt_code};
@@ -54,10 +55,7 @@ fn cycle_reads(c: Control, g: i64, letter: char) -> bool {
 impl Interp<'_> {
     fn not_read(&mut self, b: &Block, letter: char, place: &str) {
         let raw = b.word(letter).map(|w| w.raw.as_str()).unwrap_or_default();
-        let text = format!(
-            "nothing uses `{}` {place}: gcode-sim leaves it out, and the control may refuse it or do something else",
-            quote(raw)
-        );
+        let text = tr!("unused_words.nothing_uses", raw = quote(raw), place = place);
         self.issue(b.line, Severity::Error, RULE, text);
     }
 
@@ -69,7 +67,7 @@ impl Interp<'_> {
         let Some(&g) = found.clone().find(|g| **g != 40).or(found.next()) else {
             return false;
         };
-        let place = format!("beside G{}", fmt_code(g));
+        let place = tr!("unused_words.beside", code = fmt_code(g));
         // On Centroid it is a feed for this block only (CNC12 mill manual p.226). On Mazak an L
         // while a cycle is in force is an error of its own (`mazak_moves`).
         let cycle = self.st.motion.is_some_and(is_cycle);
@@ -95,7 +93,7 @@ impl Interp<'_> {
             if motion && !self.x_is_dwell_time(b) {
                 let straight = matches!(self.st.motion, Some(0 | 10));
                 if let Some(l) = centre.filter(|_| straight) {
-                    self.not_read(b, l, "on a straight move beside G4");
+                    self.not_read(b, l, t("unused_words.straight_beside_g4"));
                 }
                 return false;
             }
@@ -110,7 +108,7 @@ impl Interp<'_> {
         let arc = matches!(self.st.motion, Some(20 | 30));
         let axes = g == 501 && has_axis(b) && !mirrors;
         if axes && !self.mach() {
-            let text = "X, Y or Z beside G50.1 (mirror off): no fact says that it is a move on this control; not run";
+            let text = t("unused_words.axes_beside_g50_1");
             self.issue(b.line, Severity::Error, "not-simulated", text.into());
         } else if let Some(l) = centre.filter(|_| !axes && !(mirrors && arc)) {
             self.not_read(b, l, &place);
@@ -122,7 +120,7 @@ impl Interp<'_> {
     pub(crate) fn unused_repeat(&mut self, b: &Block) {
         if b.has('L') && !takes_l(b, self.d.control) && !b.codes('G').any(|c| takes_no_centre(c.1))
         {
-            self.not_read(b, 'L', "on a straight move");
+            self.not_read(b, 'L', t("unused_words.straight"));
         }
     }
 
@@ -134,11 +132,9 @@ impl Interp<'_> {
         let zero = |l: &&char| b.word(**l).and_then(|w| w.value) == Some(0.0);
         let name = fmt_code(g);
         if let Some(l) = lost.iter().find(|l| !zero(l)) {
-            self.not_read(b, *l, &format!("in the cycle G{name}"));
+            self.not_read(b, *l, &tr!("unused_words.in_cycle", code = name));
         } else if let Some(l) = lost.first() {
-            let text = format!(
-                "{l}0 in the cycle G{name}: the cycle does not use it, and the control may refuse it"
-            );
+            let text = tr!("unused_words.zero_in_cycle", letter = l, code = name);
             self.once(b.line, Severity::Warning, RULE, text);
         }
     }
@@ -162,17 +158,14 @@ impl Interp<'_> {
         match self.d.control {
             Control::Mazak if by_radius => {}
             Control::Centroid | Control::GrblHal => {
-                let text =
-                    format!("{letter} on an arc in G{plane} is not used: the control ignores it");
+                let text = tr!("unused_words.arc_ignored", letter = letter, plane = plane);
                 self.note_once(b.line, RULE, text);
             }
             _ if zero => {
-                let text = format!(
-                    "{letter}0 on an arc in G{plane}: it is not a centre word of the plane, and the control may refuse it"
-                );
+                let text = tr!("unused_words.zero_on_arc", letter = letter, plane = plane);
                 self.once(b.line, Severity::Warning, RULE, text);
             }
-            _ => self.not_read(b, letter, &format!("on an arc in G{plane}")),
+            _ => self.not_read(b, letter, &tr!("unused_words.on_arc", plane = plane)),
         }
     }
 }

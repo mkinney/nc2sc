@@ -9,6 +9,7 @@ use nc_lint::token::Block;
 
 use crate::block_skip::{does_nothing, is_return, slashed};
 use crate::calls::{Cursor, label, read, rules};
+use crate::catalog::{t, tr};
 use crate::comments::quote;
 use crate::dialect::{Control, Dialect};
 use crate::interp::Interp;
@@ -204,17 +205,14 @@ impl Interp<'_> {
 
     /// The warning for a subprogram that no call runs, once for each.
     fn spare(&mut self, s: &Spare) {
-        let text = format!(
-            "{} is after the end of the program, and no call runs it: it is not in the part",
-            s.name
-        );
+        let text = tr!("after_end.no_call_runs", name = s.name);
         if self.said.insert(format!("after-end:{}", s.line)) {
             self.issue(s.line, Severity::Warning, "after-end", text);
         }
     }
 
     fn dropped(&mut self, line: usize) {
-        let text = "program text after the end of the program (M2 or M30): not run";
+        let text = t("after_end.not_run");
         self.issue(line, Severity::Error, "after-end", text.into());
     }
 
@@ -230,7 +228,7 @@ impl Interp<'_> {
         }
         let first = b.words.first().filter(|w| w.letter == 'N')?;
         let haas = self.d.control == Control::Haas;
-        haas.then(|| format!("the part from {}", quote(&first.raw)))
+        haas.then(|| tr!("after_end.part_from", raw = quote(&first.raw)))
     }
 
     /// Text after a second `%` is run on Grbl, grblHAL, Mach4, Mazak and Okuma, because no fact
@@ -241,7 +239,7 @@ impl Interp<'_> {
             return;
         }
         if seen.closed && is_text(b) {
-            let text = "program text after the closing %: it was run, but no fact says if this control runs it";
+            let text = t("after_end.after_percent");
             self.once(b.line, Severity::Warning, "after-end", text.into());
         }
         seen.closed |= b.is_percent && seen.started;

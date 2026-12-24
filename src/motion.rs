@@ -2,6 +2,7 @@
 //! moves, and the arcs that are kept whole. The arcs are cut in `arc.rs`.
 //! Provenance: RS-274/NGC home semantics (NIST RS274NGC v3, public) and the dialect facts.
 
+use crate::catalog::tr;
 use nc_lint::token::Block;
 
 use crate::comp::Path;
@@ -58,8 +59,10 @@ impl Interp<'_> {
                     line,
                     Severity::Error,
                     "out-of-range",
-                    format!(
-                        "{axis} is more than {MAX_COORD_MM} mm from zero: the move is not simulated"
+                    tr!(
+                        "motion.more_from_zero_move",
+                        axis = axis,
+                        max_coord_mm = MAX_COORD_MM
                     ),
                 );
             }
@@ -102,12 +105,13 @@ impl Interp<'_> {
                     line,
                     Severity::Error,
                     "too-many-moves",
-                    format!(
-                        "more than {max} moves (an arc is many): the program is not simulated from here on"
-                    ),
+                    tr!("motion.more_moves_arc_many", max = max),
                 );
             }
             return;
+        }
+        if kind == MoveKind::Feed {
+            self.note_pace(line);
         }
         self.out.moves.push(Move {
             line,
@@ -119,6 +123,7 @@ impl Interp<'_> {
             spindle_on: self.st.spindle_on,
             has_speed: self.st.rates.has_speed(),
             after_change: self.st.rates.after_change,
+            turning: self.turning(cycle),
         });
     }
 
@@ -175,6 +180,7 @@ impl Interp<'_> {
     pub(crate) fn home_or_machine(&mut self, b: &Block, g: i64) {
         self.st.cycle = CycleState::default();
         let all = g != 530 && !has_axis(b);
+        self.note_home(b.line);
         if g == 530 {
             self.see_g53(b);
         }

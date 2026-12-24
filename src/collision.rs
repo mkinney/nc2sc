@@ -6,7 +6,8 @@
 use std::collections::BTreeMap;
 
 use crate::body::Part;
-use crate::dexel::{Cut, Dexel, lowest};
+use crate::catalog::{f3, names, tr};
+use crate::dexel::{Cut, Dexel, ON_RADIUS, lowest};
 use crate::fixture::Fixture;
 use crate::issue::{Issue, Severity};
 use crate::sim::{RunSummary, TOUCH_MM};
@@ -19,9 +20,14 @@ pub const SIDE_MM: f64 = 0.01;
 /// Columns along each side of a tile of [`Checker::tiles`].
 const TILE: usize = 32;
 
-/// The radius to test a part of radius `r` with: [`SIDE_MM`] less, but not for a tiny part.
+/// The radius to test a part of radius `r` with: [`SIDE_MM`] less, but not for a tiny part. A
+/// contact of exactly [`SIDE_MM`] is touching, also when its rounding is a little more.
 pub(crate) fn side(r: f64) -> f64 {
-    if r > 2.0 * SIDE_MM { r - SIDE_MM } else { r }
+    if r > 2.0 * SIDE_MM {
+        r - SIDE_MM - ON_RADIUS
+    } else {
+        r
+    }
 }
 
 /// The part reaches past the cutter by [`SIDE_MM`] or more.
@@ -110,6 +116,7 @@ impl<'a> Checker<'a> {
             again += kept.volume;
             for c in [kept, c] {
                 cut.volume += c.volume;
+                cut.wall += c.wall;
                 if c.depth > cut.depth {
                     (cut.depth, cut.at) = (c.depth, c.at);
                 }
@@ -149,7 +156,8 @@ impl<'a> Checker<'a> {
             return cut;
         }
         let r = tool.radius();
-        // A tool that goes straight up goes no further into a wall: that is touching.
+        // A tool that goes straight up goes no further into a wall: what its flutes take there is
+        // no cut to report. What stands above its flutes at the top of the move stays in `missed`.
         let lift = q1[2] > q0[2] && (q1[0] - q0[0]).hypot(q1[1] - q0[1]) < 1e-9;
         let along = |k: usize| dex.span(q0[k].min(q1[k]) - r, q0[k].max(q1[k]) + r, k);
         let (columns, rows) = (along(0), along(1));
@@ -168,12 +176,12 @@ impl<'a> Checker<'a> {
                 // The flutes take what is between `low` and `high`. A tool that goes further in than
                 // a graze takes all: what is above its flutes is a hit of its own.
                 let low = low.max(dex.bottom);
-                let high = if within(q0, q1, [x, y], side(r)).is_some() {
+                let deep = within(q0, q1, [x, y], side(r)).is_some();
+                let high = if deep {
                     f64::INFINITY
                 } else {
                     let tip = |s: f64| q0[2] + (q1[2] - q0[2]) * s;
-                    let highest = if lift { tip(c) } else { tip(c).max(tip(d)) };
-                    (highest + up).max(low)
+                    (tip(c).max(tip(d)) + up).max(low)
                 };
                 let old = self.missed.remove(&k).unwrap_or_default();
                 let mut left = Vec::new();
@@ -190,9 +198,11 @@ impl<'a> Checker<'a> {
                         keep(from, to);
                         continue;
                     }
-                    cut.volume += taken * dex.cell * dex.cell;
-                    if to.min(high) - low > cut.depth {
-                        (cut.depth, cut.at) = (to.min(high) - low, [x, y, low]);
+                    if deep || !lift {
+                        cut.volume += taken * dex.cell * dex.cell;
+                        if to.min(high) - low > cut.depth {
+                            (cut.depth, cut.at) = (to.min(high) - low, [x, y, low]);
+                        }
                     }
                     keep(from, low);
                     keep(high, to);
@@ -289,30 +299,38 @@ impl<'a> Checker<'a> {
         let mut out = Vec::new();
         for ((line, tool, what, fixture), hit) in self.hits {
             let [x, y, z] = hit.at;
-            let at = format!("at X{x:.3} Y{y:.3} Z{z:.3} (mm)");
+            let at = tr!("collision.place", x = f3(x), y = f3(y), z = f3(z));
             let (rule, count, text) = match (fixture, what) {
                 (0, "shank") => (
                     "shank-into-stock",
                     &mut sum.shank_into_stock,
-                    format!(
-                        "T{tool}: the material goes {:.3} mm above the flutes, into the shank, {at}",
-                        hit.depth
+                    tr!(
+                        "collision.material_goes_above_flutes",
+                        tool = tool,
+                        depth = f3(hit.depth),
+                        at = at
                     ),
                 ),
                 (0, _) => (
                     "holder-into-stock",
                     &mut sum.holder_into_stock,
-                    format!(
-                        "T{tool}: the holder goes into stock, {:.3} mm deep {at}",
-                        hit.depth
+                    tr!(
+                        "collision.holder_goes_into_stock",
+                        tool = tool,
+                        depth = f3(hit.depth),
+                        at = at
                     ),
                 ),
                 (n, _) => (
                     "fixture-hit",
                     &mut sum.fixture_hits,
-                    format!(
-                        "T{tool}: the {what} goes into fixture {n}, {:.3} mm below its top, with the tool axis {at}",
-                        hit.depth
+                    tr!(
+                        "collision.goes_into_fixture_below",
+                        tool = tool,
+                        what = names::part(what),
+                        n = n,
+                        depth = f3(hit.depth),
+                        at = at
                     ),
                 ),
             };

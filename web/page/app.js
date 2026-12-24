@@ -5,6 +5,8 @@ import { PLUGIN_URL } from "./config.js";
 import { Converter } from "./converter.js";
 import { DESIGN, STL } from "./glue.js";
 import { element, showReport } from "./report.js";
+import { localize, text } from "./text.js";
+import { showTime } from "./time.js";
 import { View } from "./view.js";
 
 const $ = (id) => document.getElementById(id);
@@ -26,7 +28,7 @@ const NAMES = {
 // Test part 4 as its README runs it (examples/part4/README.md): 4 x 2.5 x 0.75 in of stock, with
 // G54 at the centre of its top, and the usual drill angles (#54).
 const DEMO = { file: "part4-cut.nc", control: "tormach", stock: "-50.8,-31.75,-19.05,50.8,31.75,0", drill: "118", spot: "90" };
-const ANGLES = { drill_angle: ["drill-angle", "Drill point angle"], spot_angle: ["spot-angle", "Spot drill angle"] };
+const ANGLES = { drill_angle: ["drill-angle", text("angle.drill")], spot_angle: ["spot-angle", text("angle.spot")] };
 
 let maxBytes = 16 * 1024 * 1024; // the converter's own limit replaces it
 let program = null; // {name, bytes}
@@ -38,8 +40,8 @@ let job = null;
 let shown = null; // the name of the program whose result is on the page, and is saved
 let view = null;
 
-function status(text, bad = false) {
-  $("status").textContent = text;
+function status(message, bad = false) {
+  $("status").textContent = message;
   $("status").classList.toggle("bad", bad);
 }
 
@@ -51,7 +53,7 @@ function busy(on) {
 
 // Starts a job: the one before it is aborted. Returns the new job's signal.
 function begin() {
-  stop("Cancelled: another job started.");
+  stop(text("cancelled.another_job"));
   job = new AbortController();
   busy(true);
   return job.signal;
@@ -75,19 +77,28 @@ function finish(signal) {
 // The program or a setting changed: the result on the page, and a job that is not done, are of
 // the old ones. Both go, so that no result is ever shown or saved under another program's name.
 function forget() {
-  stop("Cancelled: the program or a setting changed.");
+  stop(text("cancelled.changed"));
   shown = null;
   $("result").hidden = true;
   view?.clear();
 }
 
-// An angle field, checked as the converter checks it: empty assumes nothing (null), else a number
-// above 0 and below 180. Throws with what is wrong.
-export function angle(text, name) {
-  const t = text.trim();
+// The tool change field: empty takes the assumed time (null), else 0 or more seconds.
+export function toolChange(given) {
+  const t = given.trim();
   if (!t) return null;
   const v = Number(t);
-  if (!Number.isFinite(v) || v <= 0 || v >= 180) throw new Error(`${name}: give a number above 0 and below 180 degrees, or leave it empty.`);
+  if (!Number.isFinite(v) || v < 0) throw new Error(text("time.change_wrong"));
+  return v;
+}
+
+// An angle field, checked as the converter checks it: empty assumes nothing (null), else a number
+// above 0 and below 180. Throws with what is wrong.
+export function angle(given, name) {
+  const t = given.trim();
+  if (!t) return null;
+  const v = Number(t);
+  if (!Number.isFinite(v) || v <= 0 || v >= 180) throw new Error(text("angle.wrong", { name }));
   return v;
 }
 
@@ -95,6 +106,8 @@ function options() {
   const o = { control: $("control").value, units: $("units").value, stock: $("stock").value };
   o.tools = $("tools").value;
   o.cell_mm = Number($("cell").value);
+  o.rapid = $("rapid").value;
+  o.tool_change_s = toolChange($("tool-change").value);
   for (const [key, [id, name]] of Object.entries(ANGLES)) o[key] = angle($(id).value, name);
   return o;
 }
@@ -103,7 +116,7 @@ async function convert() {
   if (!program) return;
   forget();
   if (!$("control").value) {
-    status(`${program.name} is loaded. Choose the control that it was made for, then press Convert.`);
+    status(text("status.choose_control", { program: program.name }));
     busy(false);
     $("control").focus();
     return;
@@ -112,7 +125,7 @@ async function convert() {
   try {
     opts = options();
   } catch (e) {
-    status(`Not converted. ${e.message}`, true);
+    status(text("status.not_converted_setting", { error: e.message }), true);
     busy(false);
     return;
   }
@@ -121,17 +134,18 @@ async function convert() {
   // Aborting the job stops the worker, and with it the conversion.
   const halt = () => converter.stop(signal.reason.message);
   signal.addEventListener("abort", halt);
-  status(`Converting ${name}...`);
+  status(text("status.converting", { program: name }));
   const started = performance.now();
   try {
     const done = await converter.ask({ what: "convert", name, options: opts, program: bytes }, [], signal);
     if (signal.aborted) return;
     if (!done.ok) {
-      status(`Not converted: ${done.error}`, true);
+      status(text("status.not_converted", { error: done.error }), true);
       return;
     }
     show(done, name);
-    status(`Converted ${name} in ${((performance.now() - started) / 1000).toFixed(1)} s, in this browser.`);
+    const seconds = ((performance.now() - started) / 1000).toFixed(1);
+    status(text("status.converted", { program: name, seconds }));
   } catch (e) {
     if (!signal.aborted) status(e.message, true);
   } finally {
@@ -144,22 +158,23 @@ function show(done, name) {
   shown = name;
   $("result").hidden = false;
   showReport($("report"), done.report);
+  showTime($("time"), done.report.details);
   const stock = done.report.details.stock_mm;
   view?.set({ part: done.part, path: done.path, feeds: done.feed_vertices, stock });
 }
 
 async function open(file) {
   if (file.size > maxBytes) {
-    status(`${file.name} is larger than ${maxBytes >> 20} MB, the most that this page reads.`, true);
+    status(text("status.too_large", { program: file.name, limit: maxBytes >> 20 }), true);
     return;
   }
   const signal = begin();
-  status(`Reading ${file.name}...`);
+  status(text("status.reading", { program: file.name }));
   let bytes;
   try {
     bytes = new Uint8Array(await file.arrayBuffer());
   } catch (e) {
-    if (!signal.aborted) status(`${file.name} was not read: ${e.message}`, true);
+    if (!signal.aborted) status(text("status.not_read", { program: file.name, error: e.message }), true);
     finish(signal);
     return;
   }
@@ -172,7 +187,7 @@ async function open(file) {
 
 async function demo() {
   const signal = begin();
-  status("Loading the demo program...");
+  status(text("status.loading_demo"));
   // The button is at the top of the page: on a phone the status and the result are below the fold.
   $("status").scrollIntoView({ block: "center" });
   try {
@@ -190,7 +205,7 @@ async function demo() {
     program = { name: DEMO.file, bytes };
     $("file-name").textContent = DEMO.file;
   } catch (e) {
-    if (!signal.aborted) status(`The demo program did not load: ${e.message}`, true);
+    if (!signal.aborted) status(text("status.demo_failed", { error: e.message }), true);
     finish(signal);
     return;
   }
@@ -206,7 +221,7 @@ async function save(kind, extension, type) {
   const name = `${shown.replace(/\.[^.]*$/, "") || "program"}${extension}`;
   try {
     const { bytes } = await converter.ask({ what: "output", kind });
-    if (!bytes.length) throw new Error("the file is too large to make");
+    if (!bytes.length) throw new Error(text("save.too_large"));
     const url = URL.createObjectURL(new Blob([bytes], { type }));
     const a = element("a");
     a.href = url;
@@ -214,18 +229,14 @@ async function save(kind, extension, type) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   } catch (e) {
-    status(`${name} was not saved: ${e.message}`, true);
+    status(text("status.not_saved", { file: name, error: e.message }), true);
   }
 }
 
 function changed() {
   if (!job && shown === null) return;
   forget();
-  status(
-    program
-      ? `A setting changed. Press Convert to convert ${program.name} with it.`
-      : "A setting changed. Drop a program, or try the demo.",
-  );
+  status(program ? text("status.changed", { program: program.name }) : text("status.changed_no_program"));
 }
 
 function listen() {
@@ -247,14 +258,14 @@ function listen() {
     const [file] = e.dataTransfer.files;
     if (file) open(file);
   });
-  for (const setting of ["control", "units", "stock", "tools", "cell", "drill-angle", "spot-angle"]) {
+  for (const setting of ["control", "units", "stock", "tools", "cell", "drill-angle", "spot-angle", "rapid", "tool-change"]) {
     for (const event of ["input", "change"]) $(setting).addEventListener(event, changed);
   }
   $("convert").addEventListener("click", convert);
   $("demo").addEventListener("click", demo);
   $("cancel").addEventListener("click", () => {
-    stop("Cancelled.");
-    status("Cancelled.");
+    stop(text("cancelled"));
+    status(text("cancelled"));
   });
   $("save-stl").addEventListener("click", () => save(STL, ".stl", "model/stl"));
   $("save-design").addEventListener("click", () => save(DESIGN, ".sc", "application/json"));
@@ -271,6 +282,7 @@ function listen() {
 }
 
 async function start() {
+  localize();
   $("plugin").href = PLUGIN_URL;
   listen();
   try {
@@ -278,7 +290,7 @@ async function start() {
   } catch (e) {
     $("view").hidden = true;
     $("no-view").hidden = false;
-    $("no-view").textContent = `No 3D view: ${e.message}. The downloads still work.`;
+    $("no-view").textContent = text("view.none", { error: e.message });
   }
   try {
     const { about } = await converter.ask({ what: "about" });
@@ -289,14 +301,14 @@ async function start() {
       $("control").append(o);
     }
     $("limits").replaceChildren(...about.limits.map((l) => element("li", "", l)));
-    $("version").textContent = `nc2sc ${about.version}, commit ${about.commit}`;
+    $("version").textContent = text("version", { version: about.version, commit: about.commit });
     // A program dropped while the converter loaded has its own status and job by now.
     if (!program && !job) {
-      status("Ready. Drop a program, or try the demo.");
+      status(text("status.ready"));
       busy(false);
     }
   } catch (e) {
-    status(`The converter did not load: ${e.message}`, true);
+    status(text("status.no_converter", { error: e.message }), true);
   }
 }
 

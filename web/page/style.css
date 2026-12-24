@@ -96,6 +96,11 @@ button:disabled { opacity: 0.5; cursor: default; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }
 .facts dt { color: var(--soft); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
+.times { overflow-x: auto; }
+.times table { border-collapse: collapse; margin: 0.5rem 0 1rem; font-variant-numeric: tabular-nums; }
+.times th, .times td { padding: 0.2rem 0.75rem 0.2rem 0; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.times th:first-child, .times td:first-child { min-width: 9rem; max-width: 24rem; overflow-wrap: anywhere; text-align: left; white-space: normal; }
+.times th { color: var(--soft); font-weight: 600; }
 .items { list-style: none; padding: 0; }
 .items li { margin: 0.5rem 0; padding: 0.5rem 0.75rem; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 6px; }
 .items li.error { border-left-color: var(--bad); }

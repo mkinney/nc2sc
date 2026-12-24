@@ -73,6 +73,26 @@ fn okuma_and_sinumerik_have_the_same_rule() {
         &[],
         &[4],
     );
+    // A sequence name before the slash, or a switch number after it (#114), is a slash too: before an
+    // end, in the blocks after it, and in the text after the end.
+    let end = |end: &str| format!("G15 H1\nG56 H1\nG0 X0.\n{end}");
+    for slash in ["/", "N1 /", "/2 "] {
+        check(
+            "okuma",
+            &end(&format!("{slash}M02\nG0 X9.\nM02\n")),
+            &[4],
+            &[4],
+        );
+        check(
+            "okuma",
+            &end(&format!("/M02\n{slash}G0 X9.\nM02\n")),
+            &[],
+            &[4],
+        );
+        let o = check("okuma", &end(&format!("M02\n{slash}M02\n")), &[], &[]);
+        let after = |i: &gcode_sim::issue::Issue| i.rule == "after-end";
+        assert!(!o.report.issues.iter().any(after), "{slash}");
+    }
     let text = "G17 G71 G90\nG0 X0 Y0 Z5\n/G0 X5\n/G0 X6\nM30\n";
     check("sinumerik", text, &[], &[3]);
     check("sinumerik", "G17 G71 G90\nG0 X0 Y0 Z5\nM30\n", &[], &[]);
