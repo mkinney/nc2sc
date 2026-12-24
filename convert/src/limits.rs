@@ -18,10 +18,12 @@ pub const MAX_MOVES: usize = 250_000;
 /// The most grid cells: 26 bytes each while the mesh is written (heights, lines, levels,
 /// corners).
 pub const MAX_CELLS: usize = 1_000_000;
-/// The most triangles in the cut result's mesh: about 35 bytes of JSON each with their share of
-/// the points, so the design stays under half of SolidCraft's 256 MiB. A finely cut 3D surface has
-/// up to eight triangles a cell; its grid is made coarser until the mesh fits.
+/// The most triangles in the part's mesh for the page's view and the STL. A finely cut 3D surface has
+/// up to eight triangles a cell; the part is then shown on a coarser grid (`part.rs`).
 pub const MAX_TRIANGLES: u64 = 1_600_000;
+/// The most in the design, whose mesh stays in [`crate::budget::PART_BYTES`]: three numbers each in a
+/// list of 2^21 places.
+pub const MAX_DESIGN_TRIANGLES: u64 = (1 << 21) / 3;
 /// Heights closer than this (mm) are one level in the mesh, as on the command line.
 pub const QUANT_MM: f64 = 0.001;
 /// The most operations kept apart; the moves after the last one go into it.
@@ -50,10 +52,10 @@ pub fn cell_size(stock: &Stock, wanted: f64) -> f64 {
     cell
 }
 
-/// A cell for a mesh of `triangles` at `cell` to come down to [`MAX_TRIANGLES`]: they go with the
-/// number of cells, so the cell grows by the square root of the excess, and 5 % more.
-pub fn coarser_cell(cell: f64, triangles: u64) -> f64 {
-    let grow = (triangles as f64 / MAX_TRIANGLES as f64).sqrt() * 1.05;
+/// A cell for a mesh of `triangles` at `cell` to come down to `most`: they go with the number of
+/// cells, so the cell grows by the square root of the excess, and 5 % more.
+pub fn coarser_cell(cell: f64, triangles: u64, most: u64) -> f64 {
+    let grow = (triangles as f64 / most as f64).sqrt() * 1.05;
     (cell * grow.max(1.05) * 1000.0).ceil() / 1000.0
 }
 
