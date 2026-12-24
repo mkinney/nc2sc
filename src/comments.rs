@@ -12,6 +12,7 @@ use crate::interp::{Interp, fmt_code};
 use crate::issue::{Severity, Units};
 use crate::main_tapping::{self, MainReading};
 use crate::plain_drill;
+use crate::shown::shown;
 use crate::tap_comment;
 use crate::tool_names::tool_numbers;
 use crate::tools::{self, Said};
@@ -35,11 +36,11 @@ pub struct Refused {
 pub const QUOTE_CHARS: usize = 80;
 
 /// A comment as a message quotes it: its first [`QUOTE_CHARS`] characters, and `...` when it is
-/// longer, so a message never copies a whole long comment.
+/// longer, so a message never copies a whole long comment. A control character is written out.
 pub fn quote(text: &str) -> String {
     match text.char_indices().nth(QUOTE_CHARS) {
-        Some((cut, _)) => format!("{}...", &text[..cut]),
-        None => text.to_string(),
+        Some((cut, _)) => format!("{}...", shown(&text[..cut])),
+        None => shown(text),
     }
 }
 

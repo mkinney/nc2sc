@@ -45,7 +45,8 @@ floors, walls, bores and drilled holes), and checks it against the simulation.
 (SINUMERIK: before G70, G71, G700 or G710).
 --lang: the language of the texts, for example en. Without it, the one of LC_ALL, LC_MESSAGES or
 LANG; a language that has no texts here is English.
-Writes <out>/<name>.part.stl, .part.3mf, .deviation.ply, .deviation.3mf and .report.json.
+Writes <out>/<name>.part.stl, .part.3mf, .deviation.ply, .deviation.3mf and .report.json. These files of
+an earlier run are removed first. An output is never written over an input.
 Exit 0: no error and within tolerance (and the rebuilt model matches the cut); 1: not so; 2: usage."),
     ("main.version", "gcode-sim {version}"),
     ("main.bad_number_in", "bad number `{number}` in `{given}`"),
@@ -59,6 +60,9 @@ Exit 0: no error and within tolerance (and the rebuilt model matches the cut); 1
     ("main.probe_takes", "--probe takes X,Y (mm)"),
     ("main.other_setup_takes_xmin", "--other-setup takes xmin,ymin,xmax,ymax (mm)"),
     ("main.fixture_takes_xmin_ymin", "--fixture takes xmin,ymin,zmin,xmax,ymax,zmax (mm)"),
+    ("main.not_text", "{arg}: `{given}` is not UTF-8 text"),
+    ("main.format_use_json_brief", "format `{given}`: use json or brief"),
+    ("main.program_time_not_also", "one program at a time, not also `{given}`"),
     ("main.unknown_option", "unknown option {given}"),
     ("main.no_program_given", "no program given"),
     ("main.control_required", "--control is required"),

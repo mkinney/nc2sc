@@ -8,6 +8,7 @@ use gcode_sim::catalog::{t, tr};
 use gcode_sim::cycle_time::cycle_time;
 use gcode_sim::dexel::{Dexel, Stock};
 use gcode_sim::dialect::Dialect;
+use gcode_sim::found::STOPS;
 use gcode_sim::guess::guess_stock;
 use gcode_sim::interp::{Options, Program, interpret_up_to};
 use gcode_sim::issue::Severity;
@@ -142,12 +143,15 @@ pub fn cut(
     let path = ShownPath::new(&prog.moves, &ops, stock.max[2], budget::path(s.memory));
 
     let mut issues = std::mem::take(&mut prog.issues);
-    issues.append(&mut s.issues);
-    issues.sort_by_key(|i| (i.severity, i.line));
-    let count = |v: Severity| issues.iter().filter(|i| i.severity == v).count();
+    issues.append(std::mem::take(&mut s.issues));
+    issues.sort();
+    let count = |v: Severity| issues.count(v);
     let (errors, warnings) = (count(Severity::Error), count(Severity::Warning));
     let moves_cut = issues.iter().find(|i| i.rule == "too-many-moves");
     let moves_cut = moves_cut.map(|i| i.line);
+    // The cut result does not have the whole program, whatever ended the run.
+    let stopped = issues.iter().find(|i| STOPS.contains(&i.rule));
+    let stopped = stopped.map(|i| i.line);
     let mut items = limit_items(opts, &stock, s.cell, moves_cut, ops_merged);
     items.extend(shown_items(&s, &path));
     items.extend(issue_items(&issues));
@@ -187,10 +191,10 @@ pub fn cut(
             "version": VERSION, "program": file_name, "control": dialect.name,
             "stock_mm": stock_json(&stock), "stock_guessed": guessed, "cell_mm": s.cell,
             "errors": errors, "warnings": warnings,
-            "tools": tools_list, "operations": ops_list, "cut_short": moves_cut.is_some(),
+            "tools": tools_list, "operations": ops_list, "cut_short": stopped.is_some(),
         }
     });
-    let short = if moves_cut.is_some() {
+    let short = if stopped.is_some() {
         t("convert.cut.cut_short_summary")
     } else {
         ""
@@ -221,7 +225,7 @@ pub fn cut(
             "units": prog.units, "stock_mm": stock_json(&stock), "stock_guessed": guessed,
             "cell_mm": s.cell, "cell_mm_asked": opts.cell_mm,
             "errors": errors, "warnings": warnings, "run": s.run,
-            "moves_stopped_at_line": moves_cut, "operations_merged": ops_merged,
+            "moves_stopped_at_line": stopped, "operations_merged": ops_merged,
             "operations": ops_list, "tools": tools_list,
             "operations_count": ops.len(), "tools_count": tools.len(),
             "time": time, "time_tools_count": time_tools, "design": shown_details(&s, &path),

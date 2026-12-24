@@ -12,10 +12,13 @@ use crate::coarse::Coarse;
 use crate::collision::Checker;
 use crate::dexel::Dexel;
 use crate::fixture::Fixture;
+use crate::found::Findings;
 use crate::interp::{Move, MoveKind, Program};
 use crate::issue::{Issue, Severity};
 use crate::thread_check::{Checks, Thread};
 use crate::tools::{Shape, Tool};
+use crate::work::Watch;
+pub use crate::work::run_with_fixtures;
 
 /// A cut shallower than this (mm) is taken as touching, not cutting (float noise of the levels).
 pub const TOUCH_MM: f64 = 0.001;
@@ -189,37 +192,25 @@ pub fn start(m: &Move, top: f64) -> [f64; 3] {
     ]
 }
 
-pub fn run(
-    prog: &Program,
-    table: &BTreeMap<u32, Tool>,
-    dex: &mut Dexel,
-) -> (RunSummary, Vec<Issue>) {
+pub fn run(prog: &Program, table: &BTreeMap<u32, Tool>, dex: &mut Dexel) -> (RunSummary, Findings) {
     run_with_fixtures(prog, table, &[], dex)
 }
 
-/// [`run`], with boxes that no part of a tool may go into (#17).
-pub fn run_with_fixtures(
+/// [`run_with_fixtures`], with what can end the run before its last move.
+pub fn run_watched(
     prog: &Program,
     table: &BTreeMap<u32, Tool>,
     fixtures: &[Fixture],
     dex: &mut Dexel,
-) -> (RunSummary, Vec<Issue>) {
+    mut watch: Watch,
+) -> (RunSummary, Findings) {
     let mut sum = RunSummary {
         moves: prog.moves.len(),
         met: vec![Met::Air; prog.moves.len()],
         assumed_angles: assumed_angles(prog, table),
         ..RunSummary::default()
     };
-    let mut issues = Vec::new();
-    let add =
-        |issues: &mut Vec<Issue>, rule: &'static str, sev: Severity, line: usize, text: String| {
-            issues.push(Issue {
-                line,
-                severity: sev,
-                rule,
-                text,
-            });
-        };
+    let (mut issues, add) = (Findings::default(), Findings::add);
     let mut missing: BTreeMap<Option<u32>, usize> = BTreeMap::new();
     let mut checker = Checker::new(dex, fixtures);
     // Where a tool of unknown height is taken to be: above the stock and the fixtures.
@@ -227,6 +218,10 @@ pub fn run_with_fixtures(
     let mut threads = Checks::new(prog);
     let mut coarse = Coarse::default();
     for (i, m) in prog.moves.iter().enumerate() {
+        let at = (i, prog.moves.len(), m.line);
+        if watch.ends(at, dex.work + checker.work, &mut issues) {
+            break;
+        }
         let tool = prog.tool_of(m, table);
         let from = start(m, above);
         let cuts = sum.cutting_moves;
@@ -316,7 +311,7 @@ pub fn run_with_fixtures(
             );
         }
     }
-    issues.extend(threads.finish());
+    issues.append(threads.finish());
     issues.extend(coarse.finish(dex.cell));
     issues.extend(checker.finish(&mut sum));
     issues.extend(unchecked(prog, table, fixtures, &sum.tools));

@@ -56,6 +56,7 @@ impl crate::interp::Interp<'_> {
             rule,
             text,
         });
+        self.stop_after(line, crate::found::MAX_ERRORS);
     }
 
     /// Reports `rule` once per run (keyed by rule and text).

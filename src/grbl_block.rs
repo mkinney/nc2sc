@@ -6,6 +6,7 @@
 use crate::catalog::{t, tr};
 use nc_lint::token::Block;
 
+use crate::comments::quote;
 use crate::interp::{Interp, fmt_code};
 use crate::words::has_axis;
 
@@ -155,13 +156,13 @@ fn word_fault(b: &Block) -> Option<String> {
         let Some(v) = w.value else { continue };
         let tenths = v * 10.0;
         if matches!(w.letter, 'G' | 'M') && (tenths - tenths.round()).abs() > 1e-6 {
-            return Some(tr!("grbl_block.not_code_error", raw = w.raw));
+            return Some(tr!("grbl_block.not_code_error", raw = quote(&w.raw)));
         }
         if matches!(w.letter, 'F' | 'N' | 'P' | 'S' | 'T') && v < 0.0 {
-            return Some(tr!("grbl_block.negative_error", raw = w.raw));
+            return Some(tr!("grbl_block.negative_error", raw = quote(&w.raw)));
         }
         if w.letter == 'N' && v > MAX_N {
-            return Some(tr!("grbl_block.too_large_error", raw = w.raw));
+            return Some(tr!("grbl_block.too_large_error", raw = quote(&w.raw)));
         }
     }
     if let Some(fault) = group_fault(b, G_GROUPS, M_GROUPS) {
