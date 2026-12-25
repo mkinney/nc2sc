@@ -55,7 +55,7 @@ pub struct Move {
 pub struct Program {
     pub moves: Vec<Move>,
     pub arcs: Vec<Arc>,
-    pub issues: Vec<Issue>,
+    pub issues: crate::found::Findings,
     /// Tools described by the program's own comments (CamCraft posts write them).
     pub comment_tools: BTreeMap<u32, Tool>,
     /// Tools that get no shape from their comments, with each rule and reason ([`Refused`], #54).
@@ -77,6 +77,8 @@ pub struct Program {
     /// The moves of each call of the main program, and the line of that call (#9).
     pub subs: Vec<(Range<usize>, usize)>,
     pub clock: crate::pace::Clock,
+    /// The way of a rapid in more than one axis (#168).
+    pub rapids: crate::dogleg::RapidPath,
 }
 
 #[derive(Debug, Clone)]

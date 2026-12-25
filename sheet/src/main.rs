@@ -1,11 +1,16 @@
 //! sheet-sim command line: reads one 2D cutting program and writes the SolidCraft script, a
 //! picture and the JSON report. Provenance: our own code.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use gcode_sim::catalog::{f1, f2, from_command_line, names, set_language, t, tr};
+use gcode_sim::found::STOPS;
+use gcode_sim::issue::Issue;
 use gcode_sim::limits;
+use gcode_sim::outputs::Outputs;
+use gcode_sim::shown::{complain, print, shown};
 use nc2sc_sheet::field::Sheet;
 use nc2sc_sheet::process::{ProcessOptions, code_pair};
 use nc2sc_sheet::{Config, Report, script, svg, wire};
@@ -27,7 +32,7 @@ fn num(name: &str, v: &str) -> Result<f64, String> {
         .ok_or(tr!("sheet.main.bad_number", name = name, number = v))
 }
 
-fn parse(args: &[String]) -> Result<Args, String> {
+fn parse(args: &[OsString]) -> Result<Args, String> {
     let (mut program, mut control, mut thickness) = (None, None, None);
     let mut a = Args {
         program: PathBuf::new(),
@@ -45,22 +50,27 @@ fn parse(args: &[String]) -> Result<Args, String> {
         brief: false,
     };
     let mut it = args.iter();
-    while let Some(arg) = it.next() {
-        let mut val = || it.next().ok_or(tr!("sheet.main.needs_value", arg = arg));
-        match arg.as_str() {
-            "--control" => control = Some(val()?.clone()),
-            "--thickness" => thickness = Some(num(arg, val()?)?),
+    while let Some(given) = it.next() {
+        let arg = &*given.to_string_lossy();
+        let mut val = || {
+            let v = it.next().ok_or(tr!("sheet.main.needs_value", arg = arg))?;
+            let text = v.to_str().map(String::from);
+            text.ok_or_else(|| tr!("main.not_text", arg = arg, given = v.to_string_lossy()))
+        };
+        match arg {
+            "--control" => control = Some(val()?),
+            "--thickness" => thickness = Some(num(arg, &val()?)?),
             "--kerf" => {
                 let v = val()?;
                 if v.contains('=') {
-                    a.cfg.wire.kerfs = wire::Options::list(arg, 'C', v)?;
+                    a.cfg.wire.kerfs = wire::Options::list(arg, 'C', &v)?;
                 } else {
-                    a.cfg.kerf = Some(num(arg, v)?);
+                    a.cfg.kerf = Some(num(arg, &v)?);
                 }
             }
-            "--offset" => a.cfg.wire.offsets = wire::Options::list(arg, 'H', val()?)?,
-            "--units" => a.cfg.wire.units = Some(wire::Options::unit(val()?)?),
-            "--res" => a.cfg.resolution = Some(num(arg, val()?)?),
+            "--offset" => a.cfg.wire.offsets = wire::Options::list(arg, 'H', &val()?)?,
+            "--units" => a.cfg.wire.units = Some(wire::Options::unit(&val()?)?),
+            "--res" => a.cfg.resolution = Some(num(arg, &val()?)?),
             "--sheet" => {
                 let v: Vec<f64> = val()?
                     .split(',')
@@ -75,11 +85,14 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 });
             }
             "--offset-path" => a.cfg.offset_path = true,
-            "--tabs" => a.cfg.process.tabs = Some(num(arg, val()?)?),
-            "--cut-power" => a.cfg.process.cut_power = Some(num(arg, val()?)?),
-            "--water" => a.cfg.process.jet.water = Some(code_pair(arg, val()?)?),
-            "--abrasive" => a.cfg.process.jet.abrasive = Some(code_pair(arg, val()?)?),
-            "--out" => a.out = PathBuf::from(val()?),
+            "--tabs" => a.cfg.process.tabs = Some(num(arg, &val()?)?),
+            "--cut-power" => a.cfg.process.cut_power = Some(num(arg, &val()?)?),
+            "--water" => a.cfg.process.jet.water = Some(code_pair(arg, &val()?)?),
+            "--abrasive" => a.cfg.process.jet.abrasive = Some(code_pair(arg, &val()?)?),
+            "--out" => {
+                let dir = it.next().map(PathBuf::from);
+                a.out = dir.ok_or(tr!("sheet.main.needs_value", arg = arg))?;
+            }
             "--format" => {
                 a.brief = match val()?.as_str() {
                     "brief" => true,
@@ -91,7 +104,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--lang" => drop(val()?),
             "-h" | "--help" => return Err(String::new()),
             s if s.starts_with("--") => return Err(tr!("sheet.main.unknown_option", given = s)),
-            s if program.is_none() => program = Some(PathBuf::from(s)),
+            _ if program.is_none() => program = Some(PathBuf::from(given)),
             s => return Err(tr!("sheet.main.program_time_not_also", given = s)),
         }
     }
@@ -101,115 +114,104 @@ fn parse(args: &[String]) -> Result<Args, String> {
     Ok(a)
 }
 
-fn save(dir: &Path, file: String, text: &str) -> Result<(), String> {
-    let p = dir.join(file);
-    std::fs::write(&p, text).map_err(|e| format!("{}: {e}", p.display()))
-}
+/// Every file that a run can write, by what follows the program's name; the report is written last.
+const SUFFIXES: &[&str] = &[".sheet.solidcraft.json", ".svg", ".sheet.json"];
 
-fn brief(r: &Report) {
-    println!(
-        "{}",
-        tr!(
-            "sheet.main.counts",
-            program = r.program,
-            cuts = r.cuts.len(),
-            length = f1(r.cut_length_mm),
-            errors = r.errors,
-            warnings = r.warnings
-        )
-    );
+/// What `--format brief` prints.
+fn brief(r: &Report) -> String {
+    let mut lines = vec![tr!(
+        "sheet.main.counts",
+        program = r.program,
+        cuts = r.cuts.len(),
+        length = f1(r.cut_length_mm),
+        errors = r.errors,
+        warnings = r.warnings
+    )];
     for p in &r.pieces {
         let size = [0, 1].map(|k| p.box_mm[1][k] - p.box_mm[0][k]);
         let freed = p
             .freed_by_cut
             .map_or(String::new(), |c| tr!("sheet.main.let_go_cut", cut = c));
-        println!(
-            "{}",
-            tr!(
-                "sheet.main.piece_line",
-                piece = p.name,
-                x = f2(size[0]),
-                y = f2(size[1]),
-                area = f1(p.area_mm2),
-                openings = p.openings,
-                freed = freed
-            )
-        );
+        lines.push(tr!(
+            "sheet.main.piece_line",
+            piece = p.name,
+            x = f2(size[0]),
+            y = f2(size[1]),
+            area = f1(p.area_mm2),
+            openings = p.openings,
+            freed = freed
+        ));
     }
-    for i in r.issues.iter().take(30) {
-        println!(
-            "{}",
-            tr!(
-                "sheet.main.issue_line",
-                line = i.line,
-                severity = names::severity(i.severity),
-                rule = i.rule,
-                text = i.text
-            )
-        );
+    // The error of a run that ended early is never left out.
+    let stop = |i: &&Issue| STOPS.contains(&i.rule);
+    let (first, rest): (Vec<_>, Vec<_>) = r.issues.iter().partition(stop);
+    for i in first.into_iter().chain(rest).take(30) {
+        lines.push(tr!(
+            "sheet.main.issue_line",
+            line = i.line,
+            severity = names::severity(i.severity),
+            rule = i.rule,
+            text = i.text
+        ));
     }
     if r.issues.len() > 30 {
-        println!(
-            "{}",
-            tr!("sheet.main.more_report", count = r.issues.len() - 30)
-        );
+        lines.push(tr!("sheet.main.more_report", count = r.issues.len() - 30));
     }
-    println!(
-        "{}",
-        tr!(
-            "sheet.main.verdict",
-            verdict = if r.pass {
-                t("sheet.main.pass")
-            } else {
-                t("sheet.main.fail")
-            }
-        )
-    );
-}
-
-/// A part of the program's file name as text.
-fn part(n: Option<&std::ffi::OsStr>) -> &str {
-    n.and_then(|n| n.to_str()).unwrap_or("program")
+    lines.push(tr!(
+        "sheet.main.verdict",
+        verdict = if r.pass {
+            t("sheet.main.pass")
+        } else {
+            t("sheet.main.fail")
+        }
+    ));
+    lines.join("\n") + "\n"
 }
 
 fn go(a: &Args) -> Result<bool, String> {
+    let file = a.program.file_name().unwrap_or(a.program.as_os_str());
+    let stem = Path::new(file).file_stem().unwrap_or(file);
+    let mut files = Outputs::begin(&a.out, stem, SUFFIXES, &[&a.program])?;
     let text = limits::read_text(
         &a.program,
         t("sheet.main.program"),
         limits::MAX_PROGRAM_BYTES,
     )?;
-    let name = part(a.program.file_name());
-    let stem = part(a.program.file_stem());
-    let o = nc2sc_sheet::run(&text, name, &a.cfg)?;
-    std::fs::create_dir_all(&a.out).map_err(|e| format!("{}: {e}", a.out.display()))?;
+    let o = nc2sc_sheet::run(&text, &shown(&file.to_string_lossy()), &a.cfg)?;
     let json = serde_json::to_string_pretty(&o.report).map_err(|e| e.to_string())?;
     let design = serde_json::to_string(&script::script(&o.report)).map_err(|e| e.to_string())?;
-    save(&a.out, format!("{stem}.sheet.json"), &json)?;
-    save(&a.out, format!("{stem}.solidcraft.json"), &design)?;
-    save(&a.out, format!("{stem}.svg"), &svg::svg(&o))?;
+    files.add(".sheet.solidcraft.json", design.as_bytes())?;
+    files.add(".svg", svg::svg(&o).as_bytes())?;
+    files.add(".sheet.json", json.as_bytes())?;
+    files.finish()?;
     if a.brief {
-        brief(&o.report);
+        print(&brief(&o.report))?;
     } else {
-        println!("{json}");
+        print(&format!("{json}\n"))?;
     }
     Ok(o.report.pass)
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    set_language(&from_command_line(&args));
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let words = args.iter().map(|a| a.to_string_lossy().into_owned());
+    set_language(&from_command_line(&words.collect::<Vec<_>>()));
     let done = parse(&args).map_err(|e| {
         if e.is_empty() {
             t(USAGE).to_string()
         } else {
-            tr!("sheet.main.error_and_usage", error = e, usage = t(USAGE))
+            tr!(
+                "sheet.main.error_and_usage",
+                error = shown(&e),
+                usage = t(USAGE)
+            )
         }
     });
-    match done.and_then(|a| go(&a).map_err(|e| format!("sheet-sim: {e}"))) {
+    match done.and_then(|a| go(&a).map_err(|e| format!("sheet-sim: {}", shown(&e)))) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),
         Err(e) => {
-            eprintln!("{e}");
+            complain(&e);
             ExitCode::from(2)
         }
     }

@@ -1,6 +1,9 @@
 //! The one-page summary of a program, and the index of a folder of them, as Markdown.
 //! Provenance: our own code.
 
+#[path = "text.rs"]
+mod text;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -11,6 +14,7 @@ use gcode_sim::tools::{Shape, Tool};
 
 use crate::measure::Region;
 use crate::passes::{Hole, Passes, Tools};
+use text::{attribute, code, md_text};
 
 /// At most this many rows of one table.
 const ROWS: usize = 25;
@@ -79,10 +83,6 @@ pub fn verdict(r: &Report) -> Option<String> {
     ))
 }
 
-fn cell(s: &str) -> String {
-    s.replace('|', "\\|").replace('\n', " ")
-}
-
 impl Card {
     fn units(&self) -> Option<Units> {
         self.report.units
@@ -117,10 +117,8 @@ impl Card {
     }
 
     pub fn page(&self) -> String {
-        let mut s = format!(
-            "# {}\n\n![{}]({}.png)\n\n",
-            self.title, self.title, self.stem
-        );
+        let title = md_text(&self.title);
+        let mut s = format!("# {title}\n\n![{title}]({}.png)\n\n", self.stem);
         let r = &self.report;
         let top = r.stock_mm.max[2];
         let unit = match r.units {
@@ -128,13 +126,13 @@ impl Card {
             Some(Units::Mm) => "mm",
             None => "not known",
         };
-        let offsets = r.work_offsets.join(", ");
+        let offsets = md_text(&r.work_offsets.join(", "));
         let offsets = if offsets.is_empty() {
             "none named"
         } else {
             &offsets
         };
-        let _ = writeln!(s, "| | |\n|---|---|\n| Program | `{}` |", r.program);
+        let _ = writeln!(s, "| | |\n|---|---|\n| Program | {} |", code(&r.program));
         let _ = writeln!(
             s,
             "| Read as | {}, {unit}, work offset {offsets} |",
@@ -301,7 +299,7 @@ impl Card {
         }
         issue_rows(s, &found);
         for (n, text) in self.length_words.iter().take(ROWS) {
-            let _ = writeln!(s, "| {n} | tool length | {} |", cell(text));
+            let _ = writeln!(s, "| {n} | tool length | {} |", md_text(text));
         }
         for a in self.passes.air.iter().take(ROWS) {
             let _ = writeln!(
@@ -335,14 +333,15 @@ impl Card {
         };
         let deep = self.deepest().map_or("-".into(), |z| self.l(z));
         format!(
-            "| [<img src=\"{0}.png\" width=\"220\" alt=\"{1}\">]({0}.md) | [{1}]({0}.md)<br>`{2}` | {3} | {4}{5} | {6} | {deep} | {look} |",
+            "| [<img src=\"{0}.png\" width=\"220\" alt=\"{7}\">]({0}.md) | [{1}]({0}.md)<br>{2} | {3} | {4}{5} | {6} | {deep} | {look} |",
             self.stem,
-            cell(&self.title),
-            self.report.program,
+            md_text(&self.title),
+            code(&self.report.program),
             self.part_size(),
             self.stock_size(),
             if self.guessed_stock { " (guess)" } else { "" },
-            tools.join(", ")
+            tools.join(", "),
+            attribute(&self.title)
         )
     }
 }
@@ -359,7 +358,12 @@ fn issue_rows(s: &mut String, issues: &[&Issue]) {
     for ((severity, rule), same) in by_rule {
         let severity = format!("{severity:?}").to_lowercase();
         for i in same.iter().take(SAME) {
-            let _ = writeln!(s, "| {} | {severity} | {} |", line(i.line), cell(&i.text));
+            let _ = writeln!(
+                s,
+                "| {} | {severity} | {} |",
+                line(i.line),
+                md_text(&i.text)
+            );
         }
         if same.len() > SAME {
             let lines: Vec<String> = same[SAME..].iter().map(|i| line(i.line)).collect();

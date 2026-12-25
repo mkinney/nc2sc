@@ -234,6 +234,7 @@ impl Interp<'_> {
                 return Ok(None);
             }
         }
+        self.arc_doubt(line, r0, r1);
         let a0 = (start[bb] - c[bb]).atan2(start[a] - c[a]);
         let a1 = (e[bb] - c[bb]).atan2(e[a] - c[a]);
         let sweep = if full { TAU } else { turn(a0, a1, ccw) };

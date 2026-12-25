@@ -55,7 +55,7 @@ enum Speed {
 enum Cause {
     /// M6.
     Change,
-    /// M0, M1 and M60.
+    /// M0, M1 and M60, and Centroid M200 and M201.
     Halt,
     /// M19.
     Orient,
@@ -139,7 +139,8 @@ fn change_stops(c: Control) -> bool {
 /// M0 and M1 stop the spindle: Haas 96-8210 Rev V p.470, Mach4 p.82, and Okuma (Pocketbook p.44, by
 /// a parameter; `okuma.rs` takes it as stopped). `None`: they leave it on, grblHAL p.16. On Mazak
 /// the machine decides (H740PB0041E p.117), on LinuxCNC (p.583, M60 too) and Centroid (p.278) M0 can
-/// be changed, and the facts of the others do not say.
+/// be changed, and the facts of the others do not say. Centroid M200 and M201 stop for the operator as
+/// M0 does (p.297, p.298).
 fn program_stop_stops(c: Control) -> Option<bool> {
     match c {
         Control::GrblHal => None,
@@ -200,7 +201,9 @@ impl Interp<'_> {
         let bored = c == Control::Centroid
             && self.st.motion == Some(760)
             && last.is_some_and(|m| m.cycle && m.line == line);
-        let halts = (ms.iter()).any(|m| matches!(m, 0 | 10) || (*m == 600 && family));
+        let message = |m: i64| c == Control::Centroid && matches!(m, 2000 | 2010);
+        let halts =
+            (ms.iter()).any(|m| matches!(m, 0 | 10) || (*m == 600 && family) || message(*m));
         let spindle = &mut self.st.rates.spindle;
         if spindle.late.take().is_some() {
             spindle.start();

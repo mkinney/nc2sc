@@ -210,21 +210,12 @@ impl Interp<'_> {
                 );
                 return;
             };
-            // Below R: first up to R (RS-274/NGC preliminary move).
             if let Some(z) = self.st.pos[2]
                 && z < r
+                && self.lifts_first(b.line, [x, y])
             {
-                if self.d.control == Control::Mazak {
-                    let text = t("cycles.cycle_starts_below_no");
-                    self.once(b.line, Severity::Error, "cycle", text.into());
-                }
                 self.reach_levels(initial, levels, here.as_ref());
-                self.emit(
-                    b.line,
-                    MoveKind::Rapid,
-                    [self.st.pos[0], self.st.pos[1], Some(r)],
-                    true,
-                );
+                self.lift(b.line, r);
             }
             self.cycle_xy_written(b, polar.is_some());
             let z_now = self.st.pos[2];

@@ -129,6 +129,14 @@ fn accepted(lines: &[&str]) {
     }
 }
 
+/// M66 waits for an input on Mach4 (p.85), and no fact names it for Mach3 (#170).
+fn wait_on_mach4(text: &str) {
+    assert_eq!(errors_of("mach4", text), [], "{text}");
+    let found = errors_of("mach3", text);
+    let unknown = |e: &(&str, usize)| e.0 == "code-not-interpreted";
+    assert!(found.len() == 1 && found.iter().all(unknown), "{found:?}");
+}
+
 #[test]
 fn axis_words_of_a_code_that_no_fact_names_do_not_pass_as_a_move() {
     let bad = ["G1 Z-1 F100\nG5.1 X0 Y0", "G43.1 Z1", "G5.1 Q1"];
@@ -151,9 +159,10 @@ fn an_arc_with_r_or_p_and_no_end_is_an_error() {
     refused("arc", &["G1 Z-1 F100\nG2 R5", "G3 R5 F100", "G2 P2", &kept]);
     accepted(&["G2\nX14 Y5 R5 F100"]);
     // The P or the R is that of another code.
-    for other in ["G4 P1", "G59 P7", "M66 P1 L0", "G0 R5"] {
+    for other in ["G4 P1", "G59 P7", "G0 R5"] {
         accepted(&[&format!("{good}\n{other}")]);
     }
+    wait_on_mach4(&format!("{good}\nM66 P1 L0"));
 }
 
 #[test]
@@ -163,8 +172,11 @@ fn a_hole_is_not_lost_through_l() {
         refused("cycle", &[&format!("{hole}{bad}")]);
     }
     refused("cycle", &["G98 G83 Z-2 R1 Q1 F100\nX15 Q-1 M66 P1 L3"]);
-    for fine in ["\nM66 P1 L0\nX15", " L2", " L0", "\nX15 M66 P1"] {
+    for fine in [" L2", " L0"] {
         accepted(&[&format!("{hole}{fine}")]);
+    }
+    for fine in ["\nM66 P1 L0\nX15", "\nX15 M66 P1"] {
+        wait_on_mach4(&format!("{hole}{fine}"));
     }
 }
 

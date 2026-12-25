@@ -7,8 +7,10 @@ use std::collections::BTreeMap;
 use gcode_sim::dexel::{Dexel, Stock};
 use gcode_sim::dialect::Control;
 use gcode_sim::interp::{MoveKind, Program};
+use gcode_sim::issue::{Issue, Severity};
 use gcode_sim::sim::TOUCH_MM;
 use gcode_sim::tools::{Shape, Tool};
+use gcode_sim::work::MAX_WORK;
 use nc_lint::token::tokenize;
 
 /// A level pass shorter than this (mm) is a link or a lead, not a wasted pass.
@@ -26,6 +28,23 @@ pub fn tools(prog: &Program, table: &Tools) -> Tools {
 /// A first guess of the stock when nobody knows it (in the library, for nc2sc-convert too).
 pub fn guess_stock(prog: &Program, tools: &Tools) -> Option<Stock> {
     gcode_sim::guess::guess_stock(prog, tools)
+}
+
+/// The findings of another control that this one does not have, or has with less weight: a warning
+/// here must not hide an error there (#172).
+pub fn only_there(here: &[Issue], there: Vec<Issue>) -> Vec<Issue> {
+    let mut worst: BTreeMap<(usize, &str), Severity> = BTreeMap::new();
+    for i in here {
+        let s = worst.entry((i.line, i.rule)).or_insert(i.severity);
+        *s = i.severity.min(*s);
+    }
+    let known = |i: &Issue| {
+        worst
+            .get(&(i.line, i.rule))
+            .is_some_and(|s| *s <= i.severity)
+    };
+    let new = |i: &Issue| i.severity != Severity::Note && !known(i);
+    there.into_iter().filter(new).collect()
 }
 
 /// What one tool does in the program.
@@ -63,12 +82,16 @@ pub struct Passes {
     pub holes: Vec<Hole>,
 }
 
-/// Cuts the stock again and looks at each move.
+/// Cuts the stock again and looks at each move, as far as gcode-sim's own cut may go: past that the
+/// page has its error `too-much-work`.
 pub fn passes(prog: &Program, tools: &Tools, dex: &mut Dexel) -> Passes {
     let mut out = Passes::default();
     // The open level pass and what it has removed so far.
     let mut open: Option<(AirPass, f64)> = None;
     for m in &prog.moves {
+        if dex.work() > MAX_WORK {
+            break;
+        }
         let Some(t) = m.tool.and_then(|t| tools.get(&t)) else {
             continue;
         };

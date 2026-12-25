@@ -5,6 +5,7 @@
 use std::ops::Range;
 
 use crate::interp::{MoveKind, Program};
+use crate::shown::shown;
 
 /// A run of moves with one tool, from a tool change or an operation comment to the next.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,7 +27,8 @@ fn marks(text: &str) -> Vec<(usize, String)> {
         let upper = inner.get(..9).map(str::to_ascii_uppercase);
         if upper.as_deref() == Some("OPERATION") {
             let rest = inner[9..].trim_start_matches([':', ' ', '-']).trim();
-            out.push((i + 1, rest.chars().take(80).collect()));
+            let name: String = rest.chars().take(80).collect();
+            out.push((i + 1, shown(&name)));
         }
     }
     out

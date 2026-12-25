@@ -26,7 +26,9 @@
 
 ## Look at these before you run it
 
-Nothing found. This is not a safety certificate.
+| Line | | What |
+|---|---|---|
+| 18 | warning | start and end radii differ by 0.0120 mm: parameter 3410 of the control sets how much is allowed, and more is an alarm. gcode-sim cut a spiral |
 
 ### Only on linuxcnc
 

@@ -9,7 +9,7 @@ cargo run --release -p nc2sc-sheet -- laser.nc --control grbl-laser --thickness 
     --offset-path --cut-power 500 --out sheet/ --format brief
 cargo run --release -p nc2sc-sheet -- jet.nc --control waterjet-iso --water M10,M11 --abrasive M12,M13 \
     --thickness 10 --kerf 1 --offset-path --out sheet/ --format brief
-solidcraft-cli run sheet/part.solidcraft.json --save part.sc --out part.step
+solidcraft-cli run sheet/part.sheet.solidcraft.json --save part.sc --out part.step
 ```
 
 Wire EDM programs have controls, options and checks of their own: [wire.md](wire.md).
@@ -30,11 +30,13 @@ Wire EDM programs have controls, options and checks of their own: [wire.md](wire
 | `--res <mm>` | The step of the grid, at most a third of the kerf. Without it, a tenth of the kerf, or up to a quarter for a large sheet |
 | `--out <dir>`, `--format json\|brief` | Where the files go, and what is printed |
 
+The files of an earlier run for the same program are removed before the program is read. An output never replaces the program: such a run is refused.
+
 The exit status is 0 for no error, 1 for an error in the program, and 2 for a wrong option or a file that cannot be read.
 
 ## What it writes
 
-- `<name>.solidcraft.json`: the parts and the skeleton as bodies. The kerf is the gap between them. Scrap is left out.
+- `<name>.sheet.solidcraft.json`: the parts and the skeleton as bodies. The kerf is the gap between them. Scrap is left out.
 - `<name>.svg`: the pieces, the kerf and the pierces.
 - `<name>.sheet.json`: the cuts (pierce, length, kerf, the pierce and height values that the program sets), the pieces (area, size, openings, the cut that lets each go) and the issues.
 

@@ -7,7 +7,8 @@ use crate::catalog::{t, tr};
 use serde::Serialize;
 
 use crate::edges::{Edge, Edges};
-use crate::tools::Tool;
+use crate::tools::{Shape, Tool};
+use crate::work::{PIECE, SEARCHED, TESTED};
 
 /// A box of stock in work coordinates (mm).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -42,6 +43,8 @@ pub struct Dexel {
     /// The sweeps from now on are proper cuts: at feed, with the spindle on. Only these fill
     /// `edges`; the run sets it before each move.
     pub(crate) proper: bool,
+    /// The work so far, in the units of [`crate::work`].
+    pub(crate) work: u64,
 }
 
 /// A cell centre this near a limit (in cells) is on it: the rounding of `(v - origin) / cell`.
@@ -106,6 +109,7 @@ impl Dexel {
             line: Vec::new(),
             edges: Edges::default(),
             proper: false,
+            work: 0,
         };
         let finest = 8.0 * dexel.stl_step();
         if finest.is_nan() || cell < finest {
@@ -174,6 +178,11 @@ impl Dexel {
         (s0 <= s1).then_some((s0, s1))
     }
 
+    /// The work of the cuts so far, against [`crate::work::MAX_WORK`].
+    pub fn work(&self) -> u64 {
+        self.work
+    }
+
     /// The column over (x, y), or `None` outside the stock.
     pub fn column(&self, x: f64, y: f64) -> Option<usize> {
         let i = ((x - self.x0) / self.cell).floor();
@@ -219,11 +228,14 @@ impl Dexel {
         let Some((s0, s1)) = self.over_stock(p0, p1, r) else {
             return cut;
         };
+        // Where the lowest point is searched ([`lowest_under`]).
+        let slope = !matches!(tool.shape, Shape::Flat) && p0[2] != p1[2] && len > 0.0;
         let first = ((s0 * n as f64).floor() as usize).saturating_sub(1);
         let last = ((s1 * n as f64).ceil() as usize).saturating_add(1).min(n);
         for c in first..last {
             let (sa, sb) = (c as f64 / n as f64, (c + 1) as f64 / n as f64);
             let (q0, q1) = (at(sa), at(sb));
+            self.work += PIECE;
             if q0[2].min(q1[2]) >= self.top {
                 continue;
             }
@@ -232,6 +244,7 @@ impl Dexel {
             // No point of the tool gets below its tip, so a column that is already this low cannot
             // be cut: most columns under the tool in a pocket, and the test is much cheaper.
             let floor = q0[2].min(q1[2]).max(self.bottom);
+            let mut work = rows.len() as u64 * columns.len() as u64;
             for j in rows {
                 for i in columns.clone() {
                     let k = j * self.nx + i;
@@ -241,6 +254,7 @@ impl Dexel {
                     }
                     let (x, y) = self.centre(i, j);
                     let edge = || Edge::of(tool, [q0, q1], (x, y), self.bottom);
+                    work += TESTED;
                     let Some(f) = lowest_under(tool, q0, q1, (x, y), old) else {
                         if line.is_some()
                             && self.proper
@@ -250,6 +264,9 @@ impl Dexel {
                         }
                         continue;
                     };
+                    if slope && f < old {
+                        work += SEARCHED;
+                    }
                     let new = f.max(self.bottom);
                     if new < old - 1e-9 {
                         let volume = (old - new) * self.cell * self.cell;
@@ -270,6 +287,7 @@ impl Dexel {
                     }
                 }
             }
+            self.work += work;
         }
         cut
     }
@@ -322,7 +340,7 @@ fn lowest_under(
             .min(r);
         q0[2] + s * dz + tool.profile(d).unwrap_or(0.0)
     };
-    if matches!(tool.shape, crate::tools::Shape::Flat) {
+    if matches!(tool.shape, Shape::Flat) {
         return Some(g(lo).min(g(hi)));
     }
     if dz.abs() < 1e-12 {

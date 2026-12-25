@@ -2,7 +2,36 @@
 
 What a user can do with each version of nc2sc. The part of a version is also the text of its [release](https://github.com/mkinney/nc2sc/releases).
 
+## Not released yet
+
+- `sheet-sim`: a right contour with a flat lead-in passes now, with a note. It is still refused when the lead-in has a corner within two kerfs of the contour, or when the contour does not close exactly ([the rule](https://github.com/mkinney/nc2sc/blob/main/docs/decisions/156-flat-lead-in.md)); use a steeper one ([#156](https://github.com/mkinney/nc2sc/issues/156)).
+- `sheet-sim`: program text after M2 or M30 is an error in plasma and waterjet programs too. On plasma a subprogram there that nothing calls is a warning ([#156](https://github.com/mkinney/nc2sc/issues/156)).
+
 ## 0.2.0
+
+**Please update: 0.1.0 can pass a program that crashes**
+
+`gcode-sim` 0.1.0 and the plugin 0.1.0 give no error for the eight kinds of wrong program below on many controls, and in most cases no message at all. The web page did the same; it always has the newest version. If you checked a program with 0.1.0, check it again.
+
+1. A drilling cycle that starts below its R level: on FANUC and Haas the tool goes to the hole at rapid before it goes up, through the part ([#166](https://github.com/mkinney/nc2sc/issues/166)).
+2. `G53 Z0` in G91: the tool may not go up to machine zero, and the next rapid goes through the part ([#167](https://github.com/mkinney/nc2sc/issues/167)).
+3. A rapid in two axes: on many machines it is not a straight line, so the tool can hit the part or a clamp beside that line ([#168](https://github.com/mkinney/nc2sc/issues/168)).
+4. A cut before the program gives the tool a Z, such as right after a tool change: 0.1.0 left the cut out, and the machine makes it at the height where the tool is ([#169](https://github.com/mkinney/nc2sc/issues/169)).
+5. An M code that jumps or moves something, such as M96 on Haas, and words that nothing in their line uses: 0.1.0 passed over them ([#170](https://github.com/mkinney/nc2sc/issues/170)).
+6. A program that does not give G90 or G17: the control takes the mode that is in force, which can be another one ([#171](https://github.com/mkinney/nc2sc/issues/171)).
+7. An arc whose start and end are not at the same distance from its centre, on FANUC, Haas and Centroid: the control may stop, or cut another curve ([#172](https://github.com/mkinney/nc2sc/issues/172)).
+8. Text that a control can read in another way: `X1E1`, a comment with no closing bracket, a Ctrl-Z, or a program with no M2 or M30 ([#173](https://github.com/mkinney/nc2sc/issues/173)).
+
+Now each of them is an error or a warning; which one, and on which control, is under "What is found now". No simulator replaces the control's own graphics and an air cut.
+
+**A right program can now get an error:** nc2sc does not know an M code that the builder of your machine added. On FANUC that is most M codes, such as M10 or M48. Look the code up in the manual of your machine:
+
+- It moves nothing, does not jump or call a program, and changes nothing for what comes after it, such as a code for a chip conveyor: check a copy of the program without that code. The result is then for the copy. Do not change the program for the machine.
+- Any other code, or you are not sure: nc2sc cannot check what comes after it, and a copy without the code does not help. A mirror image, for example, moves nothing itself, but the cuts after it are on the other side: the copy can pass, and the machine cuts something else. The same is true for a code that changes an offset or the spindle.
+
+Thanks for the independent audit that found these.
+
+**Which program a line is for**
 
 Each line is for `gcode-sim`, the [web page](https://mkinney.github.io/nc2sc/) and the SolidCraft plugin, unless it names one of them. `sheet-sim` is a program of its own for cutting programs. It is not in the downloads, the web page or the plugin: you build it with Rust ([how](https://github.com/mkinney/nc2sc/blob/main/docs/sheet.md)).
 
@@ -16,32 +45,57 @@ Each line is for `gcode-sim`, the [web page](https://mkinney.github.io/nc2sc/) a
 
 **What is found now and was missed before**
 
+The eight kinds of the first part:
+
+- A drilling cycle that starts below its R: an error when the tool goes through the stock on its way, on FANUC, Haas, Centroid, Mach4 and grblHAL. On the last three no manual page gives the order of the moves, so there is a warning too, also when the way is free ([#166](https://github.com/mkinney/nc2sc/issues/166)).
+- G53 with an axis word in G91: an error; on Grbl and grblHAL a warning ([#167](https://github.com/mkinney/nc2sc/issues/167)).
+- A rapid in two or three axes that is clear in a straight line, but not when each axis runs at its own rate: an error on FANUC and Haas, where a setting decides, and a warning where no manual page says it. No message on LinuxCNC, PathPilot and Mach3, where the line is straight. It is looked at against the stock and the shank and holder that you describe; clamps only in `gcode-sim` ([#168](https://github.com/mkinney/nc2sc/issues/168)).
+- A feed move in X or Y at a Z that is not known: an error. G53 to a machine Z other than zero: a warning ([#169](https://github.com/mkinney/nc2sc/issues/169)).
+- M codes that jump, that move something, or that no manual page names: an error on LinuxCNC, PathPilot, FANUC, Haas, Centroid, Mach3 and Mach4 (on the other controls they were one before). Those that switch an output: a warning. P, Q, D, E or H words that nothing uses: a warning in most cases ([#170](https://github.com/mkinney/nc2sc/issues/170)).
+- No G90 or G91 before the first move, or no G17, G18 or G19 before the first arc or cycle: a warning (on Mazak and Okuma an error, as before) ([#171](https://github.com/mkinney/nc2sc/issues/171)).
+- An arc whose start and end are not at the same distance from its centre, on FANUC, Haas and Centroid: an error above 0.5 mm, and a warning above both 0.005 mm and 0.1 % of the radius ([#172](https://github.com/mkinney/nc2sc/issues/172)).
+- `X1E1` and a comment with no closing bracket: an error on the controls that refuse them, else a warning. Program text after a Ctrl-Z, and no M2 or M30: a warning ([#173](https://github.com/mkinney/nc2sc/issues/173)).
+
+And also:
+
 - A cut with no F, with F0, or with no new F after the feed mode changed: an error on LinuxCNC, PathPilot and FANUC in most of these cases, else a warning.
-- A cut after the tool length offset is cancelled (G49 or H0): an error when the program gave a new Z since then, else a warning.
+- A cut after the tool length offset is cancelled (G49, or H0 where the facts of the control say that it cancels): an error when the program gave a new Z since then, else a warning.
 - A length offset with another number than the tool (`T1` with `G43 H2`): a note.
 - One P that two codes of a line can take, such as a work offset and an output: an error, or a warning when no cut depends on it.
-- An H, a P of G30 or a number of turns that is not a whole number, and an R beside G4 that nothing uses: an error.
+- An H or a P of G30 that is not a whole number, a number of turns that is not one (on LinuxCNC and PathPilot), and an R beside G4 that nothing uses: an error.
 - Drilling cycles in G91: on LinuxCNC and PathPilot, R is now counted from where the tool is, so a tool that goes down into the stock from hole to hole is seen. On Haas and grblHAL it is a warning where R can be read in two ways.
 - `gcode-sim --travel`: the side shift of a fine boring cycle (G76) can go past the travel.
-- `sheet-sim`: an outline that stops short of its start is an error, also with a lead-out after it. A cut through the middle of a part is a warning.
-- `sheet-sim`: program text after M2 or M30 is an error in plasma and waterjet programs too.
+- `sheet-sim`: an outline that stops short of its start is an error also when its leads hide the gap; before, that was a warning. A cut through the middle of a part is a warning.
+
+**Runs, files and limits**
+
+- `gcode-sim` takes one program at a time. Before, of two programs only the last was checked, with no message ([#174](https://github.com/mkinney/nc2sc/issues/174)). It also refuses a wrong word after `--format` and a number such as `nan` ([#176](https://github.com/mkinney/nc2sc/issues/176)).
+- `gcode-sim` and `sheet-sim` remove the files of an earlier run when a new run of the same program starts, so a run that fails leaves no old report. An output never replaces an input file ([#175](https://github.com/mkinney/nc2sc/issues/175)).
+- `sheet-sim` writes `<name>.sheet.solidcraft.json`. Before, it was `<name>.solidcraft.json`, the name that `gcode-sim --rebuild` uses.
+- `gcode-sim` and `sheet-sim` print control characters of a program or a file name as text.
+- `gcode-sim ... | head` ends with no panic ([#176](https://github.com/mkinney/nc2sc/issues/176)).
+- `gcode-sim`, the web page and the plugin: a cut that would take hours, and a program with more than 1,000,000 errors, end with an error that says so.
+- The plugin: Cancel works during the cut too.
 
 **What is refused on purpose**
 
 A program with one of these can be right on your machine. It gets an error because nc2sc cannot be sure.
 
 - Macros with IF, WHILE, GOTO or G65, functions such as SQRT, system variables, and a variable that has no value yet. On every control but the five above, each variable.
+- An M code that nc2sc does not know: what to do is at the top of this version.
 - Two M codes on one line, such as `T1 M6 M3`, on Haas, Centroid and Mach4: their manuals allow one. Write them on two lines.
 - `sheet-sim`, wire EDM: taper and four axes, a negative offset, and a length with no decimal point. Also a skim or the cut of a tab in a form that it does not know ([the list](https://github.com/mkinney/nc2sc/blob/main/docs/wire.md#skims-and-tabs)).
-- `sheet-sim`: a right contour with a flat lead-in that has a corner within two kerfs of the contour, or that does not close exactly ([the rule](https://github.com/mkinney/nc2sc/blob/main/docs/decisions/156-flat-lead-in.md)); use a steeper one. A tab that you leave on purpose needs `--tabs`.
+- `sheet-sim`: a right contour with a flat lead-in ([#156](https://github.com/mkinney/nc2sc/issues/156)); use a steeper one. A tab that you leave on purpose needs `--tabs`.
 
 **Known gaps**
 
 - A call with `/` that sets a variable is run as with the block delete switch off, with a warning. The values with the switch on are not checked ([#160](https://github.com/mkinney/nc2sc/issues/160)). In 0.1.0 such a program was an error, because variables were not read.
 - Some cuts whose tool length offset is not known give no message, such as a second tool with no G43 after a first tool with one ([#154](https://github.com/mkinney/nc2sc/issues/154)).
+- A rapid that is not straight is looked at with the same rate on each axis; a machine with other rates takes another way. The rapids of G28, G30 and G53 are looked at along the straight line only.
+- Okuma and SINUMERIK: a program with no M2 or M30 gives no message. On SINUMERIK a program with no G90 gives none either.
 - After a scaling of Z ends, the height of the next moves can be unsure, and there is only a warning ([#117](https://github.com/mkinney/nc2sc/issues/117)).
 - `sheet-sim`, wire EDM: what the first step leaves out, and what only a note says when the CAM moved the path ([#149](https://github.com/mkinney/nc2sc/issues/149)).
-- `sheet-sim`: an outline with a forgotten side can pass with no message ([#155](https://github.com/mkinney/nc2sc/issues/155)).
+- `sheet-sim`: an outline with a forgotten side can pass with no message ([#155](https://github.com/mkinney/nc2sc/issues/155)). So can program text after M2 or M30 in a plasma or waterjet program ([#156](https://github.com/mkinney/nc2sc/issues/156)).
 - Only for a `gcode-sim` that you build with the STEP reader: a STEP file from SolidCraft with drilled holes can be refused ([#140](https://github.com/mkinney/nc2sc/issues/140)). Use an STL file. The downloads read STL only.
 
 A wrong program can still pass. The other problems that we know of are in the [open problems](https://github.com/mkinney/nc2sc/issues?q=is%3Aissue+is%3Aopen+label%3Abug).

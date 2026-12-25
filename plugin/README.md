@@ -42,7 +42,7 @@ solidcraft-cli plugin test target/plugin/nc2sc --require-cases
 cargo test -p nc2sc-plugin                                     # the same cases without SolidCraft
 ```
 
-[The cases](package-tests/README.md) are the repository's examples and ten programs of our own; `package.sh` adds two at the limits, `ci/surface.sh` and `ci/pecks.sh`. `.github/workflows/plugin.yml` runs all of this, with SolidCraft 0.67.0 and with its newest release, and draws the pictures in `docs/`.
+[The cases](package-tests/README.md) are the repository's examples and eleven programs of our own; `package.sh` adds two at the limits, `ci/surface.sh` and `ci/pecks.sh`. `.github/workflows/plugin.yml` runs all of this, with SolidCraft 0.67.0 and with its newest release, and draws the pictures in `docs/`.
 
 ## Where the files come from
 

@@ -50,6 +50,7 @@ fn row(sim: &Dexel, axis: usize) -> Dexel {
         // Only the depth that a sweep tells needs these (#119); here only the columns count.
         edges: Edges::default(),
         proper: false,
+        work: 0,
     }
 }
 
