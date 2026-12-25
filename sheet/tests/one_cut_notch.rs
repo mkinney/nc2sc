@@ -133,6 +133,113 @@ fn an_open_notch_with_a_narrow_mouth_has_no_finding() {
     }
 }
 
+/// A plate of 60 by 40 mm with an open notch round X30, 30 mm deep, and a loop of `size` mm at each lip:
+/// the path goes past the corner and comes back to it square to its first way.
+fn looped(wide: f64, size: f64, shape: &str) -> String {
+    let (a, b) = (30.0 - wide / 2.0, 30.0 + wide / 2.0);
+    // Three quarters of a circle for the round loop.
+    let r = size / 2.0;
+    let side = if shape == "round" { r } else { size };
+    let (left, right, top) = (a + side, b - side, 40.0 + side);
+    let [first, last] = match shape {
+        "square" => [
+            format!("G1 X{right:.3} Y{top:.3}"),
+            format!("G1 X{left:.3} Y{top:.3}\nG1 X{left:.3} Y40."),
+        ],
+        "triangle" => [String::new(), format!("G1 X{left:.3} Y40.")],
+        _ => [
+            format!("G2 X{b:.3} Y{top:.3} I0. J{r:.3}"),
+            format!("G2 X{left:.3} Y40. I{r:.3} J0."),
+        ],
+    };
+    format!(
+        "G1 Y40. F1000.\nX0.\nY0.\nX60.\nY40.\nX{right:.3}\n{first}\nG1 X{b:.3} Y{top:.3}\nY10.\nX{a:.3}\nY{top:.3}\n{last}\nG1 X10. Y40."
+    )
+}
+
+#[test]
+fn an_open_notch_with_loops_at_its_lips_has_no_finding() {
+    // What is inside of a loop is a slug: the cut along it does not go across the mouth.
+    let mut wrong = Vec::new();
+    for shape in ["square", "triangle", "round"] {
+        for (wide, size) in [(8.0, 3.0), (8.0, 2.0), (10.0, 4.0), (15.0, 5.0)] {
+            let r = with(&looped(wide, size, shape), "X10. Y46.", &[]);
+            if !rules(&r).is_empty() {
+                wrong.push(format!("{shape} {wide} {size}: {:?}", r.issues));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn a_piece_missed_behind_a_loop_is_an_error_still() {
+    // The program of the issue, with a loop at the right corner of the piece.
+    let blocks = "G1 Y40. F1000.\nX38.\nY43.\nX35.\nY10.\nX25.\nY40.\nX0.\nY0.\nX60.\nY40.\nX35.";
+    let r = with(blocks, "X27. Y46.", &[]);
+    assert!(rules(&r).contains(&"not-closed"), "{:?}", r.issues);
+    assert!(!r.pass);
+}
+
+#[test]
+fn a_lead_in_straight_to_the_lip_of_a_slot_has_no_finding() {
+    // A slot of 4 mm. A flat lead-in goes over its mouth, and that is a cut across it.
+    let round = "G1 X32. Y40. F1000.\nY10.\nX28.\nY40.\nX0.\nY0.\nX60.\nY40.\nX32.";
+    let r = with(round, "X32. Y46.", &[]);
+    assert_eq!(rules(&r), [""; 0], "{:?}", r.issues);
+    let r = with(round, "X24. Y46.", &[]);
+    assert_eq!(rules(&r), ["not-closed"], "{:?}", r.issues);
+}
+
+/// The issues with `--tabs`.
+fn tabs(blocks: &str, at: &str, tab: f64) -> Report {
+    let cfg = Config {
+        offset_path: true,
+        process: ProcessOptions {
+            tabs: Some(tab),
+            ..ProcessOptions::default()
+        },
+        ..config()
+    };
+    go_with(&[cut(at, blocks)], &cfg).report
+}
+
+#[test]
+fn a_gap_within_the_tab_width_is_a_tab() {
+    // 2 mm between the two places of the path: a kerf less is metal.
+    for turned in [false, true] {
+        let (at, blocks) = plate(10.0, 30.0, 2.0, turned);
+        for tab in [1.0, 2.0, 3.0] {
+            let r = tabs(&blocks, &at, tab);
+            let what = format!("{turned}, {tab}: {:?}", r.issues);
+            assert_eq!(rules(&r), [""; 0], "{what}");
+            assert!(r.pass, "{what}");
+            let mut notes = r.issues.iter().filter(|i| i.rule == "tab");
+            let text = &notes.next().expect("a note").text;
+            assert!(text.contains("a tab of 1.000 mm"), "{what}");
+            assert!(notes.next().is_none(), "{what}");
+        }
+        // Wider than the tab: an error, as with no option.
+        let r = tabs(&blocks, &at, 0.5);
+        assert_eq!(rules(&r), ["not-closed"], "{turned}: {:?}", r.issues);
+    }
+    // The gap that is nearly as wide as the piece is a tab too, when the user says so.
+    let (at, blocks) = plate(24.0, 5.0, 4.2, false);
+    assert_eq!(rules(&tabs(&blocks, &at, 3.2)), [""; 0]);
+    assert_eq!(rules(&tabs(&blocks, &at, 3.0)), ["open-cut"]);
+}
+
+#[test]
+fn a_tab_in_one_notch_does_not_hide_the_other_one() {
+    // 1.5 mm at the first piece, 3 mm at the second one.
+    let blocks = "G1 Y40. F1000.\nX30.\nY10.\nX20.\nY40.\nX0.\nY0.\nX100.\nY40.\nX63.\nX70.\nY10.\nX60.\nY40.\nX30.\nY46.";
+    let r = tabs(blocks, "X21.5 Y46.", 1.0);
+    assert_eq!(rules(&r), ["not-closed"], "{:?}", r.issues);
+    let text = |rule: &str| r.issues.iter().find(|i| i.rule == rule).map(|i| &i.text);
+    assert!(text("not-closed").is_some_and(|t| t.contains("X60.000 Y10.000")));
+    assert!(text("tab").is_some_and(|t| t.contains("a tab of 0.500 mm")));
+}
+
 #[test]
 fn scrap_that_the_user_lets_stay_is_a_warning() {
     let (at, blocks) = plate(10.0, 30.0, 2.0, false);

@@ -172,6 +172,10 @@ pub fn check(
             let text = tr!("sheet.checks.cut_side_missing", n = n);
             say(Severity::Warning, off, "open-cut", text);
         }
+        // The same as below, and the user says that it is a tab.
+        for wide in &b.tabs {
+            say(Severity::Note, off, "tab", tabs::text(n, wide - c.kerf));
+        }
         // The part round the notch came out, and the piece in the notch did not.
         for left in &b.across {
             let text = tongue::left_behind(n, left);

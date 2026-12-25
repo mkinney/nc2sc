@@ -31,7 +31,8 @@ pub struct Metal {
 
 /// What [`bridge`] finds: the bridge that holds a piece, those of [`in_notch`], one for each notch, those
 /// of them with scrap that the user lets stay (by the number of the user's place), and one that can be
-/// either a missed end or a shape on purpose: it fails just one of the rules for the shape.
+/// either a missed end or a shape on purpose: it fails just one of the rules for the shape. `mouth` is
+/// one in doubt that is across the mouth of a notch.
 #[derive(Debug, Clone, Default)]
 pub struct Bridges {
     pub holds: Option<Return>,
@@ -41,6 +42,7 @@ pub struct Bridges {
     pub across: Vec<Return>,
     pub scrap: BTreeMap<usize, Return>,
     pub doubt: Option<Return>,
+    pub mouth: Option<Return>,
 }
 
 /// Of two bridges, the one that holds much more counts, else the narrower one.
@@ -195,7 +197,8 @@ pub fn in_notch(
 /// two places is a tongue that hangs on the sheet, and the outside is the edge of one part that came
 /// out, but for a slit of more than a kerf with the metal of the tongue on both of its sides. The cut
 /// goes on along that part past the two places, so one cut goes round the piece and the part (#186).
-/// A notch that is meant to be open has the part along all of its outside: it is not this.
+/// A notch that is meant to be open has the part along all of its outside: it is not this. Nor is one
+/// with loops at its lips: inside of the path there is the slug of the loop.
 pub fn across_mouth(
     t: &Trail,
     r: &Return,
@@ -223,9 +226,10 @@ pub fn across_mouth(
     let Some(part) = most(&outside, |m| m.part && !m.held) else {
         return false;
     };
-    let slit = share(&outside, tongue);
+    let sides = inside.iter().zip(&outside);
+    let slit = sides.filter(|(i, o)| **i == Some(tongue) && i == o).count();
     enough(share(&inside, tongue), &inside)
-        && enough(slit + share(&outside, part), &outside)
+        && enough(share(&outside, tongue) + share(&outside, part), &outside)
         && slit as f64 * r.way / count as f64 > step
         && goes_on(t, r, -inner, step, part, &mut metal)
 }
@@ -368,10 +372,10 @@ pub fn bridge(
         if notch && !(across && fails == 1) {
             return false;
         }
-        let kind = if fails == 0 {
-            &mut found.holds
-        } else {
-            &mut found.doubt
+        let kind = match (fails, across) {
+            (0, _) => &mut found.holds,
+            (_, false) => &mut found.doubt,
+            (_, true) => &mut found.mouth,
         };
         if place(kind) {
             *kind = Some(r);

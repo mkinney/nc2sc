@@ -46,12 +46,14 @@ pub(crate) fn judge(
     let undo = |join: Join, parts: &[u32]| join.undo(field, cuts, &roots, parts, points);
     let mut effects = undo(join.clone(), &parts(pieces));
     let places = &cfg.process.may_stay[..];
-    let mut beside = beside::look(field, &mut join, pieces, cuts, &effects, places);
+    let tab = cfg.process.tabs;
+    let mut beside = beside::look(field, &mut join, pieces, cuts, &effects, places, tab);
     let mut held = Held::default();
-    if let Some(tab) = cfg.process.tabs
-        && let Some(mut c) = held::close(field, cuts, &effects, tab, (dust, points))?
+    if let Some(wide) = tab
+        && let Some(mut c) = held::close(field, cuts, &effects, wide, (dust, points))?
     {
-        beside = beside::look(&c.field, &mut c.join, &c.pieces, cuts, &c.effects, places);
+        let (f, join) = (&c.field, &mut c.join);
+        beside = beside::look(f, join, &c.pieces, cuts, &c.effects, places, tab);
         if c.sort(pieces) {
             effects = undo(Join::new(field), &parts(pieces));
             pieces::name(pieces);

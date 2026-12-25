@@ -9,6 +9,7 @@ use crate::cuts::Cut;
 use crate::field::Field;
 use crate::gap::{Metal, bridge, in_notch, may_stay, same_metal};
 use crate::geom::{P, add, dist, left, mul, unit};
+use crate::held::ROUNDING;
 use crate::join::{Effect, Join};
 use crate::pieces::{Kind, Piece};
 use crate::tongue::Tongue;
@@ -41,6 +42,9 @@ pub struct Beside {
     pub end_named: bool,
     /// The width of a bridge that can be a missed end or a shape on purpose.
     pub doubt: Option<f64>,
+    /// The widths of the bridges across the mouth of a notch that `--tabs` allows. They are not in
+    /// `across` or in `doubt`.
+    pub tabs: Vec<f64>,
     /// The way (mm) that the cut goes with one part on both of its sides.
     pub through: f64,
 }
@@ -156,7 +160,8 @@ fn ends(
     }
 }
 
-/// Looks at the sheet beside each cut. `places`: where the user lets the metal in a notch stay.
+/// Looks at the sheet beside each cut. `places`: where the user lets the metal in a notch stay. `tab`:
+/// the widest metal (mm) that the user lets hold a piece.
 pub fn look(
     f: &Field,
     join: &mut Join,
@@ -164,6 +169,7 @@ pub fn look(
     cuts: &[Cut],
     effects: &[Effect],
     places: &[P],
+    tab: Option<f64>,
 ) -> Vec<Beside> {
     let of = pieces.iter().map(|p| (p.root, p)).collect();
     let mut l = Look { f, join, of };
@@ -190,7 +196,16 @@ pub fn look(
             };
             let found = bridge(&c.pts, c.kerf, half + gap, &freed, places, &mut metal);
             b.bridge = found.holds;
-            b.doubt = found.doubt.map(|r| r.gap);
+            let is_tab = |r: &Return| tab.is_some_and(|w| r.gap <= w + c.kerf + ROUNDING);
+            let (tabs, across): (Vec<Return>, Vec<Return>) =
+                found.across.into_iter().partition(is_tab);
+            let mouth = found.mouth.filter(|r| !is_tab(r));
+            // One piece of metal is said once.
+            let known = |r: &Return| tabs.iter().any(|b| same_metal(r, b));
+            let more = found.mouth.filter(|r| is_tab(r) && !known(r));
+            b.tabs = tabs.iter().chain(&more).map(|r| r.gap).collect();
+            let doubt = found.doubt.into_iter().chain(mouth);
+            b.doubt = doubt.map(|r| r.gap).min_by(f64::total_cmp);
             let t = Trail::new(&c.pts);
             let look = std::cell::RefCell::new(&mut metal);
             let allowed =
@@ -202,7 +217,7 @@ pub fn look(
             };
             b.scrap = found.scrap.iter().map(|(k, r)| (*k, tongue(r))).collect();
             b.notches = found.notches.iter().map(tongue).collect();
-            b.across = found.across.iter().map(tongue).collect();
+            b.across = across.iter().map(tongue).collect();
             let named = |r: &Return| allowed(r, places);
             ends(&mut b, &t, c.kerf, &found.notches, notch, named);
             if c.kerf > 0.0 {
