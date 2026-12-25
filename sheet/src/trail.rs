@@ -69,8 +69,13 @@ impl Trail<'_> {
     /// The nearest places of the segments `i` and `j`, `i` before `j`.
     fn between(&self, i: usize, j: usize) -> Return {
         let pts = self.pts;
+        self.pair(i, j, approach([pts[i], pts[i + 1]], [pts[j], pts[j + 1]]))
+    }
+
+    /// The place `p` on the segment `i` and the place `q` on the segment `j`, `i` before `j`.
+    fn pair(&self, i: usize, j: usize, [p, q]: [P; 2]) -> Return {
+        let pts = self.pts;
         let turn = |a: P, b: P| cross(sub(a, pts[0]), sub(b, pts[0]));
-        let [p, q] = approach([pts[i], pts[i + 1]], [pts[j], pts[j + 1]]);
         let from = self.along[i] + dist(pts[i], p);
         let ends = turn(p, pts[i + 1]) + turn(pts[j], q) + turn(q, p);
         let twice = ends + self.twice[j] - self.twice[i + 1];
@@ -84,12 +89,37 @@ impl Trail<'_> {
         }
     }
 
+    /// The way along the whole path.
+    pub fn length(&self) -> f64 {
+        self.along.last().copied().unwrap_or(0.0)
+    }
+
+    /// The places where the path is near its first point, and those where it is near its last one:
+    /// the nearest place of each segment more than `apart` along the path away.
+    pub fn end_returns(&self, apart: f64) -> impl Iterator<Item = Return> + '_ {
+        let pts = self.pts;
+        let sides = 0..pts.len().saturating_sub(1);
+        let last = sides.len().saturating_sub(1);
+        sides.flat_map(move |k| {
+            let on = |p: P| nearest(p, pts[k], pts[k + 1]);
+            let (start, end) = (pts[0], pts[last + 1]);
+            let first = self.along[k] > apart;
+            let first = first.then(|| self.pair(0, k, [start, on(start)]));
+            let back = self.length() - self.along[k + 1] > apart;
+            let back = back.then(|| self.pair(k, last, [on(end), end]));
+            first.into_iter().chain(back)
+        })
+    }
+
     /// Goes through the places where the path is within `reach` of an earlier place more than
-    /// `apart` back along it, with the numbers of both segments, until `found` says true.
+    /// `apart` back along it, with the numbers of both segments, until `found` says true. `skip`
+    /// passes over two segments before their nearest places are looked for: it gets a distance that
+    /// they are at least apart, one that they are at most apart, and the longest way between them.
     pub fn any_return(
         &self,
         reach: f64,
         apart: f64,
+        skip: impl Fn([f64; 2], f64) -> bool,
         mut found: impl FnMut(usize, usize, Return) -> bool,
     ) -> bool {
         let span = |k: usize, axis: usize| {
@@ -112,7 +142,8 @@ impl Trail<'_> {
             for &k in &near {
                 let (v, i, j) = (span(k, other), k.min(s), k.max(s));
                 let far = v.0 > y.1 + reach || y.0 > v.1 + reach;
-                if far || self.along[j + 1] - self.along[i] <= apart {
+                let way = self.along[j + 1] - self.along[i];
+                if far || way <= apart || skip(self.about(i, j), way) {
                     continue;
                 }
                 let r = self.between(i, j);
@@ -123,6 +154,14 @@ impl Trail<'_> {
             near.push(s);
         }
         false
+    }
+
+    /// How far the segments `i` and `j` are apart, at least and at most, from their middles.
+    fn about(&self, i: usize, j: usize) -> [f64; 2] {
+        let middle = |k: usize| mul(add(self.pts[k], self.pts[k + 1]), 0.5);
+        let long = |k: usize| self.along[k + 1] - self.along[k];
+        let apart = dist(middle(i), middle(j));
+        [apart - 0.5 * (long(i) + long(j)) - 1e-9, apart]
     }
 
     /// The place `way` along the path, when the path is that long.

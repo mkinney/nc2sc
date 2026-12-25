@@ -3,6 +3,7 @@
 //! (#24). One control is one table in `codes.rs`: Tormach plasma, Grbl laser (#25), waterjet (#26).
 //! Provenance: our own code; control facts from ncfacts (manual and page in codes.rs).
 
+pub mod beside;
 pub mod checks;
 pub mod codes;
 pub mod comp;

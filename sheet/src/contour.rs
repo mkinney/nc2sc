@@ -117,9 +117,12 @@ impl Contour {
         let total: f64 = round.windows(2).map(|w| dist(w[0], w[1])).sum();
         let trail = Trail::new(&round);
         let near = 3.0 * kerf;
-        if trail.any_return(kerf, near, |_, _, r| {
-            r.from > near || total - r.from - r.way > near
-        }) {
+        if trail.any_return(
+            kerf,
+            near,
+            |_, _| false,
+            |_, _, r| r.from > near || total - r.from - r.way > near,
+        ) {
             return false;
         }
         let ways = [4.0 * kerf, total - 4.0 * kerf].map(|w| trail.place(w));
