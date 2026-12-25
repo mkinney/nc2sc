@@ -7,10 +7,11 @@ use std::f64::consts::TAU;
 
 use crate::cuts::Cut;
 use crate::field::Field;
-use crate::gap::{Metal, bridge, scrap_stays};
+use crate::gap::{Metal, bridge, same_metal, scrap_stays};
 use crate::geom::{P, add, dist, left, mul, unit};
 use crate::join::{Effect, Join};
 use crate::pieces::{Kind, Piece};
+use crate::stays::{self, Stay};
 use crate::trail::{Return, Trail};
 
 /// What lies beside one cut, read from the last state of the sheet.
@@ -26,8 +27,10 @@ pub struct Beside {
     pub right_side: usize,
     /// A bridge that still holds what is inside of the path; a gap that `--tabs` allows is none.
     pub bridge: Option<Return>,
-    /// The width of a bridge that only holds scrap: the tongue in the notch of a part that came out.
-    pub scrap: Option<f64>,
+    /// The metal that it leaves in the notches of a part that came out: scrap, or a missed piece.
+    pub stays: Vec<Stay>,
+    /// Each end of the cut that stops short of its path does so beside the metal in `stays`.
+    pub ends_at_stays: bool,
     /// The width of a bridge that can be a missed end or a shape on purpose.
     pub doubt: Option<f64>,
     /// The way (mm) that the cut goes with one part on both of its sides.
@@ -106,18 +109,20 @@ impl Look<'_> {
     }
 }
 
-/// Looks at the sheet beside each cut.
+/// Looks at the sheet beside each cut. `places`: where the user says that metal may stay.
 pub fn look(
     f: &Field,
     join: &mut Join,
     pieces: &[Piece],
     cuts: &[Cut],
     effects: &[Effect],
+    places: &[P],
 ) -> Vec<Beside> {
     let of = pieces.iter().map(|p| (p.root, p)).collect();
     let mut l = Look { f, join, of };
     let gap = 2.0 * f.cell();
-    cuts.iter()
+    let mut all: Vec<Beside> = cuts
+        .iter()
         .zip(effects)
         .map(|(c, e)| {
             let half = c.kerf / 2.0;
@@ -141,11 +146,22 @@ pub fn look(
             b.bridge = found.holds;
             b.doubt = found.doubt.map(|r| r.gap);
             let t = Trail::new(&c.pts);
-            let end = t.end_returns(3.0 * c.kerf);
-            let end = end.min_by(|a, b| a.gap.total_cmp(&b.gap));
-            let end = end.filter(|r| r.gap > c.kerf && r.gap <= 5.0 * c.kerf);
-            let end = end.filter(|r| scrap_stays(&t, r, [half + gap, c.kerf], &mut metal));
-            b.scrap = end.or(found.scrap).map(|r| r.gap);
+            let mut scrap = found.scrap;
+            if c.stops_short().is_some_and(|d| d > c.kerf) {
+                let ends = t.ends_short(c.kerf);
+                // An end can also be a lead beside the gap of metal that is known already.
+                b.ends_at_stays = !ends.is_empty()
+                    && ends.iter().all(|r| {
+                        let known = |b: &Return| same_metal(r, b) && r.area <= 2.0 * b.area;
+                        if scrap.iter().any(known) {
+                            return true;
+                        }
+                        let stays = scrap_stays(&t, r, [half + gap, c.kerf], &mut metal);
+                        scrap.extend(stays.then_some(*r));
+                        stays
+                    });
+            }
+            b.stays = scrap.iter().map(|r| Stay::new(&t, r)).collect();
             if c.kerf > 0.0 {
                 b.through = l.through(c, half + gap);
             }
@@ -167,5 +183,10 @@ pub fn look(
             }
             b
         })
-        .collect()
+        .collect();
+    stays::resolve(&mut all, places, |p| {
+        let piece = l.join.piece(l.f, l.f.nearest(p));
+        piece.is_some_and(|p| l.join.is_held(p))
+    });
+    all
 }

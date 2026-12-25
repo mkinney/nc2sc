@@ -111,6 +111,20 @@ impl Trail<'_> {
         })
     }
 
+    /// For each end of the path the nearest such place, when the end stops short of it: more than a
+    /// kerf and at most five away, and that is little for the way between them.
+    pub fn ends_short(&self, kerf: f64) -> Vec<Return> {
+        let mut out: [Option<Return>; 2] = [None; 2];
+        for r in self.end_returns(3.0 * kerf) {
+            let k = usize::from(r.from > 0.0);
+            if out[k].is_none_or(|b| r.gap < b.gap) {
+                out[k] = Some(r);
+            }
+        }
+        let short = |r: &Return| r.gap > kerf && r.gap <= 5.0 * kerf && r.gap < 0.25 * r.way;
+        out.into_iter().flatten().filter(short).collect()
+    }
+
     /// Goes through the places where the path is within `reach` of an earlier place more than
     /// `apart` back along it, with the numbers of both segments, until `found` says true. `skip`
     /// passes over two segments before their nearest places are looked for: it gets a distance that
@@ -178,6 +192,15 @@ impl Trail<'_> {
             0.0
         };
         Some([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+    }
+
+    /// The path between the two places, both included.
+    pub fn part(&self, r: &Return) -> Vec<P> {
+        let from = self.along.partition_point(|a| *a <= r.from);
+        let to = self.along.partition_point(|a| *a < r.from + r.way);
+        let between = &self.pts[from..to.max(from)];
+        let ends = [&r.at[..1], between, &r.at[1..]];
+        ends.concat()
     }
 
     /// The path crosses the line from `a` to `b`.

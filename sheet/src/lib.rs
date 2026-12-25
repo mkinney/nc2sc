@@ -22,6 +22,7 @@ pub mod read;
 pub mod ring;
 pub mod script;
 pub mod start;
+pub mod stays;
 pub mod svg;
 pub mod tabs;
 pub mod trail;

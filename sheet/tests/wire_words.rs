@@ -61,9 +61,14 @@ fn an_option_of_another_process_is_refused_and_not_dropped() {
             jet,
             ..Default::default()
         },
+        ProcessOptions {
+            may_stay: vec![[1.0, 1.0]],
+            ..Default::default()
+        },
     ];
     for p in all {
-        assert!(with(p).unwrap_err().contains("sodick-mark25"), "{p:?}");
+        let said = format!("{p:?}");
+        assert!(with(p).unwrap_err().contains("sodick-mark25"), "{said}");
     }
 }
 

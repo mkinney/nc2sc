@@ -11,7 +11,7 @@ fn at(pts: &[P]) -> Option<f64> {
         part: false,
     };
     let found = bridge(pts, 1.0, 0.7, &BTreeMap::new(), |_| Some(sheet));
-    assert_eq!(found.scrap, None);
+    assert_eq!(found.scrap, []);
     found.holds.map(|r| r.gap)
 }
 

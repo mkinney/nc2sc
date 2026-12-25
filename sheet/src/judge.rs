@@ -11,6 +11,7 @@ use crate::field::Field;
 use crate::held::{self, Held};
 use crate::join::{Effect, Join};
 use crate::pieces::{self, Kind, Piece};
+use crate::stays;
 use crate::travel::{self, Dry};
 
 /// The parts among the pieces, as the join knows them.
@@ -44,12 +45,13 @@ pub(crate) fn judge(
     let roots: Vec<u32> = pieces.iter().map(|p| p.root).collect();
     let undo = |join: Join, parts: &[u32]| join.undo(field, cuts, &roots, parts, points);
     let mut effects = undo(join.clone(), &parts(pieces));
-    let mut beside = beside::look(field, &mut join, pieces, cuts, &effects);
+    let places = &cfg.process.may_stay;
+    let mut beside = beside::look(field, &mut join, pieces, cuts, &effects, places);
     let mut held = Held::default();
     if let Some(tab) = cfg.process.tabs
         && let Some(mut c) = held::close(field, cuts, &effects, tab, (dust, points))?
     {
-        beside = beside::look(&c.field, &mut c.join, &c.pieces, cuts, &c.effects);
+        beside = beside::look(&c.field, &mut c.join, &c.pieces, cuts, &c.effects, places);
         if c.sort(pieces) {
             effects = undo(Join::new(field), &parts(pieces));
             pieces::name(pieces);
@@ -67,5 +69,6 @@ pub(crate) fn judge(
         cfg.offset_path,
         &held,
     ));
+    issues.extend(stays::unused(places, &beside));
     Ok((effects, issues))
 }

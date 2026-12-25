@@ -88,6 +88,13 @@ impl Cut {
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }
+
+    /// How far its nearer end stops from its path, when a piece was meant to come out: at most five
+    /// kerfs, and that is little for the way between the two places.
+    pub fn stops_short(&self) -> Option<f64> {
+        let near = |(d, along): &(f64, f64)| *d <= 5.0 * self.kerf && *d < 0.25 * along;
+        self.closest_return().filter(near).map(|(d, _)| d)
+    }
 }
 
 fn error(line: usize, rule: &'static str, text: String) -> Issue {

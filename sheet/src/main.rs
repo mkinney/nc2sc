@@ -32,6 +32,10 @@ fn num(name: &str, v: &str) -> Result<f64, String> {
         .ok_or(tr!("sheet.main.bad_number", name = name, number = v))
 }
 
+fn nums(name: &str, v: &str) -> Result<Vec<f64>, String> {
+    v.split(',').map(|v| num(name, v)).collect()
+}
+
 fn parse(args: &[OsString]) -> Result<Args, String> {
     let (mut program, mut control, mut thickness) = (None, None, None);
     let mut a = Args {
@@ -72,10 +76,7 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
             "--units" => a.cfg.wire.units = Some(wire::Options::unit(&val()?)?),
             "--res" => a.cfg.resolution = Some(num(arg, &val()?)?),
             "--sheet" => {
-                let v: Vec<f64> = val()?
-                    .split(',')
-                    .map(|v| num(arg, v))
-                    .collect::<Result<_, _>>()?;
+                let v = nums(arg, &val()?)?;
                 let [x0, y0, x1, y1] = v[..] else {
                     return Err(t("sheet.main.sheet_takes_xmin_ymin").into());
                 };
@@ -86,6 +87,13 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
             }
             "--offset-path" => a.cfg.offset_path = true,
             "--tabs" => a.cfg.process.tabs = Some(num(arg, &val()?)?),
+            "--may-stay" => {
+                let v = nums(arg, &val()?)?;
+                let [x, y] = v[..] else {
+                    return Err(t("sheet.main.may_stay_takes_x_y").into());
+                };
+                a.cfg.process.may_stay.push([x, y]);
+            }
             "--cut-power" => a.cfg.process.cut_power = Some(num(arg, &val()?)?),
             "--water" => a.cfg.process.jet.water = Some(code_pair(arg, &val()?)?),
             "--abrasive" => a.cfg.process.jet.abrasive = Some(code_pair(arg, &val()?)?),

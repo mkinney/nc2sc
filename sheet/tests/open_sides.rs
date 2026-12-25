@@ -1,4 +1,4 @@
-//! An outline with a side missing, and the scrap in a notch that is meant to stay (#155).
+//! An outline with a side missing, and what stays on the sheet with no part round it (#155).
 //! Provenance: our own programs; the first of each test is from the issue.
 
 mod common;
@@ -52,42 +52,13 @@ fn an_outline_that_closes_is_not_called_open() {
     }
 }
 
-/// A part of 60 by 40 mm in two cuts, with a notch that is wider inside. The first cut starts in the
-/// neck, from X26 to X`right`, and the tongue in the notch stays on the sheet.
-fn notched(right: f64, down: f64) -> [String; 2] {
-    let (lead, y) = (right - 3.0, 40.0 - down);
-    let first = format!(
-        "G1 X{right:.1} Y{y:.1} F1000.\nY28.\nX40.\nY18.\nX20.\nY28.\nX26.\nY40.\nX0.\nY0.\nX-5. Y-3."
-    );
-    let end = right - 2.0;
-    let rest = format!("G1 X0. Y0. F1000.\nX60.\nY40.\nX{right:.1}\nY{y:.1}\nX{end:.1}");
-    [
-        cut(&format!("X{lead:.1} Y39."), &first),
-        cut("X-4. Y-5.", &rest),
-    ]
-}
-
-#[test]
-fn the_tongue_in_the_notch_of_a_part_can_stay() {
-    for right in [31.0, 32.0, 34.0, 38.0] {
-        for down in [2.0, 4.0, 6.0] {
-            let cuts = notched(right, down);
-            let r = check(&cuts);
-            assert_eq!(rules(&r), ["open-cut"], "{right} {down}: {:?}", r.issues);
-            assert!(r.pass);
-            let parts = of(&r, Kind::Part);
-            assert_eq!((parts.len(), parts[0].freed_by_cut), (1, Some(2)));
-        }
-    }
-    let r = check(&notched(34.0, 4.0));
-    let text = &r.issues[0].text;
-    assert!(text.contains("held by the 5.000 mm"), "{text}");
-}
-
 #[test]
 fn what_is_held_is_an_error_when_no_part_came_out_round_it() {
-    // The second cut is forgotten.
-    let [first, _] = notched(34.0, 4.0);
+    // The first cut of a part with a notch (may_stay.rs); the second one is forgotten.
+    let first = cut(
+        "X31. Y39.",
+        "G1 X34. Y36. F1000.\nY28.\nX40.\nY18.\nX20.\nY28.\nX26.\nY40.\nX0.\nY0.\nX-5. Y-3.",
+    );
     let r = check(&[first]);
     assert_eq!(rules(&r), ["not-closed"], "{:?}", r.issues);
     assert!(!r.pass);

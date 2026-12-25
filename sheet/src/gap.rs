@@ -29,13 +29,32 @@ pub struct Metal {
     pub part: bool,
 }
 
-/// What [`bridge`] finds: the bridge that holds a piece, one that only holds scrap, and one that can
+/// What [`bridge`] finds: the bridge that holds a piece, each one of [`scrap_stays`], and one that can
 /// be either a missed end or a shape on purpose: it fails just one of the rules for the shape.
 #[derive(Debug, Clone, Default)]
 pub struct Bridges {
     pub holds: Option<Return>,
-    pub scrap: Option<Return>,
+    pub scrap: Vec<Return>,
     pub doubt: Option<Return>,
+}
+
+/// Of two bridges, the one that holds much more counts, else the narrower one.
+fn better(r: &Return, b: &Return) -> bool {
+    r.area > 2.0 * b.area || (r.gap < b.gap && 2.0 * r.area >= b.area)
+}
+
+/// They have half or more of the shorter way in common: two looks at one piece of metal.
+pub fn same_metal(r: &Return, b: &Return) -> bool {
+    let shared = (r.from + r.way).min(b.from + b.way) - r.from.max(b.from);
+    shared >= 0.5 * r.way.min(b.way)
+}
+
+/// Puts a bridge in the list, which has the [`better`] one for each piece of metal.
+fn keep(list: &mut Vec<Return>, r: Return) {
+    if list.iter().all(|b| !same_metal(&r, b) || better(&r, b)) {
+        list.retain(|b| !same_metal(&r, b));
+        list.push(r);
+    }
 }
 
 /// The path stops short: at one of the two places it runs towards the other one, to 60 degrees.
@@ -146,10 +165,10 @@ fn holds(t: &Trail, r: &Return, beside: f64, metal: &mut impl FnMut(P) -> Option
     strips.iter().any(holds)
 }
 
-/// What is inside of the path between the two places is meant to stay: it hangs on the sheet, the
+/// What is inside of the path between the two places can be meant to stay: it hangs on the sheet, the
 /// outside of the path is the edge of a part that came out, and the same cut goes on along that part
-/// past the two places. So it is the tongue in a notch of that part. A piece of its own that fills
-/// such a notch has only a lead there, and it can be wanted (#155).
+/// past the two places. So it is the tongue in a notch of that part (#155), or a piece that you want
+/// and that was missed at the mouth of the notch. Only the user can tell (`stays.rs`, #182).
 pub fn scrap_stays(
     t: &Trail,
     r: &Return,
@@ -201,12 +220,12 @@ fn freed_along(
 
 /// The bridge that holds the piece inside of a path that nearly closes. It is wider than the kerf,
 /// and narrower than the piece is on average. Places within a kerf of each other are no bridge, and
-/// they do not hide one. Of two bridges, the one that holds much more counts, else the narrower
-/// one. `beside` and `metal`: see [`holds`]. `freed` has the pieces that this cut let go, with their
-/// areas: the bridge must hold more than what came off round it. A bridge of [`scrap_stays`] is kept
-/// apart, and hides no other one. So is one in doubt: too wide for the piece, or beside the path like
-/// a turn of a spiral, or with sides that hardly go apart, or not at the end of a side.
-/// Nothing that this cut let go may lie along it.
+/// they do not hide one. Of two bridges, the [`better`] one counts. `beside` and `metal`: see
+/// [`holds`]. `freed` has the pieces that this cut let go, with their areas: the bridge must hold more
+/// than what came off round it. The bridges of [`scrap_stays`] are kept apart, and hide no other one.
+/// So is one in doubt: too wide for the piece, or beside the path like a turn of a spiral, or with
+/// sides that hardly go apart, or not at the end of a side. Nothing that this cut let go may lie along
+/// it.
 pub fn bridge(
     pts: &[P],
     kerf: f64,
@@ -216,8 +235,6 @@ pub fn bridge(
 ) -> Bridges {
     let t = Trail::new(pts);
     let mut found = Bridges::default();
-    let better =
-        |r: &Return, b: &Return| r.area > 2.0 * b.area || (r.gap < b.gap && 2.0 * r.area >= b.area);
     // Too wide for the way between them, or within a kerf of each other.
     let skip = |[least, most]: [f64; 2], way: f64| least >= 0.25 * way || most <= kerf;
     t.any_return(WIDEST * kerf, 3.0 * kerf, skip, |_, _, r| {
@@ -253,15 +270,19 @@ pub fn bridge(
         if r.area <= 2.0 * off || fails == 1 && off > 0.0 {
             return false;
         }
-        let kind = if scrap_stays(&t, &r, [beside, kerf], &mut metal) {
+        if scrap_stays(&t, &r, [beside, kerf], &mut metal) {
             // Scrap that stays needs no doubt.
-            (fails == 0).then_some(&mut found.scrap)
-        } else if fails == 0 {
-            Some(&mut found.holds)
+            if fails == 0 {
+                keep(&mut found.scrap, r);
+            }
+            return false;
+        }
+        let kind = if fails == 0 {
+            &mut found.holds
         } else {
-            Some(&mut found.doubt)
+            &mut found.doubt
         };
-        if let Some(kind) = kind.filter(|k| place(k)) {
+        if kind.as_ref().is_none_or(|b| better(&r, b)) {
             *kind = Some(r);
         }
         false
