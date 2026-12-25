@@ -5,10 +5,29 @@
 
 use gcode_sim::catalog::t;
 use gcode_sim::issue::Severity;
+use gcode_sim::oword::{SubLine, sub_line};
 use nc_lint::token::{Block, tokenize};
 
 use super::Reader;
 use crate::codes::{Act, Process};
+
+/// A subprogram below the end that is not closed yet.
+struct Sub {
+    line: usize,
+    name: String,
+    /// Its last program text is an M99.
+    returned: bool,
+}
+
+impl Sub {
+    fn new(line: usize, name: String) -> Self {
+        Self {
+            line,
+            name,
+            returned: false,
+        }
+    }
+}
 
 impl Reader<'_> {
     /// The text below the line that ended the program: it is never run, so an outline there is not
@@ -17,22 +36,49 @@ impl Reader<'_> {
         if self.is_laser() {
             return;
         }
-        let mut in_sub = false;
+        let mut open: Option<Sub> = None;
         for (i, l) in text.lines().enumerate().skip(line) {
             for b in tokenize(l) {
-                let word = b.text.trim_start().to_ascii_lowercase();
-                let o_word = b.is_macro && word.starts_with('o') && self.is_plasma();
-                if in_sub {
-                    in_sub = !(o_word && word.contains("endsub"));
-                } else if o_word && word.contains("sub") && !word.contains("endsub") {
-                    in_sub = true;
-                    let text = t("sheet.read.end.subprogram").into();
-                    self.issue(i + 1, Severity::Warning, "after-end", text);
-                } else if self.is_program(&b) {
-                    return self.error(i + 1, "after-end", t("sheet.read.end.not_run"));
+                let word = sub_line(&b.text).filter(|_| self.is_plasma());
+                match (&mut open, word) {
+                    (Some(s), Some(SubLine::End(name))) if name == s.name => {
+                        self.spare(s.line);
+                        open = None;
+                    }
+                    (None, Some(SubLine::Start(name))) => open = Some(Sub::new(i + 1, name)),
+                    // An M99 closed the one above.
+                    (Some(s), Some(SubLine::Start(name))) if s.returned => {
+                        self.spare(s.line);
+                        open = Some(Sub::new(i + 1, name));
+                    }
+                    (Some(s), _) if b.has_code(('M', 990)) => {
+                        // With `/` the control may skip it. A `/` in a comment does not count.
+                        let code = b.text.split(['(', ';']).next().unwrap_or_default();
+                        s.returned = !code.contains('/');
+                    }
+                    // Below its return a subprogram can go on, up to its `endsub` or the next M99.
+                    (Some(s), _) => s.returned &= !self.is_program(&b),
+                    (None, _) if self.is_program(&b) => return self.not_run(i + 1),
+                    (None, _) => {}
                 }
             }
         }
+        match open {
+            Some(s) if s.returned => self.spare(s.line),
+            // With no end, the text below it can be a program.
+            Some(s) => self.not_run(s.line),
+            None => {}
+        }
+    }
+
+    /// The warning for a subprogram that nothing calls.
+    fn spare(&mut self, line: usize) {
+        let text = t("sheet.read.end.subprogram").into();
+        self.issue(line, Severity::Warning, "after-end", text);
+    }
+
+    fn not_run(&mut self, line: usize) {
+        self.error(line, "after-end", t("sheet.read.end.not_run"));
     }
 
     /// The block has more than comments, a `%`, a second end, or codes that turn things off.

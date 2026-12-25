@@ -249,6 +249,41 @@ fn text_after_the_end_is_an_error() {
 }
 
 #[test]
+fn the_name_of_a_subprogram_after_the_end_does_not_count() {
+    let one = torch("X10. Y20.");
+    let end = one.lines().count() + 2;
+    let after = |text: &str| {
+        let r = plasma(&format!("{one}M30\n{text}"));
+        assert!(rules(&r).iter().all(|rule| *rule == "after-end"), "{text}");
+        let lines: Vec<usize> = r.issues.iter().map(|i| i.line - end).collect();
+        (r.pass, lines)
+    };
+    for name in ["<edge>", "<sub_a>", "<endsub_cleanup>", "<EndSub>", "100"] {
+        let sub = format!("o{name} sub\nG1 X5.\no{name} endsub\n");
+        assert_eq!(after(&sub), (true, vec![1]), "{name}");
+        // Text below it is still found.
+        assert_eq!(after(&format!("{sub}G0 X5.\n")), (false, vec![1, 4]));
+        // A call starts no subprogram, and it is never run.
+        let call = format!("o{name} call\nG0 X5.\n");
+        assert_eq!(after(&call), (false, vec![1]), "{name}");
+        // Only its own `endsub` closes it.
+        let other = format!("o{name} sub\nG1 X5.\no<x> endsub\nG0 X5.\n");
+        assert_eq!(after(&other), (false, vec![1]), "{name}");
+    }
+    // M99 closes one too, but not the text below it.
+    let sub = "o1 sub\nG1 X5.\nM99\n";
+    assert_eq!(after(sub), (true, vec![1]));
+    assert_eq!(after(&format!("{sub}o1 endsub\n")), (true, vec![1]));
+    assert_eq!(after(&format!("{sub}o2 sub\nM99\n")), (true, vec![1, 4]));
+    assert_eq!(after(&format!("{sub}G0 X5.\n")), (false, vec![1]));
+    for skipped in ["/M99", "N10 /M99"] {
+        let sub = format!("o1 sub\nG1 X5.\n{skipped}\n");
+        assert_eq!(after(&sub), (false, vec![1]), "{skipped}");
+    }
+    assert_eq!(after("o1 sub\nM99 (in/out)\n"), (true, vec![1]));
+}
+
+#[test]
 fn plasma_in_inverse_time_and_with_a_stop_in_a_cut() {
     let one = torch("X10. Y20.");
     // Seven feed moves, one with an F.

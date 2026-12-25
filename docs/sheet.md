@@ -83,7 +83,7 @@ A piece is a **part** or **scrap** by how it lies in the others: the piece in an
 | `stop-with-water-on` | warning | Waterjet: M0, M1 or M6 with the water on |
 | `stop-with-torch-on` | warning | Plasma: M0, M1 or M6 in a cut (Tormach UM10770 p.143, p.145) |
 | `inverse-time` | error | Waterjet and plasma: G93 is in force and a G1, G2 or G3 move has no F (NIST RS274NGC v3 p.37, Tormach UM10770 p.140) |
-| `after-end` | error | Program text after M2 or M30, which is never run. Plasma: a warning for a subprogram there that nothing calls |
+| `after-end` | error | Program text after M2 or M30, which is never run. Plasma: a warning for a subprogram there that nothing calls, when it has its `endsub` or an M99 |
 | `stop-with-beam-on`, `beam-armed-at-end` | warning | Laser: M0 or M1 while M3 burns; the text ends with M3 or M4 in force |
 | `feed-with-s0` | note | Laser: feed moves with S0; the beam is off in them |
 | `not-on-control`, `block-refused`, `word-format`, `macro`, `axis-not-simulated` | error | Laser: Grbl refuses the block |

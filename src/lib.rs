@@ -79,7 +79,7 @@ pub mod operations;
 mod options;
 pub mod outputs;
 mod own_words;
-mod oword;
+pub mod oword;
 pub mod pace;
 mod pace_rules;
 pub mod plain_drill;
