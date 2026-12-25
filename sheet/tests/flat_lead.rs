@@ -173,6 +173,80 @@ fn a_last_side_that_missed_the_start_is_never_taken_for_a_flat_lead_in() {
     assert!(refused > 60, "{refused} of 90");
 }
 
+/// The last side is too low and its lead-out goes up through the start, or it rises to the start in
+/// its last few kerfs: the path closes exactly, and the part has a step there that nobody wants. 0.2.0
+/// refuses these, and the rule for flat lead-ins let them pass.
+#[test]
+fn a_step_beside_the_start_is_never_taken_for_a_flat_lead_in() {
+    let mut refused = 0;
+    for (at, lead) in [
+        ("X20. Y50.", "G3 X30. Y40. I10. J0.\nG1\n"),
+        ("X13. Y43.", "X30. Y40.\n"),
+        ("X20. Y49.", "Y43.\nX30. Y40.\n"),
+    ] {
+        for sides in [
+            "X60.\nY0.\nX0.\nY39.3\nX30.\nY46.\n",
+            // It rises to the start in 4, 14 and 25 mm, and it comes back to it from below.
+            "X60.\nY0.\nX0.\nY39.3\nX26.\nX30. Y40.\nY46.\n",
+            "X60.\nY0.\nX0.\nY39.3\nX16.\nX30. Y40.\nY46.\n",
+            "X60.\nY0.\nX0.\nY39.3\nX32.\nX30. Y40.\nY46.\n",
+            "X60.\nY0.\nX0.\nY39.6\nX5.\nX30. Y40.\nY46.\n",
+            // The same step with its corner rounded.
+            "X60.\nY0.\nX0.\nY39.3\nX28.\nG3 X30. Y41.3 I0. J2.\nG1 Y46.\n",
+            // The first side is the wrong one.
+            "Y39.3\nX60.\nY0.\nX0.\nY40.\nX30.\nY46.\n",
+        ] {
+            let r = read("grbl-laser", 1.0, at, &format!("{lead}{sides}"));
+            let taken = r.issues.iter().any(|i| i.rule == "flat-lead-in");
+            assert!(!taken, "{at} {sides}: {:?}", r.issues);
+            refused += usize::from(rules(&r).contains(&"cut-after-drop"));
+        }
+    }
+    // As many as in 0.2.0: the strip of the others is under the limit of docs/sheet.md.
+    assert_eq!(refused, 17, "of 21");
+}
+
+#[test]
+fn a_flat_lead_in_does_not_excuse_a_missed_part_in_the_same_cut() {
+    let first = "G3 X30. Y40. I10. J0.\nG1 X60.\nY0.\nX0.\nY40.\nX30.\nY60.\nX110.\nY40.\n";
+    for (end, pass) in [("X110.\nY46.\n", true), ("X106.\nY46.\n", false)] {
+        let path = format!("{first}X140.\nY0.\nX80.\nY40.\n{end}");
+        let r = read("grbl-laser", 1.0, "X20. Y50.", &path);
+        assert_eq!(r.pass, pass, "{end}: {:?}", r.issues);
+        let parts = of(&r, Kind::Part).len();
+        assert_eq!(parts, if pass { 2 } else { 1 }, "{end}");
+        assert_eq!(rules(&r).contains(&"cut-after-drop"), !pass);
+    }
+}
+
+#[test]
+fn a_flat_lead_in_to_a_corner_and_to_a_round_part_passes() {
+    // To the corner of a plate, where the last side comes in square to the first one.
+    let r = read(
+        "grbl-laser",
+        1.0,
+        "X-10. Y50.",
+        "G3 X0. Y40. I10. J0.\nG1 X60.\nY0.\nX0.\nY46.\n",
+    );
+    assert!(r.pass, "{:?}", r.issues);
+    // To a long side that ends at an inner corner.
+    let ell = "G3 X30. Y40. I10. J0.\nG1 X60.\nY60.\nX90.\nY0.\nX0.\nY40.\nX30.\nY46.\n";
+    let r = read("grbl-laser", 1.0, "X20. Y50.", ell);
+    assert_eq!(rules(&r), NONE, "{:?}", r.issues);
+    // To a disc of 20 and of 60 mm, with a lead-in of a larger radius.
+    for (d, lead) in [(20.0, 30.0), (60.0, 80.0)] {
+        let y = d / 2.0;
+        let at = format!("X-{lead:.0}. Y{:.0}.", y + lead);
+        let path = format!(
+            "G3 X0. Y{y:.0}. I{lead:.0}. J0.\nG2 X0. Y{y:.0}. I0. J-{y:.0}.\nG1 X4. Y{:.0}.\n",
+            y + 8.0
+        );
+        let r = read("grbl-laser", 1.0, &at, &path);
+        assert_eq!(rules(&r), NONE, "{d}: {:?}", r.issues);
+        assert_eq!(of(&r, Kind::Part).len(), 1);
+    }
+}
+
 #[test]
 fn leads_that_part_a_piece_of_their_own_are_a_warning() {
     let r = laser(

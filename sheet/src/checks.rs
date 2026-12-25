@@ -56,7 +56,9 @@ pub fn check(
         }
         // A lead-out that ends in the part has its own rule below.
         if e.in_own && !e.in_loose && !b.end.in_part() {
-            match contour::flat_lead(n, c, e, pieces) {
+            // A part of the same cut that did not come out: the cut is not right as a whole.
+            let missed = b.bridge.is_some() || b.doubt.is_some();
+            match contour::flat_lead(n, c, e, pieces).filter(|_| !missed) {
                 Some((severity, text)) => say(severity, off, "flat-lead-in", text),
                 None => {
                     let text = tr!("sheet.checks.cut_lets_part_go", n = n);

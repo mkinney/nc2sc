@@ -14,6 +14,15 @@ use crate::trail::{Trail, nearest};
 
 /// Most steps of work for one cut; past them nothing is said, and `cut-after-drop` stays.
 const MOST: usize = 50_000_000;
+/// A step beside the place where a contour closes: how far from it (kerfs) no corner may be, and how
+/// far at least the contour may turn one way only. A last side that is up to 1.4 kerfs too low, and
+/// rises to the start at 10 degrees or more, does so within the first of the two.
+const NO_CORNER: f64 = 8.0;
+const ONE_WAY: f64 = 20.0;
+/// A turn of more than this (degrees) is a corner; the chords of an arc turn less.
+const CHORD_DEG: f64 = 10.0;
+/// Turns the other way that are less than this in all (degrees) are from rounded numbers.
+const ROUNDED_DEG: f64 = 0.1;
 /// A corner of the start under this angle is taken as straight.
 const CORNER_DEG: f64 = 20.0;
 
@@ -133,6 +142,39 @@ impl Contour {
         seg_dist(b, start, a) > kerf && seg_dist(a, start, b) > kerf
     }
 
+    /// Beside the place where it closes it has no step: no corner is near that place, and the contour
+    /// turns only one way there, with any corner in the place itself. That goes for the whole of the
+    /// two sides that meet there. A last side that is too low goes up to the start, by its lead-out or
+    /// in a slant, and there it turns back.
+    fn has_no_step(&self, kerf: f64) -> bool {
+        let n = self.pts.len();
+        let turn = |i: usize| {
+            let [a, p, b] = [i + n - 1, i, i + 1].map(|k| self.pts[k % n]);
+            let (come, go) = (unit(a, p), unit(p, b));
+            cross(come, go).atan2(dot(come, go)).to_degrees()
+        };
+        let mut turns = vec![turn(0)];
+        // From the start on, and from the end back.
+        for back in [false, true] {
+            let (mut way, mut side) = (0.0, true);
+            for k in 1..n {
+                let [i, last] = [k, k - 1].map(|k| if back { (n - k) % n } else { k });
+                way += dist(self.pts[last], self.pts[i]);
+                let t = turn(i);
+                side &= t.abs() <= CHORD_DEG;
+                if way > ONE_WAY * kerf && !side {
+                    break;
+                }
+                if way <= NO_CORNER * kerf && !side {
+                    return false;
+                }
+                turns.push(t);
+            }
+        }
+        let sum = |sign: f64| turns.iter().map(|t| (sign * t).max(0.0)).sum::<f64>();
+        sum(1.0).min(sum(-1.0)) <= ROUNDED_DEG
+    }
+
     /// Only the last move of the lead-in comes near the contour: a kerf of metal or more is left
     /// between the contour and each place before it. A side of the contour that the last side
     /// missed by less is not taken for a lead-in.
@@ -172,6 +214,7 @@ pub fn flat_lead(n: usize, c: &Cut, e: &Effect, pieces: &[Piece]) -> Option<(Sev
         let others = s.contours.iter().enumerate().filter(|(i, _)| *i != k);
         let mut rest = s.leads.iter().chain(others.map(|(_, b)| &b.pts));
         if !a.is_plain(c.kerf)
+            || !a.has_no_step(c.kerf)
             || !a.has_clear_lead(c.kerf)
             || !rest.all(|path| a.keeps_out(path, c.kerf, &mut work))
         {
