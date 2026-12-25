@@ -248,25 +248,41 @@ fn text_after_the_end_is_an_error() {
     assert_eq!(rules(&r), ["after-end"], "{:?}", r.issues);
 }
 
-#[test]
-fn the_name_of_a_subprogram_after_the_end_does_not_count() {
+/// The verdict with `text` below the end of a right program, and the lines of `text` that are named.
+fn after(text: &str) -> (bool, Vec<usize>) {
     let one = torch("X10. Y20.");
     let end = one.lines().count() + 2;
-    let after = |text: &str| {
-        let r = plasma(&format!("{one}M30\n{text}"));
-        assert!(rules(&r).iter().all(|rule| *rule == "after-end"), "{text}");
-        let lines: Vec<usize> = r.issues.iter().map(|i| i.line - end).collect();
-        (r.pass, lines)
-    };
+    let r = plasma(&format!("{one}M30\n{text}"));
+    assert!(rules(&r).iter().all(|rule| *rule == "after-end"), "{text}");
+    // Not the notes: that on the size of the sheet has no line.
+    let found = r.issues.iter().filter(|i| i.rule == "after-end");
+    // The errors come first in the report.
+    let mut lines: Vec<usize> = found.map(|i| i.line - end).collect();
+    lines.sort_unstable();
+    (r.pass, lines)
+}
+
+#[test]
+fn a_subprogram_after_the_end_can_have_endsub_in_its_name() {
     for name in ["<edge>", "<sub_a>", "<endsub_cleanup>", "<EndSub>", "100"] {
         let sub = format!("o{name} sub\nG1 X5.\no{name} endsub\n");
         assert_eq!(after(&sub), (true, vec![1]), "{name}");
         // Text below it is still found.
         assert_eq!(after(&format!("{sub}G0 X5.\n")), (false, vec![1, 4]));
-        // A call starts no subprogram, and it is never run.
+    }
+}
+
+#[test]
+fn a_call_after_the_end_hides_no_text_below_it() {
+    for name in ["<edge>", "<subpart>", "<endsub_cleanup>", "100"] {
         let call = format!("o{name} call\nG0 X5.\n");
         assert_eq!(after(&call), (false, vec![1]), "{name}");
-        // Only its own `endsub` closes it.
+    }
+}
+
+#[test]
+fn a_subprogram_after_the_end_ends_at_its_own_endsub_or_at_m99() {
+    for name in ["<edge>", "<endsub_cleanup>", "100"] {
         let other = format!("o{name} sub\nG1 X5.\no<x> endsub\nG0 X5.\n");
         assert_eq!(after(&other), (false, vec![1]), "{name}");
     }
