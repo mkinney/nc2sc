@@ -76,7 +76,7 @@ pub fn check(
         // A lead-out that ends in the part has its own rule below.
         if e.in_own && !e.in_loose && !b.end.in_part() {
             // A part of the same cut that did not come out: the cut is not right as a whole.
-            let missed = b.bridge.is_some() || b.doubt.is_some();
+            let missed = b.bridge.is_some() || b.across.is_some() || b.doubt.is_some();
             match contour::flat_lead(n, c, e, pieces).filter(|_| !missed) {
                 Some(text) => say(Severity::Note, off, "flat-lead-in", text),
                 None => {
@@ -185,6 +185,11 @@ pub fn check(
             let text = tr!("sheet.checks.cut_side_missing", n = n);
             say(Severity::Warning, off, "open-cut", text);
         }
+        // The part round the notch came out, and the piece in the notch did not.
+        if let Some((gap, t)) = &b.across {
+            let text = left_behind(n, *gap, c.kerf, t);
+            say(Severity::Error, off, "not-closed", text);
+        }
         // It parts something, a slug at a corner for example, and a larger piece was meant to come
         // out.
         if let Some(r) = bridge {
@@ -213,7 +218,7 @@ pub fn check(
                 (Severity::Error, text)
             };
             say(severity, off, "not-closed", text);
-        } else if let Some(gap) = b.doubt.filter(|_| e.parts) {
+        } else if let Some(gap) = b.doubt.filter(|_| e.parts && b.across.is_none()) {
             let text = tr!("sheet.checks.cut_parts_doubt", n = n, gap = f3(gap));
             say(Severity::Warning, off, "open-cut", text);
         }

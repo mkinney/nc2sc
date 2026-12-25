@@ -28,6 +28,9 @@ pub struct Beside {
     pub bridge: Option<Return>,
     /// What that bridge holds is the tongue in the notch of a part that came out.
     pub notch: Option<Tongue>,
+    /// The width of a bridge at the mouth of a notch, and the tongue that it holds, in a cut that also
+    /// goes round the part.
+    pub across: Option<(f64, Tongue)>,
     /// The scrap that the user lets stay: the number of the user's place, and the width of the bridge
     /// that holds it.
     pub scrap: BTreeMap<usize, f64>,
@@ -216,6 +219,7 @@ pub fn look(
             let notch =
                 |r: &Return| in_notch(&t, r, [half + gap, c.kerf], |p| look.borrow_mut()(p));
             b.notch = found.holds.filter(notch).map(|r| Tongue::new(&t, &r));
+            b.across = found.across.map(|r| (r.gap, Tongue::new(&t, &r)));
             let named = |r: &Return| may_stay(&t, r, places, |p| look.borrow_mut()(p));
             ends(&mut b, &t, c.kerf, notch, named);
             if c.kerf > 0.0 {
