@@ -217,9 +217,11 @@ pub fn run_watched(
     let above = fixtures.iter().map(Fixture::top).fold(dex.top, f64::max);
     let mut threads = Checks::new(prog);
     let mut coarse = Coarse::default();
+    let mut doglegs = crate::dogleg::Doglegs::new(prog.rapids, dex, fixtures, above);
     for (i, m) in prog.moves.iter().enumerate() {
         let at = (i, prog.moves.len(), m.line);
-        if watch.ends(at, dex.work + checker.work, &mut issues) {
+        let work = dex.work + checker.work + doglegs.work();
+        if watch.ends(at, work, &mut issues) {
             break;
         }
         let tool = prog.tool_of(m, table);
@@ -244,6 +246,7 @@ pub fn run_watched(
             continue;
         }
         coarse.see(m.line, [from, m.to], tool, dex);
+        doglegs.look(m, tool, dex);
         if threaded {
             // The feed out of a tapped hole follows the feed in, which is the one that counts.
             let out = matches!(tool.shape, Shape::Tap(_))
@@ -313,6 +316,7 @@ pub fn run_watched(
     }
     issues.append(threads.finish());
     issues.extend(coarse.finish(dex.cell));
+    issues.extend(doglegs.finish());
     issues.extend(checker.finish(&mut sum));
     issues.extend(unchecked(prog, table, fixtures, &sum.tools));
     let top = if above > dex.top {

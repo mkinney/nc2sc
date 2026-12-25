@@ -4,6 +4,25 @@ What a user can do with each version of nc2sc. The part of a version is also the
 
 ## Not released yet
 
+For `gcode-sim`, the web page and the plugin, unless a line names one of them or `sheet-sim`.
+
+**What is found now and was missed before**
+
+These programs passed with no message in 0.1.0 and 0.2.0. If you checked a program with one of them, check it again.
+
+- A drilling cycle that starts below its R on FANUC and Haas: the tool goes through the part at rapid before it goes up. An error; on Centroid, Mach4 and grblHAL also a warning ([#166](https://github.com/mkinney/nc2sc/issues/166)).
+- `G53 Z0` in G91: an error, because it may not go to the machine position ([#167](https://github.com/mkinney/nc2sc/issues/167)).
+- A rapid in two axes that hits the stock or a clamp when the machine does not go in a straight line: an error on Haas and FANUC, where a setting decides, and a warning where no manual page says it ([#168](https://github.com/mkinney/nc2sc/issues/168)).
+- A feed move in X or Y before the program gives the tool a Z: an error. G53 to a machine height other than zero: a warning ([#169](https://github.com/mkinney/nc2sc/issues/169)).
+- M codes that jump, that move something, or that no manual page names: an error. Those that switch an output, and P, Q, D, E or H words that nothing uses: a warning in most cases ([#170](https://github.com/mkinney/nc2sc/issues/170)).
+- A program that does not give G90 or G17: a warning ([#171](https://github.com/mkinney/nc2sc/issues/171)).
+- An arc whose start and end are not at the same distance from its centre, on FANUC, Haas and Centroid: a warning, and an error above 0.5 mm ([#172](https://github.com/mkinney/nc2sc/issues/172)).
+- `X1E1`, a comment with no closing bracket, a Ctrl-Z in the file, and a program with no M2 or M30: an error or a warning ([#173](https://github.com/mkinney/nc2sc/issues/173)).
+
+A right program can get one of these errors: an M code that the builder of your machine added is not known to nc2sc.
+
+**Runs, files and limits**
+
 - `gcode-sim` takes one program at a time. Before, of two programs only the last was checked, with no message ([#174](https://github.com/mkinney/nc2sc/issues/174)). A wrong word after `--format`, and a number such as `nan`, are refused.
 - The files of an earlier run are removed when a new run of the same program starts, so a run that fails leaves no old report. An output never replaces an input file ([#175](https://github.com/mkinney/nc2sc/issues/175)).
 - `sheet-sim` writes `<name>.sheet.solidcraft.json`. Before, it was `<name>.solidcraft.json`, the name that `gcode-sim --rebuild` uses.

@@ -2,7 +2,7 @@
 //! moves, and the arcs that are kept whole. The arcs are cut in `arc.rs`.
 //! Provenance: RS-274/NGC home semantics (NIST RS274NGC v3, public) and the dialect facts.
 
-use crate::catalog::tr;
+use crate::catalog::{t, tr};
 use nc_lint::token::Block;
 
 use crate::comp::Path;
@@ -71,6 +71,7 @@ impl Interp<'_> {
         let to = self.st.transform.apply(end);
         self.st.pos = end;
         self.reach.see(line, to);
+        self.feed_at_unknown_z(line, kind, to[2]);
         let [Some(x), Some(y), Some(z)] = to else {
             if let Some(z) = to[2]
                 && (to[0].is_none() || to[1].is_none())
@@ -93,6 +94,18 @@ impl Interp<'_> {
         }
         self.zero.left = false;
         self.push(line, kind, from, [x, y, z], cycle);
+    }
+
+    /// A feed move whose Z is not known is not simulated (#169): one error for each row of them. A
+    /// rapid there is taken to be above the stock.
+    fn feed_at_unknown_z(&mut self, line: usize, kind: MoveKind, z: Option<f64>) {
+        const KEY: &str = "feed-unknown-z";
+        if z.is_some() {
+            self.said.remove(KEY);
+        } else if kind == MoveKind::Feed && self.said.insert(KEY.into()) {
+            let text = t("motion.feed_at_unknown_z");
+            self.issue(line, Severity::Error, "unknown-z", text.into());
+        }
     }
 
     fn push(
@@ -174,6 +187,7 @@ impl Interp<'_> {
                     self.emit(b.line, kind, t, false);
                 }
                 self.words_on_a_line(b);
+                self.lost_on_line(b);
             }
             Err(e) => {
                 self.issue(b.line, Severity::Error, "position", e);

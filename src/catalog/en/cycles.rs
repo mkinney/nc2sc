@@ -12,5 +12,4 @@ pub const ENTRIES: Entries = &[
     ("cycles.incremental_cycle_from_not", "incremental cycle from a Z that is not known"),
     ("cycles.bottom_above", "the bottom ({bottom} mm) is above R ({r} mm)"),
     ("cycles.hole_xy_not_known", "hole at an XY that is not known"),
-    ("cycles.cycle_starts_below_no", "the cycle starts below R: no fact says that this control first goes up to R"),
 ];
