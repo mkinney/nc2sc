@@ -172,6 +172,24 @@ fn a_block_skip_can_have_a_name_before_it_and_a_switch_after_it() {
     }
 }
 
+/// The H of G15, G16 and G56 is read, so the check for lost words (#170) says nothing of it. A word
+/// that nothing takes is one error, and not a warning too.
+#[test]
+fn an_h_that_a_block_takes_is_not_called_lost() {
+    let told = |body: &str| {
+        let all = rules(&after_head(body)).into_iter();
+        let found: Vec<_> = all.filter(|r| r.0 == "word-not-read").collect();
+        found
+    };
+    for body in ["", "G56 H2 Z6.\n", "G15 H2 X5.\n", "G16 H3 X5.\n"] {
+        assert_eq!(told(body), [], "{body}");
+    }
+    for word in ["H2", "P5", "Q5.", "D2"] {
+        let one = [("word-not-read", HEAD_LINES + 1)];
+        assert_eq!(told(&format!("G0 X5. {word}\n")), one, "{word}");
+    }
+}
+
 #[test]
 fn the_report_says_from_where_g15_holds_and_the_longest_dwell() {
     let o = after_head("");

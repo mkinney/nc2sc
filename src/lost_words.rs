@@ -85,7 +85,9 @@ impl Interp<'_> {
     /// offset for later, so it is not lost (`length_offsets.rs` has the facts for H).
     pub(crate) fn lost_on_line(&mut self, b: &Block) {
         let c = self.d.control;
-        if may_be_taken(b, c) {
+        // Okuma's own reader refuses each word that its block does not take, and G15, G16 and G56
+        // take an H there (`okuma.rs`).
+        if c == Control::Okuma || may_be_taken(b, c) {
             return;
         }
         let selects = matches!(
