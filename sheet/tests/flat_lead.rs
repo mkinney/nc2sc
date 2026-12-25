@@ -348,7 +348,14 @@ fn a_subprogram_after_the_end_can_have_endsub_in_its_name() {
 
 #[test]
 fn a_call_after_the_end_hides_no_text_below_it() {
-    for name in ["<edge>", "<subpart>", "<endsub_cleanup>", "100"] {
+    for name in [
+        "<edge>",
+        "<sub_a>",
+        "<subpart>",
+        "<endsub_cleanup>",
+        "<EndSub>",
+        "100",
+    ] {
         let call = format!("o{name} call\nG0 X5.\n");
         assert_eq!(after(&call), (false, vec![1]), "{name}");
     }
@@ -356,7 +363,7 @@ fn a_call_after_the_end_hides_no_text_below_it() {
 
 #[test]
 fn a_subprogram_after_the_end_ends_at_its_own_endsub_or_at_m99() {
-    for name in ["<edge>", "<endsub_cleanup>", "100"] {
+    for name in ["<edge>", "<sub_a>", "<endsub_cleanup>", "<EndSub>", "100"] {
         let other = format!("o{name} sub\nG1 X5.\no<x> endsub\nG0 X5.\n");
         assert_eq!(after(&other), (false, vec![1]), "{name}");
     }
