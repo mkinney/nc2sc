@@ -83,7 +83,7 @@ fn shape(c: &Cut) -> Option<Shape> {
             .into_iter()
             .chain(open.iter().take_while(|e| **e < a).map(|e| p[*e]))
             .collect();
-        let sides = Sides::new(p, [a, j], at_end, &c.by, same(c.kerf));
+        let sides = Sides::new(p, [a, j], at_end, &c.by, [c.kerf, same(c.kerf)]);
         out.contours.push(Contour {
             sides,
             pts,

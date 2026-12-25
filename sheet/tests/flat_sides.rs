@@ -187,3 +187,22 @@ fn a_slant_in_a_program_with_a_kerf_offset_is_an_error() {
         }
     }
 }
+
+/// The last side meets the first one at 2.5 degrees, and the contour closes in the first chord of the
+/// arc that leads out.
+#[test]
+fn a_slant_that_ends_in_the_arc_of_the_lead_out_is_an_error() {
+    let go = |from: &str, last: &str, out: &str| {
+        let body = format!(
+            "G0 {from}\nG15\nG16\nG1 F1000.\nG42.1 D1.5\nG1 X38.159 Y119.03\nX-3.951 Y192.42\nX-80.954 Y152.584\nX-7.635 Y10.857\n{last}\nX38.159 Y119.03\nG2 {out}\nM205\n"
+        );
+        read("tormach-plasma", 1.5, false, &body)
+    };
+    let out = "X42.668 Y133.205 I9.342 J4.833\nG1 G40 X46.963 Y137.96";
+    let r = go("X63.56 Y80.74", "X72.637 Y52.384", out);
+    assert_eq!(rules(&r), ["cut-after-drop"], "{:?}", r.issues);
+    // The same with the last side on the line of the first one, and both leads turned with it.
+    let out = "X42.047 Y133.388 I9.123 J5.235\nG1 G40 X46.132 Y138.325";
+    let r = go("X65.2 Y81.88", "X72.637 Y58.941", out);
+    assert_eq!(rules(&r), NONE, "{:?}", r.issues);
+}

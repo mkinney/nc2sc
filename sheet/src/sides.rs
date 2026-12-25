@@ -52,7 +52,7 @@ impl Sides {
         [from, to]: [usize; 2],
         ends: impl Fn(usize) -> bool,
         by: &[f64],
-        same: f64,
+        [kerf, same]: [f64; 2],
     ) -> Sides {
         let turn = |k: usize| Some(turn_at([path[k - 1], path[k], *path.get(k + 1)?]));
         let long = |k: usize| Some(dist(path[k], *path.get(k + 1)?));
@@ -91,6 +91,15 @@ impl Sides {
             out.pts.push(p);
             out.ends.push(ends(i));
             i = last + 1;
+        }
+        // A contour can close in the first chords of an arc that leads out. They are no side of it: with
+        // them the last side would end in an arc, and its bend at the start would not be seen.
+        if let Some(e) = out.ends.iter().rposition(|e| *e)
+            && e > 0
+            && dist(out.pts[e], path[from]) < kerf
+        {
+            out.pts.truncate(e + 1);
+            out.ends.truncate(e + 1);
         }
         // The first point is not said twice.
         if out.pts.last().is_some_and(|p| dist(*p, path[from]) <= same) && out.pts.len() > 1 {
