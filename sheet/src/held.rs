@@ -177,6 +177,7 @@ fn across(c: &Cut, from: P, to: P) -> Cut {
     Cut {
         pts: vec![from, to],
         by: vec![0.0],
+        ends: vec![1],
         ..c.clone()
     }
 }

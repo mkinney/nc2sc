@@ -2,6 +2,14 @@
 
 What a user can do with each version of nc2sc. The part of a version is also the text of its [release](https://github.com/mkinney/nc2sc/releases).
 
+## Not released yet
+
+- `sheet-sim`: a right contour with a flat lead-in passes now, with a note. It is still refused when the lead-in has a corner within two kerfs of the contour, when the contour has a corner within eight kerfs of its start, or when it does not close exactly ([the rule](https://github.com/mkinney/nc2sc/blob/main/docs/decisions/156-flat-lead-in.md)); use a steeper one ([#156](https://github.com/mkinney/nc2sc/issues/156)).
+- `sheet-sim`: program text after M2 or M30 is an error in plasma and waterjet programs too. On plasma a subprogram there that nothing calls is a warning ([#156](https://github.com/mkinney/nc2sc/issues/156)).
+- `sheet-sim`: a right part with a notch, whose scrap stays on the sheet, is no longer refused with `not-closed`. It gets the warning `open-cut`. A piece that you want, that fills such a notch and is cut in one go with the part round it, gets the same warning when it does not come out: read it ([#155](https://github.com/mkinney/nc2sc/issues/155)).
+- `sheet-sim`: an outline with a forgotten side, and a missed part in a chain whose gap is wide for it, are named with the warning `open-cut`. Before, they could pass with no message ([#155](https://github.com/mkinney/nc2sc/issues/155)).
+- `gcode-sim --rebuild`: a cut in the last, partial cell at a side of the stock is named, also when it does not reach the side ([#155](https://github.com/mkinney/nc2sc/issues/155)).
+
 ## 0.2.0
 
 **Please update: 0.1.0 can pass a program that crashes**

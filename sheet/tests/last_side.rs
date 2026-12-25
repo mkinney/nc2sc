@@ -241,21 +241,6 @@ fn a_right_contour_with_a_steep_lead_in_gives_no_message() {
 }
 
 #[test]
-fn a_right_contour_with_a_flat_lead_in_is_refused_not_guessed() {
-    // The known limit: its last side meets the kerf of the lead-in before its end, and that looks
-    // like a last side that cuts a loose part. The error says what to do.
-    let two = "G3 X10. Y15. I3. J0.\nG1 X20.\nY0.\nX0.\nY15.\nX10.\nY18.\nX37.\nG3 X40. Y15. I3. J0.\nG1 X50.\nY0.\nX30.\nY15.\nX40.\nY18.\n";
-    for (at, path) in [
-        ("X47. Y63.", format!("{ARC}Y60.\nX50.\nY66.\n")),
-        ("X7. Y18.", two.into()),
-    ] {
-        let r = read("grbl-laser", 0.2, at, &path);
-        assert_eq!(rules(&r), ["cut-after-drop"], "{path}: {:?}", r.issues);
-        assert!(r.issues[0].text.contains("steeper lead-in"));
-    }
-}
-
-#[test]
 fn a_contour_that_closes_has_no_leads_that_cross() {
     // A comb whose notches are as wide as the tab: with a point at the start of the contour, with
     // the lead-in on the line of the first side, and with a notch just above the start.

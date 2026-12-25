@@ -4,6 +4,7 @@
 use gcode_sim::issue::Issue;
 
 use crate::Config;
+use crate::beside;
 use crate::checks;
 use crate::cuts::Cut;
 use crate::field::Field;
@@ -43,12 +44,12 @@ pub(crate) fn judge(
     let roots: Vec<u32> = pieces.iter().map(|p| p.root).collect();
     let undo = |join: Join, parts: &[u32]| join.undo(field, cuts, &roots, parts, points);
     let mut effects = undo(join.clone(), &parts(pieces));
-    let mut beside = checks::look(field, &mut join, pieces, cuts, &effects);
+    let mut beside = beside::look(field, &mut join, pieces, cuts, &effects);
     let mut held = Held::default();
     if let Some(tab) = cfg.process.tabs
         && let Some(mut c) = held::close(field, cuts, &effects, tab, (dust, points))?
     {
-        beside = checks::look(&c.field, &mut c.join, &c.pieces, cuts, &c.effects);
+        beside = beside::look(&c.field, &mut c.join, &c.pieces, cuts, &c.effects);
         if c.sort(pieces) {
             effects = undo(Join::new(field), &parts(pieces));
             pieces::name(pieces);

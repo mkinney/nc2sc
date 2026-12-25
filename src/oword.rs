@@ -89,7 +89,25 @@ pub(crate) fn oword(text: &str) -> Option<OWord> {
     })
 }
 
-/// The values `[..]` that the text is, `None` when anything else is in it.
+/// The start or the end of a subroutine, with its name (`<edge>`, or a number without leading zeros).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SubLine {
+    Start(String),
+    End(String),
+}
+
+/// Reads a line `o<name> sub` or `o<name> endsub`. The name does not count for what the line is:
+/// `o<endsub_a> sub` starts one, and `o<sub_a> call` is neither.
+pub fn sub_line(text: &str) -> Option<SubLine> {
+    let word = oword(text)?;
+    match word.keyword {
+        Keyword::Sub => Some(SubLine::Start(word.name)),
+        Keyword::EndSub => Some(SubLine::End(word.name)),
+        Keyword::Call | Keyword::Return => None,
+    }
+}
+
+/// The values `[..]` that the text is,`None` when anything else is in it.
 fn values(mut text: &str) -> Option<Vec<String>> {
     let mut found = Vec::new();
     while !text.is_empty() {

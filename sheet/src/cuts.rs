@@ -8,6 +8,7 @@ use gcode_sim::issue::{Issue, Severity};
 use crate::comp::Path;
 use crate::geom::{Elem, P, area, dist, seg_dist};
 use crate::read::{Item, Values};
+use crate::trail::Trail;
 use crate::travel::Dry;
 
 /// One cut.
@@ -24,6 +25,8 @@ pub struct Cut {
     pub values: Values,
     /// For each stop of the program in the cut, the number of points before it.
     pub stops: Vec<usize>,
+    /// The number of the point where each move of the program ends.
+    pub ends: Vec<usize>,
 }
 
 impl Cut {
@@ -40,6 +43,16 @@ impl Cut {
     /// The path goes round an area, not out and back on itself.
     pub fn encloses(&self) -> bool {
         area(&self.pts).abs() > self.kerf * self.kerf
+    }
+
+    /// Where an end of it comes to within a kerf of its path, it goes round much less than the whole
+    /// path does, on a short way: a lead that ends beside a side, not an outline that closes (#155).
+    pub fn only_a_lead_closes(&self) -> bool {
+        let t = Trail::new(&self.pts);
+        let near = t.end_returns(3.0 * self.kerf);
+        let loops = near.filter(|r| r.gap <= self.kerf);
+        let largest = loops.max_by(|a, b| a.area.total_cmp(&b.area));
+        largest.is_some_and(|r| area(&self.pts).abs() > 4.0 * r.area && t.length() > 3.0 * r.way)
     }
 
     /// Its last point is its first, to within a quarter of the kerf.
@@ -143,6 +156,7 @@ pub fn cuts(
                         cut.by.push(by);
                     }
                 }
+                cut.ends.push(cut.pts.len() - 1);
             }
             (
                 Item::On {
@@ -170,6 +184,7 @@ pub fn cuts(
                     by: Vec::new(),
                     values: values.clone(),
                     stops: Vec::new(),
+                    ends: Vec::new(),
                 });
             }
             (Item::Jump { to }, _) => {

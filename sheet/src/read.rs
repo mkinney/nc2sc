@@ -13,6 +13,7 @@ use crate::geom::{Elem, P};
 use crate::start::Start;
 
 mod beam;
+mod end;
 mod groups;
 mod head;
 mod jet;
@@ -157,6 +158,7 @@ pub fn read(text: &str, t: &Table, kerf: Option<f64>, through: Option<f64>) -> R
             last = b.line;
             if r.block(&b) {
                 r.end(b.line);
+                r.after_end(text, b.line);
                 return r.out;
             }
         }
@@ -306,6 +308,7 @@ impl Reader<'_> {
             self.beam_after(b, done);
         }
         self.jet_stop(b);
+        self.torch_stop(b);
         done
     }
 
