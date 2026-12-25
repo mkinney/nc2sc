@@ -1,7 +1,8 @@
 //! What the cuts of a plasma, a laser or a waterjet program do to the pieces, and the checks of them;
 //! a wire EDM program has its own in `wire/run.rs`. Provenance: our own code.
 
-use gcode_sim::issue::Issue;
+use gcode_sim::catalog::{f3, tr};
+use gcode_sim::issue::{Issue, Severity};
 
 use crate::Config;
 use crate::beside;
@@ -44,12 +45,13 @@ pub(crate) fn judge(
     let roots: Vec<u32> = pieces.iter().map(|p| p.root).collect();
     let undo = |join: Join, parts: &[u32]| join.undo(field, cuts, &roots, parts, points);
     let mut effects = undo(join.clone(), &parts(pieces));
-    let mut beside = beside::look(field, &mut join, pieces, cuts, &effects);
+    let places = &cfg.process.may_stay[..];
+    let mut beside = beside::look(field, &mut join, pieces, cuts, &effects, places);
     let mut held = Held::default();
     if let Some(tab) = cfg.process.tabs
         && let Some(mut c) = held::close(field, cuts, &effects, tab, (dust, points))?
     {
-        beside = beside::look(&c.field, &mut c.join, &c.pieces, cuts, &c.effects);
+        beside = beside::look(&c.field, &mut c.join, &c.pieces, cuts, &c.effects, places);
         if c.sort(pieces) {
             effects = undo(Join::new(field), &parts(pieces));
             pieces::name(pieces);
@@ -64,8 +66,20 @@ pub(crate) fn judge(
         &effects,
         pieces,
         field,
-        cfg.offset_path,
+        (cfg.offset_path, places),
         &held,
     ));
+    // A place that lets nothing stay is a slip: a wrong coordinate, or a program that changed.
+    for (k, p) in places.iter().enumerate() {
+        if beside.iter().all(|b| !b.scrap.contains_key(&k)) {
+            let [x, y] = p.map(f3);
+            issues.push(Issue {
+                line: 0,
+                severity: Severity::Warning,
+                rule: "may-stay",
+                text: tr!("sheet.judge.may_stay_unused", x = x, y = y),
+            });
+        }
+    }
     Ok((effects, issues))
 }

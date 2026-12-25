@@ -6,10 +6,11 @@
 use gcode_sim::catalog::{f1, f3, t, tr};
 use gcode_sim::issue::{Issue, Severity};
 
-use crate::beside::Beside;
+use crate::beside::{Beside, OpenEnd, Tongue};
 use crate::contour;
 use crate::cuts::Cut;
 use crate::field::Field;
+use crate::geom::P;
 use crate::held::Held;
 use crate::join::Effect;
 use crate::pieces::{Kind, Piece};
@@ -17,16 +18,34 @@ use crate::ring::leaves_sheet;
 use crate::start::{Start, on_own_corner};
 use crate::tabs;
 
+/// The metal in a notch stays on the sheet, and the user did not say that it may.
+fn left_behind(n: usize, gap: f64, kerf: f64, left: &Tongue) -> String {
+    let [[x0, y0], [x1, y1]] = [left.min, left.max].map(|p| p.map(f1));
+    let [x, y] = left.at.map(f1);
+    tr!(
+        "sheet.checks.notch_piece_stays",
+        n = n,
+        gap = f3(gap),
+        kerf = f3(kerf),
+        x = x,
+        y = y,
+        x_min = x0,
+        x_max = x1,
+        y_min = y0,
+        y_max = y1
+    )
+}
+
 /// The rules. `f` is the last state of the sheet. `offset_path`: the caller says that the program's
 /// path is the middle of the kerf. `held`: the contours that tabs hold; `beside` is then read with
-/// their gaps closed.
+/// their gaps closed. `places`: where the user lets the metal in a notch stay.
 pub fn check(
     cuts: &[Cut],
     beside: &[Beside],
     effects: &[Effect],
     pieces: &[Piece],
     f: &Field,
-    offset_path: bool,
+    (offset_path, places): (bool, &[P]),
     held: &Held,
 ) -> Vec<Issue> {
     let mut out = tabs::marks(cuts, effects);
@@ -59,7 +78,7 @@ pub fn check(
             // A part of the same cut that did not come out: the cut is not right as a whole.
             let missed = b.bridge.is_some() || b.doubt.is_some();
             match contour::flat_lead(n, c, e, pieces).filter(|_| !missed) {
-                Some((severity, text)) => say(severity, off, "flat-lead-in", text),
+                Some(text) => say(Severity::Note, off, "flat-lead-in", text),
                 None => {
                     let text = tr!("sheet.checks.cut_lets_part_go", n = n);
                     say(Severity::Error, on, "cut-after-drop", text);
@@ -100,30 +119,51 @@ pub fn check(
             say(Severity::Warning, off, "leads-cross", text);
         }
         let mut bridge = b.bridge;
+        for (k, gap) in &b.scrap {
+            let [x, y] = places[*k].map(f3);
+            let text = tr!(
+                "sheet.checks.cut_leaves_scrap",
+                n = n,
+                gap = f3(*gap),
+                x = x,
+                y = y
+            );
+            say(Severity::Warning, off, "open-cut", text);
+        }
         if let Some(g) = gap.filter(|_| !closed) {
             say(Severity::Note, off, "tab", tabs::text(n, g.wide - c.kerf));
         } else if !e.parts && !closed {
             let linked = held.linked.contains(&k);
             // Nearly back at its own path: a piece was meant to come out, and it does not.
             let end = back.filter(|(d, along)| *d <= 5.0 * c.kerf && *d < 0.25 * along);
-            let end = end.filter(|(d, _)| *d <= c.kerf || !linked && b.scrap.is_none());
+            // The user's place excuses one end; the other one can still be a missed one.
+            let excused = b.excused && b.open_end.is_none();
+            let end = end.filter(|(d, _)| *d <= c.kerf || !linked && !excused);
             // With leads the ends are far from the outline: then any two places of the path.
             let near = end
-                .map(|(d, _)| {
-                    tr!(
+                .map(|(d, _)| match b.open_end.filter(|_| d > c.kerf) {
+                    Some(OpenEnd {
+                        gap,
+                        notch: Some(t),
+                    }) => left_behind(n, gap, c.kerf, &t),
+                    open => tr!(
                         "sheet.checks.cut_does_not_close",
                         n = n,
-                        gap = f3(d),
+                        gap = f3(open.map_or(d, |o| o.gap)),
                         kerf = f3(c.kerf)
-                    )
+                    ),
                 })
                 .or_else(|| {
-                    Some(tr!(
-                        "sheet.checks.cut_path_does_not_close",
-                        n = n,
-                        gap = f3(bridge?.gap),
-                        kerf = f3(c.kerf)
-                    ))
+                    let gap = bridge?.gap;
+                    Some(match &b.notch {
+                        Some(t) => left_behind(n, gap, c.kerf, t),
+                        None => tr!(
+                            "sheet.checks.cut_path_does_not_close",
+                            n = n,
+                            gap = f3(gap),
+                            kerf = f3(c.kerf)
+                        ),
+                    })
                 });
             match near {
                 Some(text) => {
@@ -131,13 +171,12 @@ pub fn check(
                     // Said once.
                     bridge = None;
                 }
-                None => {
-                    let text = match b.scrap {
-                        Some(gap) => tr!("sheet.checks.cut_leaves_scrap", n = n, gap = f3(gap)),
-                        None => tr!("sheet.checks.cut_open_cut_parts", n = n),
-                    };
+                None if b.scrap.is_empty() => {
+                    let text = tr!("sheet.checks.cut_open_cut_parts", n = n);
                     say(Severity::Warning, off, "open-cut", text);
                 }
+                // Said above.
+                None => {}
             }
             if !linked {
                 continue;
@@ -152,7 +191,11 @@ pub fn check(
             // Only dust between the leads came off: nothing says that the cut is right.
             let mut loose = pieces.iter().filter(|p| p.kind != Kind::Sheet);
             let (gap, kerf) = (f3(r.gap), f3(c.kerf));
-            let (severity, text) = if loose.any(|p| e.frees.contains(&p.root)) {
+            let parted = loose.any(|p| e.frees.contains(&p.root));
+            let (severity, text) = if let Some(t) = &b.notch {
+                let level = [Severity::Error, Severity::Warning][usize::from(parted)];
+                (level, left_behind(n, r.gap, c.kerf, t))
+            } else if parted {
                 let text = tr!(
                     "sheet.checks.cut_parts_piece_inside_stays",
                     n = n,

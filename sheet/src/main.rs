@@ -86,6 +86,16 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
             }
             "--offset-path" => a.cfg.offset_path = true,
             "--tabs" => a.cfg.process.tabs = Some(num(arg, &val()?)?),
+            "--may-stay" => {
+                let v: Vec<f64> = val()?
+                    .split(',')
+                    .map(|v| num(arg, v))
+                    .collect::<Result<_, _>>()?;
+                let [x, y] = v[..] else {
+                    return Err(t("sheet.main.may_stay_takes_x_y").into());
+                };
+                a.cfg.process.may_stay.push([x, y]);
+            }
             "--cut-power" => a.cfg.process.cut_power = Some(num(arg, &val()?)?),
             "--water" => a.cfg.process.jet.water = Some(code_pair(arg, &val()?)?),
             "--abrasive" => a.cfg.process.jet.abrasive = Some(code_pair(arg, &val()?)?),

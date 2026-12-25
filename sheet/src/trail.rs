@@ -180,6 +180,15 @@ impl Trail<'_> {
         Some([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
     }
 
+    /// The path between the two places of `r`; the line between them closes it.
+    pub fn round(&self, r: &Return) -> Vec<P> {
+        let ways = self.along.iter().zip(self.pts);
+        let mid = ways.filter(|(w, _)| **w > r.from && **w < r.from + r.way);
+        let [p, q] = r.at;
+        let mid = mid.map(|(_, p)| *p);
+        [p].into_iter().chain(mid).chain([q]).collect()
+    }
+
     /// The path crosses the line from `a` to `b`.
     pub fn crosses(&self, a: P, b: P) -> bool {
         let mut sides = self.pts.windows(2);

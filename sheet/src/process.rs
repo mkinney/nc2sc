@@ -4,8 +4,9 @@
 use gcode_sim::catalog::tr;
 
 use crate::codes::{Jet, Process, Table};
+use crate::geom::P;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ProcessOptions {
     /// Laser: the lowest S that cuts through the sheet; a lower one marks it. The program does not
     /// say what a power does to the material. Without it, each S above zero cuts through.
@@ -14,6 +15,9 @@ pub struct ProcessOptions {
     pub jet: Jet,
     /// The widest tab (micro-joint, mm) that the cuts leave on purpose.
     pub tabs: Option<f64>,
+    /// Places in metal in a notch of a part that may stay on the sheet: scrap, the user says. The
+    /// program does not tell it from a piece that is wanted (#155).
+    pub may_stay: Vec<P>,
 }
 
 impl ProcessOptions {
@@ -30,6 +34,9 @@ impl ProcessOptions {
         }
         if self.tabs.is_some() && table.process == Process::Wire {
             return Err(tr!("sheet.process.tabs_not_wire", control = control));
+        }
+        if !self.may_stay.is_empty() && table.process == Process::Wire {
+            return Err(tr!("sheet.process.may_stay_not_wire", control = control));
         }
         Ok(table)
     }

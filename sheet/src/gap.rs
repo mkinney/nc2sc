@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::geom::{P, add, dist, dot, mul, sub, unit};
+use crate::geom::{P, add, dist, dot, inside, mul, sub, unit};
 use crate::trail::{Return, Trail};
 
 /// The widest bridge that counts, in kerfs: the same as for the end of a cut (`checks.rs`).
@@ -29,12 +29,13 @@ pub struct Metal {
     pub part: bool,
 }
 
-/// What [`bridge`] finds: the bridge that holds a piece, one that only holds scrap, and one that can
-/// be either a missed end or a shape on purpose: it fails just one of the rules for the shape.
+/// What [`bridge`] finds: the bridge that holds a piece, those that hold scrap that the user lets
+/// stay (by the number of the user's place), and one that can be either a missed end or a shape on
+/// purpose: it fails just one of the rules for the shape.
 #[derive(Debug, Clone, Default)]
 pub struct Bridges {
     pub holds: Option<Return>,
-    pub scrap: Option<Return>,
+    pub scrap: BTreeMap<usize, Return>,
     pub doubt: Option<Return>,
 }
 
@@ -146,11 +147,11 @@ fn holds(t: &Trail, r: &Return, beside: f64, metal: &mut impl FnMut(P) -> Option
     strips.iter().any(holds)
 }
 
-/// What is inside of the path between the two places is meant to stay: it hangs on the sheet, the
-/// outside of the path is the edge of a part that came out, and the same cut goes on along that part
-/// past the two places. So it is the tongue in a notch of that part. A piece of its own that fills
-/// such a notch has only a lead there, and it can be wanted (#155).
-pub fn scrap_stays(
+/// What is inside of the path between the two places is the tongue in a notch: it hangs on the
+/// sheet, the outside of the path is the edge of a part that came out, and the same cut goes on along
+/// that part past the two places. It can be scrap or a piece that is wanted: the program does not
+/// say, so only the user can let it stay ([`may_stay`], #155).
+pub fn in_notch(
     t: &Trail,
     r: &Return,
     [beside, step]: [f64; 2],
@@ -179,6 +180,22 @@ pub fn scrap_stays(
     along.count() as f64 * t.length() / count as f64 > WIDEST * step
 }
 
+/// Which of the user's `places` lie in the metal that the notch of [`in_notch`] leaves on the sheet:
+/// inside of the path between the two places of `r`, and on the metal, not in a kerf.
+pub fn may_stay(
+    t: &Trail,
+    r: &Return,
+    places: &[P],
+    mut metal: impl FnMut(P) -> Option<Metal>,
+) -> Vec<usize> {
+    if places.is_empty() {
+        return Vec::new();
+    }
+    let round = t.round(r);
+    let mut on = |p: P| inside(p, &round) && metal(p).is_some_and(|m| m.held);
+    (0..places.len()).filter(|k| on(places[*k])).collect()
+}
+
 /// The area of the pieces in `freed` that lie along the path between the two places, on either side.
 /// The other parts of a chain of parts say nothing about this one, so they do not count.
 fn freed_along(
@@ -203,15 +220,16 @@ fn freed_along(
 /// and narrower than the piece is on average. Places within a kerf of each other are no bridge, and
 /// they do not hide one. Of two bridges, the one that holds much more counts, else the narrower
 /// one. `beside` and `metal`: see [`holds`]. `freed` has the pieces that this cut let go, with their
-/// areas: the bridge must hold more than what came off round it. A bridge of [`scrap_stays`] is kept
-/// apart, and hides no other one. So is one in doubt: too wide for the piece, or beside the path like
-/// a turn of a spiral, or with sides that hardly go apart, or not at the end of a side.
-/// Nothing that this cut let go may lie along it.
+/// areas: the bridge must hold more than what came off round it. A bridge of [`in_notch`] with one of
+/// the user's `places` in its metal is kept apart, and hides no other one. So is one in doubt: too
+/// wide for the piece, or beside the path like a turn of a spiral, or with sides that hardly go apart,
+/// or not at the end of a side. Nothing that this cut let go may lie along it.
 pub fn bridge(
     pts: &[P],
     kerf: f64,
     beside: f64,
     freed: &BTreeMap<u32, f64>,
+    places: &[P],
     mut metal: impl FnMut(P) -> Option<Metal>,
 ) -> Bridges {
     let t = Trail::new(pts);
@@ -253,15 +271,26 @@ pub fn bridge(
         if r.area <= 2.0 * off || fails == 1 && off > 0.0 {
             return false;
         }
-        let kind = if scrap_stays(&t, &r, [beside, kerf], &mut metal) {
-            // Scrap that stays needs no doubt.
-            (fails == 0).then_some(&mut found.scrap)
-        } else if fails == 0 {
-            Some(&mut found.holds)
-        } else {
-            Some(&mut found.doubt)
+        let notch = in_notch(&t, &r, [beside, kerf], &mut metal);
+        if notch && fails == 0 {
+            let named = may_stay(&t, &r, places, &mut metal);
+            for k in &named {
+                let one = found.scrap.entry(*k).or_insert(r);
+                if better(&r, one) {
+                    *one = r;
+                }
+            }
+            if !named.is_empty() {
+                return false;
+            }
+        }
+        let kind = match (fails, notch) {
+            (0, _) => &mut found.holds,
+            // A wide mouth of a notch is no missed end.
+            (_, true) => return false,
+            _ => &mut found.doubt,
         };
-        if let Some(kind) = kind.filter(|k| place(k)) {
+        if place(kind) {
             *kind = Some(r);
         }
         false
