@@ -25,6 +25,10 @@ A tab on purpose in the mouth of a notch still passes with `--tabs`, and the tex
 
 **Can be wrong without notice.** Nothing new. When the user names a place in a piece that is wanted, the program passes with the warning.
 
+**Stays an error with the option too:** a missed piece whose side across the mouth is more than a quarter of its outline. It does not count as metal in a notch, because too much of its edge lies on the sheet. The scrap tongue of a right part has no cut across the mouth.
+
+**Compared with 0.2.0** (no `--may-stay` given): 30,000 random programs, more than half of them with notches, the cutting fixtures, and every program that the tests of `sheet-sim` run. No program with the error `not-closed` in 0.2.0 passes. What passes and did not before is only the flat lead-ins of #156.
+
 **Not changed:** right contours with a flat lead-in, which 0.2.0 refuses and which pass since [#156](156-flat-lead-in.md). Its limits are in that file.
 
 **Cost to change.** `sheet/src/stays.rs`, `scrap_stays` in `sheet/src/gap.rs`, and the ends of a cut in `sheet/src/beside.rs`.
