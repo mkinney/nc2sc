@@ -64,9 +64,9 @@ fn a_piece_missed_at_the_mouth_of_a_notch_is_an_error() {
     // What is left behind, and where.
     let text = &r.issues[0].text;
     for part in [
-        "leaves metal behind in a notch, from X25.0 Y10.0 to X35.0 Y40.0",
-        "comes back to 2.000 mm from itself at X26.0 Y40.0",
-        "--may-stay <x>,<y>",
+        "leaves metal in a notch of the part round it: the piece between X25.000 Y10.000 and X35.000 Y40.000",
+        "held by the 2.000 mm at X26.000 Y40.000",
+        "--may-stay 30.000,",
         "--tabs <mm>",
     ] {
         assert!(text.contains(part), "{part}: {text}");
@@ -88,7 +88,7 @@ fn metal_that_the_user_lets_stay_is_a_warning() {
         assert!(r.pass);
         let text = &r.issues[0].text;
         assert!(text.contains(&format!("held by the {width} mm")), "{text}");
-        assert!(text.contains("--may-stay lets it stay"), "{text}");
+        assert!(text.contains("--may-stay says that it may"), "{text}");
         assert_eq!(of(&r, Kind::Part).len(), 1);
     }
 }

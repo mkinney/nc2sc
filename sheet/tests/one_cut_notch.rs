@@ -59,9 +59,9 @@ fn a_piece_missed_in_a_notch_in_one_cut_is_an_error() {
     assert!(!r.pass);
     let text = &r.issues[0].text;
     for part in [
-        "leaves metal behind in a notch, from X25.0 Y10.0 to X35.0 Y40.0",
-        "comes back to 2.000 mm from itself at X26.0 Y40.0",
-        "--may-stay <x>,<y>",
+        "the piece between X25.000 Y10.000 and X35.000 Y40.000 (mm) stays on the sheet",
+        "held by the 2.000 mm at X26.000 Y40.000",
+        "--may-stay 30.000,",
     ] {
         assert!(text.contains(part), "{part}: {text}");
     }
@@ -81,6 +81,20 @@ fn the_size_of_the_piece_and_the_way_round_do_not_hide_it() {
             }
         }
     }
+}
+
+#[test]
+fn each_notch_of_the_part_is_named() {
+    // A plate of 100 by 40 mm with two notches: each piece is missed by 2 mm at its mouth.
+    let blocks = "G1 Y40. F1000.\nX30.\nY10.\nX20.\nY40.\nX0.\nY0.\nX100.\nY40.\nX62.\nX70.\nY10.\nX60.\nY40.\nX30.\nY46.";
+    let r = with(blocks, "X22. Y46.", &[]);
+    assert_eq!(rules(&r), ["not-closed"; 2], "{:?}", r.issues);
+    // The user lets one of them stay: the other one is an error still.
+    let r = with(blocks, "X22. Y46.", &[[65.0, 20.0]]);
+    let mut found = rules(&r);
+    found.sort_unstable();
+    assert_eq!(found, ["not-closed", "open-cut"], "{:?}", r.issues);
+    assert!(!r.pass);
 }
 
 #[test]

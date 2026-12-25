@@ -7,10 +7,11 @@ use std::f64::consts::TAU;
 
 use crate::cuts::Cut;
 use crate::field::Field;
-use crate::gap::{Metal, bridge, in_notch, may_stay};
+use crate::gap::{Metal, bridge, in_notch, may_stay, same_metal};
 use crate::geom::{P, add, dist, left, mul, unit};
 use crate::join::{Effect, Join};
 use crate::pieces::{Kind, Piece};
+use crate::tongue::Tongue;
 use crate::trail::{Return, Trail};
 
 /// What lies beside one cut, read from the last state of the sheet.
@@ -26,50 +27,22 @@ pub struct Beside {
     pub right_side: usize,
     /// A bridge that still holds what is inside of the path; a gap that `--tabs` allows is none.
     pub bridge: Option<Return>,
-    /// What that bridge holds is the tongue in the notch of a part that came out.
-    pub notch: Option<Tongue>,
-    /// The width of a bridge at the mouth of a notch, and the tongue that it holds, in a cut that also
-    /// goes round the part.
-    pub across: Option<(f64, Tongue)>,
-    /// The scrap that the user lets stay: the number of the user's place, and the width of the bridge
-    /// that holds it.
-    pub scrap: BTreeMap<usize, f64>,
-    /// How far the ends of the cut are from its path, when no place of the user excuses that.
-    pub open_end: Option<OpenEnd>,
-    /// The user's place excuses an end of the cut that is near its path.
-    pub excused: bool,
+    /// The tongues in the notches of a part that came out, which the user does not let stay.
+    pub notches: Vec<Tongue>,
+    /// The same in a cut that also goes round the part, and stops short across the mouth of the notch.
+    pub across: Vec<Tongue>,
+    /// The scrap that the user lets stay, by the number of the user's place.
+    pub scrap: BTreeMap<usize, Tongue>,
+    /// The ends of the cut that are near its path: how far, when that is not at a notch; the tongues that
+    /// they leave in a notch and that are not in `notches`; and one is at metal that is named already, in
+    /// `notches` or in `scrap`.
+    pub open_end: Option<f64>,
+    pub end_notches: Vec<Tongue>,
+    pub end_named: bool,
     /// The width of a bridge that can be a missed end or a shape on purpose.
     pub doubt: Option<f64>,
     /// The way (mm) that the cut goes with one part on both of its sides.
     pub through: f64,
-}
-
-/// The tongue in a notch: the box round it (mm), and the middle of the bridge that holds it.
-#[derive(Debug, Clone, Copy)]
-pub struct Tongue {
-    pub min: P,
-    pub max: P,
-    pub at: P,
-}
-
-impl Tongue {
-    fn new(t: &Trail, r: &Return) -> Tongue {
-        let round = t.round(r);
-        let far =
-            |f: fn(f64, f64) -> f64| [0, 1].map(|k| round.iter().map(|p| p[k]).fold(r.at[0][k], f));
-        Tongue {
-            min: far(f64::min),
-            max: far(f64::max),
-            at: mul(add(r.at[0], r.at[1]), 0.5),
-        }
-    }
-}
-
-/// An end of a cut that is near its path and does not reach it.
-#[derive(Debug, Clone, Copy)]
-pub struct OpenEnd {
-    pub gap: f64,
-    pub notch: Option<Tongue>,
 }
 
 /// How many of the [`ROUND`] places round a point lie on a part, and the part met most.
@@ -145,13 +118,15 @@ impl Look<'_> {
 }
 
 /// The ends of the cut that are near its path: the first and the last one, each at its nearest place.
-/// `named` and `notch` look at what such an end leaves on the sheet.
+/// `known`: the bridges of the metal in `notches`. `notch` and `named` look at what such an end leaves on
+/// the sheet.
 fn ends(
     b: &mut Beside,
     t: &Trail,
     kerf: f64,
-    mut notch: impl FnMut(&Return) -> bool,
-    mut named: impl FnMut(&Return) -> Vec<usize>,
+    known: &[Return],
+    notch: impl Fn(&Return) -> Option<Tongue>,
+    named: impl Fn(&Return) -> Vec<usize>,
 ) {
     for first in [true, false] {
         let all = t.end_returns(3.0 * kerf);
@@ -162,18 +137,21 @@ fn ends(
         if r.gap <= kerf || r.gap > 5.0 * kerf || r.gap >= 0.25 * r.way {
             continue;
         }
-        let notch = notch(&r);
-        let places = if notch { named(&r) } else { Vec::new() };
-        b.excused |= !places.is_empty();
+        let Some(left) = notch(&r) else {
+            b.open_end = Some(b.open_end.map_or(r.gap, |g| g.min(r.gap)));
+            continue;
+        };
+        let places = named(&r);
         for k in &places {
-            let gap = b.scrap.entry(*k).or_insert(r.gap);
-            *gap = gap.min(r.gap);
+            let one = b.scrap.entry(*k).or_insert(left);
+            if left.gap < one.gap {
+                *one = left;
+            }
         }
-        if places.is_empty() && b.open_end.is_none_or(|e| r.gap < e.gap) {
-            b.open_end = Some(OpenEnd {
-                gap: r.gap,
-                notch: notch.then(|| Tongue::new(t, &r)),
-            });
+        if !places.is_empty() || known.iter().any(|b| same_metal(&r, b)) {
+            b.end_named = true;
+        } else {
+            b.end_notches.push(left);
         }
     }
 }
@@ -212,16 +190,21 @@ pub fn look(
             };
             let found = bridge(&c.pts, c.kerf, half + gap, &freed, places, &mut metal);
             b.bridge = found.holds;
-            b.scrap = found.scrap.iter().map(|(k, r)| (*k, r.gap)).collect();
             b.doubt = found.doubt.map(|r| r.gap);
             let t = Trail::new(&c.pts);
             let look = std::cell::RefCell::new(&mut metal);
-            let notch =
-                |r: &Return| in_notch(&t, r, [half + gap, c.kerf], |p| look.borrow_mut()(p));
-            b.notch = found.holds.filter(notch).map(|r| Tongue::new(&t, &r));
-            b.across = found.across.map(|r| (r.gap, Tongue::new(&t, &r)));
-            let named = |r: &Return| may_stay(&t, r, places, |p| look.borrow_mut()(p));
-            ends(&mut b, &t, c.kerf, notch, named);
+            let allowed =
+                |r: &Return, places: &[P]| may_stay(&t, r, places, |p| look.borrow_mut()(p));
+            let tongue = |r: &Return| Tongue::new(&t, r, |p| !allowed(r, &[p]).is_empty());
+            let notch = |r: &Return| {
+                let is = in_notch(&t, r, [half + gap, c.kerf], |p| look.borrow_mut()(p));
+                is.then(|| tongue(r))
+            };
+            b.scrap = found.scrap.iter().map(|(k, r)| (*k, tongue(r))).collect();
+            b.notches = found.notches.iter().map(tongue).collect();
+            b.across = found.across.iter().map(tongue).collect();
+            let named = |r: &Return| allowed(r, places);
+            ends(&mut b, &t, c.kerf, &found.notches, notch, named);
             if c.kerf > 0.0 {
                 b.through = l.through(c, half + gap);
             }

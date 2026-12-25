@@ -10,7 +10,7 @@ This extends rule 1 of [183-metal-left-in-a-notch.md](183-metal-left-in-a-notch.
    - at least three quarters of the metal along the outside is one part that came out, or that same held piece, and the held piece is there for more than one kerf: there the cut goes across the mouth;
    - the same cut goes on along that part for more than 5 kerfs outside of the two places.
 2. *A gap that is nearly as wide as the piece is the warning `open-cut`*, as for a missed part in a chain (rule 5 of [155-open-sides.md](155-open-sides.md)).
-3. *`--may-stay` allows it for one place*, as in two cuts.
+3. *`--may-stay` allows it for one place*, as in two cuts. Each notch is named on its own, as in #182.
 4. *An open notch gets no finding*, also with a narrow mouth. The part is along all of its outside, so no cut goes across the mouth.
 
 **Why.**
