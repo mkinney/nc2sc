@@ -5,9 +5,9 @@ The first part is [162-release-0.2.0.md](162-release-0.2.0.md). Nothing was publ
 **Decided.**
 
 - **The part for 0.2.0 starts with "Please update: 0.1.0 can pass a program that crashes"**: the eight kinds of wrong program of #166 to #173 in plain words, before what is new. The part of a version is the text of its release, so the release says it too. The plugin's release notes say the same, with only what is true for the plugin.
-- **What to do with an M code of the machine's builder.** It is an error now, also in a right program. The text says: look it up in the manual of the machine. If it moves nothing and does not jump, check a copy without that code, and the result is for the copy. If it moves something or jumps, nc2sc cannot check what comes after it. It never says that the error can be ignored.
+- **What to do with an M code of the machine's builder.** It is an error now, also in a right program. The text says: look it up in the manual of the machine. Only if it moves nothing, does not jump or call a program, and changes nothing for what comes after it, check a copy without that code, and the result is for the copy. For any other code, or in doubt, nc2sc cannot check what comes after it, and a copy does not help: with a mirror image, the copy passes and the machine cuts the other side (`tests/builder_m_codes.rs`). The text never says that the error can be ignored.
 - **An H that an Okuma block takes is not called lost.** Okuma's reader refuses each word that its block does not take, so the check for lost words (#170) does not run after it. Without this, each `G56 H1 Z45.` got the warning "nothing in this block takes it".
-- The thanks for the audit name a person by the first name and a workshop, in the words that the job was given. No other personal data is there.
+- **The thanks for the audit name nobody.** AGENTS.md allows no personal data here, and no consent is on record. A name can come in when the owner records that the person agrees.
 
 **Why.** Who has 0.1.0 has to know that a pass of it can be wrong, and which programs to check again. A warning on a word that the control needs sends the reader to delete it: on Okuma, the tool length offset.
 

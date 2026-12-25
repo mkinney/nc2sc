@@ -21,10 +21,10 @@ Now each of them is an error or a warning; which one, and on which control, is u
 
 **A right program can now get an error:** nc2sc does not know an M code that the builder of your machine added. On FANUC that is most M codes, such as M10 or M48. Look the code up in the manual of your machine:
 
-- It moves nothing and does not jump: check a copy of the program without that code. The result is then for the copy. Do not change the program for the machine.
-- It moves something or jumps: nc2sc cannot check what comes after it.
+- It moves nothing, does not jump or call a program, and changes nothing for what comes after it, such as a code for a chip conveyor: check a copy of the program without that code. The result is then for the copy. Do not change the program for the machine.
+- Any other code, or you are not sure: nc2sc cannot check what comes after it, and a copy without the code does not help. A mirror image, for example, moves nothing itself, but the cuts after it are on the other side: the copy can pass, and the machine cuts something else. The same is true for a code that changes an offset or the spindle.
 
-Thanks to Lee of Fab Lab Fort Smith for the audit that found these.
+Thanks for the independent audit that found these.
 
 **Which program a line is for**
 
