@@ -39,6 +39,7 @@ impl Interp<'_> {
         if gs.iter().any(ends) || !self.st.motion.is_some_and(is_cycle) {
             self.settle_zero_count();
         }
+        self.start_modes(b, gs);
         self.check_m61(b, ms);
         self.mach_unnamed(b, ms, gs);
         self.arc_without_end(b, ms, gs);
@@ -184,6 +185,9 @@ impl Interp<'_> {
 
     /// G53, G28 or G30 (`g`), with the checks of its words.
     pub(crate) fn machine_move(&mut self, b: &Block, g: i64) {
+        if self.g53_in_g91(b, g) {
+            return;
+        }
         self.inverse_g53(b, g);
         self.home_or_machine(b, g);
         self.words_on_a_line(b);

@@ -136,14 +136,15 @@ fn the_level_of_an_incremental_cycle_keeps_its_work_offset() {
 #[test]
 fn an_incremental_r_with_no_fact_is_a_warning_and_both_readings_are_checked() {
     let doubt = |o: &Outcome| lines(o, Severity::Warning, "travel");
-    for control in ["haas", "grblhal"] {
+    // On line 5 the cycle starts below R, which is doubtful on grblHAL (#166).
+    for (control, cycle) in [("haas", &[6][..]), ("grblhal", &[5, 6])] {
         let o = run(control, CLIMB);
-        assert_eq!(lines(&o, Severity::Warning, "cycle"), [6], "{control}");
+        assert_eq!(lines(&o, Severity::Warning, "cycle"), cycle, "{control}");
         assert_eq!(doubt(&o), [7], "{control}: {:?}", o.report.issues);
         assert!(o.report.pass, "{control}");
         // Inside the travel in both readings.
         let o = run(control, &CLIMB.replace("R20.", "R10."));
-        assert_eq!(lines(&o, Severity::Warning, "cycle"), [6], "{control}");
+        assert_eq!(lines(&o, Severity::Warning, "cycle"), cycle, "{control}");
         assert_eq!(doubt(&o), NONE, "{control}");
         assert!(o.report.pass, "{control}: {:?}", o.report.issues);
         // Down: 30, 10 and -10, and the holes 10 deeper.

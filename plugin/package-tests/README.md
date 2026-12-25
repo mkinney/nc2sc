@@ -2,7 +2,7 @@
 
 Each `.json` is one case of `solidcraft-cli plugin test` (the form: SolidCraft's `docs/book/src/dev/plugins.md`, v0.67.0). `../tests/cases.rs` runs the same cases natively. `../package.sh` copies them and their programs into the package.
 
-## Our own ten programs
+## Our own eleven programs
 
 Written by hand for these cases; Apache-2.0 (this repository). No CAM program made them. The volume in a case is worked out by hand, below, not taken from a run. The tolerance is 0.1 %, because a wall is placed to within half a grid cell.
 
@@ -18,6 +18,7 @@ Written by hand for these cases; Apache-2.0 (this repository). No CAM program ma
 | `no-unit.nc` | FANUC | no G20 or G21: an error, and mm is assumed | 8000 − 40 · 10 · 1 = 7600 |
 | `no-unit.nc`, inch chosen | FANUC | the same in inch, so 25.4 mm deep, in a stock 30 high | 24000 − 40 · 10 · 25.4 = 13840 |
 | `rapid-crash.nc` | FANUC | wrong on purpose: line 10 is a G0 through the block, an error with its line | 16000 − 40 · 10 · 3 = 14800 |
+| `below-r.nc` | FANUC | wrong on purpose: line 10 is a cycle that starts below R, so the control goes through the block in X first ([#166](https://github.com/mkinney/nc2sc/issues/166)), an error with its line | 16000 − 40 · 10 · 3 = 14800 |
 | `unknown-tool.tap` | Mach3 | nothing says what T7 is: with no stock it is refused, with a stock it is an error and the block stays whole | 16000 |
 | `router.nc` | Grbl | a slot 6 mm wide, with T and no M6 | 8000 − 40 · 6 · 1 = 7760 |
 
