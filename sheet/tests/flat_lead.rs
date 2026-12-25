@@ -90,7 +90,6 @@ fn the_programs_of_the_issue_pass() {
     let r = laser("X7. Y18.", &format!("G3 X10. Y15. I3. J0.\nG1 {PLATE}"));
     assert_eq!(rules(&r), NONE, "{:?}", r.issues);
     assert!(has(&r, Severity::Note, "flat-lead-in"));
-    // Two contours in one cut.
     let two = "G3 X10. Y15. I3. J0.\nG1 X20.\nY0.\nX0.\nY15.\nX10.\nY18.\nX37.\nG3 X40. Y15. I3. J0.\nG1 X50.\nY0.\nX30.\nY15.\nX40.\nY18.\n";
     let r = laser("X7. Y18.", two);
     assert_eq!(rules(&r), NONE, "{:?}", r.issues);
@@ -112,15 +111,15 @@ fn a_straight_flat_lead_in_passes() {
 }
 
 #[test]
-fn a_bent_lead_in_passes_with_a_warning_when_its_corner_is_clear() {
-    // The corner is three kerfs above the contour, then 7 degrees down to it.
-    let r = laser("X5. Y20.", &format!("Y15.6\nX10. Y15.\n{PLATE}"));
-    assert_eq!(rules(&r), ["flat-lead-in"], "{:?}", r.issues);
-    assert!(r.pass);
-    // One kerf above it, the last side of a contour that starts at the corner may have missed it:
-    // the two programs are the same path, so it stays an error.
-    let r = laser("X8. Y20.", &format!("Y15.2\nX10. Y15.\n{PLATE}"));
-    assert_eq!(rules(&r), ["cut-after-drop"], "{:?}", r.issues);
+fn a_bent_flat_lead_in_stays_an_error() {
+    // Its corner is three kerfs or one above the contour. The last side of a contour that starts at
+    // that corner may have missed it: the two programs are the same path.
+    for (at, corner) in [("X5. Y20.", "Y15.6"), ("X8. Y20.", "Y15.2")] {
+        let r = laser(at, &format!("{corner}\nX10. Y15.\n{PLATE}"));
+        assert_eq!(rules(&r), ["cut-after-drop"], "{corner}: {:?}", r.issues);
+        assert!(r.issues[0].text.contains("a steeper lead-in avoids it"));
+    }
+    assert!(laser("X10. Y20.", &format!("Y15.\n{PLATE}")).pass);
 }
 
 #[test]
@@ -191,7 +190,9 @@ fn a_step_beside_the_start_is_never_taken_for_a_flat_lead_in() {
             "X60.\nY0.\nX0.\nY39.3\nX16.\nX30. Y40.\nY46.\n",
             "X60.\nY0.\nX0.\nY39.3\nX32.\nX30. Y40.\nY46.\n",
             "X60.\nY0.\nX0.\nY39.6\nX5.\nX30. Y40.\nY46.\n",
-            // The same step with its corner rounded.
+            // The last side slants over its whole length.
+            "X60.\nY0.\nX0.\nY39.6\nX30. Y40.\nY46.\n",
+            // The step with its corner rounded.
             "X60.\nY0.\nX0.\nY39.3\nX28.\nG3 X30. Y41.3 I0. J2.\nG1 Y46.\n",
             // The first side is the wrong one.
             "Y39.3\nX60.\nY0.\nX0.\nY40.\nX30.\nY46.\n",
@@ -203,7 +204,7 @@ fn a_step_beside_the_start_is_never_taken_for_a_flat_lead_in() {
         }
     }
     // As many as in 0.2.0: the strip of the others is under the limit of docs/sheet.md.
-    assert_eq!(refused, 17, "of 21");
+    assert_eq!(refused, 20, "of 24");
 }
 
 #[test]
@@ -216,6 +217,7 @@ fn a_flat_lead_in_does_not_excuse_a_missed_part_in_the_same_cut() {
         let parts = of(&r, Kind::Part).len();
         assert_eq!(parts, if pass { 2 } else { 1 }, "{end}");
         assert_eq!(rules(&r).contains(&"cut-after-drop"), !pass);
+        assert!(!has(&r, Severity::Warning, "flat-lead-in"));
     }
 }
 
@@ -383,7 +385,6 @@ fn a_subprogram_after_the_end_ends_at_its_own_endsub_or_at_m99() {
 #[test]
 fn plasma_in_inverse_time_and_with_a_stop_in_a_cut() {
     let one = torch("X10. Y20.");
-    // Seven feed moves, one with an F.
     let r = plasma(&format!("G93\n{one}M30\n"));
     assert_eq!(rules(&r), ["inverse-time"; 6], "{:?}", r.issues);
     assert!(!r.pass);

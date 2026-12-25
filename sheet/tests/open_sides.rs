@@ -6,15 +6,24 @@ mod common;
 use common::*;
 use nc2sc_sheet::field::Sheet;
 use nc2sc_sheet::pieces::Kind;
+use nc2sc_sheet::process::ProcessOptions;
 use nc2sc_sheet::{Config, Report};
 
 fn check(cuts: &[String]) -> Report {
+    check_with(cuts, &[])
+}
+
+fn check_with(cuts: &[String], may_stay: &[[f64; 2]]) -> Report {
     let cfg = Config {
         offset_path: true,
         sheet: Some(Sheet {
             min: [-30.0, -30.0],
             max: [130.0, 110.0],
         }),
+        process: ProcessOptions {
+            may_stay: may_stay.to_vec(),
+            ..ProcessOptions::default()
+        },
         ..config()
     };
     go_with(cuts, &cfg).report
@@ -68,18 +77,27 @@ fn notched(right: f64, down: f64) -> [String; 2] {
 }
 
 #[test]
-fn the_tongue_in_the_notch_of_a_part_can_stay() {
+fn the_tongue_in_the_notch_of_a_part_can_stay_when_the_user_says_so() {
+    let mut refused = 0;
     for right in [31.0, 32.0, 34.0, 38.0] {
         for down in [2.0, 4.0, 6.0] {
             let cuts = notched(right, down);
-            let r = check(&cuts);
+            // Refused without the user's word, as in 0.2.0. Where the mouth is wider than five
+            // kerfs it is an open cut, and no word is needed.
+            let mut r = check(&cuts);
+            if !r.pass {
+                assert_eq!(rules(&r), ["not-closed"], "{right} {down}: {:?}", r.issues);
+                r = check_with(&cuts, &[[30.0, 23.0]]);
+                refused += 1;
+            }
             assert_eq!(rules(&r), ["open-cut"], "{right} {down}: {:?}", r.issues);
             assert!(r.pass);
             let parts = of(&r, Kind::Part);
             assert_eq!((parts.len(), parts[0].freed_by_cut), (1, Some(2)));
         }
     }
-    let r = check(&notched(34.0, 4.0));
+    assert_eq!(refused, 8, "of 12");
+    let r = check_with(&notched(34.0, 4.0), &[[30.0, 23.0]]);
     let text = &r.issues[0].text;
     assert!(text.contains("held by the 5.000 mm"), "{text}");
 }

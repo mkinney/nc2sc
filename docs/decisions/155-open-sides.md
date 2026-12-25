@@ -2,7 +2,7 @@
 
 **Decided.**
 
-1. *Scrap that stays in a notch is the warning `open-cut`, not the error `not-closed`.* This holds for both rules of `not-closed` (the ends of a cut, and two places of its path). All of these must be true after the last cut:
+1. (Changed by [183-metal-left-in-a-notch.md](183-metal-left-in-a-notch.md): it is the error again, unless the user names the place with `--may-stay`.) *Scrap that stays in a notch is the warning `open-cut`, not the error `not-closed`.* This holds for both rules of `not-closed` (the ends of a cut, and two places of its path). All of these must be true after the last cut:
    - at least three quarters of the metal along the inside of the path, between the two near places, is one piece that hangs on the sheet;
    - at least three quarters of the metal along the outside of it is one part that came out;
    - the same cut goes on along that part, on the same side, for more than 5 kerfs outside of the two places.

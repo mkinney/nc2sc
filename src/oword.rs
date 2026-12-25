@@ -107,7 +107,7 @@ pub fn sub_line(text: &str) -> Option<SubLine> {
     }
 }
 
-/// The values `[..]` that the text is,`None` when anything else is in it.
+/// The values `[..]` that the text is, `None` when anything else is in it.
 fn values(mut text: &str) -> Option<Vec<String>> {
     let mut found = Vec::new();
     while !text.is_empty() {

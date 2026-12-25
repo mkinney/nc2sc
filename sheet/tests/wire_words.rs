@@ -58,12 +58,19 @@ fn an_option_of_another_process_is_refused_and_not_dropped() {
             ..Default::default()
         },
         ProcessOptions {
+            may_stay: vec![[1.0, 1.0]],
+            ..Default::default()
+        },
+        ProcessOptions {
             jet,
             ..Default::default()
         },
     ];
     for p in all {
-        assert!(with(p).unwrap_err().contains("sodick-mark25"), "{p:?}");
+        assert!(
+            with(p.clone()).unwrap_err().contains("sodick-mark25"),
+            "{p:?}"
+        );
     }
 }
 

@@ -7,7 +7,7 @@ pub const ENTRIES: Entries = &[
     ("sheet.main.usage", "usage:
   sheet-sim <program.nc> --control <name> --thickness <mm> [--kerf <mm>]
             [--sheet xmin,ymin,xmax,ymax] [--offset-path] [--res <mm>] [--out <dir>]
-            [--tabs <mm>] [--cut-power <S>] [--water <on>,<off>] [--abrasive <on>,<off>]
+            [--tabs <mm>] [--may-stay <x>,<y>]... [--cut-power <S>] [--water <on>,<off>] [--abrasive <on>,<off>]
             [--format json|brief] [--lang <tag>]
   sheet-sim <program.nc> --control sodick-mark25|sodick-ln2w --thickness <mm>
             [--offset H001=0.165,H002=0.145] [--kerf <mm>|C001=0.33,C002=0.29]
@@ -21,6 +21,9 @@ pub const ENTRIES: Entries = &[
 right as it is.
 --tabs: the widest tab (mm) that the cuts leave on purpose. A cut that stops before its own path
 with a wider gap is an error up to five kerfs, and an open cut (a warning) past them.
+--may-stay: a place (mm, the program's coordinates) in scrap that may stay on the sheet, in a notch
+of a part that comes out. Without it, such scrap is an error: it can be a piece that you want. Give
+the option once for each notch; the others are still errors.
 --cut-power: grbl-laser: a lower S marks the sheet, it does not cut through.
 --water, --abrasive: waterjet-iso: the M codes, such as M10,M11. --water is needed; leave
 --abrasive out for a job with water only.
@@ -37,6 +40,7 @@ Exit 0: no error; 1: an error in the program; 2: usage."),
     ("sheet.main.bad_number", "{name}: bad number `{number}`"),
     ("sheet.main.needs_value", "{arg} needs a value"),
     ("sheet.main.sheet_takes_xmin_ymin", "--sheet takes xmin,ymin,xmax,ymax (mm)"),
+    ("sheet.main.may_stay_takes_x_y", "--may-stay takes one place, x,y (mm); give the option again for another one"),
     ("sheet.main.format_use_json_brief", "--format {given}: use json or brief"),
     ("sheet.main.unknown_option", "unknown option {given}"),
     ("sheet.main.program_time_not_also", "one program at a time, not also {given}"),

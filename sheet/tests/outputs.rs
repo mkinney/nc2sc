@@ -104,3 +104,25 @@ fn many_refused_blocks_are_said() {
     let out = String::from_utf8(o.stdout).unwrap();
     assert!(out.contains("Grbl refuses 1001 more blocks"), "{out}");
 }
+
+#[test]
+fn a_place_that_may_stay_is_two_numbers() {
+    let f = Folder::new("stay");
+    f.put("p.nc", SQUARE);
+    for (place, said) in [
+        ("5", "--may-stay takes one place"),
+        ("5,6,7", "--may-stay takes one place"),
+        ("5,x", "bad number"),
+    ] {
+        let o = f.run(&["p.nc", "--may-stay", place]);
+        assert_eq!(o.status.code(), Some(2), "{place}");
+        let error = String::from_utf8(o.stderr).unwrap();
+        assert!(error.contains(said), "{error}");
+    }
+    let o = f.run(&["p.nc", "--may-stay", "-5,6", "--may-stay", "5,6.5"]);
+    assert_eq!(o.status.code(), Some(0));
+    let out = String::from_utf8(o.stdout).unwrap();
+    for place in ["--may-stay -5.000,6.000:", "--may-stay 5.000,6.500:"] {
+        assert!(out.contains(place), "{out}");
+    }
+}

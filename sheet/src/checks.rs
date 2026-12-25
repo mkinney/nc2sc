@@ -16,6 +16,7 @@ use crate::pieces::{Kind, Piece};
 use crate::ring::leaves_sheet;
 use crate::start::{Start, on_own_corner};
 use crate::tabs;
+use crate::tongue;
 
 /// The rules. `f` is the last state of the sheet. `offset_path`: the caller says that the program's
 /// path is the middle of the kerf. `held`: the contours that tabs hold; `beside` is then read with
@@ -57,9 +58,9 @@ pub fn check(
         // A lead-out that ends in the part has its own rule below.
         if e.in_own && !e.in_loose && !b.end.in_part() {
             // A part of the same cut that did not come out: the cut is not right as a whole.
-            let missed = b.bridge.is_some() || b.doubt.is_some();
+            let missed = b.bridge.is_some() || b.doubt.is_some() || !b.notches.is_empty();
             match contour::flat_lead(n, c, e, pieces).filter(|_| !missed) {
-                Some((severity, text)) => say(severity, off, "flat-lead-in", text),
+                Some(text) => say(Severity::Note, off, "flat-lead-in", text),
                 None => {
                     let text = tr!("sheet.checks.cut_lets_part_go", n = n);
                     say(Severity::Error, on, "cut-after-drop", text);
@@ -100,20 +101,31 @@ pub fn check(
             say(Severity::Warning, off, "leads-cross", text);
         }
         let mut bridge = b.bridge;
+        let mut notches = b.notches.clone();
+        for left in b.scrap.values() {
+            say(Severity::Warning, off, "open-cut", tongue::stays(n, left));
+        }
         if let Some(g) = gap.filter(|_| !closed) {
             say(Severity::Note, off, "tab", tabs::text(n, g.wide - c.kerf));
         } else if !e.parts && !closed {
             let linked = held.linked.contains(&k);
             // Nearly back at its own path: a piece was meant to come out, and it does not.
             let end = back.filter(|(d, along)| *d <= 5.0 * c.kerf && *d < 0.25 * along);
-            let end = end.filter(|(d, _)| *d <= c.kerf || !linked && b.scrap.is_none());
+            let end = end.filter(|(d, _)| *d <= c.kerf || !linked);
+            if end.is_some_and(|(d, _)| d > c.kerf) {
+                notches.extend(&b.end_notches);
+            }
+            // What such an end leaves in a notch is said by its own text.
+            let in_notch = b.end_named || !b.end_notches.is_empty();
+            let end = end.filter(|(d, _)| *d <= c.kerf || b.open_end.is_some() || !in_notch);
             // With leads the ends are far from the outline: then any two places of the path.
             let near = end
                 .map(|(d, _)| {
+                    let gap = b.open_end.filter(|_| d > c.kerf).unwrap_or(d);
                     tr!(
                         "sheet.checks.cut_does_not_close",
                         n = n,
-                        gap = f3(d),
+                        gap = f3(gap),
                         kerf = f3(c.kerf)
                     )
                 })
@@ -131,28 +143,45 @@ pub fn check(
                     // Said once.
                     bridge = None;
                 }
-                None => {
-                    let text = match b.scrap {
-                        Some(gap) => tr!("sheet.checks.cut_leaves_scrap", n = n, gap = f3(gap)),
-                        None => tr!("sheet.checks.cut_open_cut_parts", n = n),
-                    };
+                None if b.scrap.is_empty() && notches.is_empty() => {
+                    let text = tr!("sheet.checks.cut_open_cut_parts", n = n);
                     say(Severity::Warning, off, "open-cut", text);
                 }
+                // Said on its own.
+                None => {}
+            }
+            for left in notches.drain(..) {
+                say(
+                    Severity::Error,
+                    off,
+                    "not-closed",
+                    tongue::left_behind(n, &left),
+                );
             }
             if !linked {
                 continue;
             }
-        } else if !e.parts && !gone && bridge.is_none() && c.only_a_lead_closes() {
+        } else if !e.parts
+            && !gone
+            && bridge.is_none()
+            && notches.is_empty()
+            && b.scrap.is_empty()
+            && c.only_a_lead_closes()
+        {
             let text = tr!("sheet.checks.cut_side_missing", n = n);
             say(Severity::Warning, off, "open-cut", text);
         }
         // It parts something, a slug at a corner for example, and a larger piece was meant to come
-        // out.
+        // out. When only dust between the leads came off, nothing says that the cut is right.
+        let mut loose = pieces.iter().filter(|p| p.kind != Kind::Sheet);
+        let parted = loose.any(|p| e.frees.contains(&p.root));
+        for left in &notches {
+            let level = [Severity::Error, Severity::Warning][usize::from(parted)];
+            say(level, off, "not-closed", tongue::left_behind(n, left));
+        }
         if let Some(r) = bridge {
-            // Only dust between the leads came off: nothing says that the cut is right.
-            let mut loose = pieces.iter().filter(|p| p.kind != Kind::Sheet);
             let (gap, kerf) = (f3(r.gap), f3(c.kerf));
-            let (severity, text) = if loose.any(|p| e.frees.contains(&p.root)) {
+            let (severity, text) = if parted {
                 let text = tr!(
                     "sheet.checks.cut_parts_piece_inside_stays",
                     n = n,
