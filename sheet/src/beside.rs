@@ -11,6 +11,7 @@ use crate::gap::{Metal, bridge, scrap_stays};
 use crate::geom::{P, add, dist, left, mul, unit};
 use crate::join::{Effect, Join};
 use crate::pieces::{Kind, Piece};
+use crate::scrap::Scrap;
 use crate::trail::{Return, Trail};
 
 /// What lies beside one cut, read from the last state of the sheet.
@@ -26,8 +27,8 @@ pub struct Beside {
     pub right_side: usize,
     /// A bridge that still holds what is inside of the path; a gap that `--tabs` allows is none.
     pub bridge: Option<Return>,
-    /// The width of a bridge that only holds scrap: the tongue in the notch of a part that came out.
-    pub scrap: Option<f64>,
+    /// What the cut leaves in the notch of a part that came out.
+    pub scrap: Option<Scrap>,
     /// The width of a bridge that can be a missed end or a shape on purpose.
     pub doubt: Option<f64>,
     /// The way (mm) that the cut goes with one part on both of its sides.
@@ -106,12 +107,12 @@ impl Look<'_> {
     }
 }
 
-/// Looks at the sheet beside each cut.
+/// Looks at the sheet beside each cut. `stay`: the places in metal that may stay.
 pub fn look(
     f: &Field,
     join: &mut Join,
     pieces: &[Piece],
-    cuts: &[Cut],
+    (cuts, stay): (&[Cut], &[P]),
     effects: &[Effect],
 ) -> Vec<Beside> {
     let of = pieces.iter().map(|p| (p.root, p)).collect();
@@ -145,7 +146,9 @@ pub fn look(
             let end = end.min_by(|a, b| a.gap.total_cmp(&b.gap));
             let end = end.filter(|r| r.gap > c.kerf && r.gap <= 5.0 * c.kerf);
             let end = end.filter(|r| scrap_stays(&t, r, [half + gap, c.kerf], &mut metal));
-            b.scrap = end.or(found.scrap).map(|r| r.gap);
+            let bridge = found.scrap.is_some();
+            let stays = found.scrap.or(end);
+            b.scrap = stays.map(|r| Scrap::new(&t, &r, bridge, stay, &mut metal));
             if c.kerf > 0.0 {
                 b.through = l.through(c, half + gap);
             }

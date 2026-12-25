@@ -63,7 +63,8 @@ fn an_option_of_another_process_is_refused_and_not_dropped() {
         },
     ];
     for p in all {
-        assert!(with(p).unwrap_err().contains("sodick-mark25"), "{p:?}");
+        let refused = with(p.clone()).unwrap_err();
+        assert!(refused.contains("sodick-mark25"), "{p:?}");
     }
 }
 

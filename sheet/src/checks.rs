@@ -57,9 +57,10 @@ pub fn check(
         // A lead-out that ends in the part has its own rule below.
         if e.in_own && !e.in_loose && !b.end.in_part() {
             // A part of the same cut that did not come out: the cut is not right as a whole.
-            let missed = b.bridge.is_some() || b.doubt.is_some();
+            let left = b.scrap.as_ref().is_some_and(|s| s.allowed.is_none());
+            let missed = b.bridge.is_some() || b.doubt.is_some() || left;
             match contour::flat_lead(n, c, e, pieces).filter(|_| !missed) {
-                Some((severity, text)) => say(severity, off, "flat-lead-in", text),
+                Some(text) => say(Severity::Note, off, "flat-lead-in", text),
                 None => {
                     let text = tr!("sheet.checks.cut_lets_part_go", n = n);
                     say(Severity::Error, on, "cut-after-drop", text);
@@ -100,15 +101,18 @@ pub fn check(
             say(Severity::Warning, off, "leads-cross", text);
         }
         let mut bridge = b.bridge;
+        let mut scrap = b.scrap.as_ref();
         if let Some(g) = gap.filter(|_| !closed) {
             say(Severity::Note, off, "tab", tabs::text(n, g.wide - c.kerf));
         } else if !e.parts && !closed {
             let linked = held.linked.contains(&k);
             // Nearly back at its own path: a piece was meant to come out, and it does not.
             let end = back.filter(|(d, along)| *d <= 5.0 * c.kerf && *d < 0.25 * along);
-            let end = end.filter(|(d, _)| *d <= c.kerf || !linked && b.scrap.is_none());
+            let end = end.filter(|(d, _)| *d <= c.kerf || !linked);
+            // Metal in a notch has a text of its own, with the place.
+            let short = end.filter(|(d, _)| *d <= c.kerf || scrap.is_none());
             // With leads the ends are far from the outline: then any two places of the path.
-            let near = end
+            let near = short
                 .map(|(d, _)| {
                     tr!(
                         "sheet.checks.cut_does_not_close",
@@ -132,19 +136,32 @@ pub fn check(
                     bridge = None;
                 }
                 None => {
-                    let text = match b.scrap {
-                        Some(gap) => tr!("sheet.checks.cut_leaves_scrap", n = n, gap = f3(gap)),
-                        None => tr!("sheet.checks.cut_open_cut_parts", n = n),
+                    let (severity, rule, text) = match scrap {
+                        Some(s) => s.finding(n, end.is_some()),
+                        None => {
+                            let text = tr!("sheet.checks.cut_open_cut_parts", n = n);
+                            (Severity::Warning, "open-cut", text)
+                        }
                     };
-                    say(Severity::Warning, off, "open-cut", text);
+                    say(severity, off, rule, text);
                 }
             }
+            scrap = None;
             if !linked {
                 continue;
             }
         } else if !e.parts && !gone && bridge.is_none() && c.only_a_lead_closes() {
             let text = tr!("sheet.checks.cut_side_missing", n = n);
             say(Severity::Warning, off, "open-cut", text);
+        }
+        // Larger than what came off round it, and in a notch of that: as below, when it may not stay.
+        if let Some(s) = scrap.filter(|s| s.bridge) {
+            if s.allowed.is_some() {
+                let (severity, rule, text) = s.finding(n, false);
+                say(severity, off, rule, text);
+            } else {
+                bridge = bridge.or(Some(s.at));
+            }
         }
         // It parts something, a slug at a corner for example, and a larger piece was meant to come
         // out.

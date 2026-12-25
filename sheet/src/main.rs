@@ -12,7 +12,7 @@ use gcode_sim::limits;
 use gcode_sim::outputs::Outputs;
 use gcode_sim::shown::{complain, print, shown};
 use nc2sc_sheet::field::Sheet;
-use nc2sc_sheet::process::{ProcessOptions, code_pair};
+use nc2sc_sheet::process::{ProcessOptions, code_pair, place};
 use nc2sc_sheet::{Config, Report, script, svg, wire};
 
 const USAGE: &str = "sheet.main.usage";
@@ -86,6 +86,7 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
             }
             "--offset-path" => a.cfg.offset_path = true,
             "--tabs" => a.cfg.process.tabs = Some(num(arg, &val()?)?),
+            "--scrap-at" => a.cfg.process.scrap_at.push(place(arg, &val()?)?),
             "--cut-power" => a.cfg.process.cut_power = Some(num(arg, &val()?)?),
             "--water" => a.cfg.process.jet.water = Some(code_pair(arg, &val()?)?),
             "--abrasive" => a.cfg.process.jet.abrasive = Some(code_pair(arg, &val()?)?),

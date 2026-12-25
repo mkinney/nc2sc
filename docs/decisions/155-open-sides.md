@@ -1,5 +1,7 @@
 ## #155 - Scrap that is meant to stay in a notch, an outline with a side missing, and the side of the stock in `--rebuild`
 
+**Rule 1 is changed by [#183](183-errors-again.md):** such scrap is an error, unless `--scrap-at` names it.
+
 **Decided.**
 
 1. *Scrap that stays in a notch is the warning `open-cut`, not the error `not-closed`.* This holds for both rules of `not-closed` (the ends of a cut, and two places of its path). All of these must be true after the last cut:

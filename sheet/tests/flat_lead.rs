@@ -112,13 +112,12 @@ fn a_straight_flat_lead_in_passes() {
 }
 
 #[test]
-fn a_bent_lead_in_passes_with_a_warning_when_its_corner_is_clear() {
-    // The corner is three kerfs above the contour, then 7 degrees down to it.
+fn a_lead_in_with_a_corner_before_a_straight_end_is_an_error() {
+    // The corner is three kerfs above the contour, then 7 degrees down to it: that can be a first
+    // side that the last side missed (#183).
     let r = laser("X5. Y20.", &format!("Y15.6\nX10. Y15.\n{PLATE}"));
-    assert_eq!(rules(&r), ["flat-lead-in"], "{:?}", r.issues);
-    assert!(r.pass);
-    // One kerf above it, the last side of a contour that starts at the corner may have missed it:
-    // the two programs are the same path, so it stays an error.
+    assert_eq!(rules(&r), ["cut-after-drop"], "{:?}", r.issues);
+    // One kerf above it.
     let r = laser("X8. Y20.", &format!("Y15.2\nX10. Y15.\n{PLATE}"));
     assert_eq!(rules(&r), ["cut-after-drop"], "{:?}", r.issues);
 }

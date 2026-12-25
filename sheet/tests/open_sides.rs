@@ -9,7 +9,12 @@ use nc2sc_sheet::pieces::Kind;
 use nc2sc_sheet::{Config, Report};
 
 fn check(cuts: &[String]) -> Report {
-    let cfg = Config {
+    check_at(cuts, &[])
+}
+
+/// With places in metal that may stay.
+fn check_at(cuts: &[String], stay: &[[f64; 2]]) -> Report {
+    let mut cfg = Config {
         offset_path: true,
         sheet: Some(Sheet {
             min: [-30.0, -30.0],
@@ -17,6 +22,7 @@ fn check(cuts: &[String]) -> Report {
         }),
         ..config()
     };
+    cfg.process.scrap_at = stay.to_vec();
     go_with(cuts, &cfg).report
 }
 
@@ -68,12 +74,19 @@ fn notched(right: f64, down: f64) -> [String; 2] {
 }
 
 #[test]
-fn the_tongue_in_the_notch_of_a_part_can_stay() {
+fn the_tongue_in_the_notch_of_a_part_can_stay_when_the_user_says_so() {
     for right in [31.0, 32.0, 34.0, 38.0] {
         for down in [2.0, 4.0, 6.0] {
             let cuts = notched(right, down);
+            // It can be a wanted piece too (#183). Past five kerfs it is an open cut, as in 0.2.0.
+            let near = right < 34.0 || right == 34.0 && down > 2.0;
+            let wanted = if near { "not-closed" } else { "open-cut" };
             let r = check(&cuts);
-            assert_eq!(rules(&r), ["open-cut"], "{right} {down}: {:?}", r.issues);
+            assert_eq!(rules(&r), [wanted], "{right} {down}: {:?}", r.issues);
+            assert_eq!(r.pass, !near);
+            let r = check_at(&cuts, &[[30.0, 23.0]]);
+            let left: &[&str] = if near { &[] } else { &["scrap-at"] };
+            assert_eq!(rules(&r), [left, &["open-cut"]].concat(), "{:?}", r.issues);
             assert!(r.pass);
             let parts = of(&r, Kind::Part);
             assert_eq!((parts.len(), parts[0].freed_by_cut), (1, Some(2)));

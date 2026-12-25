@@ -6,7 +6,7 @@ use findings::catalog::Entries;
 pub const ENTRIES: Entries = &[
     ("sheet.checks.cut_pierce_no_move", "cut {n} is a pierce with no move: taken as a mark, it cuts no edge"),
     ("sheet.checks.cut_piece_earlier_cuts", "cut {n} is in a piece that earlier cuts already let go: it may have moved or dropped; cut it before the outline around it"),
-    ("sheet.checks.cut_lets_part_go", "cut {n} lets a part go and then cuts on in it with no stop: it may have moved or dropped; cut the outline around it last. A right contour can get this error too, when it does not close exactly at the end of its lead-in, when it has a corner within eight kerfs of that place, or when more than the last move of the lead-in runs within two kerfs of it: a steeper lead-in avoids it"),
+    ("sheet.checks.cut_lets_part_go", "cut {n} lets a part go and then cuts on in it with no stop: it may have moved or dropped; cut the outline around it last. A right contour with a flat lead-in can get this error too, when one of these is true: it does not close exactly at the end of the lead-in (with G41 or G42, a lead-out square to the side does that); it has a corner within eight kerfs of that place; a side that meets there has a small step or a small corner; the lead-in has a corner before a straight end, or a corner within two kerfs of the contour. A steeper lead-in avoids it"),
     ("sheet.checks.closed_path_off_sheet", "is a closed path off the sheet: it cuts no piece"),
     ("sheet.checks.closed_path_leaves_sheet", "is a closed path that leaves the sheet: the piece is cut off by the sheet's edge"),
     ("sheet.checks.cut_what", "cut {n} {what}"),
@@ -17,6 +17,9 @@ pub const ENTRIES: Entries = &[
     ("sheet.checks.cut_does_not_close_inside_stays", "cut {n} does not close: its path comes back to {gap} mm from itself and the kerf is {kerf} mm wide, so what is inside of it stays on the sheet. If this is a tab on purpose, give its width with --tabs <mm>"),
     ("sheet.checks.cut_open_cut_parts", "cut {n} is an open cut: it parts no piece from the sheet"),
     ("sheet.checks.cut_leaves_scrap", "cut {n} is an open cut: what is inside of it stays on the sheet, held by the {gap} mm where its path does not close. That is right for scrap in a notch of the part round it, and wrong for a piece that you want"),
+    ("sheet.checks.cut_leaves_metal", "cut {n} does not close: the metal round X{x} Y{y} stays on the sheet, held by the {gap} mm where its path does not close, and the part round it came out. That is wrong for a piece that you want. If this metal is scrap that may stay in a notch, say so for this one place with --scrap-at {x},{y}"),
+    ("sheet.checks.cut_scrap_allowed", "cut {n} is an open cut: the metal round X{x} Y{y} stays on the sheet, held by the {gap} mm where its path does not close, as --scrap-at allows"),
+    ("sheet.checks.scrap_at_unused", "--scrap-at {x},{y}: no cut is refused for metal that it leaves there in a notch of a part, so this allows nothing"),
     ("sheet.checks.cut_parts_doubt", "cut {n} parts a piece, but its path also comes back to {gap} mm from itself, and what is inside of it there stays on the sheet. That is right for a slot, a spiral or a wide opening, and wrong for a piece that you want"),
     ("sheet.checks.cut_side_missing", "cut {n} is an open cut: only a lead comes back to its path, the outline round the rest does not close, and no piece comes out. A side can be missing"),
     ("sheet.checks.cut_pierces_lead_part", "cut {n} pierces in {pierce}: the lead-in is on the part's side of the edge"),

@@ -25,12 +25,20 @@ const CHORD_DEG: f64 = 10.0;
 const ROUNDED_DEG: f64 = 0.1;
 /// A corner of the start under this angle is taken as straight.
 const CORNER_DEG: f64 = 20.0;
+/// A straight lead-in at less than this angle to a side of the contour is flat.
+const FLAT_DEG: f64 = 45.0;
+/// A side that goes on this near to its own line (kerfs) after a corner has a step, and no corner.
+const STEP: f64 = 3.0;
+/// How far a point of a program can be off from rounding (mm): half of 0.0001 inch, and a little.
+const ROUNDED_MM: f64 = 0.0015;
 
 /// A closed contour of the path.
 #[derive(Debug)]
 struct Contour {
     /// Its points; the first one is the place where it closes, and is not said twice.
     pts: Vec<P>,
+    /// For each of them: a move of the program ends there. The others are on an arc.
+    ends: Vec<bool>,
     /// The places before it where a move of the lead-in starts.
     corners: Vec<P>,
     /// The last move of the lead-in is straight.
@@ -83,6 +91,7 @@ fn shape(c: &Cut) -> Option<Shape> {
         if dist(p[j], p[a]) <= same(c.kerf) {
             pts.pop();
         }
+        let at_end = |k: usize| ends.binary_search(&k).is_ok();
         // Out and back on one line: no contour.
         if area(&pts).abs() <= c.kerf * c.kerf {
             return None;
@@ -92,8 +101,9 @@ fn shape(c: &Cut) -> Option<Shape> {
             .chain(open.iter().take_while(|e| **e < a).map(|e| p[*e]))
             .collect();
         out.contours.push(Contour {
+            ends: (a..a + pts.len()).map(at_end).collect(),
             pts,
-            straight: a > 0 && ends.contains(&(a - 1)),
+            straight: a > 0 && at_end(a - 1),
             corners,
         });
         let lead = closed.into_iter().chain(p[from..=a].iter().copied());
@@ -145,23 +155,30 @@ impl Contour {
     /// Beside the place where it closes it has no step: no corner is near that place, and the contour
     /// turns only one way there, with any corner in the place itself. That goes for the whole of the
     /// two sides that meet there. A last side that is too low goes up to the start, by its lead-out or
-    /// in a slant, and there it turns back.
+    /// in a slant, and there it turns back. A slant over a whole side, or from a place far back on it,
+    /// only shows as a small corner, and a step far back as a side that goes on beside its line (#183).
     fn has_no_step(&self, kerf: f64) -> bool {
         let n = self.pts.len();
-        let turn = |i: usize| {
-            let [a, p, b] = [i + n - 1, i, i + 1].map(|k| self.pts[k % n]);
-            let (come, go) = (unit(a, p), unit(p, b));
-            cross(come, go).atan2(dot(come, go)).to_degrees()
-        };
-        let mut turns = vec![turn(0)];
+        if self.turn(0).abs() <= CORNER_DEG && self.is_kink(0) {
+            return false;
+        }
+        let mut turns = vec![self.turn(0)];
         // From the start on, and from the end back.
         for back in [false, true] {
             let (mut way, mut side) = (0.0, true);
             for k in 1..n {
                 let [i, last] = [k, k - 1].map(|k| if back { (n - k) % n } else { k });
                 way += dist(self.pts[last], self.pts[i]);
-                let t = turn(i);
-                side &= t.abs() <= CHORD_DEG;
+                let t = self.turn(i);
+                if side && t.abs() > CHORD_DEG {
+                    side = false;
+                    if self.goes_on_beside(i, back, kerf) {
+                        return false;
+                    }
+                }
+                if side && self.is_kink(i) {
+                    return false;
+                }
                 if way > ONE_WAY * kerf && !side {
                     break;
                 }
@@ -175,6 +192,54 @@ impl Contour {
         sum(1.0).min(sum(-1.0)) <= ROUNDED_DEG
     }
 
+    /// How far the contour turns at its point `i` (degrees).
+    fn turn(&self, i: usize) -> f64 {
+        let n = self.pts.len();
+        let [a, p, b] = [i + n - 1, i, i + 1].map(|k| self.pts[k % n]);
+        let (come, go) = (unit(a, p), unit(p, b));
+        cross(come, go).atan2(dot(come, go)).to_degrees()
+    }
+
+    /// Two moves do not go on into each other at the point `i`, by more than rounded numbers do. The
+    /// first chord of an arc is half of the turn between two chords off the direction of the arc.
+    fn is_kink(&self, i: usize) -> bool {
+        let n = self.pts.len();
+        if !self.ends[i] {
+            return false;
+        }
+        let (mut bend, mut tilt) = (self.turn(i), 0.0);
+        for k in [(i + n - 1) % n, (i + 1) % n] {
+            let long = dist(self.pts[i], self.pts[k]);
+            if self.ends[k] {
+                tilt += 2.0 * ROUNDED_MM / long;
+            } else {
+                // By the radius of the arc.
+                tilt += 2.0 * ROUNDED_MM * self.turn(k).to_radians().abs() / long;
+                bend -= self.turn(k) / 2.0;
+            }
+        }
+        bend.abs() > tilt.to_degrees()
+    }
+
+    /// After the corner `i` the path goes on in the direction that it had before, no more than a few
+    /// kerfs beside its old line. `back`: from the end of the contour to its start.
+    fn goes_on_beside(&self, i: usize, back: bool, kerf: f64) -> bool {
+        let n = self.pts.len();
+        let at = |k: usize| self.pts[(if back { i + n - k % n } else { i + k }) % n];
+        let corner = at(0);
+        let on = unit(at(n - 1), corner);
+        for k in 1..n {
+            let (p, q) = (at(k - 1), at(k));
+            if dot(unit(p, q), on) >= CHORD_DEG.to_radians().cos() {
+                return true;
+            }
+            if cross(on, [q[0] - corner[0], q[1] - corner[1]]).abs() > STEP * kerf {
+                return false;
+            }
+        }
+        false
+    }
+
     /// Only the last move of the lead-in comes near the contour: a kerf of metal or more is left
     /// between the contour and each place before it. A side of the contour that the last side
     /// missed by less is not taken for a lead-in.
@@ -182,6 +247,19 @@ impl Contour {
         self.corners
             .iter()
             .all(|q| off(*q, &self.pts) >= 2.0 * kerf)
+    }
+
+    /// The lead-in has a corner and then a flat, straight end: that end can also be a first side that
+    /// the last side missed (#183).
+    fn has_bent_lead(&self) -> bool {
+        let [_, .., corner] = self.corners[..] else {
+            return false;
+        };
+        let (p, n) = (&self.pts, self.pts.len());
+        let lead = unit(corner, p[0]);
+        let sides = [unit(p[n - 1], p[0]), unit(p[0], p[1])];
+        let flat = |side: &P| dot(lead, *side) > FLAT_DEG.to_radians().cos();
+        self.straight && sides.iter().any(flat)
     }
 
     /// No place of the path is in it. The kerf of a path that stays out of the contour takes nothing
@@ -207,7 +285,7 @@ fn freed<'a>(e: &'a Effect, pieces: &'a [Piece]) -> impl Iterator<Item = &'a Pie
 
 /// For a cut that goes on in a part that it let go: what to say when it only ends the edge of that
 /// part beside a flat lead-in. `None`: it is not known to do that, so it is an error.
-pub fn flat_lead(n: usize, c: &Cut, e: &Effect, pieces: &[Piece]) -> Option<(Severity, String)> {
+pub fn flat_lead(n: usize, c: &Cut, e: &Effect, pieces: &[Piece]) -> Option<String> {
     let s = shape(c)?;
     let mut work = 0;
     for (k, a) in s.contours.iter().enumerate() {
@@ -227,19 +305,11 @@ pub fn flat_lead(n: usize, c: &Cut, e: &Effect, pieces: &[Piece]) -> Option<(Sev
     if !held || parts > s.contours.len() {
         return None;
     }
-    // A straight end of a lead-in with a corner can be a first side that the last side missed.
-    let bent = s
-        .contours
-        .iter()
-        .find(|a| a.straight && a.corners.len() > 1);
-    let [x, y] = bent.unwrap_or(&s.contours[0]).pts[0].map(f3);
-    Some(if bent.is_some() {
-        let text = tr!("sheet.contour.bent_flat_lead", n = n, x = x, y = y);
-        (Severity::Warning, text)
-    } else {
-        let text = tr!("sheet.contour.flat_lead", n = n, x = x, y = y);
-        (Severity::Note, text)
-    })
+    if s.contours.iter().any(Contour::has_bent_lead) {
+        return None;
+    }
+    let [x, y] = s.contours[0].pts[0].map(f3);
+    Some(tr!("sheet.contour.flat_lead", n = n, x = x, y = y))
 }
 
 /// What else the contours of a cut show: leads that part a piece of their own, and a start at an

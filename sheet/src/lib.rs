@@ -20,6 +20,7 @@ pub mod pieces;
 pub mod process;
 pub mod read;
 pub mod ring;
+pub mod scrap;
 pub mod script;
 pub mod start;
 pub mod svg;

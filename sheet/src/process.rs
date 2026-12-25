@@ -4,8 +4,9 @@
 use gcode_sim::catalog::tr;
 
 use crate::codes::{Jet, Process, Table};
+use crate::geom::P;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ProcessOptions {
     /// Laser: the lowest S that cuts through the sheet; a lower one marks it. The program does not
     /// say what a power does to the material. Without it, each S above zero cuts through.
@@ -14,6 +15,9 @@ pub struct ProcessOptions {
     pub jet: Jet,
     /// The widest tab (micro-joint, mm) that the cuts leave on purpose.
     pub tabs: Option<f64>,
+    /// Places in metal that may stay on the sheet in a notch of a part (#183). Each one is for the
+    /// metal round it only.
+    pub scrap_at: Vec<P>,
 }
 
 impl ProcessOptions {
@@ -31,7 +35,19 @@ impl ProcessOptions {
         if self.tabs.is_some() && table.process == Process::Wire {
             return Err(tr!("sheet.process.tabs_not_wire", control = control));
         }
+        if !self.scrap_at.is_empty() && table.process == Process::Wire {
+            return Err(tr!("sheet.process.scrap_at_not_wire", control = control));
+        }
         Ok(table)
+    }
+}
+
+/// `<x>,<y>`: a place (mm).
+pub fn place(name: &str, v: &str) -> Result<P, String> {
+    let number = |s: &str| s.trim().parse::<f64>().ok().filter(|x| x.is_finite());
+    match v.split(',').map(number).collect::<Vec<_>>()[..] {
+        [Some(x), Some(y)] => Ok([x, y]),
+        _ => Err(tr!("sheet.process.a_place", name = name, given = v)),
     }
 }
 

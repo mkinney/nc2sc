@@ -1,5 +1,7 @@
 ## #156 - Flat lead-ins, text after the end, and stops on plasma in sheet-sim
 
+**Changed by [#183](183-errors-again.md):** a flat lead-in with a corner before a straight end, a side that slants up to the start, and a step anywhere on a side that meets there are errors again.
+
 **Decided.** A cut that goes on in a part that it let go itself stays the error `cut-after-drop`, unless all of these are true. Then it only ends the edge of the part beside a flat lead-in, and it passes.
 
 1. **The contour closes exactly.** The path comes back to the end of an earlier move, within a fiftieth of the kerf (programs round their numbers). A last side that is too low does not do that itself, but its lead-out can: rule 6.

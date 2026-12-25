@@ -8,10 +8,11 @@ pub const ENTRIES: Entries = &[
   sheet-sim <program.nc> --control <name> --thickness <mm> [--kerf <mm>]
             [--sheet xmin,ymin,xmax,ymax] [--offset-path] [--res <mm>] [--out <dir>]
             [--tabs <mm>] [--cut-power <S>] [--water <on>,<off>] [--abrasive <on>,<off>]
+            [--scrap-at x,y]
             [--format json|brief] [--lang <tag>]
   sheet-sim <program.nc> --control sodick-mark25|sodick-ln2w --thickness <mm>
             [--offset H001=0.165,H002=0.145] [--kerf <mm>|C001=0.33,C002=0.29]
-            [--units mm|inch] [the options above, but not the --tabs line]
+            [--units mm|inch] [the options above, but not the lines of --tabs and --scrap-at]
 
 --control: tormach-plasma, grbl-laser or waterjet-iso; wire EDM: sodick-mark25 or sodick-ln2w.
 --thickness: the thickness of the sheet (mm); its top is at Z0.
@@ -21,6 +22,9 @@ pub const ENTRIES: Entries = &[
 right as it is.
 --tabs: the widest tab (mm) that the cuts leave on purpose. A cut that stops before its own path
 with a wider gap is an error up to five kerfs, and an open cut (a warning) past them.
+--scrap-at: a place (mm, the program's coordinates) in metal that may stay on the sheet in a notch
+of a part. Give it once for each such notch. Without it, that metal is an error: it can be a piece
+that you want.
 --cut-power: grbl-laser: a lower S marks the sheet, it does not cut through.
 --water, --abrasive: waterjet-iso: the M codes, such as M10,M11. --water is needed; leave
 --abrasive out for a job with water only.
