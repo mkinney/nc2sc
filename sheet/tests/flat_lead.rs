@@ -255,7 +255,10 @@ fn the_name_of_a_subprogram_after_the_end_does_not_count() {
     let after = |text: &str| {
         let r = plasma(&format!("{one}M30\n{text}"));
         assert!(rules(&r).iter().all(|rule| *rule == "after-end"), "{text}");
-        let lines: Vec<usize> = r.issues.iter().map(|i| i.line - end).collect();
+        // The notes on the outline above are no part of this.
+        let found = r.issues.iter().filter(|i| i.rule == "after-end");
+        let mut lines: Vec<usize> = found.map(|i| i.line - end).collect();
+        lines.sort_unstable(); // the report has its errors first
         (r.pass, lines)
     };
     for name in ["<edge>", "<sub_a>", "<endsub_cleanup>", "<EndSub>", "100"] {
