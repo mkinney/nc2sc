@@ -1,8 +1,7 @@
 //! What the cuts of a plasma, a laser or a waterjet program do to the pieces, and the checks of them;
 //! a wire EDM program has its own in `wire/run.rs`. Provenance: our own code.
 
-use gcode_sim::catalog::{f3, tr};
-use gcode_sim::issue::{Issue, Severity};
+use gcode_sim::issue::Issue;
 
 use crate::Config;
 use crate::beside;
@@ -12,6 +11,7 @@ use crate::field::Field;
 use crate::held::{self, Held};
 use crate::join::{Effect, Join};
 use crate::pieces::{self, Kind, Piece};
+use crate::tongue;
 use crate::travel::{self, Dry};
 
 /// The parts among the pieces, as the join knows them.
@@ -66,19 +66,13 @@ pub(crate) fn judge(
         &effects,
         pieces,
         field,
-        (cfg.offset_path, places),
+        cfg.offset_path,
         &held,
     ));
     // A place that lets nothing stay is a slip: a wrong coordinate, or a program that changed.
     for (k, p) in places.iter().enumerate() {
         if beside.iter().all(|b| !b.scrap.contains_key(&k)) {
-            let [x, y] = p.map(f3);
-            issues.push(Issue {
-                line: 0,
-                severity: Severity::Warning,
-                rule: "may-stay",
-                text: tr!("sheet.judge.may_stay_unused", x = x, y = y),
-            });
+            issues.push(tongue::unused(*p));
         }
     }
     Ok((effects, issues))

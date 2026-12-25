@@ -29,14 +29,26 @@ pub struct Metal {
     pub part: bool,
 }
 
-/// What [`bridge`] finds: the bridge that holds a piece, those that hold scrap that the user lets
-/// stay (by the number of the user's place), and one that can be either a missed end or a shape on
-/// purpose: it fails just one of the rules for the shape.
+/// What [`bridge`] finds: the bridge that holds a piece, those of [`in_notch`], one for each notch, those
+/// of them with scrap that the user lets stay (by the number of the user's place), and one that can be
+/// either a missed end or a shape on purpose: it fails just one of the rules for the shape.
 #[derive(Debug, Clone, Default)]
 pub struct Bridges {
     pub holds: Option<Return>,
+    pub notches: Vec<Return>,
     pub scrap: BTreeMap<usize, Return>,
     pub doubt: Option<Return>,
+}
+
+/// Of two bridges, the one that holds much more counts, else the narrower one.
+fn better(r: &Return, b: &Return) -> bool {
+    r.area > 2.0 * b.area || (r.gap < b.gap && 2.0 * r.area >= b.area)
+}
+
+/// They have half or more of the shorter way in common: two looks at one piece of metal.
+pub fn same_metal(r: &Return, b: &Return) -> bool {
+    let shared = (r.from + r.way).min(b.from + b.way) - r.from.max(b.from);
+    shared >= 0.5 * r.way.min(b.way)
 }
 
 /// The path stops short: at one of the two places it runs towards the other one, to 60 degrees.
@@ -218,12 +230,12 @@ fn freed_along(
 
 /// The bridge that holds the piece inside of a path that nearly closes. It is wider than the kerf,
 /// and narrower than the piece is on average. Places within a kerf of each other are no bridge, and
-/// they do not hide one. Of two bridges, the one that holds much more counts, else the narrower
-/// one. `beside` and `metal`: see [`holds`]. `freed` has the pieces that this cut let go, with their
-/// areas: the bridge must hold more than what came off round it. A bridge of [`in_notch`] with one of
-/// the user's `places` in its metal is kept apart, and hides no other one. So is one in doubt: too
-/// wide for the piece, or beside the path like a turn of a spiral, or with sides that hardly go apart,
-/// or not at the end of a side. Nothing that this cut let go may lie along it.
+/// they do not hide one. Of two bridges, the [`better`] one counts. `beside` and `metal`: see
+/// [`holds`]. `freed` has the pieces that this cut let go, with their areas: the bridge must hold more
+/// than what came off round it. The bridges of [`in_notch`] are kept apart, also from those with one of
+/// the user's `places` in their metal, and hide no other one. So is one in doubt: too wide for the
+/// piece, or beside the path like a turn of a spiral, or with sides that hardly go apart, or not at the
+/// end of a side. Nothing that this cut let go may lie along it.
 pub fn bridge(
     pts: &[P],
     kerf: f64,
@@ -234,8 +246,6 @@ pub fn bridge(
 ) -> Bridges {
     let t = Trail::new(pts);
     let mut found = Bridges::default();
-    let better =
-        |r: &Return, b: &Return| r.area > 2.0 * b.area || (r.gap < b.gap && 2.0 * r.area >= b.area);
     // Too wide for the way between them, or within a kerf of each other.
     let skip = |[least, most]: [f64; 2], way: f64| least >= 0.25 * way || most <= kerf;
     t.any_return(WIDEST * kerf, 3.0 * kerf, skip, |_, _, r| {
@@ -280,15 +290,21 @@ pub fn bridge(
                     *one = r;
                 }
             }
-            if !named.is_empty() {
-                return false;
+            let all = &mut found.notches;
+            let known = |b: &Return| same_metal(&r, b);
+            if named.is_empty() && all.iter().all(|b| !known(b) || better(&r, b)) {
+                all.retain(|b| !known(b));
+                all.push(r);
             }
         }
-        let kind = match (fails, notch) {
-            (0, _) => &mut found.holds,
+        if notch {
             // A wide mouth of a notch is no missed end.
-            (_, true) => return false,
-            _ => &mut found.doubt,
+            return false;
+        }
+        let kind = if fails == 0 {
+            &mut found.holds
+        } else {
+            &mut found.doubt
         };
         if place(kind) {
             *kind = Some(r);
