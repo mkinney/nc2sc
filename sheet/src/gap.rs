@@ -8,6 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::geom::{P, add, dist, dot, inside, mul, sub, unit};
 use crate::trail::{Return, Trail};
 
+mod mouth;
+
+use mouth::across_mouth;
+
 /// The widest bridge that counts, in kerfs: the same as for the end of a cut (`checks.rs`).
 const WIDEST: f64 = 5.0;
 /// Places looked at along the path between the two ends of a bridge.
@@ -193,47 +197,6 @@ pub fn in_notch(
     goes_on(t, r, -inner, step, part, &mut metal)
 }
 
-/// The cut goes across the mouth of a notch and stops short: what is inside of the path between the
-/// two places is a tongue that hangs on the sheet, and the outside is the edge of one part that came
-/// out, but for a slit of more than a kerf with the metal of the tongue on both of its sides. The cut
-/// goes on along that part past the two places, so one cut goes round the piece and the part (#186).
-/// A notch that is meant to be open has the part along all of its outside: it is not this. Nor is one
-/// with loops at its lips: inside of the path there is the slug of the loop.
-pub fn across_mouth(
-    t: &Trail,
-    r: &Return,
-    [beside, step]: [f64; 2],
-    mut metal: impl FnMut(P) -> Option<Metal>,
-) -> bool {
-    let inner = if r.on_left { beside } else { -beside };
-    let count = (r.way / step).ceil().clamp(ROUND as f64, MOST) as usize;
-    let mut side = |off: f64| -> Vec<Option<Metal>> {
-        let ways = (0..count).map(|k| r.from + r.way * (k as f64 + 0.5) / count as f64);
-        ways.map(|way| t.beside(way, off).and_then(&mut metal))
-            .collect()
-    };
-    let (inside, outside) = (side(inner), side(-inner));
-    let share = |of: &[Option<Metal>], m: Metal| of.iter().filter(|n| **n == Some(m)).count();
-    let most = |of: &[Option<Metal>], ask: fn(&Metal) -> bool| {
-        let all = of.iter().flatten().filter(|m| ask(m));
-        all.copied().max_by_key(|m| share(of, *m))
-    };
-    let enough =
-        |n: usize, of: &[Option<Metal>]| n as f64 >= MOSTLY * of.iter().flatten().count() as f64;
-    let Some(tongue) = most(&inside, |m| m.held) else {
-        return false;
-    };
-    let Some(part) = most(&outside, |m| m.part && !m.held) else {
-        return false;
-    };
-    let sides = inside.iter().zip(&outside);
-    let slit = sides.filter(|(i, o)| **i == Some(tongue) && i == o).count();
-    enough(share(&inside, tongue), &inside)
-        && enough(share(&outside, tongue) + share(&outside, part), &outside)
-        && slit as f64 * r.way / count as f64 > step
-        && goes_on(t, r, -inner, step, part, &mut metal)
-}
-
 /// The cut goes along `part`, at `off` from its path, for more than 5 kerfs outside of the two places.
 fn goes_on(
     t: &Trail,
@@ -344,9 +307,15 @@ pub fn bridge(
         let off = freed_along(&t, &r, [beside, kerf], freed, &mut metal);
         // But a cut across the mouth of a notch is there for a piece. The part round it is often
         // larger than that piece, so its area says nothing.
-        let across = off > 0.0 && across_mouth(&t, &r, [beside, kerf], &mut metal);
+        let mouth = (off > 0.0).then(|| across_mouth(&t, &r, [beside, kerf], &mut metal));
+        let mouth = mouth.flatten();
+        let across = mouth.is_some();
         if !across && (hidden || r.area <= 2.0 * off || fails == 1 && off > 0.0) {
             return false;
+        }
+        // A flat lead over the mouth can be right: that is a doubt.
+        if mouth == Some(false) {
+            fails = 1;
         }
         let notch = across || in_notch(&t, &r, [beside, kerf], &mut metal);
         if notch && fails == 0 {

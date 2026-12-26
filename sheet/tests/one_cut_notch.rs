@@ -183,12 +183,13 @@ fn a_piece_missed_behind_a_loop_is_an_error_still() {
 
 #[test]
 fn a_lead_in_straight_to_the_lip_of_a_slot_has_no_finding() {
-    // A slot of 4 mm. A flat lead-in goes over its mouth, and that is a cut across it.
+    // A slot of 4 mm. A flat lead-in goes over its mouth: a warning, because the part is right.
     let round = "G1 X32. Y40. F1000.\nY10.\nX28.\nY40.\nX0.\nY0.\nX60.\nY40.\nX32.";
     let r = with(round, "X32. Y46.", &[]);
     assert_eq!(rules(&r), [""; 0], "{:?}", r.issues);
     let r = with(round, "X24. Y46.", &[]);
-    assert_eq!(rules(&r), ["not-closed"], "{:?}", r.issues);
+    assert_eq!(rules(&r), ["open-cut"], "{:?}", r.issues);
+    assert!(r.pass);
 }
 
 /// The issues with `--tabs`.
