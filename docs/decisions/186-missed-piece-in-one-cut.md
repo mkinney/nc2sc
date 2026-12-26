@@ -30,7 +30,7 @@ This adds to rule 1 of [183-metal-left-in-a-notch.md](183-metal-left-in-a-notch.
 | Open notch, a tangent arc, or a line and an arc | 5,200 | 3,203 | 0 | 0 | 728 |
 | Open notch, an overcut at a lip | 300 | 300 | 143 | 0 | 191 |
 
-- No program that `main` refuses passes now. Many of the leads come near the other side on purpose, so this is not the share of warnings in normal work.
+- None of these programs that `main` refuses passes now. Outside of them there is such a program: a right bracket with an open notch that is large against its rim, and an arc lead near the other side, is `cut-after-drop` before this change and passes with it, with the note `flat-lead-in` and the warning `open-cut`. That new result is the right one. Many of the leads come near the other side on purpose, so this is not the share of warnings in normal work.
 - 600 missed pieces as in the issue, 5 to 20 kerfs wide, with gaps of 1.4 to 4.8 kerfs: 598 have the warning, 2 have no message. `main` has no message about the piece in any of them.
 
 **Dropped.**
@@ -44,6 +44,6 @@ This adds to rule 1 of [183-metal-left-in-a-notch.md](183-metal-left-in-a-notch.
 
 - *A missed piece passes, with the warning only.* The same piece in two cuts is the error, so one cut and two cuts do not agree. Read the warnings before you cut.
 - *A right part gets the warning*: an open notch with a lead or an overcut that comes to within 5 kerfs of its other side, and one whose lips are thinner than the kerf.
-- *A missed piece has no message*, as on `main`: a piece whose whole side at the mouth is forgotten (the path is that of an open notch); a cut across the mouth of less than one kerf; a gap that is too wide for the piece by the rules of the shape, so most pieces that are less than two kerfs wider than their gap; and a mouth that is cut in line with the top of the plate, when the notch is cut first and the last straight move goes on over the mouth and stops short.
+- *A missed piece has no message*, as on `main`: a piece whose whole side at the mouth is forgotten (the path is that of an open notch); a cut across the mouth of less than one kerf; and a gap that is too wide for the piece by the rules of the shape, so most pieces that are less than two kerfs wider than their gap. A mouth that is cut in line with the top of the plate had no message either; it has the warning since [188-missed-piece-in-line.md](188-missed-piece-in-line.md).
 
 **Cost to change.** `across_mouth` in `sheet/src/gap/mouth.rs`; `look` in `sheet/src/beside.rs` for the tabs; `mouth` in `sheet/src/checks.rs` for the level and the text.

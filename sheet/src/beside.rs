@@ -7,7 +7,7 @@ use std::f64::consts::TAU;
 
 use crate::cuts::Cut;
 use crate::field::Field;
-use crate::gap::{Metal, bridge, in_notch, may_stay, same_metal};
+use crate::gap::{Metal, bridge, in_notch, may_stay, same_metal, turned};
 use crate::geom::{P, add, dist, left, mul, unit};
 use crate::held::ROUNDING;
 use crate::join::{Effect, Join};
@@ -187,7 +187,7 @@ pub fn look(
             b.end = l.around(*last, half + gap);
             let loose = e.frees.iter().filter_map(|r| l.of.get(r));
             let loose = loose.filter(|p| p.kind != Kind::Sheet);
-            let freed = loose.map(|p| (p.root, p.area_mm2)).collect();
+            let freed: BTreeMap<u32, f64> = loose.map(|p| (p.root, p.area_mm2)).collect();
             let mut metal = |p| {
                 let piece = l.join.piece(l.f, l.f.nearest(p))?;
                 let held = l.join.is_held(piece);
@@ -196,6 +196,8 @@ pub fn look(
             };
             let found = bridge(&c.pts, c.kerf, half + gap, &freed, places, &mut metal);
             b.bridge = found.holds;
+            // Where metal is named already.
+            let mut said: Vec<P> = found.all().map(Return::middle).collect();
             let is_tab = |r: &Return| tab.is_some_and(|w| r.gap <= w + c.kerf + ROUNDING);
             let (tabs, mouth): (Vec<Return>, Vec<Return>) =
                 found.mouth.into_iter().partition(is_tab);
@@ -213,6 +215,32 @@ pub fn look(
             b.scrap = found.scrap.iter().map(|(k, r)| (*k, tongue(r))).collect();
             b.notches = found.notches.iter().map(tongue).collect();
             b.mouth = mouth.iter().map(tongue).collect();
+            // The mouth of a notch that only the end of the path goes across, or only its start.
+            let largest = freed.values().copied().reduce(f64::max);
+            let loops = largest.map_or(Vec::new(), |a| turned(&c.pts, c.kerf, a));
+            for pts in &loops {
+                let ask = |p| look.borrow_mut()(p);
+                let more = bridge(pts, c.kerf, half + gap, &freed, places, ask);
+                let t = Trail::new(pts);
+                let tongue = |r: &Return| {
+                    let stays = |p| !may_stay(&t, r, &[p], ask).is_empty();
+                    Tongue::new(&t, r, stays)
+                };
+                for (k, r) in &more.scrap {
+                    b.scrap.entry(*k).or_insert_with(|| tongue(r));
+                }
+                for r in &more.mouth {
+                    if said.iter().any(|at| dist(*at, r.middle()) <= c.kerf) {
+                        continue;
+                    }
+                    said.push(r.middle());
+                    if is_tab(r) {
+                        b.tabs.push(r.gap);
+                    } else {
+                        b.mouth.push(tongue(r));
+                    }
+                }
+            }
             let named = |r: &Return| allowed(r, places);
             ends(&mut b, &t, c.kerf, &found.notches, notch, named);
             if c.kerf > 0.0 {

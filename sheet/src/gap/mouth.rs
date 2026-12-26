@@ -18,7 +18,7 @@ const FINE: usize = 8;
 /// corner loops at its lips. A loop goes through the sheet too, but it has its own slug on its inside.
 /// So the slit must have the tongue on both of its sides, in one run ([`RUN`]). At the start and at the
 /// tip of a slanted loop the slug is narrower than the look to the side: a place that is behind another
-/// leg of the path is not beside this one.
+/// leg of the path is not beside this one. In a path of [`super::turned`] the slug is on the other side.
 /// It is never sure that a piece is missed: a lead of a right, open notch can lie the same way, and so can
 /// a cut that runs past the lip and comes back for a sharp corner.
 pub fn across_mouth(
@@ -61,7 +61,10 @@ pub fn across_mouth(
     for k in 0..count * FINE {
         let way = r.from + long * (k as f64 + 0.5) / FINE as f64;
         let mut on = |off: f64| t.beside(way, off).and_then(&mut metal) == Some(tongue);
-        let both = slit(k / FINE) && on(inner) && on(-inner) && !behind(t, way, inner);
+        let both = slit(k / FINE)
+            && [inner, -inner].map(&mut on) == [true; 2]
+            && !behind(t, way, inner)
+            && !behind(t, way, -inner);
         run = if both { run + 1 } else { 0 };
         longest = longest.max(run);
     }
