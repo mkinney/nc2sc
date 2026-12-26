@@ -7,7 +7,7 @@ use std::f64::consts::TAU;
 
 use crate::cuts::Cut;
 use crate::field::Field;
-use crate::gap::{Metal, bridge, in_notch, may_stay, same_metal, turned};
+use crate::gap::{Metal, Path, bridge, in_notch, may_stay, no_spurs, same_metal, turned};
 use crate::geom::{P, add, dist, left, mul, unit};
 use crate::held::ROUNDING;
 use crate::join::{Effect, Join};
@@ -194,7 +194,8 @@ pub fn look(
                 let part = l.of.get(&piece).is_some_and(|p| p.kind == Kind::Part);
                 Some(Metal { piece, held, part })
             };
-            let found = bridge(&c.pts, c.kerf, half + gap, &freed, places, &mut metal);
+            let path = Path::plain(&c.pts);
+            let found = bridge(&path, c.kerf, half + gap, &freed, places, &mut metal);
             b.bridge = found.holds;
             // Where metal is named already.
             let mut said: Vec<P> = found.all().map(Return::middle).collect();
@@ -216,15 +217,13 @@ pub fn look(
             b.notches = found.notches.iter().map(tongue).collect();
             b.mouth = mouth.iter().map(tongue).collect();
             // The mouth of a notch that only the end of the path goes across, or only its start.
-            let largest = freed.values().copied().reduce(f64::max);
-            let loops = largest.map_or(Vec::new(), |a| turned(&c.pts, c.kerf, a));
-            for pts in &loops {
-                let ask = |p| look.borrow_mut()(p);
-                let more = bridge(pts, c.kerf, half + gap, &freed, places, ask);
-                let t = Trail::new(pts);
+            let ask = |p| look.borrow_mut()(p);
+            for path in turned(&c.pts, c.kerf, half + gap, &freed, ask) {
+                let more = bridge(&path, c.kerf, half + gap, &freed, places, ask);
+                let t = Trail::new(&path.pts);
                 let tongue = |r: &Return| {
                     let stays = |p| !may_stay(&t, r, &[p], ask).is_empty();
-                    Tongue::new(&t, r, stays)
+                    Tongue::in_ring(&no_spurs(&t.round(r), half), r, stays)
                 };
                 for (k, r) in &more.scrap {
                     b.scrap.entry(*k).or_insert_with(|| tongue(r));

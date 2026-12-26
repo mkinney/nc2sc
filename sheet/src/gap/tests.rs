@@ -10,7 +10,9 @@ fn at(pts: &[P]) -> Option<f64> {
         held: true,
         part: false,
     };
-    let found = bridge(pts, 1.0, 0.7, &BTreeMap::new(), &[], |_| Some(sheet));
+    let found = bridge(&Path::plain(pts), 1.0, 0.7, &BTreeMap::new(), &[], |_| {
+        Some(sheet)
+    });
     assert!(found.scrap.is_empty());
     found.holds.map(|r| r.gap)
 }
@@ -40,7 +42,15 @@ fn a_missed_end_between_the_leads_is_a_bridge() {
     assert_eq!(at(&outline(19.5)), None);
     assert_eq!(at(&outline(10.0)), None);
     assert_eq!(
-        bridge(&outline(18.0), 1.0, 0.7, &BTreeMap::new(), &[], |_| None).holds,
+        bridge(
+            &Path::plain(&outline(18.0)),
+            1.0,
+            0.7,
+            &BTreeMap::new(),
+            &[],
+            |_| None
+        )
+        .holds,
         None
     );
 }
