@@ -38,7 +38,7 @@ pub struct Gap {
 }
 
 /// The numbers of a program are rounded, so a gap of just the tab's width counts as one (mm).
-const ROUNDING: f64 = 1e-6;
+pub(crate) const ROUNDING: f64 = 1e-6;
 
 /// How well a path runs on over the gap from `at` to `to`: `out` and `back` are the directions in
 /// which the two sides of the contour reach the gap. None when neither runs towards the other side

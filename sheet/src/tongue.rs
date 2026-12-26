@@ -81,6 +81,23 @@ pub fn left_behind(n: usize, left: &Tongue) -> String {
     )
 }
 
+/// The same in the cut that goes round the part too: it can also be the scrap in an open notch.
+pub fn at_mouth(n: usize, left: &Tongue) -> String {
+    let [[x0, y0], [x1, y1]] = [left.min, left.max].map(|p| p.map(f3));
+    let [x, y] = left.at.map(f3);
+    tr!(
+        "sheet.tongue.at_mouth",
+        n = n,
+        x0 = x0,
+        y0 = y0,
+        x1 = x1,
+        y1 = y1,
+        gap = f3(left.gap),
+        x = x,
+        y = y
+    )
+}
+
 /// The user says that it may stay.
 pub fn stays(n: usize, left: &Tongue) -> String {
     let [[x0, y0], [x1, y1]] = [left.min, left.max].map(|p| p.map(f3));

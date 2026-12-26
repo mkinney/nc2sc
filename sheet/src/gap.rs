@@ -8,6 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::geom::{P, add, dist, dot, inside, mul, sub, unit};
 use crate::trail::{Return, Trail};
 
+mod mouth;
+
+use mouth::across_mouth;
+
 /// The widest bridge that counts, in kerfs: the same as for the end of a cut (`checks.rs`).
 const WIDEST: f64 = 5.0;
 /// Places looked at along the path between the two ends of a bridge.
@@ -31,13 +35,15 @@ pub struct Metal {
 
 /// What [`bridge`] finds: the bridge that holds a piece, those of [`in_notch`], one for each notch, those
 /// of them with scrap that the user lets stay (by the number of the user's place), and one that can be
-/// either a missed end or a shape on purpose: it fails just one of the rules for the shape.
+/// either a missed end or a shape on purpose: it fails just one of the rules for the shape. `mouth` has
+/// those of [`across_mouth`], one for each notch: a missed piece, or a lead or an overcut of an open notch.
 #[derive(Debug, Clone, Default)]
 pub struct Bridges {
     pub holds: Option<Return>,
     pub notches: Vec<Return>,
     pub scrap: BTreeMap<usize, Return>,
     pub doubt: Option<Return>,
+    pub mouth: Vec<Return>,
 }
 
 /// Of two bridges, the one that holds much more counts, else the narrower one.
@@ -49,6 +55,15 @@ fn better(r: &Return, b: &Return) -> bool {
 pub fn same_metal(r: &Return, b: &Return) -> bool {
     let shared = (r.from + r.way).min(b.from + b.way) - r.from.max(b.from);
     shared >= 0.5 * r.way.min(b.way)
+}
+
+/// Of the bridges of `all` at one piece of metal, only the [`better`] one is kept.
+fn keep(all: &mut Vec<Return>, r: Return) {
+    let known = |b: &Return| same_metal(&r, b);
+    if all.iter().all(|b| !known(b) || better(&r, b)) {
+        all.retain(|b| !known(b));
+        all.push(r);
+    }
 }
 
 /// The path stops short: at one of the two places it runs towards the other one, to 60 degrees.
@@ -185,10 +200,22 @@ pub fn in_notch(
     let Some(part) = most(-inner).filter(|m| m.part && !m.held) else {
         return false;
     };
+    goes_on(t, r, -inner, step, part, &mut metal)
+}
+
+/// The cut goes along `part`, at `off` from its path, for more than 5 kerfs outside of the two places.
+fn goes_on(
+    t: &Trail,
+    r: &Return,
+    off: f64,
+    step: f64,
+    part: Metal,
+    metal: &mut impl FnMut(P) -> Option<Metal>,
+) -> bool {
     let count = (t.length() / step).ceil().min(MOST) as usize;
     let ways = (0..count).map(|k| (k as f64 + 0.5) * t.length() / count as f64);
     let past = ways.filter(|way| *way < r.from || *way > r.from + r.way);
-    let along = past.filter(|way| t.beside(*way, -inner).and_then(&mut metal) == Some(part));
+    let along = past.filter(|way| t.beside(*way, off).and_then(&mut *metal) == Some(part));
     along.count() as f64 * t.length() / count as f64 > WIDEST * step
 }
 
@@ -255,7 +282,10 @@ pub fn bridge(
             return false;
         }
         let place = |found: &Option<Return>| found.as_ref().is_none_or(|b| better(&r, b));
-        if !place(&found.holds) {
+        // One across the mouth of a notch counts beside a bridge that holds more: see below.
+        let hidden = !place(&found.holds);
+        let known = |b: &Return| same_metal(&r, b) && !better(&r, b);
+        if found.mouth.iter().any(known) {
             return false;
         }
         // A gap that is wide for the piece can fail both of the first two: that is one doubt.
@@ -278,11 +308,15 @@ pub fn bridge(
         }
         // Beside a part that came out, a place in doubt is a strip of the skeleton.
         let off = freed_along(&t, &r, [beside, kerf], freed, &mut metal);
-        if r.area <= 2.0 * off || fails == 1 && off > 0.0 {
+        // But a cut across the mouth of a notch is there for a piece. The part round it is often
+        // larger than that piece, so its area says nothing.
+        let across = off > 0.0 && across_mouth(&t, &r, [beside, kerf], &mut metal);
+        if !across && (hidden || r.area <= 2.0 * off || fails == 1 && off > 0.0) {
             return false;
         }
-        let notch = in_notch(&t, &r, [beside, kerf], &mut metal);
-        if notch && fails == 0 {
+        let notch = across || in_notch(&t, &r, [beside, kerf], &mut metal);
+        // A wide mouth of a notch is no missed end, but a cut across it that stops short can be one.
+        if notch && (across || fails == 0) {
             let named = may_stay(&t, &r, places, &mut metal);
             for k in &named {
                 let one = found.scrap.entry(*k).or_insert(r);
@@ -290,15 +324,16 @@ pub fn bridge(
                     *one = r;
                 }
             }
-            let all = &mut found.notches;
-            let known = |b: &Return| same_metal(&r, b);
-            if named.is_empty() && all.iter().all(|b| !known(b) || better(&r, b)) {
-                all.retain(|b| !known(b));
-                all.push(r);
+            let all = if across {
+                &mut found.mouth
+            } else {
+                &mut found.notches
+            };
+            if named.is_empty() {
+                keep(all, r);
             }
         }
         if notch {
-            // A wide mouth of a notch is no missed end.
             return false;
         }
         let kind = if fails == 0 {
@@ -311,6 +346,15 @@ pub fn bridge(
         }
         false
     });
+    // One piece of metal is said once.
+    let scrap = &found.scrap;
+    found
+        .mouth
+        .retain(|r| !scrap.values().any(|b| same_metal(r, b)));
+    let mouth = &found.mouth;
+    found
+        .notches
+        .retain(|r| !mouth.iter().any(|b| same_metal(r, b)));
     found
 }
 

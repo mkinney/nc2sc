@@ -57,7 +57,8 @@ pub fn check(
         }
         // A lead-out that ends in the part has its own rule below.
         if e.in_own && !e.in_loose && !b.end.in_part() {
-            // A part of the same cut that did not come out: the cut is not right as a whole.
+            // A part of the same cut that did not come out: the cut is not right as a whole. `mouth` is
+            // not in it: that can be the lead-in itself, and is a warning below.
             let missed = b.bridge.is_some() || b.doubt.is_some() || !b.notches.is_empty();
             match contour::flat_lead(n, c, e, pieces).filter(|_| !missed) {
                 Some(text) => say(Severity::Note, off, "flat-lead-in", text),
@@ -170,6 +171,19 @@ pub fn check(
         {
             let text = tr!("sheet.checks.cut_side_missing", n = n);
             say(Severity::Warning, off, "open-cut", text);
+        }
+        // The same as below, and the user says that it is a tab.
+        for wide in &b.tabs {
+            say(Severity::Note, off, "tab", tabs::text(n, wide - c.kerf));
+        }
+        // The part round the notch came out. What is in the notch did not: a missed piece, or just scrap.
+        for left in &b.mouth {
+            say(
+                Severity::Warning,
+                off,
+                "open-cut",
+                tongue::at_mouth(n, left),
+            );
         }
         // It parts something, a slug at a corner for example, and a larger piece was meant to come
         // out. When only dust between the leads came off, nothing says that the cut is right.
