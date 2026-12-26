@@ -9,8 +9,10 @@ use crate::geom::{P, add, dist, dot, inside, mul, sub, unit};
 use crate::trail::{Return, Trail};
 
 mod mouth;
+mod turned;
 
 use mouth::across_mouth;
+pub use turned::turned;
 
 /// The widest bridge that counts, in kerfs: the same as for the end of a cut (`checks.rs`).
 const WIDEST: f64 = 5.0;
@@ -44,6 +46,14 @@ pub struct Bridges {
     pub scrap: BTreeMap<usize, Return>,
     pub doubt: Option<Return>,
     pub mouth: Vec<Return>,
+}
+
+impl Bridges {
+    pub fn all(&self) -> impl Iterator<Item = &Return> {
+        let one = self.holds.iter().chain(&self.doubt);
+        let notches = self.notches.iter().chain(&self.mouth);
+        one.chain(notches).chain(self.scrap.values())
+    }
 }
 
 /// Of two bridges, the one that holds much more counts, else the narrower one.

@@ -49,6 +49,13 @@ pub struct Return {
     pub on_left: bool,
 }
 
+impl Return {
+    /// The middle between the two places.
+    pub fn middle(&self) -> P {
+        mul(add(self.at[0], self.at[1]), 0.5)
+    }
+}
+
 pub struct Trail<'a> {
     pts: &'a [P],
     /// Up to each point: the way along the path, and twice the area seen from the first point.
@@ -187,6 +194,24 @@ impl Trail<'_> {
         let [p, q] = r.at;
         let mid = mid.map(|(_, p)| *p);
         [p].into_iter().chain(mid).chain([q]).collect()
+    }
+
+    /// The same path with the loop between the two places of `r` gone round the other way. Where the two
+    /// are one place, it is the same kerf.
+    pub fn turned(&self, r: &Return) -> Vec<P> {
+        let part = |in_it: &dyn Fn(f64) -> bool| -> Vec<P> {
+            let ways = self.along.iter().zip(self.pts);
+            ways.filter(|(w, _)| in_it(**w)).map(|(_, p)| *p).collect()
+        };
+        let [p, q] = r.at;
+        let mut out = part(&|w| w < r.from);
+        out.push(p);
+        let ring = self.round(r);
+        out.extend(ring.iter().rev());
+        out.push(q);
+        out.extend(part(&|w| w > r.from + r.way));
+        out.dedup_by(|a, b| dist(*a, *b) < 1e-9);
+        out
     }
 
     /// The path crosses the line from `a` to `b`.
