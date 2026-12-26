@@ -1,9 +1,10 @@
 //! A piece in a notch, and the part round the notch, in one single cut: a piece that is missed at the
-//! mouth is an error, and a right part has no new finding (#186). Provenance: our own programs.
+//! mouth is a warning with its place, and no right part is refused (#186). Provenance: our own programs.
 
 mod common;
 
 use common::*;
+use gcode_sim::issue::Issue;
 use nc2sc_sheet::pieces::Kind;
 use nc2sc_sheet::process::ProcessOptions;
 use nc2sc_sheet::{Config, Report};
@@ -51,19 +52,73 @@ fn plate(wide: f64, deep: f64, gap: f64, turned: bool) -> (String, String) {
 }
 
 #[test]
-fn a_piece_missed_in_a_notch_in_one_cut_is_an_error() {
+fn a_piece_missed_in_a_notch_in_one_cut_is_a_warning() {
     // The program of the issue.
     let blocks = "G1 Y40. F1000.\nX35.\nY10.\nX25.\nY40.\nX0.\nY0.\nX60.\nY40.\nX35.";
     let r = with(blocks, "X27. Y46.", &[]);
-    assert_eq!(rules(&r), ["not-closed"], "{:?}", r.issues);
-    assert!(!r.pass);
+    assert_eq!(rules(&r), ["open-cut"], "{:?}", r.issues);
+    assert!(r.pass);
     let text = &r.issues[0].text;
     for part in [
-        "the piece between X25.000 Y10.000 and X35.000 Y40.000 (mm) stays on the sheet",
+        "between X25.000 Y10.000 and X35.000 Y40.000 (mm) stays on the sheet",
         "held by the 2.000 mm at X26.000 Y40.000",
-        "--may-stay 30.000,",
     ] {
         assert!(text.contains(part), "{part}: {text}");
+    }
+}
+
+#[test]
+fn a_right_part_with_a_corner_in_its_lead_passes() {
+    // The lead turns 2 mm below the mouth of an open notch, or on its line: that is the path of the issue.
+    let rest = "X35.\nY10.\nX25.\nY40.\nX0.\nY0.\nX60.\nY40.\nX35.";
+    for (x, pierce, corner) in [
+        (27.0, 41.0, 38.0),
+        (26.5, 41.0, 38.0),
+        (30.0, 41.0, 38.0),
+        (27.0, 39.5, 38.0),
+        (27.0, 46.0, 40.0),
+    ] {
+        let end = if corner < 40.0 { "\nY38." } else { "" };
+        let blocks = format!("G1 Y{corner:.1} F1000.\n{rest}{end}");
+        let r = with(&blocks, &format!("X{x:.1} Y{pierce:.1}"), &[]);
+        let what = format!("{x}, {pierce}, {corner}: {:?}", r.issues);
+        assert_eq!(rules(&r), ["open-cut"], "{what}");
+        assert!(r.pass, "{what}");
+        assert_eq!(of(&r, Kind::Part).len(), 1, "{what}");
+    }
+}
+
+#[test]
+fn a_right_part_with_an_overcut_at_its_lip_passes() {
+    // The top goes 3 mm past the lip of an open notch of 5 mm and comes back, for a sharp corner. No lead
+    // is near it.
+    let blocks = "G1 Y40. F1000.\nX0.\nY0.\nX60.\nY40.\nX32.\nX35.\nY10.\nX30.\nY40.\nX10.\nY46.";
+    let r = with(blocks, "X10. Y46.", &[]);
+    assert_eq!(rules(&r), ["open-cut"], "{:?}", r.issues);
+    assert!(r.pass);
+}
+
+#[test]
+fn missed_pieces_of_other_shapes_are_named() {
+    for floor in [
+        "X30. Y10.",
+        "X35. Y10.\nX20.\nY20.\nX25.",
+        "X38. Y10.\nX22.",
+        "X32. Y10.\nX28.",
+        "X35. Y30.\nX30. Y20.\nX25. Y30.",
+        "X35. Y25.\nG2 X25. I-5. J0.\nG1",
+        "X35. Y25.\nX40.\nY10.\nX25.",
+    ] {
+        for x in ["X27.", "X28."] {
+            let blocks =
+                format!("G1 Y40. F1000.\nX35.\n{floor}\nX25. Y40.\nX0.\nY0.\nX60.\nY40.\nX35.");
+            let r = with(&blocks, &format!("{x} Y46."), &[]);
+            assert_eq!(rules(&r), ["open-cut"], "{floor}, {x}: {:?}", r.issues);
+            assert!(
+                r.issues[0].text.contains("stays on the sheet, held by"),
+                "{floor}, {x}"
+            );
+        }
     }
 }
 
@@ -76,8 +131,8 @@ fn the_size_of_the_piece_and_the_way_round_do_not_hide_it() {
                 let (at, blocks) = plate(wide, deep, gap, turned);
                 let r = with(&blocks, &at, &[]);
                 let what = format!("{wide} by {deep}, {gap}, {turned}: {:?}", r.issues);
-                assert_eq!(rules(&r), ["not-closed"], "{what}");
-                assert!(!r.pass, "{what}");
+                assert_eq!(rules(&r), ["open-cut"], "{what}");
+                assert!(r.pass, "{what}");
             }
         }
     }
@@ -88,13 +143,15 @@ fn each_notch_of_the_part_is_named() {
     // A plate of 100 by 40 mm with two notches: each piece is missed by 2 mm at its mouth.
     let blocks = "G1 Y40. F1000.\nX30.\nY10.\nX20.\nY40.\nX0.\nY0.\nX100.\nY40.\nX62.\nX70.\nY10.\nX60.\nY40.\nX30.\nY46.";
     let r = with(blocks, "X22. Y46.", &[]);
-    assert_eq!(rules(&r), ["not-closed"; 2], "{:?}", r.issues);
-    // The user lets one of them stay: the other one is an error still.
+    assert_eq!(rules(&r), ["open-cut"; 2], "{:?}", r.issues);
+    for place in ["X21.000 Y40.000", "X61.000 Y40.000"] {
+        assert!(r.issues.iter().any(|i| i.text.contains(place)), "{place}");
+    }
+    // The user lets one of them stay: each one is said once still.
     let r = with(blocks, "X22. Y46.", &[[65.0, 20.0]]);
-    let mut found = rules(&r);
-    found.sort_unstable();
-    assert_eq!(found, ["not-closed", "open-cut"], "{:?}", r.issues);
-    assert!(!r.pass);
+    assert_eq!(rules(&r), ["open-cut"; 2], "{:?}", r.issues);
+    let stays = |i: &&Issue| i.text.contains("--may-stay says that it may");
+    assert_eq!(r.issues.iter().filter(stays).count(), 1, "{:?}", r.issues);
 }
 
 #[test]
@@ -173,12 +230,11 @@ fn an_open_notch_with_loops_at_its_lips_has_no_finding() {
 }
 
 #[test]
-fn a_piece_missed_behind_a_loop_is_an_error_still() {
+fn a_piece_missed_behind_a_loop_is_named() {
     // The program of the issue, with a loop at the right corner of the piece.
     let blocks = "G1 Y40. F1000.\nX38.\nY43.\nX35.\nY10.\nX25.\nY40.\nX0.\nY0.\nX60.\nY40.\nX35.";
     let r = with(blocks, "X27. Y46.", &[]);
-    assert!(rules(&r).contains(&"not-closed"), "{:?}", r.issues);
-    assert!(!r.pass);
+    assert_eq!(rules(&r), ["open-cut"], "{:?}", r.issues);
 }
 
 #[test]
@@ -220,9 +276,9 @@ fn a_gap_within_the_tab_width_is_a_tab() {
             assert!(text.contains("a tab of 1.000 mm"), "{what}");
             assert!(notes.next().is_none(), "{what}");
         }
-        // Wider than the tab: an error, as with no option.
+        // Wider than the tab: the warning, as with no option.
         let r = tabs(&blocks, &at, 0.5);
-        assert_eq!(rules(&r), ["not-closed"], "{turned}: {:?}", r.issues);
+        assert_eq!(rules(&r), ["open-cut"], "{turned}: {:?}", r.issues);
     }
     // The gap that is nearly as wide as the piece is a tab too, when the user says so.
     let (at, blocks) = plate(24.0, 5.0, 4.2, false);
@@ -235,20 +291,26 @@ fn a_tab_in_one_notch_does_not_hide_the_other_one() {
     // 1.5 mm at the first piece, 3 mm at the second one.
     let blocks = "G1 Y40. F1000.\nX30.\nY10.\nX20.\nY40.\nX0.\nY0.\nX100.\nY40.\nX63.\nX70.\nY10.\nX60.\nY40.\nX30.\nY46.";
     let r = tabs(blocks, "X21.5 Y46.", 1.0);
-    assert_eq!(rules(&r), ["not-closed"], "{:?}", r.issues);
+    assert_eq!(rules(&r), ["open-cut"], "{:?}", r.issues);
     let text = |rule: &str| r.issues.iter().find(|i| i.rule == rule).map(|i| &i.text);
-    assert!(text("not-closed").is_some_and(|t| t.contains("X60.000 Y10.000")));
+    assert!(text("open-cut").is_some_and(|t| t.contains("X60.000 Y10.000")));
     assert!(text("tab").is_some_and(|t| t.contains("a tab of 0.500 mm")));
 }
 
 #[test]
-fn scrap_that_the_user_lets_stay_is_a_warning() {
+fn a_place_of_may_stay_counts_in_one_cut() {
+    // Also for a gap that is nearly as wide as the piece.
+    for (wide, deep, gap) in [(10.0, 30.0, 2.0), (24.0, 5.0, 4.2)] {
+        let (at, blocks) = plate(wide, deep, gap, false);
+        let r = with(&blocks, &at, &[[30.0, 38.0]]);
+        assert_eq!(rules(&r), ["open-cut"], "{gap}: {:?}", r.issues);
+        assert!(r.issues[0].text.contains("--may-stay says that it may"));
+        assert!(r.pass);
+    }
     let (at, blocks) = plate(10.0, 30.0, 2.0, false);
-    let r = with(&blocks, &at, &[[30.0, 20.0]]);
-    assert_eq!(rules(&r), ["open-cut"], "{:?}", r.issues);
-    assert!(r.pass);
     // A place on the plate lets nothing stay.
     let r = with(&blocks, &at, &[[10.0, 20.0]]);
-    assert!(rules(&r).contains(&"not-closed"), "{:?}", r.issues);
-    assert!(!r.pass);
+    let mut found = rules(&r);
+    found.sort_unstable();
+    assert_eq!(found, ["may-stay", "open-cut"], "{:?}", r.issues);
 }

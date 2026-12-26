@@ -1,5 +1,5 @@
 //! Corner loops at the lips of an open notch and leads over its mouth, in one single cut round the part:
-//! no error for a right part, and one for a missed piece (#186).
+//! no error for a right part, and a warning for a missed piece (#186).
 //! Provenance: our own programs.
 
 mod common;
@@ -191,7 +191,7 @@ fn a_flat_lead_over_an_open_notch_is_a_warning() {
 }
 
 #[test]
-fn a_missed_piece_with_another_lead_is_an_error_still() {
+fn a_missed_piece_with_another_lead_is_a_warning() {
     // A slant and an arc to the mouth line, 2 and 3 mm from the near lip.
     let rest = "G1 X35.\nY10.\nX25.\nY40.\nX0.\nY0.\nX60.\nY40.\nX35.";
     for (pierce, lead) in [
@@ -204,8 +204,7 @@ fn a_missed_piece_with_another_lead_is_an_error_still() {
             &format!("{lead}\n{rest}"),
             &config_of(PLASMA),
         );
-        assert!(rules(&r).contains(&"not-closed"), "{lead}: {:?}", r.issues);
-        assert!(!r.pass, "{lead}");
+        assert_eq!(rules(&r), ["open-cut"], "{lead}: {:?}", r.issues);
     }
 }
 
@@ -353,7 +352,7 @@ fn a_missed_piece_that_starts_on_the_mouth_line_is_a_warning() {
 }
 
 #[test]
-fn a_piece_missed_before_a_round_lip_is_an_error() {
+fn a_piece_missed_before_a_round_lip_is_a_warning() {
     // The lip at the left of the notch is a quarter of a circle, of 1 or 4 mm.
     for r in [1.0, 4.0] {
         let blocks = format!(
@@ -362,17 +361,15 @@ fn a_piece_missed_before_a_round_lip_is_an_error() {
             25.0 - r
         );
         let got = go_way(PLASMA, "X26.5 Y46.", &blocks, &config_of(PLASMA));
-        assert!(rules(&got).contains(&"not-closed"), "{r}: {:?}", got.issues);
-        assert!(!got.pass, "{r}");
+        assert_eq!(rules(&got), ["open-cut"], "{r}: {:?}", got.issues);
     }
 }
 
 #[test]
-fn a_piece_missed_before_a_loop_at_the_lip_is_an_error() {
+fn a_piece_missed_before_a_loop_at_the_lip_is_a_warning() {
     let blocks = "G1 Y40. F1000.\nX35.\nY10.\nX25.\nY42.\nX23.\nY40.\nX0.\nY0.\nX60.\nY40.\nX35.";
     let r = go_way(PLASMA, "X27. Y46.", blocks, &config_of(PLASMA));
-    assert!(rules(&r).contains(&"not-closed"), "{:?}", r.issues);
-    assert!(!r.pass);
+    assert_eq!(rules(&r), ["open-cut"], "{:?}", r.issues);
 }
 
 #[test]

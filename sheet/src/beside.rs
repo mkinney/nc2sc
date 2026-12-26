@@ -30,8 +30,6 @@ pub struct Beside {
     pub bridge: Option<Return>,
     /// The tongues in the notches of a part that came out, which the user does not let stay.
     pub notches: Vec<Tongue>,
-    /// The same in a cut that also goes round the part, and stops short across the mouth of the notch.
-    pub across: Vec<Tongue>,
     /// The scrap that the user lets stay, by the number of the user's place.
     pub scrap: BTreeMap<usize, Tongue>,
     /// The ends of the cut that are near its path: how far, when that is not at a notch; the tongues that
@@ -42,11 +40,10 @@ pub struct Beside {
     pub end_named: bool,
     /// The width of a bridge that can be a missed end or a shape on purpose.
     pub doubt: Option<f64>,
-    /// The same across the mouth of a notch. It can be a lead of a right, open notch, so it says nothing
-    /// against the rest of the cut, as a flat lead-in.
-    pub mouth: Option<f64>,
-    /// The widths of the bridges across the mouth of a notch that `--tabs` allows. They are not in
-    /// `across` or in `mouth`.
+    /// What is in a notch when the cut that goes round the part also goes across the mouth, and stops
+    /// short. That can be a lead of a right, open notch, so it says nothing against the rest of the cut.
+    pub mouth: Vec<Tongue>,
+    /// The widths of the bridges across the mouth of a notch that `--tabs` allows. They are not in `mouth`.
     pub tabs: Vec<f64>,
     /// The way (mm) that the cut goes with one part on both of its sides.
     pub through: f64,
@@ -200,16 +197,10 @@ pub fn look(
             let found = bridge(&c.pts, c.kerf, half + gap, &freed, places, &mut metal);
             b.bridge = found.holds;
             let is_tab = |r: &Return| tab.is_some_and(|w| r.gap <= w + c.kerf + ROUNDING);
-            let (tabs, across): (Vec<Return>, Vec<Return>) =
-                found.across.into_iter().partition(is_tab);
-            let (more, mouth): (Vec<Return>, Vec<Return>) =
+            let (tabs, mouth): (Vec<Return>, Vec<Return>) =
                 found.mouth.into_iter().partition(is_tab);
-            // One piece of metal is said once.
-            let known = |r: &Return| tabs.iter().any(|b| same_metal(r, b));
-            let more = more.iter().filter(|r| !known(r));
-            b.tabs = tabs.iter().chain(more).map(|r| r.gap).collect();
+            b.tabs = tabs.iter().map(|r| r.gap).collect();
             b.doubt = found.doubt.map(|r| r.gap);
-            b.mouth = mouth.iter().map(|r| r.gap).min_by(f64::total_cmp);
             let t = Trail::new(&c.pts);
             let look = std::cell::RefCell::new(&mut metal);
             let allowed =
@@ -221,7 +212,7 @@ pub fn look(
             };
             b.scrap = found.scrap.iter().map(|(k, r)| (*k, tongue(r))).collect();
             b.notches = found.notches.iter().map(tongue).collect();
-            b.across = across.iter().map(tongue).collect();
+            b.mouth = mouth.iter().map(tongue).collect();
             let named = |r: &Return| allowed(r, places);
             ends(&mut b, &t, c.kerf, &found.notches, notch, named);
             if c.kerf > 0.0 {
