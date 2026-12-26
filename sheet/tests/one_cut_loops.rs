@@ -271,7 +271,7 @@ fn a_lead_from_the_scrap_of_an_open_notch_is_no_error() {
                             ..config_of(way)
                         };
                         let r = go_way(way, &pierce, &blocks, &cfg);
-                        // A long arc along the side can be `cut-after-drop`, a rule of its own (#156).
+                        // Near a corner, a flat arc is `cut-after-drop` on its own (#156); see the test below.
                         let other = name == "arc" && !rules(&r).contains(&"not-closed");
                         if !r.pass && !other {
                             let what = format!("{way:?}, {wide}, {name}, {deep}, {out}");
@@ -283,6 +283,41 @@ fn a_lead_from_the_scrap_of_an_open_notch_is_no_error() {
         }
     }
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn a_flat_arc_from_the_scrap_of_an_open_notch_passes() {
+    // The doubt at the mouth is a warning, and does not take away the note for a flat lead-in (#156).
+    // In kerfs: a line before the arc, the arc's radius, and a notch of 10 with the arc's end 9 below it.
+    for way in [PLASMA, LASER, JET] {
+        for (line, r) in [(0.0, 5.0), (0.0, 6.0), (0.0, 8.0), (1.5, 6.0)] {
+            // With the laser so short an arc has no note, on `main` too.
+            if way == LASER && r < 6.0 {
+                continue;
+            }
+            let at = |x: f64, y: f64| format!("X{:.3} Y{:.3}", way.3 * x, way.3 * y);
+            let from = at(45.0 - r, 41.0 + r);
+            let mut blocks = format!("G1 {from} F1000.\n");
+            blocks += &format!("G2 {} I0. J{:.3}\nG1", at(45.0, 41.0), -way.3 * r);
+            let xs = [45.0, 35.0, 35.0, 0.0, 0.0, 80.0, 80.0, 45.0, 45.0];
+            let ys = [20.0, 20.0, 50.0, 50.0, 0.0, 0.0, 50.0, 50.0, 41.0];
+            for (x, y) in xs.into_iter().zip(ys) {
+                blocks += &format!(" {}\n", at(x, y));
+            }
+            let cfg = Config {
+                sheet: None,
+                ..config_of(way)
+            };
+            let got = go_way(way, &at(45.0 - r - line, 41.0 + r), &blocks, &cfg);
+            let what = format!("{way:?}, {line}, {r}: {:?}", got.issues);
+            assert!(got.pass, "{what}");
+            assert!(
+                got.issues.iter().any(|i| i.rule == "flat-lead-in"),
+                "{what}"
+            );
+            assert!(got.issues.iter().any(|i| i.rule == "open-cut"), "{what}");
+        }
+    }
 }
 
 #[test]

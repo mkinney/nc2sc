@@ -42,8 +42,11 @@ pub struct Beside {
     pub end_named: bool,
     /// The width of a bridge that can be a missed end or a shape on purpose.
     pub doubt: Option<f64>,
+    /// The same across the mouth of a notch. It can be a lead of a right, open notch, so it says nothing
+    /// against the rest of the cut, as a flat lead-in.
+    pub mouth: Option<f64>,
     /// The widths of the bridges across the mouth of a notch that `--tabs` allows. They are not in
-    /// `across` or in `doubt`.
+    /// `across` or in `mouth`.
     pub tabs: Vec<f64>,
     /// The way (mm) that the cut goes with one part on both of its sides.
     pub through: f64,
@@ -205,8 +208,8 @@ pub fn look(
             let known = |r: &Return| tabs.iter().any(|b| same_metal(r, b));
             let more = more.iter().filter(|r| !known(r));
             b.tabs = tabs.iter().chain(more).map(|r| r.gap).collect();
-            let doubt = found.doubt.into_iter().chain(mouth);
-            b.doubt = doubt.map(|r| r.gap).min_by(f64::total_cmp);
+            b.doubt = found.doubt.map(|r| r.gap);
+            b.mouth = mouth.iter().map(|r| r.gap).min_by(f64::total_cmp);
             let t = Trail::new(&c.pts);
             let look = std::cell::RefCell::new(&mut metal);
             let allowed =
