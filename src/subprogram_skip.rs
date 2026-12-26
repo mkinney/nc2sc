@@ -5,10 +5,11 @@
 use crate::catalog::{t, tr};
 use nc_lint::token::Block;
 
-use super::Runner;
+use super::{Frame, Runner};
 use crate::after_end::is_text;
 use crate::block_skip::slashed;
 use crate::calls::{Target, label, read};
+use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::Severity;
 use crate::modal_groups::has_exact_m;
@@ -33,6 +34,30 @@ impl Slashes {
 }
 
 impl Interp<'_> {
+    /// What a call that is run changes before its subprogram: the variables, and the warning that an
+    /// M98 of Haas calls a program of its own (#9).
+    pub(super) fn before_call(&mut self, b: &Block, target: &Target) {
+        if self.d.control == Control::Haas && matches!(target, Target::Program(_)) {
+            let text = tr!("subprogram.m98_calls_program_own", target = target);
+            self.once(b.line, Severity::Warning, "subprogram-file", text);
+        }
+        self.forget_locals(target);
+        if slashed(b) {
+            self.vars.skip_starts();
+        }
+    }
+
+    /// The variables after a subprogram has run for the last time.
+    pub(super) fn after_call(&mut self, f: &Frame) {
+        match f.target {
+            Target::Sub(_) => self.vars.leave(),
+            _ => self.forget_locals(&f.target),
+        }
+        if f.skip {
+            self.vars.skip_ends();
+        }
+    }
+
     /// The end of a definition that starts on line `first`. With the block delete switch on, a `/`
     /// before its start or its end moves blocks into or out of the main program. When each line has
     /// a `/`, the control skips them all, and the warning is enough.

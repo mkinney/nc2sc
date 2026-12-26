@@ -155,7 +155,6 @@ fn conditions_loops_and_calls_stay_errors() {
             "G1 X#1 M#1",
             "N#1 G1 X5.",
             "M98 P#1",
-            "O200 G0 X#1",
             "G1 X#1 Y",
             "G1 X#1 (a) =5",
             "G1 X#1+2",
@@ -176,6 +175,10 @@ fn conditions_loops_and_calls_stay_errors() {
             !o.report.pass && rules(&o).iter().any(|r| r.1 == 6),
             "{control}"
         );
+        // An O number starts a subprogram, with a variable on its line too (#160).
+        let o = go(control, "#1=1.\nO200 G0 X#1\n");
+        assert!(rules(&o).contains(&("subprogram", 6)), "{control}");
+        assert!(!o.report.pass, "{control}");
     }
 }
 

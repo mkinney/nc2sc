@@ -19,6 +19,8 @@ pub const ENTRIES: Entries = &[
     ("spindle.after_coolant_off", "no M3 or M4 came after M89"),
     ("spindle.since_bore", " (no M3 or M4 since G76, which ends with M5)"),
     ("spindle.after_bore", "G76 ends with M5, and no fact says that its next hole starts the spindle"),
+    ("spindle.below_zero", "an S below 0: {name} takes no negative speed ({page})"),
+    ("spindle.below_zero_unsure", "an S below 0: no page read for {name} says what it does with a negative speed; write an S above 0, and M4 to turn the other way"),
     ("spindle.word_twice", "the word S is in the block twice: the control may refuse the block, or use one of the two; write one S"),
     ("spindle.from_line", " (line {n})"),
     ("spindle.may_stand_still", "the spindle may stand still in this cut: {why}{from}: {what}"),

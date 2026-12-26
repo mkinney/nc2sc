@@ -9,6 +9,7 @@ use crate::catalog::{t, tr};
 use nc_lint::token::{Block, Word, tokenize};
 
 use crate::dialect::{Control, Dialect};
+use crate::macro_text::o_number;
 use crate::modal_groups::{has_exact_m, line_comments};
 use crate::oword::{Keyword, OWord, oword};
 
@@ -182,8 +183,10 @@ fn number(b: &Block, letter: char) -> Result<Option<u64>, String> {
 
 /// The program number of a line that starts with an O word.
 pub(crate) fn label(b: &Block) -> Option<u64> {
-    let first = b.words.first().filter(|w| w.letter == 'O')?;
-    if b.is_macro { None } else { whole(first) }
+    if b.is_macro {
+        return o_number(&b.text).map(|o| o.0);
+    }
+    whole(b.words.first().filter(|w| w.letter == 'O')?)
 }
 
 /// The call of an M97 or M98 block (`None`: the block has neither, or is a macro statement).
