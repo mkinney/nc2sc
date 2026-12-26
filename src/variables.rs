@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
 
+use crate::block_skip::Switches;
 use crate::catalog::tr;
 use crate::dialect::Control;
 
@@ -157,9 +158,15 @@ impl Rules {
     }
 }
 
-/// The value of a variable. `None`: it has one of two, because a call that the block delete switch may
-/// skip has set it (#160).
-type Value = Option<f64>;
+/// The value of a variable (#160, #195).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Value {
+    v: f64,
+    /// The switches that must be off for it: it was set in lines that they skip.
+    under: Switches,
+    /// The value with one of those switches on. `None`: it has none, or it is not followed.
+    skipped: Option<f64>,
+}
 
 /// The values of the variables. One that is not here has no value.
 #[derive(Debug, Default)]
@@ -167,72 +174,80 @@ pub(crate) struct Variables {
     values: HashMap<u32, Value>,
     /// The local variables of the callers of the open O-word subroutines.
     callers: Vec<Vec<(u32, Value)>>,
-    /// For each open call that may be skipped: what each variable that changed since had before it.
-    /// Only the changes, so that a call that runs a million times costs no more than its own lines.
-    skips: Vec<HashMap<u32, Option<Value>>>,
+    /// The switch of the line that is run now.
+    line: Switches,
+    /// For each open call that may be skipped: its switch, and those of the calls that it is in.
+    calls: Vec<Switches>,
 }
 
 impl Variables {
-    /// The value of `#n`, when the program may use it and has set it.
+    /// The value of `#n`, when the program may use it and has set it. One that was set in lines that
+    /// a switch skips is known only in lines that the same switch skips.
     pub fn get(&self, r: &Rules, n: u32) -> Result<f64, String> {
         check(r, n)?;
         match self.values.get(&r.slot(n)) {
-            Some(Some(v)) => Ok(*v),
-            Some(None) => Err(tr!("variables.call_may_be_skipped", n = n)),
+            Some(value) if value.under.all_in(self.under()) => Ok(value.v),
+            Some(_) => Err(tr!("variables.may_be_skipped", n = n)),
             None => Err(tr!("variables.no_value", n = n)),
         }
     }
 
-    /// Every change of a value goes through here; `None` takes it away.
-    fn put(&mut self, slot: u32, new: Option<Value>) -> Option<Value> {
-        let old = match new {
-            Some(v) => self.values.insert(slot, v),
-            None => self.values.remove(&slot),
-        };
-        if let Some(before) = self.skips.last_mut() {
-            before.entry(slot).or_insert(old);
-        }
-        old
+    /// The switches that are off when this line is run.
+    fn under(&self) -> Switches {
+        self.calls.last().map_or(self.line, |c| c.and(self.line))
+    }
+
+    /// A line starts that this switch may skip.
+    pub fn line_starts(&mut self, switch: Switches) {
+        self.line = switch;
+    }
+
+    /// The control may skip the line that is run now.
+    pub fn line_may_be_skipped(&self) -> bool {
+        self.line != Switches::NONE
+    }
+
+    /// The call of this line starts, and the control may skip it.
+    pub fn skip_starts(&mut self) {
+        self.calls.push(self.under());
+    }
+
+    /// That call is done.
+    pub fn skip_ends(&mut self) {
+        self.calls.pop();
+    }
+
+    /// With the switch on, the variable keeps the value that it had. When the two are the same, the
+    /// variable is known everywhere.
+    fn put(&mut self, slot: u32, v: f64) {
+        let under = self.under();
+        let skipped = self.values.get(&slot).and_then(|old| match old.under {
+            Switches::NONE => Some(old.v),
+            same if same == under => old.skipped,
+            _ => None,
+        });
+        let same = skipped == Some(v);
+        let under = if same { Switches::NONE } else { under };
+        self.values.insert(slot, Value { v, under, skipped });
     }
 
     pub fn set(&mut self, r: &Rules, n: u32, v: f64) {
-        self.put(r.slot(n), Some(Some(v)));
+        self.put(r.slot(n), v);
     }
 
     /// `#n` has no value any more.
     pub fn unset(&mut self, r: &Rules, n: u32) {
-        self.put(r.slot(n), None);
+        self.values.remove(&r.slot(n));
     }
 
     /// No variable has a value any more: the program set one, and it is not known which.
     pub fn unset_all(&mut self) {
-        let all: Vec<u32> = self.values.keys().copied().collect();
-        for n in all {
-            self.put(n, None);
-        }
-    }
-
-    /// A call starts that the control may skip.
-    pub fn skip_starts(&mut self) {
-        self.skips.push(HashMap::new());
-    }
-
-    /// That call is done. A variable that it left as it was has its value also when the control
-    /// skips the call; any other one is not known.
-    pub fn skip_ends(&mut self) {
-        for (n, old) in self.skips.pop().unwrap_or_default() {
-            if let Some(outer) = self.skips.last_mut() {
-                outer.entry(n).or_insert(old);
-            }
-            if self.values.get(&n).copied() != old {
-                self.put(n, Some(None));
-            }
-        }
+        self.values.clear();
     }
 
     /// Takes the local variables away. No page, or two that disagree, say what they are now.
     pub fn take_locals(&mut self) -> Vec<(u32, Value)> {
-        let taken = LOCALS.filter_map(|n| Some((n, self.put(n, None)?)));
+        let taken = LOCALS.filter_map(|n| Some((n, self.values.remove(&n)?)));
         taken.collect()
     }
 
@@ -242,16 +257,17 @@ impl Variables {
         let caller = self.take_locals();
         self.callers.push(caller);
         for (n, v) in (1..).zip(args) {
-            self.put(n, v.map(Some));
+            if let Some(v) = v {
+                self.put(n, v);
+            }
         }
     }
 
     /// The subroutine ends: the caller has its own local variables again.
     pub fn leave(&mut self) {
         self.take_locals();
-        for (n, v) in self.callers.pop().unwrap_or_default() {
-            self.put(n, Some(v));
-        }
+        let caller = self.callers.pop().unwrap_or_default();
+        self.values.extend(caller);
     }
 }
 

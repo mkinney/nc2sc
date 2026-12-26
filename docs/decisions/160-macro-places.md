@@ -2,6 +2,8 @@
 
 What the reviews of #125 left open after [10-macro-variables.md](10-macro-variables.md). All facts are in `data/ncfacts`, by PDF page.
 
+**Changed since** by [195-switch-values.md](195-switch-values.md): a variable that a call with `/` sets is known in the other lines with `/`.
+
 **Decided.** As for the other checks: an error where a fact of the control says so, a warning where no fact says it.
 
 | Case | Choice |

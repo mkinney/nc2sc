@@ -13,8 +13,49 @@ use crate::catalog::t;
 use crate::dialect::{Control, Dialect};
 use crate::interp::Interp;
 use crate::issue::Severity;
+use crate::macro_text::after_comments;
 use crate::modal_groups::has_exact_m;
 use crate::oword::{Keyword, oword};
+use crate::variables::rules;
+
+/// The block delete switches that a line, or a call that it is in, stands under (#195). A switch
+/// skips all of its lines or none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Switches(u16);
+
+impl Switches {
+    pub const NONE: Switches = Switches(0);
+    /// A `/` behind a comment, where no page says that it is the switch of a `/` in front.
+    const BEHIND_COMMENT: u32 = 14;
+    /// Any longer number. Like each `/2` here it is a `word-format` error, so nothing passes by it.
+    const OTHER: u32 = 15;
+
+    /// The switch of a line. `/2` is not `/`, and `/1` is not either: no fact says that they are one.
+    fn of(b: &Block, d: &Dialect) -> Switches {
+        let text = after_comments(&b.text);
+        let Some(after) = text.strip_prefix('/') else {
+            return Switches::NONE;
+        };
+        let digits = after.trim_start();
+        let end = digits.find(|c: char| !c.is_ascii_digit());
+        let bit = match &digits[..end.unwrap_or(digits.len())] {
+            // All that follows a `/` is skipped: Haas Workbook 2015 p.28, PathPilot Post Processor
+            // Guidelines p.8.
+            "" if slashed(b) || matches!(d.control, Control::Haas | Control::Tormach) => 0,
+            "" => Self::BEHIND_COMMENT,
+            n => n.parse().ok().filter(|n| *n < 10).unwrap_or(Self::OTHER),
+        };
+        Switches(1 << bit)
+    }
+
+    pub fn and(self, other: Switches) -> Switches {
+        Switches(self.0 | other.0)
+    }
+
+    pub fn all_in(self, others: Switches) -> bool {
+        self.0 & !others.0 == 0
+    }
+}
 
 pub(crate) fn slashed(b: &Block) -> bool {
     b.text.trim_start().starts_with('/')
@@ -61,7 +102,13 @@ impl Interp<'_> {
 
     /// Reports a block with `/`. `next` is the line after it.
     pub(crate) fn note_skip(&mut self, text: &str, b: &Block, next: Cursor) {
+        let switch = Switches::of(b, self.d);
+        self.vars.line_starts(switch);
         if !slashed(b) || !is_text(b) {
+            // The variables depend on it, so it is not passed over (the review of #192).
+            if switch != Switches::NONE && is_text(b) && rules(self.d.control).is_some() {
+                self.skip_warning(b.line);
+            }
             return;
         }
         // The Okuma reader has the warning for the blocks that it runs.

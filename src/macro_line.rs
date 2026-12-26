@@ -46,9 +46,12 @@ impl Interp<'_> {
         }
         // An O number of LinuxCNC and PathPilot has no other word on its line (LinuxCNC p.989).
         let numbered = o_number(&b.text).filter(|_| !self.d.linuxcnc_family());
-        let start = numbered.map_or_else(|| after_number(&b.text), |o| o.1);
+        // One `/` in front of the line is read. Behind a comment or a number no page allows it.
+        let line = b.text.trim_start();
+        let after_slash = line.strip_prefix('/').map(str::trim_start);
+        let start = numbered.map_or_else(|| after_number(after_slash.unwrap_or(line)), |o| o.1);
         let text = after_comments(start);
-        let slash = b.text.trim_start().starts_with('/') || text.starts_with('/');
+        let slash = (numbered.is_some() && after_slash.is_some()) || text.starts_with('/');
         let setting = after_comments(text.trim_start_matches(['/', ' '])).starts_with('#');
         let found = if slash && setting {
             self.vars.unset_all();

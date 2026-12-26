@@ -10,7 +10,6 @@ use crate::catalog::tr;
 use nc_lint::token::Block;
 
 use crate::after_end::Passed;
-use crate::block_skip::slashed;
 use crate::calls::{
     Call, Cursor, Index, Order, Rules, Target, call_of, centroid_own_file, label, read, rules,
 };
@@ -312,7 +311,7 @@ impl Interp<'_> {
             scope,
             back: r.at,
             left: c.repeats,
-            skip: slashed(b),
+            skip: self.vars.line_may_be_skipped(),
         });
         r.at = start;
     }

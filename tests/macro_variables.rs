@@ -111,17 +111,12 @@ fn a_variable_with_no_value_is_an_error() {
             3,
             "#1 has no value",
         );
-        refused(
-            control,
-            "#1=-1.\n/#1=-2.\nG1 Z#1 F100\n",
-            2,
-            "may be skipped",
-        );
+        // The switch of the control decides if it is set (#195).
         refused(
             control,
             "#1=-1.\n/#1=-2.\nG1 Z#1 F100\n",
             3,
-            "#1 has no value",
+            "starts with /",
         );
         refused(control, "#1=-1. #2=3.\nG1 Z#1 F100\n", 2, "#1 has no value");
     }
