@@ -9,7 +9,7 @@ const MAX_NUMBER: u64 = 99_999_999;
 /// An O-word of LinuxCNC and PathPilot (`o50 if [..]`) is `None`: a keyword has two letters or more,
 /// and a word has one.
 pub(crate) fn o_number(text: &str) -> Option<(u64, &str)> {
-    let text = text.trim_start_matches(['/', ' ', '\t']);
+    let text = after_comments(text.trim_start_matches(['/', ' ', '\t']));
     let after = text.strip_prefix(['O', 'o'])?.trim_start();
     let end = after.find(|c: char| !c.is_ascii_digit())?;
     let n = after[..end].parse().ok().filter(|n| *n <= MAX_NUMBER)?;
@@ -73,6 +73,7 @@ mod tests {
         assert_eq!(o_number("/ o0050#1=-2."), Some((50, "#1=-2.")));
         assert_eq!(o_number("O50 (a) #1=2."), Some((50, "(a) #1=2.")));
         assert_eq!(o_number("O50 G1 Z#1"), Some((50, "G1 Z#1")));
+        assert_eq!(o_number("(slot) O50 #1=-2."), Some((50, "#1=-2.")));
         for other in [
             "o50 sub",
             "o50 if [#1 GT 2]",

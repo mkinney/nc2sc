@@ -42,7 +42,7 @@ impl Interp<'_> {
             self.once(b.line, Severity::Warning, "subprogram-file", text);
         }
         self.forget_locals(target);
-        if slashed(b) {
+        if self.vars.line_may_be_skipped() {
             self.vars.skip_starts();
         }
     }
