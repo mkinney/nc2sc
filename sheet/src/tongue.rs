@@ -26,13 +26,17 @@ pub struct Tongue {
 
 impl Tongue {
     /// `allowed`: a place that lets this metal stay.
-    pub fn new(t: &Trail, r: &Return, mut allowed: impl FnMut(P) -> bool) -> Tongue {
-        let ring = t.round(r);
+    pub fn new(t: &Trail, r: &Return, allowed: impl FnMut(P) -> bool) -> Tongue {
+        Tongue::in_ring(&t.round(r), r, allowed)
+    }
+
+    /// The same, when `ring` goes round the tongue.
+    pub fn in_ring(ring: &[P], r: &Return, mut allowed: impl FnMut(P) -> bool) -> Tongue {
         let far =
             |f: fn(f64, f64) -> f64| [0, 1].map(|k| ring.iter().map(|p| p[k]).fold(r.at[0][k], f));
         let (min, max) = (far(f64::min), far(f64::max));
         let at = mul(add(r.at[0], r.at[1]), 0.5);
-        let mut places = places(&ring, min[1], max[1]).into_iter();
+        let mut places = places(ring, min[1], max[1]).into_iter();
         Tongue {
             gap: r.gap,
             at,

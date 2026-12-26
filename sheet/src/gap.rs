@@ -12,7 +12,8 @@ mod mouth;
 mod turned;
 
 use mouth::across_mouth;
-pub use turned::turned;
+use turned::between_parts;
+pub use turned::{Path, no_spurs, turned};
 
 /// The widest bridge that counts, in kerfs: the same as for the end of a cut (`checks.rs`).
 const WIDEST: f64 = 5.0;
@@ -274,14 +275,14 @@ fn freed_along(
 /// piece, or beside the path like a turn of a spiral, or with sides that hardly go apart, or not at the
 /// end of a side. Nothing that this cut let go may lie along it.
 pub fn bridge(
-    pts: &[P],
+    path: &Path,
     kerf: f64,
     beside: f64,
     freed: &BTreeMap<u32, f64>,
     places: &[P],
     mut metal: impl FnMut(P) -> Option<Metal>,
 ) -> Bridges {
-    let t = Trail::new(pts);
+    let t = Trail::new(&path.pts);
     let mut found = Bridges::default();
     // Too wide for the way between them, or within a kerf of each other.
     let skip = |[least, most]: [f64; 2], way: f64| least >= 0.25 * way || most <= kerf;
@@ -322,6 +323,9 @@ pub fn bridge(
         // larger than that piece, so its area says nothing.
         let across = off > 0.0 && across_mouth(&t, &r, [beside, kerf], &mut metal);
         if !across && (hidden || r.area <= 2.0 * off || fails == 1 && off > 0.0) {
+            return false;
+        }
+        if path.in_chain && between_parts(&t, &r, [beside, kerf], freed, &mut metal) {
             return false;
         }
         let notch = across || in_notch(&t, &r, [beside, kerf], &mut metal);
