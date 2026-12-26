@@ -3,7 +3,7 @@
 **Decided.**
 
 - **Licences.** `web/licences.py` reads the licence of a crate as an SPDX expression. A crate is let into the page or a download only when MIT and Apache-2.0 are enough for it: `OR` is a choice, `AND` needs both sides. An exception (`WITH`), an unknown word and a broken expression stop the build with a question to a person. Of the old form `MIT/Apache-2.0` each part must be allowed, because Cargo's page calls the form deprecated and does not say what it means.
-- **Deploys.** A push to `main` builds and deploys the page as one unit, and the next push waits for it. When more than one waits, only the last one runs. A run is never cancelled once it started.
+- **Deploys.** A push to `main` builds and deploys the page as one unit, and the next push waits for it. When more than one waits, only the last one runs. A run is never cancelled once it started. The job `publish` ([198-labs-page.md](198-labs-page.md)) is in the same unit and keeps its own group: a push that was replaced while it waited has no file on the release `page`, and the push that replaced it gets one when its build and tests pass.
 - **The lock file.** Each cargo command in a workflow or a script has `--locked`, and `tests/ci_files.rs` fails for one that has not.
 - **The Linux program.** `release/pack.sh` stops when `readelf` is missing or fails. Before, it packed the program unchecked.
 

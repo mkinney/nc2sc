@@ -82,7 +82,32 @@ fn pushes_to_main_build_and_deploy_the_page_one_after_the_other() {
                  github.run_id }}\n  cancel-in-progress: false\n";
     let (head, jobs) = pages.split_once("\njobs:\n").unwrap();
     assert!(format!("{head}\n").contains(group), "{head}");
-    assert!(!jobs.contains("concurrency:"), "a second group on a job");
+    // A group of its own on `deploy` would order the deploys a second time. Another job may have one
+    // (`publish`, #198), under a name that is not the page's.
+    let deploy = job(jobs, "deploy").unwrap();
+    assert!(!deploy.contains("concurrency:"), "a second group: {deploy}");
+    assert!(!jobs.contains("group: pages"), "the page's group on a job");
+}
+
+/// The lines of one job, up to the next line that is indented as little as its name.
+fn job(jobs: &str, name: &str) -> Option<String> {
+    let mut lines = jobs.lines().skip_while(|l| *l != format!("  {name}:"));
+    let first = lines.next()?;
+    let own = lines.take_while(|l| l.is_empty() || l.starts_with("   "));
+    Some(
+        std::iter::once(first)
+            .chain(own)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+}
+
+#[test]
+fn a_job_ends_where_the_next_one_starts() {
+    let jobs = "  a:\n    x: 1\n\n    y: 2\n  # of b\n  b:\n    z: 3\n";
+    assert_eq!(job(jobs, "a").unwrap(), "  a:\n    x: 1\n\n    y: 2");
+    assert_eq!(job(jobs, "b").unwrap(), "  b:\n    z: 3");
+    assert_eq!(job(jobs, "c"), None);
 }
 
 /// `release/pack.sh` in a small copy of the repository, with a cargo that writes a stand-in for the
