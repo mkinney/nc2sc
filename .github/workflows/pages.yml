@@ -61,10 +61,60 @@ jobs:
           path: target/smoke/*.png
           if-no-files-found: ignore
           retention-days: 14
+      - name: Pack the page for labs.craftydevs.org
+        run: |
+          mkdir -p target/labs-page
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C target/web-page -czf "target/labs-page/nc2sc-page-$GITHUB_SHA.tar.gz" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: labs-page
+          path: target/labs-page/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
       - name: Keep the page
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: target/web-page
+  # The tested page as one file on the release `page`, with a signed statement of GitHub that says which
+  # repository, workflow and commit made it. The Labs site takes the newest one from there and checks it
+  # (CamCraftLabs, scripts/site/tool_pages.py). This job runs no code of this repository.
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the files of the release
+      id-token: write # the signature
+      attestations: write
+    concurrency:
+      group: publish-page
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: labs-page
+          path: page
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: page/*.tar.gz
+      - name: Put it on the release, once for each commit, and keep the newest five
+        run: |
+          file="nc2sc-page-$GITHUB_SHA.tar.gz"
+          if ! gh release view page > /dev/null 2>&1; then
+            gh release create page --target "$GITHUB_SHA" --prerelease --latest=false --title "The web page, built" \
+              --notes "Not a version of nc2sc. These files are the web page as it was built and tested from \`main\`; https://labs.craftydevs.org takes the newest one by itself. You do not need them."
+          fi
+          names() { gh release view page --json assets --jq '.assets | sort_by(.createdAt) | reverse | .[].name'; }
+          if names | grep -Fxq "$file"; then
+            echo "::notice::$file is there already and is not replaced"
+          else
+            gh release upload page "page/$file"
+          fi
+          names | tail -n +6 | while read -r old; do gh release delete-asset page "$old" --yes; done
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
