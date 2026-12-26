@@ -165,14 +165,35 @@ fn needs_speed(c: Control) -> bool {
 }
 
 impl Interp<'_> {
+    /// An S below 0, also when nothing is cut with it (#160). An error on LinuxCNC (p.996) and
+    /// PathPilot (KB 1100MX p.22), and on Haas, where S is a number with no sign (Workbook p.33). No
+    /// fact of the others says what they do. Grbl refuses the block (`grbl_block.rs`).
+    pub(crate) fn speed_sign(&mut self, line: usize, s: Option<f64>) {
+        let page = match self.d.control {
+            _ if s.is_none_or(|s| s >= 0.0) => return,
+            Control::Grbl => return,
+            Control::LinuxCnc => "p.996",
+            Control::Tormach => "KB 1100MX p.22",
+            Control::Haas => "Haas Mill Programming Workbook 2015 p.33",
+            _ => {
+                let text = tr!("spindle.below_zero_unsure", name = self.d.name);
+                return self.once(line, Severity::Warning, "speed-below-zero", text);
+            }
+        };
+        let text = tr!("spindle.below_zero", name = self.d.name, page = page);
+        self.once(line, Severity::Error, "speed-below-zero", text);
+    }
+
     /// The S of a block. Two of them are an error: LinuxCNC (p.920) allows one, and FANUC takes the
     /// last or gives an alarm, by a parameter (B-64697EN/01 p.257). So the last one is kept.
     pub(crate) fn speed_word(&mut self, b: &Block) -> Option<f64> {
         let mut all = b.words.iter().filter(|w| w.letter == 'S');
         let first = all.next()?;
         let Some(last) = all.next_back() else {
+            self.speed_sign(b.line, first.value);
             return first.value;
         };
+        self.speed_sign(b.line, last.value);
         let text = t("spindle.word_twice");
         self.issue(b.line, Severity::Error, "word-twice", text.into());
         last.value
@@ -232,6 +253,7 @@ impl Interp<'_> {
         if dwell {
             self.sinumerik_dwell(line, b);
         }
+        self.speed_sign(line, s);
         let start = ms.iter().any(|m| matches!(m, 3 | 4));
         let spindle = &mut self.st.rates.spindle;
         spindle.note(self.d.control, line, s, ms.contains(&6), start);

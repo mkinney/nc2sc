@@ -95,7 +95,7 @@ Each cut needs a turning spindle: M3 or M4, and an S above 0. Where the facts of
 - **After M6** with no new M3 or M4: an error on LinuxCNC, PathPilot and Haas, a warning on the others.
 - **After M0 or M1** with no new M3 or M4: an error on Haas, Mach4 and Okuma, no finding on grblHAL (the spindle stays on), a warning on the others.
 - **After M60** on LinuxCNC and PathPilot: a warning, as after M0. **After M19:** an error on LinuxCNC, PathPilot, Haas, Okuma and SINUMERIK, a warning on the others that take it. **After M89** on Haas, and **after G76** on Centroid (it ends with M5): an error; the next hole of that G76 is a warning.
-- **S0** is an error. **No S** in the program so far is an error on Haas and Grbl, and a warning on the others. **S twice** in a block is an error (`word-twice`), and the last one counts for the cuts.
+- **S0** is an error for a cut. **An S below 0** is reported also when nothing is cut (`speed-below-zero`): an error on LinuxCNC, PathPilot and Haas, a warning on the others; Grbl refuses the block. **No S** in the program so far is an error on Haas and Grbl, and a warning on the others. **S twice** in a block is an error (`word-twice`), and the last one counts for the cuts.
 - **After FANUC rigid tapping** (M29, then G74 or G84) the control sets S to 0, so a cut needs a new S. G80, G0 to G3 or another cycle ends it.
 - On Haas, a canned cycle after M6, M0, M1, M19 or M89 is a warning, because the control may start the spindle for it. M3 or M4 in the block of a cut comes after the move there, so with the spindle off that cut is an error.
 - **G4** (`dwell`) with no time is an error on LinuxCNC, PathPilot, Haas, FANUC, Mach3 and Mach4 (there `word-format`), and right on Centroid. A negative time is an error on LinuxCNC, PathPilot, Haas and Centroid. A time that no fact covers is a warning.
@@ -190,7 +190,7 @@ On LinuxCNC, PathPilot, FANUC, Haas and Centroid, a line may set a numbered vari
 
 | | LinuxCNC | PathPilot | FANUC | Haas | Centroid |
 |---|---|---|---|---|---|
-| Variables | #1 to #5000 | #1 to #5000 | #1 to #33, #100 to #199, #500 to #999; #150 to #199 and #550 to #999 with a warning (`macro-option`), because they are an option | #1 to #33, #100 to #199, #500 to #549, #600 to #699; #147 to #199 with a warning (`macro-option`), because they are for probe values when the probe option is installed | #1 to #33, #100 to #159 |
+| Variables | #1 to #5000 | #1 to #5000 | #1 to #33, #100 to #199, #500 to #999; #150 to #199 and #550 to #999 with a warning (`macro-option`), because they are an option | #1 to #33, #100 to #199, #500 to #549, #600 to #699, #800 to #999, #10000 to #10549, #10600 to #10999; #147 to #199 with a warning (`macro-option`), because they are for probe values when the probe option is installed | #1 to #33, #100 to #159 |
 | `[#1+#2*3]` | yes | yes | yes | write `[#1+[#2*3]]` | write `[#1+[#2*3]]` |
 | `[#1-#2-3]` | yes | yes | write `[[#1-#2]-3]` | write `[[#1-#2]-3]` | write `[[#1-#2]-3]` |
 | `X-#1` | write `X[0-#1]` | write `X[0-#1]` | write `X[0-#1]` | yes | write `X[0-#1]` |
@@ -201,11 +201,13 @@ On LinuxCNC, PathPilot, FANUC, Haas and Centroid, a line may set a numbered vari
 - **A variable with no value is an error** on every control, also where the control takes 0 (LinuxCNC, Centroid) or leaves the word out (FANUC, Haas). So is one that the operator or another program has set before. A variable whose statement is not run has no value afterwards; when it is not clear which one the line sets, none has.
 - Where a value is rounded, an angle (the R of a G68) is rounded to 0.001 degree, in inch too. Under G16 of FANUC the Y is an angle too, but no page was found for its step: a Y from a variable with more than 3 decimals is an error there. Round it in the program.
 - **A line with `#`, `[` or `=` after a number or a sign that has no letter** (`2 #1=5.`, `/2 #1=5.`) is an error. A block skip with a number (`/2`) is not read yet.
-- On LinuxCNC a comment may also stand before the assignment (`(depth) #1=5.`).
+- **Two names on Haas:** `#10100` and `#100` are one variable, and so are the others of #100 to #199, #500 to #549, #600 to #699 and #800 to #999 with the number 10000 above them.
+- A comment may stand before the assignment (`(depth) #1=5.`). On FANUC and Centroid no page was found that says so: it is run with a warning (`macro-place`).
+- **An assignment on the line of an O number** (`O50 #1=-2.`) is run on FANUC, Haas and Centroid with the warning `macro-place`, because no page was found that says that the control does it. On LinuxCNC and PathPilot it is an error.
 - A variable may be in the words X, Y, Z, I, J, K, R, Q, F and S, and as a whole number in T, D and H. An F of zero or less, and an S below zero, is an error there. In G, M, N, O, P and L, in the K of a FANUC cycle, and in the block of a subprogram call or return it is an error.
 - `o100 call [1.5]` sets `#1` in the subroutine; the caller has its own `#1` to `#30` again afterwards. One that the call does not give has no value. A value in the call that is not known (`[#7]` with no value, `[#5221]`) is an error at the call, also when the subroutine does not use it. M98 and M97 leave the variables as they are, but on PathPilot `#1` to `#30` have no value in and after an M98, and again in each repeat of it (`L2`). The value of an `o100 endsub [#1]` or `return [#1]` must be known too, although nothing reads it yet.
-- **A block with `/`** that uses a variable is run, with the warning of [these blocks](#blocks-with-a-slash). So is a call with `/`: when it sets a variable, the control has another value with its switch on, and that is not checked.
-- **Errors on every control:** IF, WHILE, GOTO, G65, functions (SQRT, SIN, ROUND), MOD, `**`, comparisons, parameters with a name (`#<depth>`), system variables, `#0`, the Haas numbers #800 to #999 and #10000 to #10999 (not read yet), a line that sets a variable and starts with `/`, and a division by zero.
+- **A block with `/`** that uses a variable is run, with the warning of [these blocks](#blocks-with-a-slash). So is a call with `/` (`/M98 P50`). A variable that the call changes has another value with the switch on, so it is not known after the call: a use of it is an error, until the program sets it again.
+- **Errors on every control:** IF, WHILE, GOTO, G65, functions (SQRT, SIN, ROUND), MOD, `**`, comparisons, parameters with a name (`#<depth>`), system variables, `#0`, a line that sets a variable and starts with `/`, and a division by zero.
 - On Grbl, grblHAL, Mach3, Mach4 and Mazak every line with a variable is an error.
 
 The reasons are in the [decision](decisions/10-macro-variables.md).

@@ -30,6 +30,8 @@ FANUC pages are PDF pages of B-63944EN/02 (30i/31i/32i), from the facts of CamCr
 
 **Limits.** Nothing here can repeat a block, so a program is no longer than before: the limits of moves (#38) and of the lines in subprograms (#9) hold. Brackets go at most 20 deep, 5 on FANUC (p.449).
 
+**Changed since** by [160-macro-places.md](160-macro-places.md): the Haas numbers, `O50 #1=2.`, a comment before an assignment, and a call with `/` that sets a variable.
+
 **Known limits,** all listed in #10: IF, WHILE, GOTO, G65, functions and system variables are errors. So are `X-#1` and a formula in an unclear order where no page is named above, a block skip with a number (`/2`), and the Haas numbers #800 to #999 and #10000 to #10999, which its manual has for free use (96-8210 p.308, p.309, p.314). An `O50 #1=2.` on one line is not found by an `M98 P50`, an error too. A call with `/` that sets a variable is run with a warning (`block-skip`): the values with the switch on are not checked.
 
 **Dropped.** Taking the arithmetic rules of one control for all. Mach3, Mach4 and grblHAL: their facts have variables too, but on grblHAL they are a build option (p.28), and each needs its own check of what its other rules do with a computed word; they stay errors.

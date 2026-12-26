@@ -254,6 +254,7 @@ impl Interp<'_> {
         let start = ms.iter().any(|m| matches!(m, 30 | 40));
         self.st.spindle_on |= start;
         let (control, s) = (self.d.control, b.word('S').and_then(|w| w.value));
+        self.speed_sign(b.line, s);
         (self.st.rates.spindle).note(control, b.line, s, false, start);
         if gs.contains(&300) {
             self.home_or_machine(b, 300);

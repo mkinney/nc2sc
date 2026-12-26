@@ -30,6 +30,8 @@ pub(crate) struct Rules {
     pub indirect: bool,
     /// ... and a variable (`##1`).
     pub double: bool,
+    /// The numbers that name the same variable as the number 10000 below them.
+    pub two_names: &'static [RangeInclusive<u32>],
     /// The most brackets inside each other.
     pub depth: usize,
     pub rounding: Rounding,
@@ -53,6 +55,15 @@ const MAX_DEPTH: usize = 20;
 /// The local variables of LinuxCNC and PathPilot: the values of an `o100 call`.
 const LOCALS: RangeInclusive<u32> = 1..=30;
 
+/// The numbers of Haas that have a second, older name, 10000 lower: #10100 is #100 (96-8210 p.308,
+/// p.309). The others from #10000 to #10999 have one name.
+const HAAS_TWO_NAMES: &[RangeInclusive<u32>] = &[
+    10_100..=10_199,
+    10_500..=10_549,
+    10_600..=10_699,
+    10_800..=10_999,
+];
+
 /// The variables of Haas for probe values, when the probe option is installed.
 const HAAS_PROBE: RangeInclusive<u32> = 147..=199;
 
@@ -68,6 +79,7 @@ pub(crate) fn rules(c: Control) -> Option<Rules> {
         minus: false,
         indirect: false,
         double: false,
+        two_names: &[],
         depth: MAX_DEPTH,
         rounding: Rounding::No,
         source: "",
@@ -86,13 +98,22 @@ pub(crate) fn rules(c: Control) -> Option<Rules> {
             ..strict
         },
         Control::Haas => Rules {
-            user: &[1..=33, 100..=199, 500..=549, 600..=699],
+            user: &[
+                1..=33,
+                100..=199,
+                500..=549,
+                600..=699,
+                800..=999,
+                10_000..=10_549,
+                10_600..=10_999,
+            ],
             option: &[HAAS_PROBE],
             option_text: "variables.option_haas",
+            two_names: HAAS_TWO_NAMES,
             minus: true,
             indirect: true,
             rounding: Rounding::Yes,
-            source: "Haas Mill Operator's Manual, Next Generation Control, 96-8210: variables #1-#33 p.307, #100-#199 p.308 (#147-#199 are for probe values when the probe option is installed p.309), #500-#549 and #600-#699 p.309, #[formula] p.328; formulas are in brackets p.335, operators p.334; in a word also with a minus sign, rounded to 3 decimals in mm and 4 in inch p.330, an angle to 3 p.332 and p.397; M97 and M98 keep the local variables p.308",
+            source: "Haas Mill Operator's Manual, Next Generation Control, 96-8210: variables #1-#33 p.307, #100-#199 p.308 (#147-#199 are for probe values when the probe option is installed p.309), #500-#549, #600-#699 and #800-#999 p.309, #10000-#10999 p.314 (#10550-#10599 are not read), #10100 and #100 are one variable p.308, and so are the others with an older name p.309, #[formula] p.328; formulas are in brackets p.335, operators p.334; in a word also with a minus sign, rounded to 3 decimals in mm and 4 in inch p.330, an angle to 3 p.332 and p.397; M97 and M98 keep the local variables p.308",
             ..strict
         },
         Control::Centroid => Rules {
@@ -128,40 +149,91 @@ pub(crate) fn rules(c: Control) -> Option<Rules> {
     })
 }
 
+impl Rules {
+    /// The number that the value of `#n` is kept under.
+    pub fn slot(&self, n: u32) -> u32 {
+        let two = self.two_names.iter().any(|t| t.contains(&n));
+        if two { n - 10_000 } else { n }
+    }
+}
+
+/// The value of a variable. `None`: it has one of two, because a call that the block delete switch may
+/// skip has set it (#160).
+type Value = Option<f64>;
+
 /// The values of the variables. One that is not here has no value.
 #[derive(Debug, Default)]
 pub(crate) struct Variables {
-    values: HashMap<u32, f64>,
+    values: HashMap<u32, Value>,
     /// The local variables of the callers of the open O-word subroutines.
-    callers: Vec<HashMap<u32, f64>>,
+    callers: Vec<Vec<(u32, Value)>>,
+    /// For each open call that may be skipped: what each variable that changed since had before it.
+    /// Only the changes, so that a call that runs a million times costs no more than its own lines.
+    skips: Vec<HashMap<u32, Option<Value>>>,
 }
 
 impl Variables {
     /// The value of `#n`, when the program may use it and has set it.
     pub fn get(&self, r: &Rules, n: u32) -> Result<f64, String> {
         check(r, n)?;
-        let none = || tr!("variables.no_value", n = n);
-        self.values.get(&n).copied().ok_or_else(none)
+        match self.values.get(&r.slot(n)) {
+            Some(Some(v)) => Ok(*v),
+            Some(None) => Err(tr!("variables.call_may_be_skipped", n = n)),
+            None => Err(tr!("variables.no_value", n = n)),
+        }
     }
 
-    pub fn set(&mut self, n: u32, v: f64) {
-        self.values.insert(n, v);
+    /// Every change of a value goes through here; `None` takes it away.
+    fn put(&mut self, slot: u32, new: Option<Value>) -> Option<Value> {
+        let old = match new {
+            Some(v) => self.values.insert(slot, v),
+            None => self.values.remove(&slot),
+        };
+        if let Some(before) = self.skips.last_mut() {
+            before.entry(slot).or_insert(old);
+        }
+        old
+    }
+
+    pub fn set(&mut self, r: &Rules, n: u32, v: f64) {
+        self.put(r.slot(n), Some(Some(v)));
     }
 
     /// `#n` has no value any more.
-    pub fn unset(&mut self, n: u32) {
-        self.values.remove(&n);
+    pub fn unset(&mut self, r: &Rules, n: u32) {
+        self.put(r.slot(n), None);
     }
 
     /// No variable has a value any more: the program set one, and it is not known which.
     pub fn unset_all(&mut self) {
-        self.values.clear();
+        let all: Vec<u32> = self.values.keys().copied().collect();
+        for n in all {
+            self.put(n, None);
+        }
+    }
+
+    /// A call starts that the control may skip.
+    pub fn skip_starts(&mut self) {
+        self.skips.push(HashMap::new());
+    }
+
+    /// That call is done. A variable that it left as it was has its value also when the control
+    /// skips the call; any other one is not known.
+    pub fn skip_ends(&mut self) {
+        for (n, old) in self.skips.pop().unwrap_or_default() {
+            if let Some(outer) = self.skips.last_mut() {
+                outer.entry(n).or_insert(old);
+            }
+            if self.values.get(&n).copied() != old {
+                self.put(n, Some(None));
+            }
+        }
     }
 
     /// Takes the local variables away. No page, or two that disagree, say what they are now.
-    pub fn take_locals(&mut self) -> HashMap<u32, f64> {
-        let local = |n: &u32, _: &mut f64| LOCALS.contains(n);
-        self.values.extract_if(local).collect()
+    pub fn take_locals(&mut self) -> Vec<(u32, Value)> {
+        let taken = LOCALS.filter_map(|n| Some((n, self.put(n, None)?)));
+        taken.collect()
     }
 
     /// An `o100 call` starts, with these values for #1, #2, ... One that is `None` is not known,
@@ -169,14 +241,17 @@ impl Variables {
     pub fn enter(&mut self, args: Vec<Option<f64>>) {
         let caller = self.take_locals();
         self.callers.push(caller);
-        let known = (1..).zip(args).filter_map(|(n, v)| Some((n, v?)));
-        self.values.extend(known);
+        for (n, v) in (1..).zip(args) {
+            self.put(n, v.map(Some));
+        }
     }
 
     /// The subroutine ends: the caller has its own local variables again.
     pub fn leave(&mut self) {
         self.take_locals();
-        self.values.extend(self.callers.pop().unwrap_or_default());
+        for (n, v) in self.callers.pop().unwrap_or_default() {
+            self.put(n, Some(v));
+        }
     }
 }
 
