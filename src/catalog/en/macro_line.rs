@@ -5,6 +5,8 @@ use findings::catalog::Entries;
 #[rustfmt::skip]
 pub const ENTRIES: Entries = &[
     ("macro_line.may_be_skipped", "a line that starts with / may be skipped, so the value is not known"),
+    ("macro_line.beside_o_number", "a variable is set on the line of an O number, and gcode-sim runs it: no page read for {name} says that the control does; set it on a line of its own"),
+    ("macro_line.comment_first", "a comment stands before a setting of a variable, and gcode-sim runs the setting: no page read for {name} says that the control does; put the comment after it"),
     ("macro_line.no_word_first", "it does not start with a word or #, so what it sets is not known"),
     ("macro_line.after_value", "after the value, {stop}"),
     ("macro_line.nothing_to_run", "nothing to run"),

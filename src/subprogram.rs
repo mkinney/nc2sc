@@ -10,6 +10,7 @@ use crate::catalog::tr;
 use nc_lint::token::Block;
 
 use crate::after_end::Passed;
+use crate::block_skip::slashed;
 use crate::calls::{
     Call, Cursor, Index, Order, Rules, Target, call_of, centroid_own_file, label, read, rules,
 };
@@ -35,6 +36,8 @@ struct Frame {
     back: Cursor,
     /// Runs left, this one included.
     left: u64,
+    /// The call has a `/`: the control may skip it (#160).
+    skip: bool,
 }
 
 struct Runner<'t> {
@@ -185,7 +188,7 @@ impl Interp<'_> {
                     let text = catalog::t("subprogram.codes_block_subprogram_call");
                     self.once(b.line, Severity::Warning, "call-with-modes", text.into());
                 }
-                self.call(r, b.line, c);
+                self.call(r, b, c);
             }
             Some(Err(e)) => self.sub_error(b.line, tr!("subprogram.call_not_run", error = e)),
             None => {}
@@ -240,7 +243,7 @@ impl Interp<'_> {
             (Keyword::Call, _) => {
                 let values = self.call_values(b, &w.values, false);
                 let open = r.frames.len();
-                self.call(r, b.line, Call { target, repeats: 1 });
+                self.call(r, b, Call { target, repeats: 1 });
                 if r.frames.len() > open {
                     self.vars.enter(values);
                 }
@@ -272,7 +275,8 @@ impl Interp<'_> {
     }
 
     /// Opens the subprogram, or says why it is not run.
-    fn call(&mut self, r: &mut Runner, line: usize, c: Call) {
+    fn call(&mut self, r: &mut Runner, b: &Block, c: Call) {
+        let line = b.line;
         let Some(rule) = rules(self.d.control) else {
             return;
         };
@@ -293,10 +297,6 @@ impl Interp<'_> {
             }
         };
         self.comp_at_call(line, catalog::t("subprogram.subprogram_call"));
-        if self.d.control == Control::Haas && matches!(c.target, Target::Program(_)) {
-            let text = tr!("subprogram.m98_calls_program_own", target = c.target);
-            self.once(line, Severity::Warning, "subprogram-file", text);
-        }
         if r.frames.is_empty() {
             r.from = (self.out.moves.len(), line);
         }
@@ -304,7 +304,7 @@ impl Interp<'_> {
             Target::Program(_) => start.line,
             Target::Block(_) | Target::Sub(_) => r.scope(),
         };
-        self.forget_locals(&c.target);
+        self.before_call(b, &c.target);
         r.called.insert(start.line);
         r.frames.push(Frame {
             target: c.target,
@@ -312,6 +312,7 @@ impl Interp<'_> {
             scope,
             back: r.at,
             left: c.repeats,
+            skip: slashed(b),
         });
         r.at = start;
     }
@@ -384,10 +385,8 @@ impl Interp<'_> {
             return;
         }
         r.at = f.back;
-        match r.frames.pop() {
-            Some(f) if matches!(f.target, Target::Sub(_)) => self.vars.leave(),
-            Some(f) => self.forget_locals(&f.target),
-            None => {}
+        if let Some(f) = r.frames.pop() {
+            self.after_call(&f);
         }
         if r.frames.is_empty() {
             self.out

@@ -8,8 +8,8 @@ use crate::variables::rules;
 fn eval(c: Control, text: &str) -> Result<f64, String> {
     let r = rules(c).unwrap();
     let mut vars = Variables::default();
-    vars.set(1, 10.0);
-    vars.set(2, 1.0);
+    vars.set(&r, 1, 10.0);
+    vars.set(&r, 2, 1.0);
     let mut t = Reader::new(text, &r, &vars);
     let v = t.value(0)?;
     if t.peek().is_some() {

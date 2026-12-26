@@ -12,6 +12,7 @@ use crate::dialect::Control;
 use crate::formula::Reader;
 use crate::interp::Interp;
 use crate::issue::{Severity, Units};
+use crate::macro_text::{after_comments, after_number, o_number, only_comments, sets};
 use crate::transform::Kind;
 use crate::variables::{Rounding, Rules, rules};
 
@@ -43,15 +44,24 @@ impl Interp<'_> {
         if !b.is_macro {
             return self.dropped_macro(b);
         }
-        let mut text = after_number(&b.text);
-        if self.d.control == Control::LinuxCnc {
-            text = after_comments(text);
-        }
-        let found = if text.starts_with('/') && text.trim_start_matches(['/', ' ']).starts_with('#')
-        {
+        // An O number of LinuxCNC and PathPilot has no other word on its line (LinuxCNC p.989).
+        let numbered = o_number(&b.text).filter(|_| !self.d.linuxcnc_family());
+        let start = numbered.map_or_else(|| after_number(&b.text), |o| o.1);
+        let text = after_comments(start);
+        let slash = b.text.trim_start().starts_with('/') || text.starts_with('/');
+        let setting = after_comments(text.trim_start_matches(['/', ' '])).starts_with('#');
+        let found = if slash && setting {
             self.vars.unset_all();
             Err(catalog::t("macro_line.may_be_skipped").into())
         } else if text.starts_with('#') {
+            if numbered.is_some() {
+                let text = tr!("macro_line.beside_o_number", name = self.d.name);
+                self.setting_unsure(b.line, text);
+            }
+            if start.trim_start().starts_with('(') && !comment_first(self.d.control) {
+                let text = tr!("macro_line.comment_first", name = self.d.name);
+                self.setting_unsure(b.line, text);
+            }
             self.assign(b.line, text, &r).map(|()| Solved::Set)
         } else {
             let written = self.written(b, &r).map(Solved::Block);
@@ -72,6 +82,11 @@ impl Interp<'_> {
                 Solved::No
             }
         }
+    }
+
+    /// The setting is run, and no fact of the control says that it may stand there (#160).
+    fn setting_unsure(&mut self, line: usize, text: String) {
+        self.once(line, Severity::Warning, "macro-place", text);
     }
 
     /// A block with no macro statement in its words. The lexer drops a sign or a number with no
@@ -125,8 +140,8 @@ impl Interp<'_> {
         };
         match value {
             Ok(v) => {
-                self.vars.set(n, v);
-                if r.option.iter().any(|o| o.contains(&n)) {
+                self.vars.set(r, n, v);
+                if r.option.iter().any(|o| o.contains(&r.slot(n))) {
                     self.once(
                         line,
                         Severity::Warning,
@@ -137,13 +152,16 @@ impl Interp<'_> {
             }
             // It may set more than one variable.
             Err(_) if text.matches('=').count() > 1 => self.vars.unset_all(),
-            Err(_) => self.vars.unset(n),
+            Err(_) => self.vars.unset(r, n),
         }
         value.map(|_| ())
     }
 
     /// The block with the values written out, rounded as the control does.
     fn written(&mut self, b: &Block, r: &Rules) -> Result<Block, String> {
+        if o_number(&b.text).is_some() {
+            return Err(catalog::t("macro_line.o_number_in_block").into());
+        }
         let w = self.write_out(&b.text, r)?;
         let Some(mut out) = tokenize(&w.text).into_iter().next() else {
             return Err(catalog::t("macro_line.nothing_to_run").into());
@@ -293,6 +311,13 @@ impl Interp<'_> {
     }
 }
 
+/// A comment may stand before a setting: LinuxCNC 2.9.7 p.909 and p.921 (any order), PathPilot KB
+/// 1100MX p.1 (words, settings and comments after the N number), Haas Workbook 2015 p.29 (text in
+/// round brackets is ignored). No fact of FANUC or Centroid says it.
+fn comment_first(control: Control) -> bool {
+    !matches!(control, Control::Fanuc | Control::Centroid)
+}
+
 /// The value as the word has it. G, M, N, O, P, L and the letters with no use here must be written
 /// out: they decide what the block is, not where it goes.
 fn word_value(letter: char, v: f64) -> Result<String, String> {
@@ -321,44 +346,4 @@ fn is_length(letter: char) -> bool {
 fn decimal(v: f64) -> String {
     let text = v.to_string();
     if text.contains('.') { text } else { text + "." }
-}
-
-/// The text of a block after its N number.
-fn after_number(text: &str) -> &str {
-    let after = text.strip_prefix(['N', 'n']).map(str::trim_start);
-    let digits = after.filter(|t| t.starts_with(|c: char| c.is_ascii_digit()));
-    digits.map_or(text, |t| {
-        t.trim_start_matches(|c: char| c.is_ascii_digit())
-            .trim_start()
-    })
-}
-
-/// The text after the comments in brackets that it starts with.
-fn after_comments(mut text: &str) -> &str {
-    text = text.trim_start();
-    while text.starts_with('(') {
-        text = text.find(')').map_or("", |i| text[i + 1..].trim_start());
-    }
-    text
-}
-
-/// Nothing but comments is left.
-fn only_comments(text: &str) -> bool {
-    let rest = after_comments(text);
-    rest.is_empty() || rest.starts_with(';')
-}
-
-/// The line has a `=` outside its comments: it may set a variable.
-fn sets(text: &str) -> bool {
-    let mut comment = false;
-    for c in text.chars() {
-        match c {
-            '(' => comment = true,
-            ')' => comment = false,
-            ';' if !comment => return false,
-            '=' if !comment => return true,
-            _ => {}
-        }
-    }
-    false
 }
