@@ -2,7 +2,7 @@
 
 See what a CNC program cuts before any metal is cut. `gcode-sim` reads a posted 3-axis milling program for a named control, removes material from a stock block with the program's tools, and writes the machined part as STL and 3MF, which SolidCraft imports. With a model of the part it measures the deviation: the worst over-cut and the worst material left, the program lines that cause them, pass or fail at a tolerance, and a colour map.
 
-**[Try it in your browser](https://mkinney.github.io/nc2sc/)**: drop a program, see the part and the toolpath, save both for SolidCraft. Nothing is uploaded ([more](docs/web-page.md)).
+**[Try it in your browser](https://labs.craftydevs.org/nc2sc/)**: drop a program, see the part and the toolpath, save both for SolidCraft. Nothing is uploaded ([more](docs/web-page.md)).
 
 **Download `gcode-sim`** for Windows, macOS or Linux from the [releases](https://github.com/mkinney/nc2sc/releases) (from version 0.1.0 on; each release says how to start it, and [CHANGELOG.md](CHANGELOG.md) what it can do). **Is a program judged wrongly?** [Tell us](#reporting-a-problem), above all when a bad program passes.
 

@@ -1,6 +1,6 @@
 # The web page
 
-https://mkinney.github.io/nc2sc/ converts a program in your browser. Nothing is uploaded.
+https://labs.craftydevs.org/nc2sc/ converts a program in your browser. Nothing is uploaded.
 
 1. Choose or drop a `.nc`, `.tap` or `.ngc` file, or press **Try it** for a real 26-operation job ([test part 4](../examples/part4/README.md)).
 2. Choose the control that the program was made for. Give the stock, or leave it empty and the page guesses it from the toolpath. The drill and spot drill angles (118 and 90 degrees) are used for a plain drill that the program names without an angle ([the grammar](usage.md)), and the report lists every such tool under **Assumed point angles**; empty a field to assume nothing. Under **Tools, units and grid**, describe the tools that the program's comments do not ([the format](usage.md)).
@@ -29,4 +29,4 @@ The page needs a web server, also on your own computer (browsers do not load mod
 | `web/src/` | its WebAssembly interface, and the vertices that the page draws |
 | `web/page/` | the page: plain HTML, CSS and JavaScript modules, no packages |
 
-[Pages](../.github/workflows/pages.yml) builds and tests the page in each pull request and deploys it from `main`. What was decided and why: [decisions/23-web-page.md](decisions/23-web-page.md).
+[Pages](../.github/workflows/pages.yml) builds and tests the page in each pull request. From `main`, labs.craftydevs.org takes the built page by itself, usually within an hour, and the old address on github.io leads there ([why](decisions/198-moved.md)). What was decided and why: [decisions/23-web-page.md](decisions/23-web-page.md).
