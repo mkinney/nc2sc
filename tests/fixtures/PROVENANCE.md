@@ -4,6 +4,8 @@ The rule, for now: test fixtures are our own hand-written G-code or CamCraft out
 
 | File | Source | Licence |
 |---|---|---|
+| `drill_points.nc` | Written by hand for the STEP reader (#140) | Apache-2.0 |
+| `drill_points.step` | Our own model, not G-code: the plate of `drill_points.nc`, made from it by `gcode-sim --rebuild --res 0.05 --control linuxcnc --stock -40,-30,-10,40,30,0 --tools tools/gcode-rebuild/plate.tools` and SolidCraft 0.67.0 (`solidcraft-cli run drill_points.solidcraft.json --out drill_points.step`), unchanged | Apache-2.0 |
 | `laser/laser_holed_plate.nc` | CamCraft output (its Grbl laser post), copied unchanged from its `crates/app/tests/golden/nc/grbl-laser/` at commit `322142d5cf2901be4c9e3dea06ccb520d668ee07`; SHA-256 `9e548a77552a0f94068af690039758e6af231381556d9b42c92ea5baf9eeacc6` | Apache-2.0 |
 | `laser/plate.nc` | CamCraft output (its Grbl laser post), copied unchanged from its `crates/post/tests/golden/laser/` at commit `322142d5cf2901be4c9e3dea06ccb520d668ee07`; SHA-256 `e88a8f9f503748b488e5aab0e7d8328dbb59ba12ff69a647cd913c08813a7f93` | Apache-2.0 |
 | `laser/plate_inch.nc` | CamCraft output (its Grbl laser post), copied unchanged from its `crates/post/tests/golden/laser/` at commit `322142d5cf2901be4c9e3dea06ccb520d668ee07`; SHA-256 `2ca57a5312a3c45c61d2fb0625887d4537299efef803d117566f035619d877c4` | Apache-2.0 |

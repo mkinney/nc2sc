@@ -40,7 +40,7 @@ impl Cursor {
 pub(crate) fn read(text: &str, c: Cursor, d: &Dialect) -> Option<(Block, Cursor)> {
     let rest = text.get(c.at..).filter(|r| !r.is_empty())?;
     let end = rest.find('\n').map_or(rest.len(), |i| i + 1);
-    let line = rest[..end].lines().next().unwrap_or_default();
+    let line = crate::line_ends::trim(rest[..end].lines().next().unwrap_or_default());
     let block = tokenize(&line_comments(d, line)).into_iter().next();
     let mut block = block.unwrap_or_default();
     if d.control == Control::Okuma {

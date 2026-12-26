@@ -38,12 +38,12 @@ default = []
 step = ["dep:machinability-web"]
 
 [dependencies]
-nc-lint = { git = "https://github.com/mkinney/CamCraftLabs", rev = "c581e596bba5b3c8b48d28e7e5398ffcfcb73726" }
-findings = { git = "https://github.com/mkinney/CamCraftLabs", rev = "c581e596bba5b3c8b48d28e7e5398ffcfcb73726" }
-ncfacts = { git = "https://github.com/mkinney/CamCraftLabs", rev = "c581e596bba5b3c8b48d28e7e5398ffcfcb73726" }
+nc-lint = { git = "https://github.com/mkinney/CamCraftLabs", rev = "50b9f7a8313a1006cabaa34a4d7916f0286ecec8" }
+findings = { git = "https://github.com/mkinney/CamCraftLabs", rev = "50b9f7a8313a1006cabaa34a4d7916f0286ecec8" }
+ncfacts = { git = "https://github.com/mkinney/CamCraftLabs", rev = "50b9f7a8313a1006cabaa34a4d7916f0286ecec8" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-machinability-web = { git = "https://github.com/mkinney/CamCraftLabs", rev = "c581e596bba5b3c8b48d28e7e5398ffcfcb73726", default-features = false, optional = true }
+machinability-web = { git = "https://github.com/mkinney/CamCraftLabs", rev = "50b9f7a8313a1006cabaa34a4d7916f0286ecec8", default-features = false, optional = true }
 
 # For the tests only: this crate with its `step` feature, so that `cargo test` covers STEP models.
 [dev-dependencies]
