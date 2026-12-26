@@ -41,6 +41,16 @@ test("merged operations are shown as more than the count", () => {
   assert.equal(fact(d, "Operations"), "more than 500");
 });
 
+test("a code that the page does not know is shown as it is, also one that every object has (#178)", () => {
+  assert.equal(fact(details(), "Program units"), "mm");
+  assert.equal(fact(details({ units: null }), "Program units"), "not set");
+  for (const code of ["constructor", "toString", "__proto__", "furlong"]) {
+    assert.equal(fact(details({ units: code }), "Program units"), code);
+    const s = { what: code, seconds: 1, first_line: 1, last_line: 1, called_at: null, tool: 1, operation: "" };
+    assert.equal(stretches({ longest: [s] })[0][2], code);
+  }
+});
+
 test("a run that was cut short says where its operations end", () => {
   const d = details({ operations: [{ name: "a" }], operations_count: 1, moves_stopped_at_line: 42 });
   assert.equal(fact(d, "Operations"), "1 (to line 42, where the run was cut short)");

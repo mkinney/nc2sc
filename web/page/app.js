@@ -4,7 +4,7 @@
 import { PLUGIN_URL } from "./config.js";
 import { Converter } from "./converter.js";
 import { DESIGN, STL } from "./glue.js";
-import { element, showReport } from "./report.js";
+import { element, own, showReport } from "./report.js";
 import { localize, text } from "./text.js";
 import { showTime } from "./time.js";
 import { View } from "./view.js";
@@ -296,7 +296,7 @@ async function start() {
     const { about } = await converter.ask({ what: "about" });
     maxBytes = about.max_program_bytes;
     for (const c of about.controls) {
-      const o = element("option", "", NAMES[c] ?? c);
+      const o = element("option", "", own(NAMES, c) ?? c);
       o.value = c;
       $("control").append(o);
     }

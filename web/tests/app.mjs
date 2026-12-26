@@ -112,7 +112,7 @@ globalThis.Worker = class {
   }
   postMessage(m) {
     if (m.what === "about") {
-      const about = { max_program_bytes: 1 << 20, controls: ["haas", "tormach"], limits: [], version: "0", commit: "0" };
+      const about = { max_program_bytes: 1 << 20, controls: ["haas", "tormach", "constructor"], limits: [], version: "0", commit: "0" };
       queueMicrotask(() => this.#answer(m.id, { about }));
     } else if (m.what === "convert") {
       sent = m.options;
@@ -177,6 +177,18 @@ await settle();
 
 test("the page starts", () => {
   assert.match(status(), /^Ready\./);
+});
+
+// The names of the controls and the kinds of the findings come from tables: a key that every object
+// has, such as "constructor", is not in them (#178).
+test("a control and a kind that the page does not know are shown as such", async () => {
+  const options = $("control").children.map((o) => [o.value, o.textContent]);
+  assert.deepEqual(options, [["haas", "Haas"], ["tormach", "Tormach PathPilot"], ["constructor", "constructor"]]);
+  const { showReport } = await import(pathToFileURL(join(dir, "report.js")));
+  const root = new Element();
+  const items = ["dropped", "degraded", "info", "constructor", "other"].map((severity) => ({ severity }));
+  showReport(root, { ...report("a.nc"), items });
+  assert.deepEqual(root.children[2].children.map((row) => row.className), ["error", "error", "note", "note", "note"]);
 });
 
 test("a result is shown and saved under the name of its own program", async () => {

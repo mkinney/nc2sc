@@ -16,7 +16,7 @@ echo "$SHA256  $tools/cli.tar.gz" | sha256sum -c -
 tar -xzf "$tools/cli.tar.gz" -C "$tools"
 cli=$(find "$tools" -type f -name solidcraft-cli | head -n 1)
 for part in plasma_plate_with_holes_mm plasma_plate_with_holes_control center_punch_before_profile; do
-  cargo run -q -p nc2sc-sheet -- "tests/fixtures/plasma/$part.nc" --control tormach-plasma \
+  cargo run -q --locked -p nc2sc-sheet -- "tests/fixtures/plasma/$part.nc" --control tormach-plasma \
     --thickness 3 --offset-path --out "$out" --format brief
   "$cli" run "$out/$part.sheet.solidcraft.json" --save "$out/$part.sc" --out "$out/$part.step" \
     --json-out "$out/$part.measured.json"

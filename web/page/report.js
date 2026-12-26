@@ -10,6 +10,10 @@ export function element(tag, className, words) {
   return e;
 }
 
+// The value of a key that the table itself has, else undefined: a plain `table[key]` also finds what
+// every object has, such as "constructor" (#178).
+export const own = (table, key) => (Object.hasOwn(table, key) ? table[key] : undefined);
+
 const KINDS = { degraded: "error", dropped: "error", info: "note" };
 
 // What the page says about the whole run. Errors always win: a run with errors proves nothing.
@@ -55,7 +59,7 @@ export function facts(details) {
   return [
     [text("report.stock"), details.stock_guessed ? text("report.stock_guessed", { size: stock }) : stock],
     [text("report.control"), details.control],
-    [text("report.units"), units[details.units] ?? details.units ?? text("report.units_not_set")],
+    [text("report.units"), own(units, details.units) ?? details.units ?? text("report.units_not_set")],
     [text("report.grid"), `${details.cell_mm} mm`],
     [text("report.removed"), `${(details.run.removed_mm3 / 1000).toFixed(2)} cm³`],
     [text("report.operations"), operations(details)],
@@ -73,7 +77,7 @@ export function showReport(root, report) {
   }
   const items = element("ul", "items");
   for (const i of report.items) {
-    const row = element("li", KINDS[i.severity] ?? "note");
+    const row = element("li", own(KINDS, i.severity) ?? "note");
     const head = element("p", "head");
     head.append(element("strong", "", i.subject), element("span", "", i.title), element("code", "", i.code));
     row.append(head, element("p", "", i.message));

@@ -3,7 +3,7 @@
 # The programs are examples: a page with findings is the expected result, not a failure.
 set -eu
 cd "$(dirname "$0")/.."
-cargo build --release --example job-card
+cargo build --locked --release --example job-card
 card() { ./target/release/examples/job-card --facts data/ncfacts "$@"; }
 e=examples
 
