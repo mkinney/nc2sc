@@ -199,11 +199,12 @@ pub fn look(
             let is_tab = |r: &Return| tab.is_some_and(|w| r.gap <= w + c.kerf + ROUNDING);
             let (tabs, across): (Vec<Return>, Vec<Return>) =
                 found.across.into_iter().partition(is_tab);
-            let mouth = found.mouth.filter(|r| !is_tab(r));
+            let (more, mouth): (Vec<Return>, Vec<Return>) =
+                found.mouth.into_iter().partition(is_tab);
             // One piece of metal is said once.
             let known = |r: &Return| tabs.iter().any(|b| same_metal(r, b));
-            let more = found.mouth.filter(|r| is_tab(r) && !known(r));
-            b.tabs = tabs.iter().chain(&more).map(|r| r.gap).collect();
+            let more = more.iter().filter(|r| !known(r));
+            b.tabs = tabs.iter().chain(more).map(|r| r.gap).collect();
             let doubt = found.doubt.into_iter().chain(mouth);
             b.doubt = doubt.map(|r| r.gap).min_by(f64::total_cmp);
             let t = Trail::new(&c.pts);

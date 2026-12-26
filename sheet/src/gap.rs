@@ -35,8 +35,8 @@ pub struct Metal {
 
 /// What [`bridge`] finds: the bridge that holds a piece, those of [`in_notch`], one for each notch, those
 /// of them with scrap that the user lets stay (by the number of the user's place), and one that can be
-/// either a missed end or a shape on purpose: it fails just one of the rules for the shape. `mouth` is
-/// one in doubt that is across the mouth of a notch.
+/// either a missed end or a shape on purpose: it fails just one of the rules for the shape. `mouth` has
+/// those in doubt that are across the mouth of a notch, one for each notch.
 #[derive(Debug, Clone, Default)]
 pub struct Bridges {
     pub holds: Option<Return>,
@@ -46,7 +46,7 @@ pub struct Bridges {
     pub across: Vec<Return>,
     pub scrap: BTreeMap<usize, Return>,
     pub doubt: Option<Return>,
-    pub mouth: Option<Return>,
+    pub mouth: Vec<Return>,
 }
 
 /// Of two bridges, the one that holds much more counts, else the narrower one.
@@ -58,6 +58,15 @@ fn better(r: &Return, b: &Return) -> bool {
 pub fn same_metal(r: &Return, b: &Return) -> bool {
     let shared = (r.from + r.way).min(b.from + b.way) - r.from.max(b.from);
     shared >= 0.5 * r.way.min(b.way)
+}
+
+/// Of the bridges of `all` at one piece of metal, only the [`better`] one is kept.
+fn keep(all: &mut Vec<Return>, r: Return) {
+    let known = |b: &Return| same_metal(&r, b);
+    if all.iter().all(|b| !known(b) || better(&r, b)) {
+        all.retain(|b| !known(b));
+        all.push(r);
+    }
 }
 
 /// The path stops short: at one of the two places it runs towards the other one, to 60 degrees.
@@ -313,7 +322,7 @@ pub fn bridge(
         if !across && (hidden || r.area <= 2.0 * off || fails == 1 && off > 0.0) {
             return false;
         }
-        // A flat lead over the mouth can be right: that is a doubt.
+        // A lead in an open notch can be right: that is a doubt.
         if mouth == Some(false) {
             fails = 1;
         }
@@ -331,20 +340,21 @@ pub fn bridge(
             } else {
                 &mut found.notches
             };
-            let known = |b: &Return| same_metal(&r, b);
-            if named.is_empty() && all.iter().all(|b| !known(b) || better(&r, b)) {
-                all.retain(|b| !known(b));
-                all.push(r);
+            if named.is_empty() {
+                keep(all, r);
             }
         }
         // A wide mouth of a notch is no missed end, but a cut across it that stops short can be one.
-        if notch && !(across && fails == 1) {
+        if across && fails == 1 {
+            keep(&mut found.mouth, r);
+        }
+        if notch {
             return false;
         }
-        let kind = match (fails, across) {
-            (0, _) => &mut found.holds,
-            (_, false) => &mut found.doubt,
-            (_, true) => &mut found.mouth,
+        let kind = if fails == 0 {
+            &mut found.holds
+        } else {
+            &mut found.doubt
         };
         if place(kind) {
             *kind = Some(r);
@@ -355,6 +365,7 @@ pub fn bridge(
     let across = &found.across;
     let known = |r: &Return| across.iter().any(|b| same_metal(r, b));
     found.notches.retain(|r| !known(r));
+    found.mouth.retain(|r| !known(r));
     found
 }
 
