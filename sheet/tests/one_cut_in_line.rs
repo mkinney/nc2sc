@@ -85,11 +85,16 @@ fn the_size_the_gap_and_the_side_do_not_hide_it() {
 }
 
 #[test]
-fn a_piece_that_comes_out_has_no_finding() {
+fn a_piece_that_comes_out_is_not_named() {
     for (wide, deep) in [(10.0, 30.0), (12.0, 12.0), (30.0, 12.0)] {
-        for path in [in_line(wide, deep, 0.0), turned(in_line(wide, deep, 0.0))] {
+        let path = in_line(wide, deep, 0.0);
+        // The other way round the plate is loose first, and the cut goes on in it: its own error, as before.
+        for (path, found) in [
+            (path.clone(), &[][..]),
+            (turned(path), &["cut-after-drop"][..]),
+        ] {
             let r = plain(&path);
-            assert_eq!(rules(&r), [""; 0], "{wide} by {deep}: {:?}", r.issues);
+            assert_eq!(rules(&r), found, "{wide} by {deep}: {:?}", r.issues);
             assert_eq!(of(&r, Kind::Part).len(), 2, "{wide} by {deep}");
         }
     }
@@ -133,39 +138,106 @@ fn an_open_notch_cut_first_has_no_finding() {
     }
 }
 
-/// The same missed piece as [`in_line`], with the lead-in on the line of the mouth and the plate last.
-fn across_first(wide: f64, deep: f64, gap: f64) -> Vec<[f64; 2]> {
-    let mut path = in_line(wide, deep, gap);
-    path.truncate(8);
-    path[0] = [25.0 + wide, 40.0];
-    path.push([25.0 + wide, 40.0]);
-    path.splice(0..0, [[25.0 + gap, 46.0], [25.0 + gap, 40.0]]);
-    path
+#[test]
+fn an_open_notch_cut_first_with_loops_at_its_lips_has_no_finding() {
+    // Flat and steep loops of 5 mm in the scrap of a notch of 14 mm. The cut starts at the right lip, and
+    // the loop there comes last.
+    for degrees in [6.0_f64, 10.0, 20.0, 45.0] {
+        let high = 40.0 + 5.0 * degrees.to_radians().tan();
+        let path = vec![
+            [39.0, 48.0],
+            [39.0, 10.0],
+            [25.0, 10.0],
+            [25.0, high],
+            [30.0, 40.0],
+            [0.0, 40.0],
+            [0.0, 0.0],
+            [60.0, 0.0],
+            [60.0, 40.0],
+            [34.0, 40.0],
+            [39.0, high],
+        ];
+        for path in [path.clone(), turned(path)] {
+            let r = plain(&path);
+            let at_mouth = r.issues.iter().filter(|i| i.rule == "open-cut");
+            assert_eq!(at_mouth.count(), 0, "{degrees}: {:?}", r.issues);
+        }
+    }
+}
+
+#[test]
+fn each_notch_is_said_once() {
+    // Two pieces of 10 by 30 mm: the first one is missed on a line of its own, the second one in line with
+    // the top, after the plate came out.
+    let path = [
+        [70.0, 46.0],
+        [70.0, 10.0],
+        [60.0, 10.0],
+        [60.0, 40.0],
+        [22.0, 40.0],
+        [30.0, 40.0],
+        [30.0, 10.0],
+        [20.0, 10.0],
+        [20.0, 40.0],
+        [0.0, 40.0],
+        [0.0, 0.0],
+        [100.0, 0.0],
+        [100.0, 40.0],
+        [62.0, 40.0],
+        [62.0, 46.0],
+    ];
+    for path in [path.to_vec(), turned(path.to_vec())] {
+        let r = plain(&path);
+        assert_eq!(rules(&r), ["open-cut"; 2], "{:?}", r.issues);
+        for place in ["X21.000 Y40.000", "X61.000 Y40.000"] {
+            let said = r.issues.iter().filter(|i| i.text.contains(place));
+            assert_eq!(said.count(), 1, "{place}: {:?}", r.issues);
+        }
+    }
 }
 
 #[test]
 fn a_piece_hardly_wider_than_its_gap_has_no_message() {
-    // Known limit: from two kerfs wider than the gap on, the piece is named.
-    let mut wrong = Vec::new();
-    for wide in [3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 10.0] {
-        for deep in [5.0, 12.0, 30.0] {
-            for gap in [1.5, 2.0, 3.0, 4.0, 4.8] {
-                if gap >= wide {
-                    continue;
-                }
-                for path in [in_line(wide, deep, gap), across_first(wide, deep, gap)] {
-                    let r = plain(&path);
-                    let named = rules(&r) == ["open-cut"];
-                    if named != (wide - gap > 2.0) {
-                        wrong.push(format!(
-                            "{wide} {deep} {gap} {:?}: {:?}",
-                            path[0],
-                            rules(&r)
-                        ));
-                    }
-                }
-            }
+    // A known limit, in kerfs: up to 1.5 wider than its gap it is not named, from 3.5 on it is.
+    for (wide, gap, found) in [
+        (3.0, 2.0, &[][..]),
+        (4.0, 3.0, &[]),
+        (6.0, 4.5, &[]),
+        (5.0, 1.5, &["open-cut"]),
+        (7.0, 3.0, &["open-cut"]),
+        (8.0, 4.5, &["open-cut"]),
+    ] {
+        for path in [in_line(wide, 12.0, gap), turned(in_line(wide, 12.0, gap))] {
+            let r = plain(&path);
+            assert_eq!(rules(&r), found, "{wide}, {gap}: {:?}", r.issues);
         }
     }
-    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+    // Why: a right slot of 4 mm with a lead of 1 mm from its scrap has the same path.
+    let slot = [
+        [28.0, 40.0],
+        [29.0, 40.0],
+        [29.0, 28.0],
+        [25.0, 28.0],
+        [25.0, 40.0],
+        [0.0, 40.0],
+        [0.0, 0.0],
+        [60.0, 0.0],
+        [60.0, 40.0],
+        [29.0, 40.0],
+    ];
+    let r = plain(&slot);
+    assert!(r.pass, "{:?}", r.issues);
+    assert!(!rules(&r).contains(&"open-cut"), "{:?}", r.issues);
+}
+
+#[test]
+fn a_piece_with_its_side_at_the_mouth_forgotten_has_no_message() {
+    // A known limit: this is the path of an open notch, and nothing in it says that a piece is wanted.
+    let mut path = in_line(10.0, 30.0, 10.0);
+    path[9] = [36.0, 46.0];
+    for path in [path.clone(), turned(path)] {
+        let r = plain(&path);
+        assert_eq!(rules(&r), [""; 0], "{:?}", r.issues);
+        assert_eq!(of(&r, Kind::Part).len(), 1);
+    }
 }

@@ -187,7 +187,7 @@ pub fn look(
             b.end = l.around(*last, half + gap);
             let loose = e.frees.iter().filter_map(|r| l.of.get(r));
             let loose = loose.filter(|p| p.kind != Kind::Sheet);
-            let freed = loose.map(|p| (p.root, p.area_mm2)).collect();
+            let freed: BTreeMap<u32, f64> = loose.map(|p| (p.root, p.area_mm2)).collect();
             let mut metal = |p| {
                 let piece = l.join.piece(l.f, l.f.nearest(p))?;
                 let held = l.join.is_held(piece);
@@ -216,11 +216,8 @@ pub fn look(
             b.notches = found.notches.iter().map(tongue).collect();
             b.mouth = mouth.iter().map(tongue).collect();
             // The mouth of a notch that only the end of the path goes across, or only its start.
-            let loops = if freed.is_empty() {
-                Vec::new()
-            } else {
-                turned(&c.pts, c.kerf)
-            };
+            let largest = freed.values().copied().reduce(f64::max);
+            let loops = largest.map_or(Vec::new(), |a| turned(&c.pts, c.kerf, a));
             for pts in &loops {
                 let ask = |p| look.borrow_mut()(p);
                 let more = bridge(pts, c.kerf, half + gap, &freed, places, ask);
