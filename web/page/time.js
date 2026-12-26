@@ -1,7 +1,7 @@
 // Shows where the program spends its time (#21): the tables, the longest stretches, and what is
 // assumed or left out. Text from the program only ever goes in as text. Original code.
 
-import { element } from "./report.js";
+import { element, own } from "./report.js";
 import { text } from "./text.js";
 
 // "12.3 s", "4:05" (minutes and seconds) or "1:04:05".
@@ -36,7 +36,7 @@ export function stretches(time) {
   return time.longest.map((s) => {
     const lines = s.first_line === s.last_line ? `${s.first_line}` : text("time.lines", { first: s.first_line, last: s.last_line });
     const call = s.called_at == null ? "" : text("time.called_at", { line: s.called_at });
-    return [s.operation ?? "", clock(s.seconds), WHAT[s.what], `${lines}${call}`, toolName(s.tool)];
+    return [s.operation ?? "", clock(s.seconds), own(WHAT, s.what) ?? s.what, `${lines}${call}`, toolName(s.tool)];
   });
 }
 

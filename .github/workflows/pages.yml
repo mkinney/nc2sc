@@ -7,6 +7,12 @@ on:
     branches: [main]
   pull_request:
 permissions: {}
+# One push to main at a time, from its build to its deploy, so that an older commit that builds longer
+# is never deployed after a newer one (#177). A running one is never cancelled; of those that wait,
+# GitHub keeps the newest. Each run of a pull request is alone in its group.
+concurrency:
+  group: pages-${{ github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -35,6 +41,8 @@ jobs:
           node web/tests/page.mjs target/web-page target/demo
           node web/tests/app.mjs target/web-page
           node web/tests/report.mjs target/web-page
+          node web/tests/worker.mjs target/web-page
+          python3 -I web/tests/licences.py
       - name: SolidCraft opens the designs that the page saves
         run: sh web/tests/solidcraft.sh target/demo
       - name: The newest SolidCraft opens it too
@@ -68,10 +76,6 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
-    # One deploy at a time; a running one is never cancelled.
-    concurrency:
-      group: pages
-      cancel-in-progress: false
     steps:
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

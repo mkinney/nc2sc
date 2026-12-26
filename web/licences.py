@@ -5,12 +5,48 @@ Usage: licences.py <out file> [<crate> <target>...]. Original code, standard lib
 
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
 PAGE = ("nc2sc-web", "wasm32-unknown-unknown")
 ALLOWED = ("MIT", "Apache-2.0")
 HERE = pathlib.Path(__file__).resolve().parent
+
+
+def allowed(expression):
+    """Whether ALLOWED is enough for a crate under this SPDX expression: OR gives a choice, AND needs
+    both (Cargo's manifest reference, "license"), and AND binds closer (SPDX 2.3.1, annex D.4.5). An
+    exception (WITH) is not in ALLOWED. Of the old form `A/B`, which Cargo's page calls deprecated and
+    does not explain, each part must be allowed. What is no such expression is not allowed."""
+    words = re.findall(r"[()/]|[^\s()/]+", expression)
+
+    def one():
+        word = words.pop(0) if words else ""
+        if word == "(":
+            good = either()
+            return good if words and words.pop(0) == ")" else None
+        if not re.fullmatch(r"[A-Za-z0-9.+:-]+", word) or word in ("AND", "OR", "WITH"):
+            return None
+        if words and words[0] == "WITH":
+            del words[0]
+            return None if one() is None else False
+        return word in ALLOWED
+
+    def joined(part, signs, judge):
+        found = [part()]
+        while words and words[0] in signs:
+            del words[0]
+            found.append(part())
+        return None if None in found else judge(found)
+
+    def both():
+        return joined(one, ("AND", "/"), all)
+
+    def either():
+        return joined(both, ("OR",), any)
+
+    return bool(either()) and not words
 
 
 def cargo(*args):
@@ -41,8 +77,8 @@ def main(out, crate=PAGE[0], *targets):
         if p["source"] is None:
             continue  # this repository's own
         licence = p["license"] or ""
-        if not any(a in licence for a in ALLOWED):
-            sys.exit(f"{p['name']}: licence {licence!r} is neither MIT nor Apache-2.0: ask before you publish it")
+        if not allowed(licence):
+            sys.exit(f"{p['name']}: licence {licence!r} needs more than MIT or Apache-2.0: ask before you publish it")
         parts += ["=" * 78, f"{p['name']} {p['version']}: {licence}", p["repository"] or "", ""]
         folder = pathlib.Path(p["manifest_path"]).parent
         names = ("LICENSE", "LICENCE", "NOTICE", "COPYING")
@@ -53,4 +89,5 @@ def main(out, crate=PAGE[0], *targets):
     pathlib.Path(out).write_text("\n".join(parts), encoding="utf-8")
 
 
-main(*sys.argv[1:])
+if __name__ == "__main__":
+    main(*sys.argv[1:])

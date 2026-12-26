@@ -37,7 +37,9 @@ case $target in
       exit 1
     fi ;;
   *-linux-musl)
-    if readelf -d "$program" | grep NEEDED; then
+    # On its own line, so that a readelf that is missing or fails ends the script here (#177).
+    dynamic=$(readelf -d "$program")
+    if printf '%s\n' "$dynamic" | grep NEEDED; then
       echo "the program needs the libraries above" >&2
       exit 1
     fi ;;

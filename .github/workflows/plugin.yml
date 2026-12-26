@@ -66,7 +66,7 @@ jobs:
           sed -i 's/"tolerance": 256/"tolerance": 0/' target/plugin/memory/nc2sc/tests/surface.json
           solidcraft-cli plugin test target/plugin/memory/nc2sc || true
       - name: Every case, natively in a release build (part 4 and the long program too)
-        run: cargo test --release -p nc2sc-plugin -- --include-ignored --nocapture
+        run: cargo test --locked --release -p nc2sc-plugin -- --include-ignored --nocapture
       - name: Draw the pictures
         if: ${{ !cancelled() }}
         run: |

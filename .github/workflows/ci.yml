@@ -17,14 +17,14 @@ jobs:
         with:
           components: clippy, rustfmt
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Clippy with the optional STEP reader
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-      - run: cargo test --workspace
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - run: cargo test --locked --workspace
       - name: Tests with the optional STEP reader
-        run: cargo test --workspace --all-features
+        run: cargo test --locked --workspace --all-features
       - name: Test part 4's demo page (16,700 lines, so a release build)
-        run: cargo test --release --test part4_demo -- --ignored
+        run: cargo test --locked --release --test part4_demo -- --ignored
       - name: SolidCraft makes the cut sheets, with the volume of our report
         run: sh sheet/tests/solidcraft.sh
       - name: Files under 400 lines (AGENTS.md)
@@ -52,7 +52,7 @@ jobs:
           persist-credentials: false
           path: nc2sc clone
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch, 2026-12-10
-      - run: cargo build --workspace
+      - run: cargo build --locked --workspace
       - name: Tests, with a space in the temp folder
         shell: pwsh
         run: |
@@ -60,5 +60,5 @@ jobs:
           New-Item -ItemType Directory -Force $temp | Out-Null
           $env:TEMP = $temp
           $env:TMP = $temp
-          cargo test --workspace --no-fail-fast
+          cargo test --locked --workspace --no-fail-fast
           exit $LASTEXITCODE
