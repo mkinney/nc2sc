@@ -14,7 +14,7 @@ use crate::comments::{Reading, Refused};
 use crate::cycles::CycleState;
 use crate::dialect::{self, Control, Dialect};
 use crate::grbl_block::Feed;
-use crate::issue::{Issue, Severity, Units};
+use crate::issue::{Severity, Units};
 use crate::mazak::Seen;
 use crate::reach::{Reach, TravelReport};
 use crate::spindle::Turning;
@@ -22,7 +22,6 @@ use crate::threads::{Helix, Rates, Tapped};
 use crate::tools::Tool;
 use crate::transform::Transform;
 use crate::transform_codes;
-use crate::travel::Travel;
 pub(crate) use crate::words::fmt_code;
 use crate::words::{NO_GEOMETRY, has_axis};
 
@@ -77,6 +76,8 @@ pub struct Program {
     /// The moves of each call of the main program, and the line of that call (#9).
     pub subs: Vec<(Range<usize>, usize)>,
     pub clock: crate::pace::Clock,
+    /// The turns of A, when there is a bar (#13).
+    pub turns: Vec<crate::rotary::words::Turn>,
     /// The way of a rapid in more than one axis (#168).
     pub rapids: crate::dogleg::RapidPath,
 }
@@ -129,112 +130,12 @@ pub(crate) struct Interp<'a> {
     /// The macro variables, and why the macro statement at hand is not run (#10).
     pub vars: crate::variables::Variables,
     pub macro_fault: Option<String>,
+    pub turns: crate::rotary::words::Words,
 }
 
+pub(crate) use crate::interp_run::interpret_bar;
+pub use crate::interp_run::{interpret, interpret_on, interpret_up_to};
 pub use crate::limits::MAX_MOVES;
-
-/// Reads a program for the dialect. More than [`MAX_MOVES`] moves is an error, and ends the run.
-pub fn interpret(text: &str, d: &Dialect, o: &Options) -> Program {
-    interpret_up_to(text, d, o, MAX_MOVES)
-}
-
-/// [`interpret`] with a lower cap on the moves, for a caller with less memory (the web page, #23).
-/// A program over the [`crate::limits`] is not read: one error and no moves (#39).
-pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -> Program {
-    interpret_on(text, d, o, max_moves, None)
-}
-
-/// [`interpret_up_to`] that also checks the moves against the travel of a machine (#18).
-pub fn interpret_on(
-    text: &str,
-    d: &Dialect,
-    o: &Options,
-    max_moves: usize,
-    travel: Option<&Travel>,
-) -> Program {
-    if let Some(refused) = crate::limits::refuse_program(text) {
-        return refused;
-    }
-    // Grbl changes no tool, and names the one in the spindle only at its first T: a first run finds
-    // it, because the travel check needs the length of the moves before that T too.
-    let reach = |t, loaded| Reach::new(t, loaded, crate::travel::start(d.control));
-    let loaded = (travel.is_some() && d.control == Control::Grbl)
-        .then(|| run(text, d, o, max_moves, reach(None, 0)).st.tool)
-        .flatten();
-    // The SINUMERIK reader (#5) does not tell the travel check its work offsets: no check, an error.
-    let unchecked = travel.is_some() && d.control == Control::Sinumerik;
-    let travel = travel.filter(|_| !unchecked);
-    let mut it = run(text, d, o, max_moves, reach(travel, loaded.unwrap_or(0)));
-    let (travel, found) = it.reach.finish();
-    it.out.travel = travel;
-    it.out.issues.extend(found);
-    if unchecked {
-        it.out.issues.push(Issue {
-            line: 0,
-            severity: Severity::Error,
-            rule: "travel",
-            text: t("interp.travel_machine_not_checked").into(),
-        });
-    }
-    it.out
-}
-
-fn run<'a>(
-    text: &str,
-    d: &'a Dialect,
-    o: &'a Options,
-    max_moves: usize,
-    reach: Reach,
-) -> Interp<'a> {
-    let mut it = Interp {
-        d,
-        o,
-        st: State {
-            units: None,
-            absolute: true,
-            arc_absolute: false,
-            plane: 17,
-            // Grbl starts in G0 (wiki p.2).
-            motion: (d.control == Control::Grbl).then_some(0),
-            path: None,
-            pos: [None; 3],
-            transform: Transform::default(),
-            spindle_on: false,
-            tool_sel: None,
-            tool: None,
-            retract_r: false,
-            cycle: CycleState::default(),
-            rates: Rates::default(),
-            feed: Feed::default(),
-            said: crate::mach::Said::default(),
-        },
-        out: Program::default(),
-        said: BTreeSet::new(),
-        waiting: Vec::new(),
-        comments: Reading::default(),
-        tapping: BTreeMap::new(),
-        comp: Default::default(),
-        seen: Seen::default(),
-        max_moves,
-        full: false,
-        reach,
-        zero: Default::default(),
-        lengths: Default::default(),
-        vars: Default::default(),
-        macro_fault: None,
-    };
-    it.note_once(0, "assume-high", t("interp.tool_taken_above_stock").into());
-    match d.control {
-        Control::Okuma => it.run_okuma(text),
-        Control::Sinumerik => it.run_sinumerik(text),
-        _ => it.run_program(text),
-    }
-    it.settle_grbl_tool();
-    it.comp_off(0);
-    it.settle_comment_tools();
-    it.out.units = it.st.units;
-    it
-}
 
 impl Interp<'_> {
     /// One block; false ends the run (M2, M30).
@@ -371,6 +272,7 @@ impl Interp<'_> {
         self.comp_gate(b, &ms, &gs, non_modal.is_some(), axes);
         let (stopped, here) = self.motion_stopped(b, &gs, non_modal, clash80);
         let axes = axes && !stopped; // an error: no motion of the block is run
+        self.turn_word(b, &gs, &ms, non_modal);
         if let Some(g) = non_modal.filter(|_| axes) {
             self.machine_move(b, g);
         } else if axes && (has_axis(b) || here || self.runs_without_axis(b, &gs)) {
@@ -392,6 +294,7 @@ impl Interp<'_> {
                 None => self.no_motion(b, &gs),
             }
         }
+        self.turn_ends();
         self.program_stop(b.line, &ms);
         !ms.iter().any(|m| matches!(m, 20 | 300))
     }

@@ -1,7 +1,8 @@
 //! gcode-sim: reads a 3-axis milling G-code program for a named control, removes material from a
-//! stock block with the program's tools (Z-dexel), reports rapids and plunges into stock, writes the
-//! machined part as a mesh and compares it with the model (CamCraftLabs#668, level 1), and rebuilds
-//! a 2.5D part as an editable SolidCraft model (level 2, `rebuild`).
+//! stock block, or from a bar that an A axis turns between the cuts (`rotary`), with the program's
+//! tools (Z-dexel), reports rapids and plunges into stock, writes the machined part as a mesh and
+//! compares it with the model (CamCraftLabs#668, level 1), and rebuilds a 2.5D part as an editable
+//! SolidCraft model (level 2, `rebuild`).
 //! Provenance: our own code; control facts from ncfacts (manual and page in dialect.rs).
 
 mod after_end;
@@ -10,6 +11,7 @@ mod arc;
 mod arc_doubt;
 mod arc_far;
 mod arc_offset;
+mod below;
 mod block_codes;
 mod block_m_codes;
 mod block_skip;
@@ -49,6 +51,7 @@ mod grblhal_block;
 pub mod grid;
 pub mod guess;
 pub mod interp;
+mod interp_run;
 mod inverse_time;
 pub mod issue;
 mod labels;
@@ -88,9 +91,11 @@ pub mod plain_drill;
 pub mod reach;
 pub mod rebuild;
 mod repeat;
+pub mod rotary;
 mod shared_p;
 pub mod shown;
 pub mod sim;
+mod sim_tools;
 mod sinumerik;
 mod sinumerik_lex;
 mod sinumerik_motion;
@@ -211,6 +216,9 @@ pub struct Report {
     /// Where the program spends its time (#21), from the command line.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub time: Option<CycleTime>,
+    /// The bar in a rotary axis (#13).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bar: Option<rotary::BarReport>,
     pub limits: Vec<&'static str>,
 }
 
@@ -282,6 +290,19 @@ pub fn check_tool_keys(tools: &BTreeMap<u32, Tool>) -> Result<(), String> {
     }
 }
 
+/// What the interpreter takes of `cfg`.
+fn options(cfg: &Config, dialect: &Dialect) -> Result<Options, String> {
+    let facts = cfg.facts_dir.as_ref();
+    let known_codes = facts.map(|dir| dialect::known_codes(dir, dialect));
+    Ok(Options {
+        default_units: cfg.units,
+        chord_mm: cfg.chord,
+        known_codes: known_codes.transpose()?,
+        assumed: cfg.assumed,
+        tools: cfg.tools.clone(),
+    })
+}
+
 /// Runs the program on the stock and, when a model is given, compares the result with it. A program
 /// over the limits of [`limits`] is refused.
 pub fn run(
@@ -305,17 +326,7 @@ pub fn run_with_fixtures(
     cfg.assumed.check()?;
     check_tool_keys(&cfg.tools)?;
     let dialect = Dialect::by_name(&cfg.control)?;
-    let known_codes = match &cfg.facts_dir {
-        Some(dir) => Some(dialect::known_codes(dir, &dialect)?),
-        None => None,
-    };
-    let opts = Options {
-        default_units: cfg.units,
-        chord_mm: cfg.chord,
-        known_codes,
-        assumed: cfg.assumed,
-        tools: cfg.tools.clone(),
-    };
+    let opts = options(cfg, &dialect)?;
     let travel = cfg.travel.as_ref();
     let mut prog = interp::interpret_on(program, &dialect, &opts, limits::MAX_MOVES, travel);
     let stock = match &cfg.stock {
@@ -372,6 +383,7 @@ pub fn run_with_fixtures(
         pass,
         rebuild: None,
         time: None,
+        bar: None,
         limits: limits_text(),
     };
     Ok(Outcome {

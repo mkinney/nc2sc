@@ -1,6 +1,7 @@
 //! Helpers for the synthetic-program tests: a config, a tool table and a box model.
 #![allow(dead_code)]
 
+pub mod bar;
 pub mod okuma;
 
 use gcode_sim::dexel::Dexel;

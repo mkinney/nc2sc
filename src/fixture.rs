@@ -94,7 +94,7 @@ impl Fixture {
 }
 
 /// Where the convex `f` is lowest on [lo, hi].
-fn argmin(lo: f64, hi: f64, f: impl Fn(f64) -> f64) -> f64 {
+pub(crate) fn argmin(lo: f64, hi: f64, f: impl Fn(f64) -> f64) -> f64 {
     let phi = 0.5 * (5f64.sqrt() - 1.0);
     let (mut a, mut b) = (lo, hi);
     for _ in 0..64 {
@@ -112,7 +112,7 @@ fn argmin(lo: f64, hi: f64, f: impl Fn(f64) -> f64) -> f64 {
 }
 
 /// From `inside`, where `dist` is below `r`, toward `end`: the last point that is still below it.
-fn edge(inside: f64, end: f64, r: f64, dist: impl Fn(f64) -> f64) -> f64 {
+pub(crate) fn edge(inside: f64, end: f64, r: f64, dist: impl Fn(f64) -> f64) -> f64 {
     if dist(end) < r {
         return end;
     }

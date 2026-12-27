@@ -39,7 +39,7 @@ fn wide(part: &Part, tool: &Tool) -> bool {
 /// A part of the tool goes into something.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hit {
-    /// `cutter` (fixtures only), `shank` or `holder`.
+    /// `cutter` (fixtures only), or [`Part::what`].
     pub what: &'static str,
     /// How far its lower face is below the top of the material or the fixture.
     pub depth: f64,
@@ -320,8 +320,9 @@ impl<'a> Checker<'a> {
                     "holder-into-stock",
                     &mut sum.holder_into_stock,
                     tr!(
-                        "collision.holder_goes_into_stock",
+                        "collision.goes_into_stock",
                         tool = tool,
+                        what = names::part(what),
                         depth = f3(hit.depth),
                         at = at
                     ),

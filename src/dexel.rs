@@ -6,6 +6,7 @@
 use crate::catalog::{t, tr};
 use serde::Serialize;
 
+use crate::below::Below;
 use crate::edges::{Edge, Edges};
 use crate::tools::{Shape, Tool};
 use crate::work::{PIECE, SEARCHED, TESTED};
@@ -45,6 +46,8 @@ pub struct Dexel {
     pub(crate) proper: bool,
     /// The work so far, in the units of [`crate::work`].
     pub(crate) work: u64,
+    /// The air under the tops, for a bar that is cut from several sides (#13).
+    pub(crate) below: Option<Below>,
 }
 
 /// A cell centre this near a limit (in cells) is on it: the rounding of `(v - origin) / cell`.
@@ -110,6 +113,7 @@ impl Dexel {
             edges: Edges::default(),
             proper: false,
             work: 0,
+            below: None,
         };
         let finest = 8.0 * dexel.stl_step();
         if finest.is_nan() || cell < finest {
@@ -228,6 +232,8 @@ impl Dexel {
         let Some((s0, s1)) = self.over_stock(p0, p1, r) else {
             return cut;
         };
+        // Outside of the loops, which 3 axes must not pay for.
+        let (bar, bottom) = (self.below.is_some() && line.is_some(), self.bottom);
         // Where the lowest point is searched ([`lowest_under`]).
         let slope = !matches!(tool.shape, Shape::Flat) && p0[2] != p1[2] && len > 0.0;
         let first = ((s0 * n as f64).floor() as usize).saturating_sub(1);
@@ -249,13 +255,14 @@ impl Dexel {
                 for i in columns.clone() {
                     let k = j * self.nx + i;
                     let old = self.h[k];
-                    if old <= floor {
+                    let high = if bar { self.not_passed(k) } else { old };
+                    if high <= floor {
                         continue;
                     }
                     let (x, y) = self.centre(i, j);
-                    let edge = || Edge::of(tool, [q0, q1], (x, y), self.bottom);
+                    let edge = || Edge::of(tool, [q0, q1], (x, y), bottom);
                     work += TESTED;
-                    let Some(f) = lowest_under(tool, q0, q1, (x, y), old) else {
+                    let Some(f) = lowest_under(tool, q0, q1, (x, y), high) else {
                         if line.is_some()
                             && self.proper
                             && let Some(edge) = edge()
@@ -268,8 +275,16 @@ impl Dexel {
                         work += SEARCHED;
                     }
                     let new = f.max(self.bottom);
+                    if bar {
+                        self.passed(k, new);
+                    }
                     if new < old - 1e-9 {
-                        let volume = (old - new) * self.cell * self.cell;
+                        let (new, metal) = match &mut self.below {
+                            None => (new, old - new),
+                            Some(b) if line.is_some() => b.cut(k, old, new, self.bottom),
+                            Some(b) => b.look(k, old, new, self.bottom),
+                        };
+                        let volume = metal * self.cell * self.cell;
                         let wall = line.is_some()
                             && self.edges.at(k)
                             && edge().is_some_and(|e| self.edges.has(k, &e));
@@ -280,8 +295,8 @@ impl Dexel {
                         cut.volume += volume;
                         if wall {
                             cut.wall += volume;
-                        } else if old - new > cut.depth {
-                            cut.depth = old - new;
+                        } else if metal > cut.depth {
+                            cut.depth = metal;
                             cut.at = [x, y, new];
                         }
                     }

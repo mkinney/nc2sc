@@ -201,7 +201,8 @@ impl Interp<'_> {
     /// or Y there with Z at a known level is kept for the check against the stock top.
     pub(crate) fn home_or_machine(&mut self, b: &Block, g: i64) {
         self.st.cycle = CycleState::default();
-        let all = g != 530 && !has_axis(b);
+        // With a bar, `G28 A0.` moves A alone (#13).
+        let all = g != 530 && !has_axis(b) && !(self.turns.on && b.has('A'));
         self.note_home(b.line);
         if g == 530 {
             self.see_g53(b);

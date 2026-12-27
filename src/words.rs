@@ -75,17 +75,14 @@ impl Interp<'_> {
         }
         for w in &b.words {
             let time = w.letter == 'U' && self.mach4_dwell(b);
-            if is_other_axis(w.letter) && !time {
-                self.issue(
-                    b.line,
-                    Severity::Error,
-                    "axis-not-simulated",
-                    tr!(
-                        "words.axis_word_not_simulated",
-                        letter = w.letter,
-                        raw = quote(&w.raw)
-                    ),
-                );
+            let turns = w.letter == 'A' && self.turns.on; // `turn_word`
+            if is_other_axis(w.letter) && !time && !turns {
+                let raw = quote(&w.raw);
+                let text = match w.letter {
+                    'A' if !self.turns.on => tr!("words.a_axis_word", raw = raw),
+                    letter => tr!("words.axis_word_not_simulated", letter = letter, raw = raw),
+                };
+                self.issue(b.line, Severity::Error, "axis-not-simulated", text);
             }
         }
     }
@@ -128,6 +125,7 @@ impl Interp<'_> {
         };
         let name = format!("G{}{p}", fmt_code(g));
         self.reach.select(&name);
+        self.offset_before();
         self.out.work_offsets.insert(name);
     }
 

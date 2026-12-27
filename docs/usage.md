@@ -362,8 +362,58 @@ Each of these is an error, so the run cannot pass:
 
 FANUC scales only the axes that a parameter names: gcode-sim scales X, Y and Z, with a warning.
 
+## A bar in an A axis (indexed)
+
+For a small mill with a rotary axis along X. The program turns the bar with `G0 A...` while the tool is up, and then cuts at that angle. This works on the command line only; the web page and the SolidCraft plugin cannot do it yet and refuse the A word.
+
+**A clean run is not proof that the program is safe.** It says that gcode-sim found nothing wrong with the bar, the tools and the places that you gave it. Before the first real cut, run the program in the air, with the tool well above the bar and a hand on the feed hold.
+
+```sh
+gcode-sim part.nc --control linuxcnc --tools tools.txt --a90-top front \
+    --bar round,28 --bar-x -110,0 --chuck 80,-110 --spindle-nose 60 \
+    --model part.step --out sim/ --format brief
+```
+
+**1. Which way does A turn on your machine?** This is the mistake that costs the most: with the wrong way round, a clean run is for another part. Move the tool far away. Turn A from 0 to 90 at the machine, and look at the side of the bar that was toward you (the front, Y-).
+
+- It is on top now: `--a90-top front`.
+- The side that was at the back (Y+) is on top: `--a90-top back`.
+
+Without this option nothing runs, because no manual page that we have settles it, and on a kit the wiring decides. Haas is the one exception: its rotary manual gives the direction (96-8260 p.29), and the front comes on top. Look all the same: a setting can mirror A. The report repeats in plain words which side it took.
+
+**2. Measure the bar and the chuck.** All in mm, in the coordinates of the work offset that the program uses, with A at 0:
+
+| Option | What it is |
+|---|---|
+| `--bar round,28` or `--bar square,25` | The bar: its diameter, or the width of a side. A square bar has a flat side on top at A0 |
+| `--bar-x -110,0` | The X of its two ends: the chuck's face and the free end. Only the part that sticks out counts |
+| `--a-line 0,0` | The Y and Z of the line that A turns about. Without it: Y0 Z0, the middle of the bar |
+| `--chuck 80,-110` | The chuck: its diameter over everything that turns, jaws included, and the X of its front face |
+| `--tailstock 20,0` | The tailstock, in the same way, if there is one |
+| `--spindle-nose 60` | The diameter of the spindle nose. It is above the holder, so it needs the holder |
+| `--through 2` | How far a tool may come out below the bar, when a hole goes through |
+
+**3. Give the holder and the flutes** of each tool in the tools list: `1 flat 6 flute=15 stickout=25 holder=30x40`. Without them, and without `--chuck` and `--spindle-nose`, those parts are not checked, and the report says so.
+
+**4. Read the report.** What fails the run, besides the errors of a 3-axis run (the text ends with the angle, such as `(A90)`):
+
+| Finding | What to do |
+|---|---|
+| `a-turns-low` | A turns while the cutter, the shank, the holder or the spindle nose is inside the circle that the bar or the chuck sweeps, also in a whole turn (`A360.` after `A0.`). Go up to the Z that the text gives before the `G0 A` |
+| `chuck-hit`, `tailstock-hit` | A part of the tool goes into it: a longer stick-out, a smaller holder, or more bar out of the chuck |
+| `past-far-side` | The tip comes out below the bar, where the chuck, a support or the table can be |
+| `axis-not-simulated` | An A word that is not a plain turn: in a feed move, an arc, a cycle or a call, with cutter compensation on, with no decimal point on Haas and FANUC, or negative on FANUC. B, C, U, V and W are always errors |
+| `a-not-known` | The tool goes to the bar after such a word, or after a `G28` that moved A. Write `G0 A0.` first |
+| `a-work-offsets` | More than one work offset: the line of A is given for one only |
+
+These are warnings or notes: the program cuts before it gives A an angle (`a-not-set`), a `G28` with no axis letter, which also turns A (`a-goes-home`), a tool change that can turn A (`a-tool-change`), and a chuck that was not checked (`chuck-not-checked`).
+
+**The model** is the finished part with A at 0, in the same coordinates. The bar and the model are compared from each angle of the program and from A0, A90, A180 and A270, so a wrong direction or angle shows as over-cut and as metal left. Model only the length that the program makes, or give the rest to another setup with `--other-setup` (its Y does not count here). The part is written as STL and 3MF; there is no colour map for a bar yet, and `--rebuild` and `--probe` do not work with `--bar`.
+
+**Not looked at:** a feed move that turns A (4 axes at once), the brake and the play of A, a bar that bends or runs out, a clamp that turns with the bar, and the time of the turns. A `--fixture` box stands still while the bar turns: it is checked against the tool, not against the bar. LinuxCNC, PathPilot, FANUC, Centroid, Haas, grblHAL, Mach3 and Mach4 are read; Grbl, Mazak, Okuma and SINUMERIK are refused with an A axis. How it works, with the measurements: [13-indexed-axis.md](decisions/13-indexed-axis.md).
+
 ## Limits
 
 Each word that a control reads in another way, or that nothing in its block uses, is reported: a work offset or a tool number that the control does not have, a feed move with no F in G93, R beside I, J or K (a warning when they give one arc within the rounding of the words, else an error, and always an error under a scaling), R, I, J or K on a straight move (also with G53, G28 or G30), an R arc with no end, axis words beside G5.1, G43.1 or G50.1, and a repeat count that is not whole. After a cycle with a repeat count of zero at another X or Y (or at the same number of another work offset), a move below the top of the stock or the fixtures that depends on where the tool then is, is an error, except on Haas, whose manual says that the tool goes there; `--travel` checks that X and Y as a place of the tool. The rules of each control, with their pages, are in [101-silent-words.md](decisions/101-silent-words.md).
 
-3 axes with a vertical tool only (no undercut, T-slot or side cutter); cutter compensation (G41/G42) is applied in G17 only and not on Grbl, grblHAL, Mazak or Okuma, with the radius of tool `D` of `--tools`, a straight lead-in and lead-out and one move of lookahead, and each case that is not followed is an error (`cutter-comp`) after which the path is simulated as programmed (the list is in the [README](../README.md#what-the-converter-does-not-do-not-bugs)); G10, G52, G92, the uses of G68, G51, G51.1, G101 and G16 that the section above does not name, calls to a program in another file, macro statements, probing moves and any other G code that gcode-sim does not interpret are not applied, and each is an error where it appears, so the run cannot pass; on FANUC, Haas, Mazak and Okuma a length without a decimal point is an error, because the control may read `Z-5` as 0.005 mm; a G28, G30 or G53 move of X or Y with Z below the stock top is an error; all work offsets are taken as one zero; the shank and the holder are checked only for a tool whose `--tools` line gives them, and fixtures only as the boxes given; machine travel is checked only with `--travel`. A STEP model read with `--features step` is meshed to within a tenth of `--tol` of its curved faces, so a round wall reads right at the tolerance; the number of mesh steps each way is limited on a freeform, cone, sphere or torus face, so a very large one can be further off. An STL model is compared as it is: export it with a chord error well below `--tol`, because coarse facets show as a false deviation on round walls and can hide a real one.
+3 axes with a vertical tool only, and a bar that [A turns between the cuts](#a-bar-in-an-a-axis-indexed) (no undercut, T-slot or side cutter); cutter compensation (G41/G42) is applied in G17 only and not on Grbl, grblHAL, Mazak or Okuma, with the radius of tool `D` of `--tools`, a straight lead-in and lead-out and one move of lookahead, and each case that is not followed is an error (`cutter-comp`) after which the path is simulated as programmed (the list is in the [README](../README.md#what-the-converter-does-not-do-not-bugs)); G10, G52, G92, the uses of G68, G51, G51.1, G101 and G16 that the section above does not name, calls to a program in another file, macro statements, probing moves and any other G code that gcode-sim does not interpret are not applied, and each is an error where it appears, so the run cannot pass; on FANUC, Haas, Mazak and Okuma a length without a decimal point is an error, because the control may read `Z-5` as 0.005 mm; a G28, G30 or G53 move of X or Y with Z below the stock top is an error; all work offsets are taken as one zero; the shank and the holder are checked only for a tool whose `--tools` line gives them, and fixtures only as the boxes given; machine travel is checked only with `--travel`. A STEP model read with `--features step` is meshed to within a tenth of `--tol` of its curved faces, so a round wall reads right at the tolerance; the number of mesh steps each way is limited on a freeform, cone, sphere or torus face, so a very large one can be further off. An STL model is compared as it is: export it with a chord error well below `--tol`, because coarse facets show as a false deviation on round walls and can hide a real one.

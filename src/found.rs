@@ -89,6 +89,11 @@ impl Findings {
         self.extend(other.list);
     }
 
+    /// Adds `tail` to the text of each finding.
+    pub(crate) fn mark(&mut self, tail: &str) {
+        self.list.iter_mut().for_each(|i| i.text += tail);
+    }
+
     /// Every finding of a severity, also those that are not kept.
     pub fn count(&self, severity: Severity) -> usize {
         let listed = self.list.iter().filter(|i| i.severity == severity).count();

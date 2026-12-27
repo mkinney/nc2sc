@@ -1,0 +1,153 @@
+//! The start and the end of the interpreter's run over a whole program: its first state, the reader of
+//! the control, and what is settled after the last block. The blocks are read in `interp.rs`.
+//! Provenance: our own code; the control facts are named where they are used.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::catalog::t;
+use crate::comments::Reading;
+use crate::cycles::CycleState;
+use crate::dialect::{Control, Dialect};
+use crate::grbl_block::Feed;
+use crate::interp::{Interp, Options, Program, State};
+use crate::issue::{Issue, Severity};
+use crate::limits::MAX_MOVES;
+use crate::mazak::Seen;
+use crate::reach::Reach;
+use crate::rotary::words::Words;
+use crate::threads::Rates;
+use crate::transform::Transform;
+use crate::travel::Travel;
+
+/// Reads a program for the dialect. More than [`MAX_MOVES`] moves is an error, and ends the run.
+pub fn interpret(text: &str, d: &Dialect, o: &Options) -> Program {
+    interpret_up_to(text, d, o, MAX_MOVES)
+}
+
+/// [`interpret`] with a lower cap on the moves, for a caller with less memory (the web page, #23).
+/// A program over the [`crate::limits`] is not read: one error and no moves (#39).
+pub fn interpret_up_to(text: &str, d: &Dialect, o: &Options, max_moves: usize) -> Program {
+    interpret_on(text, d, o, max_moves, None)
+}
+
+/// [`interpret_up_to`] that also checks the moves against the travel of a machine (#18).
+pub fn interpret_on(
+    text: &str,
+    d: &Dialect,
+    o: &Options,
+    max_moves: usize,
+    travel: Option<&Travel>,
+) -> Program {
+    read(text, d, o, max_moves, travel, false)
+}
+
+/// [`interpret_on`] for a bar in a rotary axis: A is read (#13).
+pub(crate) fn interpret_bar(
+    text: &str,
+    d: &Dialect,
+    o: &Options,
+    travel: Option<&Travel>,
+) -> Program {
+    read(text, d, o, MAX_MOVES, travel, true)
+}
+
+fn read(
+    text: &str,
+    d: &Dialect,
+    o: &Options,
+    max_moves: usize,
+    travel: Option<&Travel>,
+    bar: bool,
+) -> Program {
+    if let Some(refused) = crate::limits::refuse_program(text) {
+        return refused;
+    }
+    // Grbl changes no tool, and names the one in the spindle only at its first T: a first run finds
+    // it, because the travel check needs the length of the moves before that T too.
+    let reach = |t, loaded| Reach::new(t, loaded, crate::travel::start(d.control));
+    let loaded = (travel.is_some() && d.control == Control::Grbl)
+        .then(|| run(text, d, o, max_moves, reach(None, 0), bar).st.tool)
+        .flatten();
+    // The SINUMERIK reader (#5) does not tell the travel check its work offsets: no check, an error.
+    let unchecked = travel.is_some() && d.control == Control::Sinumerik;
+    let travel = travel.filter(|_| !unchecked);
+    let mut it = run(
+        text,
+        d,
+        o,
+        max_moves,
+        reach(travel, loaded.unwrap_or(0)),
+        bar,
+    );
+    let (travel, found) = it.reach.finish();
+    it.out.travel = travel;
+    it.out.issues.extend(found);
+    if unchecked {
+        it.out.issues.push(Issue {
+            line: 0,
+            severity: Severity::Error,
+            rule: "travel",
+            text: t("interp.travel_machine_not_checked").into(),
+        });
+    }
+    it.out
+}
+
+fn run<'a>(
+    text: &str,
+    d: &'a Dialect,
+    o: &'a Options,
+    max_moves: usize,
+    reach: Reach,
+    bar: bool,
+) -> Interp<'a> {
+    let mut it = Interp {
+        d,
+        o,
+        st: State {
+            units: None,
+            absolute: true,
+            arc_absolute: false,
+            plane: 17,
+            // Grbl starts in G0 (wiki p.2).
+            motion: (d.control == Control::Grbl).then_some(0),
+            path: None,
+            pos: [None; 3],
+            transform: Transform::default(),
+            spindle_on: false,
+            tool_sel: None,
+            tool: None,
+            retract_r: false,
+            cycle: CycleState::default(),
+            rates: Rates::default(),
+            feed: Feed::default(),
+            said: crate::mach::Said::default(),
+        },
+        out: Program::default(),
+        said: BTreeSet::new(),
+        waiting: Vec::new(),
+        comments: Reading::default(),
+        tapping: BTreeMap::new(),
+        comp: Default::default(),
+        seen: Seen::default(),
+        max_moves,
+        full: false,
+        reach,
+        zero: Default::default(),
+        lengths: Default::default(),
+        vars: Default::default(),
+        macro_fault: None,
+        turns: Words::read(bar),
+    };
+    it.note_once(0, "assume-high", t("interp.tool_taken_above_stock").into());
+    match d.control {
+        Control::Okuma => it.run_okuma(text),
+        Control::Sinumerik => it.run_sinumerik(text),
+        _ => it.run_program(text),
+    }
+    it.settle_grbl_tool();
+    it.comp_off(0);
+    it.settle_comment_tools();
+    it.out.units = it.st.units;
+    it
+}

@@ -76,7 +76,9 @@ pub fn text(r: &Report, time: bool) -> String {
     }
     // An assumed angle is never cut (#54), nor is the error of a run that ended early: they come
     // first, then the first 20 other findings.
-    let always = |i: &&Issue| i.rule == "assumed-angle" || STOPS.contains(&i.rule);
+    // So do the way that A turns and a chuck that was not checked (#13).
+    const FIRST: [&str; 3] = ["assumed-angle", "a-direction", "chuck-not-checked"];
+    let always = |i: &&Issue| FIRST.contains(&i.rule) || STOPS.contains(&i.rule);
     let (first, rest): (Vec<_>, Vec<_>) = r.issues.iter().partition(always);
     for i in first.into_iter().chain(rest.into_iter().take(20)) {
         out += &tr!(

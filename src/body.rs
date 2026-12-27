@@ -16,13 +16,15 @@ pub struct Body {
     pub stickout: Option<f64>,
     /// The holder's cylinders (diameter, length), from its lower face up.
     pub holder: Vec<(f64, f64)>,
+    /// The diameter of the spindle nose above the holder; it is the machine's, not in the table (#13).
+    pub nose: Option<f64>,
 }
 
 /// One cylinder that must not go into stock. It is taken to go up without an end: what is above it
 /// (the rest of the holder, the spindle) follows it down.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Part {
-    /// `shank` or `holder`.
+    /// `shank`, `holder` or `nose`.
     pub what: &'static str,
     pub radius: f64,
     /// Height of its lower face above the tip.
@@ -106,6 +108,11 @@ impl Body {
                 });
                 up += length;
             }
+            out.extend(self.nose.map(|d| Part {
+                what: "nose",
+                radius: d / 2.0,
+                up,
+            }));
         }
         out
     }
