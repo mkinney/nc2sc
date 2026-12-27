@@ -8,6 +8,7 @@ pub const ENTRIES: Entries = &[
     ("words.mm_assumed", "no {codes} before the first move and no --units: mm assumed"),
     ("words.not_simulated", "{what} in `{raw}`: not simulated"),
     ("words.axis_word_not_simulated", "{letter} axis word `{raw}` is not simulated (3 axes only)"),
+    ("words.a_axis_word", "A axis word `{raw}` is not simulated in a run with 3 axes. A bar that A turns between cuts is simulated on the command line with --bar; the web page and the plugin cannot do that yet"),
     ("words.may_work_offset_dwell", "the P may be of the work offset or of the dwell, cycle, call, scaling (G51), contour control (G8) or smoothing (G64) in the same block, so the travel is not checked for sure: write the work offset in a block of its own"),
     ("words.subprogram_call_return_m97", "subprogram call or return (M97/M98/M99/M198) not simulated"),
     ("words.m72_restore_modal_state", "M72 (restore modal state) not simulated: later moves may be wrong"),

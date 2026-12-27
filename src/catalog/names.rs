@@ -36,6 +36,7 @@ pub fn part(what: &str) -> &'static str {
     match what {
         "shank" => t("catalog.names.shank"),
         "holder" => t("catalog.names.holder"),
+        "nose" => t("catalog.names.nose"),
         _ => t("catalog.names.cutter"),
     }
 }

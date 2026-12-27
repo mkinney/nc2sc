@@ -13,6 +13,7 @@ pub const ENTRIES: Entries = &[
     ("catalog.names.spot_drill", "spot drill"),
     ("catalog.names.shank", "shank"),
     ("catalog.names.holder", "holder"),
+    ("catalog.names.nose", "spindle nose"),
     ("catalog.names.cutter", "cutter"),
     ("catalog.names.flat", "Flat"),
     ("catalog.names.ball", "Ball"),

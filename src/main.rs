@@ -1,6 +1,8 @@
 //! gcode-sim command line: simulate one program, write the machined part, the deviation colour
 //! map and the JSON report. Provenance: our own code.
 
+#[path = "main/bar.rs"]
+mod bar;
 #[path = "main/brief.rs"]
 mod brief;
 
@@ -14,12 +16,14 @@ use gcode_sim::cycle_time::{self, Machine};
 use gcode_sim::deviation::Region;
 use gcode_sim::dexel::Stock;
 use gcode_sim::fixture::Fixture;
+use gcode_sim::interp::Program;
 use gcode_sim::issue::Units;
 use gcode_sim::outputs::Outputs;
+use gcode_sim::rotary::{Setup, run_indexed};
 use gcode_sim::shown::{complain, print, shown};
 use gcode_sim::tools::AssumedAngles;
 use gcode_sim::travel::Travel;
-use gcode_sim::{Config, StockSpec, limits, mesh, model, operations};
+use gcode_sim::{Config, Outcome, Report, StockSpec, limits, mesh, model, operations};
 use gcode_sim::{rebuild, tools, write};
 
 const USAGE: &str = "main.usage";
@@ -38,6 +42,8 @@ struct Args {
     rebuild: bool,
     time: bool,
     machine: Machine,
+    /// A bar in a rotary axis, instead of the stock.
+    setup: Option<Setup>,
 }
 
 fn nums(s: &str) -> Result<Vec<f64>, String> {
@@ -119,7 +125,9 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
         rebuild: false,
         time: false,
         machine: Machine::default(),
+        setup: None,
     };
+    let mut bar = bar::Given::default();
     let mut it = args.iter();
     while let Some(given) = it.next() {
         let arg = &*given.to_string_lossy();
@@ -190,6 +198,7 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
             // Taken before the options are read, so that their errors are in the language too.
             "--lang" => drop(val()?),
             "-h" | "--help" => return Err(String::new()),
+            s if bar::Given::knows(s) => bar.set(s, &val()?)?,
             s if s.starts_with("--") => return Err(tr!("main.unknown_option", given = s)),
             _ if program.is_none() => program = Some(PathBuf::from(given)),
             s => return Err(tr!("main.program_time_not_also", given = s)),
@@ -197,7 +206,15 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
     }
     a.program = program.ok_or(t("main.no_program_given"))?;
     a.cfg.control = control.ok_or(t("main.control_required"))?;
-    a.cfg.stock = stock_spec.ok_or(t("main.stock_required"))?;
+    let other = [
+        (stock_spec.is_some(), "--stock"),
+        (a.rebuild, "--rebuild"),
+        (!a.probes.is_empty(), "--probe"),
+    ];
+    a.setup = bar.setup(other.iter().find(|o| o.0).map(|o| o.1))?;
+    if a.setup.is_none() {
+        a.cfg.stock = stock_spec.ok_or(t("main.stock_required"))?;
+    }
     a.cfg.travel = Travel::parse(travel.as_deref(), &offsets, &lengths)?;
     if !(a.cfg.tolerance > 0.0 && a.cfg.chord > 0.0) {
         return Err(t("main.tol_chord_must_above").into());
@@ -235,6 +252,59 @@ const SUFFIXES: &[&str] = &[
     ".report.json",
 ];
 
+fn add_part(files: &mut Outputs, part: &mesh::Mesh) -> Result<(), String> {
+    files.add(".part.stl", &write::stl(part))?;
+    files.add(".part.3mf", &write::three_mf(part)?)
+}
+
+/// What `--probe` prints of one place.
+fn probe(out: &Outcome, &[x, y]: &[f64; 2]) -> String {
+    let d = &out.dexel;
+    let (i, j) = (((x - d.x0) / d.cell).floor(), ((y - d.y0) / d.cell).floor());
+    if i < 0.0 || j < 0.0 || i as usize >= d.nx || j as usize >= d.ny {
+        return tr!("main.probe_outside_stock", x = x, y = y);
+    }
+    let k = j as usize * d.nx + i as usize;
+    let dev = out
+        .deviation
+        .as_ref()
+        .and_then(|v| v.field.get(k))
+        .map_or(String::new(), |v| tr!("main.deviation", by = f4(v)));
+    tr!(
+        "main.probe_top_last_cut",
+        x = x,
+        y = y,
+        z = f4(d.h[k]),
+        line = d.line[k],
+        deviation = dev
+    )
+}
+
+/// The time, the report and what is printed.
+fn finish(
+    mut files: Outputs,
+    a: &Args,
+    text: &str,
+    program: &Program,
+    mut r: Report,
+    probes: &[String],
+) -> Result<bool, String> {
+    let (ops, _) = operations::operations(text, program, usize::MAX);
+    r.time = Some(cycle_time::cycle_time(
+        program, &r.run.met, &ops, &a.machine, r.errors,
+    ));
+    let json = serde_json::to_string_pretty(&r).map_err(|e| e.to_string())?;
+    files.add(".report.json", json.as_bytes())?;
+    files.finish()?;
+    probes.iter().for_each(|p| complain(p));
+    if a.brief {
+        print(&brief::text(&r, a.time))?;
+    } else {
+        print(&format!("{json}\n"))?;
+    }
+    Ok(brief::passes(&r))
+}
+
 fn go(mut a: Args) -> Result<bool, String> {
     let file = a.program.file_name().unwrap_or(a.program.as_os_str());
     let name = shown(&file.to_string_lossy());
@@ -248,10 +318,13 @@ fn go(mut a: Args) -> Result<bool, String> {
         a.cfg.tools = tools::parse_table(&table)?;
     }
     let model = load_model(&a)?;
+    if let Some(setup) = &a.setup {
+        let out = run_indexed(&text, &name, model.as_ref(), &a.cfg, &a.fixtures, setup)?;
+        add_part(&mut files, &out.part())?;
+        return finish(files, &a, &text, &out.program, out.report, &[]);
+    }
     let mut out = gcode_sim::run_with_fixtures(&text, &name, model.as_ref(), &a.cfg, &a.fixtures)?;
-    let part = mesh::part(&out.dexel, 0.001);
-    files.add(".part.stl", &write::stl(&part))?;
-    files.add(".part.3mf", &write::three_mf(&part)?)?;
+    add_part(&mut files, &mesh::part(&out.dexel, 0.001))?;
     if let Some(dev) = &out.deviation {
         let cells = out.dexel.nx * out.dexel.ny;
         let step = ((cells as f64 / 250_000.0).sqrt().ceil() as usize).max(1);
@@ -266,42 +339,8 @@ fn go(mut a: Args) -> Result<bool, String> {
         files.add(".solidcraft.json", script.as_bytes())?;
         out.report.rebuild = Some(r);
     }
-    let (ops, _) = operations::operations(&text, &out.program, usize::MAX);
-    let (met, errors) = (&out.report.run.met, out.report.errors);
-    let time = cycle_time::cycle_time(&out.program, met, &ops, &a.machine, errors);
-    out.report.time = Some(time);
-    let json = serde_json::to_string_pretty(&out.report).map_err(|e| e.to_string())?;
-    files.add(".report.json", json.as_bytes())?;
-    files.finish()?;
-    for [x, y] in &a.probes {
-        let d = &out.dexel;
-        let (i, j) = (((x - d.x0) / d.cell).floor(), ((y - d.y0) / d.cell).floor());
-        if i < 0.0 || j < 0.0 || i as usize >= d.nx || j as usize >= d.ny {
-            complain(&tr!("main.probe_outside_stock", x = x, y = y));
-            continue;
-        }
-        let k = j as usize * d.nx + i as usize;
-        let dev = out
-            .deviation
-            .as_ref()
-            .and_then(|v| v.field.get(k))
-            .map_or(String::new(), |v| tr!("main.deviation", by = f4(v)));
-        complain(&tr!(
-            "main.probe_top_last_cut",
-            x = x,
-            y = y,
-            z = f4(d.h[k]),
-            line = d.line[k],
-            deviation = dev
-        ));
-    }
-    let r = &out.report;
-    if a.brief {
-        print(&brief::text(r, a.time))?;
-    } else {
-        print(&format!("{json}\n"))?;
-    }
-    Ok(brief::passes(r))
+    let probes: Vec<String> = a.probes.iter().map(|at| probe(&out, at)).collect();
+    finish(files, &a, &text, &out.program, out.report, &probes)
 }
 
 fn main() -> ExitCode {
