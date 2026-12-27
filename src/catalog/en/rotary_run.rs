@@ -6,6 +6,7 @@ use findings::catalog::Entries;
 pub const ENTRIES: Entries = &[
     ("rotary.run.nose_needs_holder", "--spindle-nose needs a tool with stickout= and holder= in the tools list: the nose is above the holder"),
     ("rotary.run.direction", "at A90 the side that was at the {side} is on top ({source}). Before the first run, turn A to 90 with the tool far away and look: if the other side is on top, this report is for another part"),
+    ("rotary.run.fits_both_ways", "the model does not prove which way A turns: with A turning the other way, the part passes the comparison too. Only the look at the machine shows whether --a90-top is right"),
     ("rotary.run.front", "front (Y-)"),
     ("rotary.run.back", "back (Y+)"),
     ("rotary.run.no_chuck", "the chuck was not checked, because it was not given (--chuck <diameter>,<X of its front face>): the tool or the holder can hit it"),

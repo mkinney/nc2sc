@@ -133,6 +133,11 @@ impl<'a> Turner<'a> {
         let due = self.due(i);
         for turn in due {
             self.next += 1;
+            if turn.feed {
+                // Its error says that nothing is looked at up to the next angle.
+                (self.known, self.told) = (false, true);
+                continue;
+            }
             let from = self.angle;
             // The first A word may turn the bar from any angle. A whole turn ends at the same map, but
             // it sweeps the circle: the angles count here as they are written, not modulo 360.

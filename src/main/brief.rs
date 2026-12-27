@@ -5,7 +5,8 @@ use gcode_sim::catalog::{f3, f4, names, t, tr};
 use gcode_sim::cycle_time_text;
 use gcode_sim::found::STOPS;
 use gcode_sim::issue::Issue;
-use gcode_sim::rotary::BarReport;
+use gcode_sim::plunges::ToolPlunges;
+use gcode_sim::rotary::{BarReport, ViewReport};
 
 /// The whole run passes: the simulation, and the rebuilt model when one was asked for.
 pub fn passes(r: &Report) -> bool {
@@ -66,6 +67,40 @@ fn turns(b: &BarReport) -> String {
     )
 }
 
+/// The comparison by angle (#208).
+fn by_angle(b: &BarReport) -> String {
+    let row = |v: &ViewReport| {
+        tr!(
+            "main_brief.angle",
+            angle = v.a_deg,
+            cut = if v.cut {
+                t("main_brief.cut")
+            } else {
+                t("main_brief.not_cut")
+            },
+            over = f4(v.max_overcut_mm),
+            under = f4(v.max_undercut_mm),
+            left = f4(v.max_stock_left_uncut_mm),
+            result = if v.pass {
+                t("main.within_tolerance")
+            } else {
+                t("main.out_tolerance")
+            }
+        ) + "\n"
+    };
+    b.views.iter().map(row).collect()
+}
+
+/// The findings, with one for the feed plunges of each tool (#208).
+fn findings(r: &Report) -> Vec<Issue> {
+    let others = r.issues.iter().filter(|i| i.rule != "feed-plunge");
+    let plunges = r.run.plunges.iter().map(ToolPlunges::issue);
+    let mut all: Vec<Issue> = others.cloned().chain(plunges).collect();
+    // The notes of a cut list stay at its end.
+    all.sort_by_key(|i| (i.severity, i.line));
+    all
+}
+
 /// The counts, the deviation, the time when `time` asks for it, the first findings and the verdict.
 pub fn text(r: &Report, time: bool) -> String {
     let mut out = tr!(
@@ -97,6 +132,9 @@ pub fn text(r: &Report, time: bool) -> String {
         );
         out.push('\n');
     }
+    if let Some(b) = &r.bar {
+        out += &by_angle(b);
+    }
     if let Some(b) = &r.rebuild {
         out += &b.brief();
         out.push('\n');
@@ -107,9 +145,15 @@ pub fn text(r: &Report, time: bool) -> String {
     // An assumed angle is never cut (#54), nor is the error of a run that ended early: they come
     // first, then the first 20 other findings.
     // So do the way that A turns and a chuck that was not checked (#13).
-    const FIRST: [&str; 3] = ["assumed-angle", "a-direction", "chuck-not-checked"];
+    const FIRST: [&str; 4] = [
+        "assumed-angle",
+        "a-direction",
+        "a-direction-not-proven",
+        "chuck-not-checked",
+    ];
     let always = |i: &&Issue| FIRST.contains(&i.rule) || STOPS.contains(&i.rule);
-    let (first, rest): (Vec<_>, Vec<_>) = r.issues.iter().partition(always);
+    let all = findings(r);
+    let (first, rest): (Vec<_>, Vec<_>) = all.iter().partition(always);
     for i in first.into_iter().chain(rest.into_iter().take(20)) {
         out += &tr!(
             "main.issue_line",

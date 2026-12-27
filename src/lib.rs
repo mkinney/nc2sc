@@ -88,6 +88,7 @@ pub mod oword;
 pub mod pace;
 mod pace_rules;
 pub mod plain_drill;
+pub mod plunges;
 pub mod reach;
 pub mod rebuild;
 mod repeat;
@@ -135,7 +136,6 @@ use crate::deviation::{Deviation, Region};
 use crate::dexel::{Dexel, Stock};
 use crate::dialect::Dialect;
 use crate::fixture::Fixture;
-use crate::found::Findings;
 use crate::interp::{Options, Program};
 use crate::issue::{Issue, Severity, Units};
 use crate::model::Model;
@@ -250,23 +250,6 @@ pub fn limits_text() -> Vec<&'static str> {
 /// At most this many issues of one rule are listed; the counts have them all.
 pub const LIST_MAX: usize = 50;
 
-/// Keeps the first [`LIST_MAX`] issues of each rule and adds a note with the full count.
-fn cap(issues: &Findings) -> Vec<Issue> {
-    let (first, more) = issues.first(LIST_MAX);
-    let mut out: Vec<Issue> = first.into_iter().cloned().collect();
-    out.extend(more.into_iter().map(|(rule, n)| Issue {
-        line: 0,
-        severity: Severity::Note,
-        rule,
-        text: tr!(
-            "lib.issues_rule_first_listed",
-            count = n,
-            list_max = LIST_MAX
-        ),
-    }));
-    out
-}
-
 /// The sides where the model reaches out of the stock by more than `tol`. Only the columns of the
 /// stock are compared, so a part that the stock cannot hold would pass without this.
 fn outside_stock(m: &Model, s: &Stock, tol: f64) -> Option<String> {
@@ -361,7 +344,7 @@ pub fn run_with_fixtures(
         .transpose()?;
     let errors = issues.count(Severity::Error);
     let warnings = issues.count(Severity::Warning);
-    let issues = cap(&issues);
+    let issues = found::listed(&issues, &summary.plunges);
     let pass = errors == 0 && deviation.as_ref().is_none_or(|d| d.pass);
     let report = Report {
         tool: "gcode-sim",

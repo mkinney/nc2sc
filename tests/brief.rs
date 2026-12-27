@@ -1,39 +1,11 @@
 //! The brief output of the command line: it says PASS only when the whole run passes (#43).
 
+mod common;
+
 use std::path::PathBuf;
 use std::process::Command;
 
-/// A closed box from `min` to `max` as ASCII STL.
-fn box_stl(min: [f64; 3], max: [f64; 3]) -> String {
-    let c = |i: usize| {
-        [
-            if i & 1 == 0 { min[0] } else { max[0] },
-            if i & 2 == 0 { min[1] } else { max[1] },
-            if i & 4 == 0 { min[2] } else { max[2] },
-        ]
-    };
-    let quads = [
-        [0, 2, 3, 1],
-        [4, 5, 7, 6],
-        [0, 1, 5, 4],
-        [2, 6, 7, 3],
-        [0, 4, 6, 2],
-        [1, 3, 7, 5],
-    ];
-    let mut s = String::from("solid box\n");
-    for q in quads {
-        for t in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] {
-            s.push_str("facet normal 0 0 0\nouter loop\n");
-            for v in t {
-                let [x, y, z] = c(v);
-                s.push_str(&format!("vertex {x} {y} {z}\n"));
-            }
-            s.push_str("endloop\nendfacet\n");
-        }
-    }
-    s.push_str("endsolid box\n");
-    s
-}
+use common::box_stl;
 
 /// Runs the command line on `program` against a 40 x 40 x 10 box that is also the stock.
 fn brief(name: &str, program: &str) -> (String, Option<i32>) {

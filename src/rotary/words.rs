@@ -26,6 +26,8 @@ pub struct Turn {
     /// Where the tool is before the block, at the point that a G28 or G30 goes through, and after it.
     pub(crate) path: Vec<Point>,
     pub tool: Option<u32>,
+    /// It is in a feed move, an arc or a cycle: one error for all of them, and no more of it.
+    pub(crate) feed: bool,
 }
 
 /// A place of the tool.
@@ -47,6 +49,8 @@ pub(crate) struct Words {
     /// The turn of this block has no end yet.
     open: bool,
     pub sources: Sources,
+    /// The first A word in a feed move, with its line, and how many blocks have one.
+    fed: Option<(usize, String, usize)>,
 }
 
 /// The G codes (times ten) that can be in the block of a turn: they set modes, and the block still
@@ -56,7 +60,19 @@ const BESIDE: &[i64] = &[
     910, 940, 980, 990,
 ];
 
+/// How the feed is counted (G93, G94, G95): beside a feed move it says no more than that.
+const RATES: &[i64] = &[930, 940, 950];
+
 const RULE: &str = "axis-not-simulated";
+
+/// A motion that cuts: G1, an arc or a cycle.
+fn cuts(g: i64) -> bool {
+    matches!(g, 10 | 20 | 30 | 730 | 740 | 760 | 810..=890)
+}
+
+fn calls(ms: &[i64]) -> bool {
+    ms.iter().any(|m| matches!(m, 970 | 980 | 990 | 1980))
+}
 
 impl Words {
     pub fn read(on: bool) -> Words {
@@ -91,36 +107,61 @@ impl Interp<'_> {
         if !b.has('A') {
             return;
         }
+        if self.feeds(gs, ms) {
+            let first = || {
+                let raw = b.word('A').map(|w| quote(&w.raw)).unwrap_or_default();
+                (b.line, raw, 0)
+            };
+            self.turns.fed.get_or_insert_with(first).2 += 1;
+            return self.turn(b.line, None, true);
+        }
         match self.angle_word(b, gs, ms) {
             Ok(deg) => {
                 if ms.contains(&60) {
                     let text = t("rotary.words.with_tool_change").into();
                     self.issue(b.line, Severity::Warning, "a-tool-change", text);
                 }
-                self.turn(b.line, Some(deg));
+                self.turn(b.line, Some(deg), false);
             }
             Err(why) => {
                 let raw = b.word('A').map(|w| quote(&w.raw)).unwrap_or_default();
                 let text = tr!("rotary.words.not_read", raw = raw, why = why);
                 self.issue(b.line, Severity::Error, RULE, text);
-                self.turn(b.line, None);
+                self.turn(b.line, None, false);
             }
         }
+    }
+
+    /// The block turns A while the tool feeds.
+    fn feeds(&self, gs: &[i64], ms: &[i64]) -> bool {
+        let known = |g: &i64| BESIDE.contains(g) || RATES.contains(g);
+        let goes_on = gs.iter().all(known) && !gs.contains(&0) && !calls(ms);
+        gs.iter().any(|g| cuts(*g)) || (goes_on && self.st.motion.is_some_and(|m| m != 0))
+    }
+
+    /// One error for all A words in feed moves, at the first (#208): a program for 4 axes at once
+    /// has one in each line.
+    pub(crate) fn settle_fed_turns(&mut self) {
+        let Some((line, raw, count)) = self.turns.fed.take() else {
+            return;
+        };
+        let text = match count {
+            1 => tr!("rotary.words.feed_one", raw = raw),
+            n => tr!("rotary.words.feed_many", raw = raw, count = n),
+        };
+        self.issue(line, Severity::Error, RULE, text);
     }
 
     /// The angle that the block turns to, or why it is not read.
     fn angle_word(&mut self, b: &Block, gs: &[i64], ms: &[i64]) -> Result<f64, String> {
         if let Some(g) = gs.iter().find(|g| !BESIDE.contains(g)) {
-            return Err(match g {
-                10 | 20 | 30 => t("rotary.words.feed").into(),
-                g => tr!("rotary.words.beside", code = fmt_code(*g)),
-            });
+            return Err(tr!("rotary.words.beside", code = fmt_code(*g)));
         }
-        if ms.iter().any(|m| matches!(m, 970 | 980 | 990 | 1980)) {
+        if calls(ms) {
             return Err(t("rotary.words.call").into());
         }
         if self.st.motion != Some(0) {
-            return Err(t("rotary.words.feed").into());
+            return Err(t("rotary.words.no_motion").into());
         }
         if self.comp.engaged() {
             return Err(t("rotary.words.compensation").into());
@@ -158,10 +199,10 @@ impl Interp<'_> {
             (Severity::Note, text)
         };
         self.issue(b.line, severity, "a-goes-home", text);
-        self.turn(b.line, None);
+        self.turn(b.line, None, false);
     }
 
-    fn turn(&mut self, line: usize, to: Option<f64>) {
+    fn turn(&mut self, line: usize, to: Option<f64>, feed: bool) {
         self.turns.angle = to;
         self.turns.open = true;
         let here = self.here();
@@ -171,6 +212,7 @@ impl Interp<'_> {
             to,
             path: vec![here],
             tool: self.st.tool,
+            feed,
         });
     }
 

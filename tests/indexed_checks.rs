@@ -307,7 +307,8 @@ fn an_a_word_that_is_not_a_plain_turn_is_an_error() {
 #[test]
 fn an_angle_that_is_not_known_cuts_nothing_and_is_an_error() {
     let got = angle("haas", "G1 X-10. A90. F100.\n").unwrap_err();
-    assert!(got.iter().any(|f| f.0 == "a-not-known"), "{got:?}");
+    // Its own error says that nothing is cut or checked after it (#208).
+    assert_eq!(got, [("axis-not-simulated", FIRST)]);
     // The next plain angle is known again.
     let got = angle("haas", "G28 G91 A0.\nG90 G0 A90.\n");
     assert_eq!(got.as_deref(), Ok("(A90)"));

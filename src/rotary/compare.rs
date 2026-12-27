@@ -100,6 +100,20 @@ pub(crate) fn compare(
     Ok((all, views))
 }
 
+/// The same cuts pass also when A turns the other way (#208): a level is where the tool was, with metal
+/// there or not, so the maps hold for both ways.
+pub(crate) fn other_way_passes(
+    v: &mut Views,
+    model: &Model,
+    tol: f64,
+    other_setup: &[Region],
+) -> Result<bool, String> {
+    v.sign = -v.sign;
+    let compared = compare(v, model, tol, other_setup);
+    v.sign = -v.sign;
+    compared.map(|(d, _)| d.pass)
+}
+
 fn add(to: &mut BTreeMap<u32, ByLine>, from: &[ByLine]) {
     for b in from {
         let e = to.entry(b.line).or_insert(ByLine {
