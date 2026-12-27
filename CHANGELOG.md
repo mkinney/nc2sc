@@ -41,7 +41,7 @@ Thanks for the independent audit that found these.
 
 **Which program a line is for**
 
-Each line is for `gcode-sim`, the [web page](https://mkinney.github.io/nc2sc/) and the SolidCraft plugin, unless it names one of them. `sheet-sim` is a program of its own for cutting programs. It is not in the downloads, the web page or the plugin: you build it with Rust ([how](https://github.com/mkinney/nc2sc/blob/main/docs/sheet.md)).
+Each line is for `gcode-sim`, the [web page](https://labs.craftydevs.org/nc2sc/) and the SolidCraft plugin, unless it names one of them. `sheet-sim` is a program of its own for cutting programs. It is not in the downloads, the web page or the plugin: you build it with Rust ([how](https://github.com/mkinney/nc2sc/blob/main/docs/sheet.md)).
 
 **What is new**
 
@@ -137,7 +137,7 @@ The first numbered version.
 - Compare the part with your model (STL): the worst over-cut, the worst material left, the program lines that cause them, pass or fail at your tolerance, and a colour map.
 - Get an editable SolidCraft model of a 2.5D part from its program (`--rebuild`): floors, walls, bores and drilled holes.
 - See where a program spends its time (`--time`, and on the web page): cutting, air cutting, rapids, tool changes and dwells, and the longest stretches. It is an estimate, and it names what it assumes.
-- Do the first of these in your browser, with nothing uploaded, on the [web page](https://mkinney.github.io/nc2sc/). It also saves a SolidCraft design with the part and the toolpath.
+- Do the first of these in your browser, with nothing uploaded, on the [web page](https://labs.craftydevs.org/nc2sc/). It also saves a SolidCraft design with the part and the toolpath.
 
 **Controls**
 

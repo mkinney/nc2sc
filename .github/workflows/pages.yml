@@ -1,6 +1,8 @@
-# The web page (#23), https://mkinney.github.io/nc2sc/. A pull request builds and tests the page; only a
-# push to main deploys it. The build job can only read; the deploy job runs no code of this
-# repository and has the two permissions that GitHub Pages needs.
+# The web page (#23), https://labs.craftydevs.org/nc2sc/. A pull request builds and tests the page. A push to
+# main also publishes it: Labs takes the file of the job `publish` (#198). GitHub Pages serves only
+# web/moved, which leads from the old address https://mkinney.github.io/nc2sc/ to the new one.
+# The build job can only read; the deploy job runs no code of this repository and has the two
+# permissions that GitHub Pages needs.
 name: Pages
 on:
   push:
@@ -71,10 +73,16 @@ jobs:
           path: target/labs-page/*.tar.gz
           if-no-files-found: error
           retention-days: 14
-      - name: Keep the page
+      - name: The page at the old address, and its test in headless Chrome
+        run: |
+          mkdir -p target/moved
+          cp web/moved/index.html target/moved/index.html
+          cp web/moved/index.html target/moved/404.html
+          node web/tests/moved.mjs target/moved
+      - name: Keep the page of the old address
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
-          path: target/web-page
+          path: target/moved
   # The tested page as one file on the release `page`, with a signed statement of GitHub that says which
   # repository, workflow and commit made it. The Labs site takes the newest one from there and checks it
   # (CamCraftLabs, scripts/site/tool_pages.py). This job runs no code of this repository.

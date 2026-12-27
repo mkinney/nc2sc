@@ -1,6 +1,6 @@
 # nc2sc @VERSION@: `gcode-sim`
 
-See what a 3-axis milling program cuts before any metal is cut. This is the command line program. Without a download, the same converter runs in your browser: <https://mkinney.github.io/nc2sc/>.
+See what a 3-axis milling program cuts before any metal is cut. This is the command line program. Without a download, the same converter runs in your browser: <https://labs.craftydevs.org/nc2sc/>.
 
 **A pass is not a safety certificate.** Check every program with the control's own graphics and an air cut before you cut a part.
 

@@ -13,7 +13,7 @@ cargo run --release --example job-card -- examples/part4/part4-cut.nc --facts da
     --title "Test part 4, from its program" --out part4-out
 ```
 
-The stock is 4.000 x 2.500 x 0.750 in, and G54 is the centre of the raw stock's top, as the job was set up. The program names its tools in comments, so no tool table is needed. The comments of the drill and the spot drill give no point angle, so the command assumes 118 and 90 degrees, as [the web page](https://mkinney.github.io/nc2sc/) does.
+The stock is 4.000 x 2.500 x 0.750 in, and G54 is the centre of the raw stock's top, as the job was set up. The program names its tools in comments, so no tool table is needed. The comments of the drill and the spot drill give no point angle, so the command assumes 118 and 90 degrees, as [the web page](https://labs.craftydevs.org/nc2sc/) does.
 
 It prints:
 
