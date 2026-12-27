@@ -324,7 +324,10 @@ fn a_move_to_a_machine_position_that_turns_a_is_said() {
     let (bare, _) = said("G91 G28\nG90 G0 A0.\n", "a-goes-home");
     assert_eq!(bare, Some((FIRST, Severity::Warning)));
     let (own, rest) = said("G91 G28 Z0.\nG28 A0.\nG90 G0 A0.\n", "a-goes-home");
-    assert_eq!((own, rest), (Some((FIRST + 1, Severity::Note)), vec![]));
+    // The height at both turns is not known (`indexed_heights.rs`).
+    let open = [1, 2].map(|k| ("a-turn-not-judged", FIRST + k));
+    assert_eq!(own, Some((FIRST + 1, Severity::Note)));
+    assert_eq!(rest, open);
     let (none, _) = said("G91 G28 Z0.\nG90 G0 A0.\n", "a-goes-home");
     assert_eq!(none, None);
     // A cut before the next angle is an error.

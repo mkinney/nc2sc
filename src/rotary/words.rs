@@ -6,6 +6,7 @@
 
 use nc_lint::token::Block;
 
+use super::source::{Source, Sources};
 use crate::catalog::{t, tr};
 use crate::comments::quote;
 use crate::dialect::Control;
@@ -22,9 +23,19 @@ pub struct Turn {
     pub line: usize,
     /// The angle after it (degrees), or `None`: at a machine position.
     pub to: Option<f64>,
-    /// Where the tool is before and after the block (mm); `None` is not known.
-    pub path: [[Option<f64>; 3]; 2],
+    /// Where the tool is before the block, at the point that a G28 or G30 goes through, and after it.
+    pub(crate) path: Vec<Point>,
     pub tool: Option<u32>,
+}
+
+/// A place of the tool.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Point {
+    /// In work coordinates (mm); `None` is not known there.
+    pub at: [Option<f64>; 3],
+    pub from: [Source; 3],
+    /// How often the length offset had changed ([`super::source::Sources`]).
+    pub changes: usize,
 }
 
 /// A, while a program is read.
@@ -35,6 +46,7 @@ pub(crate) struct Words {
     angle: Option<f64>,
     /// The turn of this block has no end yet.
     open: bool,
+    pub sources: Sources,
 }
 
 /// The G codes (times ten) that can be in the block of a turn: they set modes, and the block still
@@ -152,12 +164,12 @@ impl Interp<'_> {
     fn turn(&mut self, line: usize, to: Option<f64>) {
         self.turns.angle = to;
         self.turns.open = true;
-        let here = self.st.transform.apply(self.st.pos);
+        let here = self.here();
         self.out.turns.push(Turn {
             at: self.out.moves.len(),
             line,
             to,
-            path: [here; 2],
+            path: vec![here],
             tool: self.st.tool,
         });
     }
@@ -171,12 +183,28 @@ impl Interp<'_> {
         }
     }
 
-    /// After the move of the block: where the tool is when the turn has ended.
-    pub(crate) fn turn_ends(&mut self) {
-        if std::mem::take(&mut self.turns.open)
+    fn here(&self) -> Point {
+        let s = &self.turns.sources;
+        Point {
+            at: self.st.transform.apply(self.st.pos),
+            from: s.axes,
+            changes: s.changes,
+        }
+    }
+
+    /// The tool is at a point on the way of the turn of this block.
+    pub(crate) fn turn_passes(&mut self) {
+        let here = self.here();
+        if self.turns.open
             && let Some(turn) = self.out.turns.last_mut()
         {
-            turn.path[1] = self.st.transform.apply(self.st.pos);
+            turn.path.push(here);
         }
+    }
+
+    /// After the move of the block: where the tool is when the turn has ended.
+    pub(crate) fn turn_ends(&mut self) {
+        self.turn_passes();
+        self.turns.open = false;
     }
 }

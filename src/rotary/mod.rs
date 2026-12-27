@@ -4,10 +4,12 @@
 //! Provenance: our own geometry; the one direction that a manual gives is named at [`Setup::side`].
 
 mod compare;
+mod height;
 mod mesh;
 mod run;
 mod shape;
 mod solid;
+pub(crate) mod source;
 mod stand;
 mod turner;
 mod views;

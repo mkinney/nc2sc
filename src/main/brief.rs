@@ -1,10 +1,11 @@
 //! What `--format brief` prints. Provenance: our own code.
 
 use gcode_sim::Report;
-use gcode_sim::catalog::{f4, names, t, tr};
+use gcode_sim::catalog::{f3, f4, names, t, tr};
 use gcode_sim::cycle_time_text;
 use gcode_sim::found::STOPS;
 use gcode_sim::issue::Issue;
+use gcode_sim::rotary::BarReport;
 
 /// The whole run passes: the simulation, and the rebuilt model when one was asked for.
 pub fn passes(r: &Report) -> bool {
@@ -15,7 +16,7 @@ pub fn passes(r: &Report) -> bool {
 /// it (#43). With `--rebuild`, a model that is not the whole cut fails the run too (#75).
 fn verdict(r: &Report) -> String {
     if passes(r) {
-        return t("main.pass").into();
+        return with_turns(r, t("main.pass").into());
     }
     let mut why = Vec::new();
     match r.errors {
@@ -29,11 +30,40 @@ fn verdict(r: &Report) -> String {
     if r.rebuild.as_ref().is_some_and(|b| !b.matches) {
         why.push(t("main.rebuilt_model_differs").into());
     }
-    if why.is_empty() {
+    let said = if why.is_empty() {
         t("main.fail_only").into()
     } else {
         tr!("main.fail", why = why.join(", "))
+    };
+    with_turns(r, said)
+}
+
+/// The verdict of a bar names the turns of A whose room was not judged (#207).
+fn with_turns(r: &Report, verdict: String) -> String {
+    match &r.bar {
+        Some(b) if b.turns_not_judged > 0 => tr!(
+            "main_brief.turns_not_judged",
+            verdict = verdict,
+            count = b.turns_not_judged,
+            turns = b.turns
+        ),
+        _ => verdict,
     }
+}
+
+/// The turns of A, and the least room at one.
+fn turns(b: &BarReport) -> String {
+    let judged = b.turns - b.turns_not_judged;
+    let room = match (b.least_turn_room_mm, b.least_turn_room_line) {
+        (Some(room), Some(line)) => tr!("main_brief.least_room", room = f3(room), line = line),
+        _ => String::new(),
+    };
+    tr!(
+        "main_brief.turns",
+        turns = b.turns,
+        judged = judged,
+        room = room
+    )
 }
 
 /// The counts, the deviation, the time when `time` asks for it, the first findings and the verdict.
@@ -88,6 +118,10 @@ pub fn text(r: &Report, time: bool) -> String {
             rule = i.rule,
             text = i.text
         );
+        out.push('\n');
+    }
+    if let Some(b) = &r.bar {
+        out += &turns(b);
         out.push('\n');
     }
     out += &tr!("main.verdict", verdict = verdict(r));

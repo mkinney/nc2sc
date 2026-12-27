@@ -406,6 +406,15 @@ Without this option nothing runs, because no manual page that we have settles it
 | `a-not-known` | The tool goes to the bar after such a word, or after a `G28` that moved A. Write `G0 A0.` first |
 | `a-work-offsets` | More than one work offset: the line of A is given for one only |
 
+**Read the last line too.** `PASS, BUT the room at 2 of 5 turns of A was not judged` is not a clean run: at those turns nothing says how high the tool is, and the bar can hit it. Each one is the warning `a-turn-not-judged`, with the reason and what to give or write. The line `turns of A` has the count, and every turn that is in no warning was judged.
+
+| Where Z is at the turn | What gcode-sim does |
+|---|---|
+| At a Z of the program, with the length offset (G43) of the tool in force | It judges the turn |
+| At a `G53` position; on Haas also after `G28` or a tool change to another tool, which end at machine zero | It judges the turn when you give `--travel` with 6 numbers, `--work-offset G54=X,Y,Z` and `--tool-length T1=<mm>`; without them, the warning |
+| After `G28` or `G30` on the other controls, after a tool change, before the first Z of the program | The warning: that place is in the control and not in the program. Write a Z of the work offset before the `G0 A` |
+| At a Z that was written with no length offset, or with that of another tool, or before the program names its work offset | The warning. With `--tool-length` a Z with no length offset is judged as the height of the spindle. A program with one tool and no G43 at all is read as a tool that was set by hand |
+
 These are warnings or notes: the program cuts before it gives A an angle (`a-not-set`), a `G28` with no axis letter, which also turns A (`a-goes-home`), a tool change that can turn A (`a-tool-change`), and a chuck that was not checked (`chuck-not-checked`).
 
 **The model** is the finished part with A at 0, in the same coordinates. The bar and the model are compared from each angle of the program and from A0, A90, A180 and A270, so a wrong direction or angle shows as over-cut and as metal left. Model only the length that the program makes, or give the rest to another setup with `--other-setup` (its Y does not count here). The part is written as STL and 3MF; there is no colour map for a bar yet, and `--rebuild` and `--probe` do not work with `--bar`.

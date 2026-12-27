@@ -78,6 +78,7 @@ pub struct Program {
     pub clock: crate::pace::Clock,
     /// The turns of A, when there is a bar (#13).
     pub turns: Vec<crate::rotary::words::Turn>,
+    pub lengths: crate::rotary::source::Lengths,
     /// The way of a rapid in more than one axis (#168).
     pub rapids: crate::dogleg::RapidPath,
 }

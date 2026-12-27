@@ -128,6 +128,11 @@ impl Travel {
         self.offsets.get(name)?[axis]
     }
 
+    /// The length offset of a tool, if it is given.
+    pub(crate) fn tool_length(&self, tool: u32) -> Option<f64> {
+        self.lengths.get(&tool).copied()
+    }
+
     /// The machine position of Z0 of a work offset with a tool, to compare two levels. A length that
     /// is not given counts as 0 here: it is an error of its own.
     pub(crate) fn level(&self, name: &str, tool: u32) -> Option<f64> {
