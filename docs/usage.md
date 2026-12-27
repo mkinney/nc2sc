@@ -155,7 +155,7 @@ On Grbl, grblHAL, Mazak, Okuma and SINUMERIK no call is run: each is an error. A
 
 On the five controls of the table the closing `%` ends the program. Program text after it is an error (`after-end`), and it is not run. On Grbl, grblHAL, Mach4, Mazak and Okuma no fact says that, so what follows a `%` is run, with a warning (`after-end`). On Mach3 a line that starts with `%` is a comment. SINUMERIK has its own rule ([SINUMERIK](#sinumerik)).
 
-On every control M2 or M30 ends the run. Program text after it is an error (`after-end`) at its first line, also when it is on a `%` line or after one: the program may end too early, or the file has a second program. A subprogram there that was called gives no message, and one that no call runs is a warning. An `endsub` or `return` with no `sub` above it is program text. Blank lines, comments, `%`, and blocks with only M2, M30, M99, M5 or M9 are no program text.
+On every control M2 or M30 ends the run. Program text after it is an error (`after-end`) at its first line, also when it is on a `%` line or after one: the program may end too early, or the file has a second program. A subprogram there that was called gives no message, and one that no call runs is a warning. The same holds for a part that a [GOTO](#if-while-and-goto) of the program names. An `endsub` or `return` with no `sub` above it is program text. Blank lines, comments, `%`, and blocks with only M2, M30, M99, M5 or M9 are no program text.
 
 A comment between `M98` and `P` is a comment (`M98 (drill) P9`). `M98 (name)` with no number is an error.
 
@@ -239,7 +239,7 @@ On FANUC and Haas a program may choose its next line (#202). gcode-sim follows i
 - **A condition** is two values with EQ (equal), NE (not equal), GT (greater), GE (greater or equal), LT (less) or LE (less or equal) between them. A formula in it needs brackets of its own: `[[#1+1.] GT #2]`.
 - **Only the lines that this run comes to are checked.** The report says so with a note (`macro-path`). When you change a value at the top of the program, check it again.
 - **Two values that are almost the same** are an error, because the control may round otherwise. Ten steps of 0.1 do not give exactly 1 in a computer: write `[#1 LT 0.95]`, not `[#1 LT 1.]`.
-- **A loop with no end** is stopped with the error `too-large`, after a million jumps back or at the most moves.
+- **A loop with no end** is stopped with the error `too-large`, after a million jumps back, at the most moves, or when more than 4 million lines are run again.
 - **Errors** (`macro`): a condition with a variable that has no value; a block number that is missing, that two blocks of the program have, or that is not the first word of its line; a jump into a loop from outside; a DO and an END that do not pair; a line of these with a `/` or a comment before it; a number from a variable (`GOTO #1`); AND, OR and XOR; and after THEN anything but the setting of a variable. On Haas, text after a false condition is passed over. After a jump or loop that is not followed, the lines are run in the order in which they stand, and no later jump is run.
 - A jump while G41 or G42 is on ends the compensation with an error, as a subprogram call does.
 

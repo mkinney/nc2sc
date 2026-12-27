@@ -14,12 +14,16 @@ use crate::flow_index::FlowIndex;
 use crate::formula::Reader;
 use crate::interp::Interp;
 use crate::issue::Severity;
-use crate::limits::MAX_PROGRAM_BYTES;
+use crate::limits::{MAX_MOVES, MAX_PROGRAM_BYTES};
 use crate::macro_text::sets;
 use crate::variables::rules;
 
 /// Most jumps to a line above. A bound of the simulation: a loop with no end must not run for ever.
 const MAX_BACK: usize = 1_000_000;
+
+/// Most lines that run again, for each move that a program may have: 1000 blank lines in a loop are
+/// few bytes, and take their time too. In all no more than [`MAX_MOVES`].
+const LINES: usize = 8;
 
 /// The jumps of a run.
 #[derive(Default)]
@@ -37,13 +41,23 @@ impl Runner<'_> {
     pub(super) fn repeats(&self) -> bool {
         !self.frames.is_empty() || self.flow.back > 0
     }
+
+    /// Counts a line that may run more than once; true when these are too many.
+    pub(super) fn over(&mut self, bytes: usize, max_moves: usize) -> bool {
+        self.spent.0 += bytes;
+        self.spent.1 += 1;
+        let lines = max_moves.saturating_mul(LINES).min(MAX_MOVES);
+        self.spent.0 > MAX_PROGRAM_BYTES || self.spent.1 > lines
+    }
 }
 
 impl Interp<'_> {
     /// The lines that run more than once are too many: the end of the run.
     pub(super) fn too_long(&mut self, r: &Runner, line: usize) {
         let max_program_bytes = MAX_PROGRAM_BYTES >> 20;
-        let text = if r.flow.back > 0 {
+        let text = if r.spent.0 <= MAX_PROGRAM_BYTES {
+            tr!("flow_run.too_many_lines", lines = r.spent.1 - 1)
+        } else if r.flow.back > 0 {
             tr!("flow_run.too_long", megabytes = max_program_bytes)
         } else {
             tr!(
@@ -97,14 +111,19 @@ impl Interp<'_> {
             return Ok(None);
         }
         let scope = r.scope();
-        let index = r
-            .flow
-            .index
-            .get_or_insert_with(|| FlowIndex::build(r.text, self.d));
+        let index = r.flow.index.get_or_insert_with(|| {
+            let index = FlowIndex::build(r.text, self.d);
+            r.reached.targets = index.iter().flat_map(FlowIndex::targets).collect();
+            index
+        });
         let index = index.as_ref().map_err(String::clone)?;
         let around = |line| index.loop_at(line).ok_or(t("flow_run.not_in_index"));
         Ok(match s {
-            Statement::Goto(n) => Some(index.target(n, b.line, scope)?),
+            Statement::Goto(n) => {
+                let to = index.target(n, b.line, scope)?;
+                self.one_way(b.line);
+                Some(to)
+            }
             Statement::IfGoto(condition, n) => {
                 // The place is checked also when the jump is not taken.
                 let to = index.target(n, b.line, scope)?;
@@ -157,8 +176,13 @@ impl Interp<'_> {
             return Err(t("flow_run.not_followed").into());
         };
         let yes = holds(Reader::new(text, &r, &self.vars))?;
-        self.note_once(line, "macro-path", t("flow_run.path").into());
+        self.one_way(line);
         Ok(yes)
+    }
+
+    /// The report says that the lines of the other ways were not checked.
+    fn one_way(&mut self, line: usize) {
+        self.note_once(line, "macro-path", t("flow_run.path").into());
     }
 
     /// Goes to the line; false ends the run.

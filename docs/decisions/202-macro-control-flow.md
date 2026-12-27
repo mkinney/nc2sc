@@ -12,8 +12,10 @@ The step after [10-macro-variables.md](10-macro-variables.md) and [10-macro-call
 | A condition | Two values with EQ, NE, GT, GE, LT or LE (FANUC p.460, Haas p.333). No page at hand says how a comparison and `+ - * /` go together, so a formula needs its own brackets. AND, OR and XOR are not read |
 | Values that are nearly the same | An error, when they differ by less than 1e-9 of their size. FANUC names this for EQ (p.450). It also decides if a loop with steps of 0.1 runs once more, which is one more cut |
 | A variable with no value | An error, as everywhere else (#10) |
-| THEN | Only the setting of a variable. Haas also runs G codes there and passes over all of it when the condition is false (p.340): the second is followed. No page says it for FANUC |
+| THEN | Only the setting of a variable. Haas also runs G codes there and passes over all of it when the condition is false (p.340): the second is followed, but a jump after THEN is an error at each value (p.340). No page says it for FANUC, so there the text must have the form of a setting |
 | `GOTO #1`, `GOTO [..]` | An error. Haas rounds the number (p.337), for FANUC no page says it, and the places are looked up before the run |
+| Where a program ends | At the next `O` number. A line that may start a program in a form that is not read (`O2 IF ..`, `O2.`, `:2`, `<NAME>`) refuses all jumps of the file, because a GOTO could go into that program |
+| A DO or END that is not read | It refuses all jumps, because a jump into that loop would not be seen |
 | A `/` before the line | An error: the switch of the control decides the path |
 | A comment before the statement | An error. A setting there has only a warning (#160), but a jump that is not run changes all that follows |
 | GOTO with other words in the block (Haas p.337) | An error |
@@ -21,7 +23,9 @@ The step after [10-macro-variables.md](10-macro-variables.md) and [10-macro-call
 
 **After an error.** When a jump or loop is not followed, the lines are run in the order in which they stand, as before this change, so the report still has the other findings. No later jump is run and no variable has a value then: nothing is guessed. An `IF .. THEN` in doubt only takes the values away.
 
-**No end.** A loop is stopped after a million jumps back, or as many as the most moves when that is less, and at 64 MiB of lines run. That is an error, never a pass.
+**No end.** A loop is stopped after a million jumps back, or as many as the most moves when that is less, at 64 MiB of lines run again, or at 4 million of such lines (blank lines take time too). That is an error, never a pass. The last bound holds for subprograms without a loop as well.
+
+**After the end.** A part after the M30 or M99 that a GOTO ran is in the part. When a GOTO names it and this run did not come to it, that is the warning `after-end`; as an error, no program with such a branch could pass.
 
 **What a pass means.** One way through the program was checked. The report has the note `macro-path`, because the lines that were jumped over are not read, also their comments about tools.
 

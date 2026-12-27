@@ -63,9 +63,104 @@ pub(crate) fn sets(text: &str) -> bool {
     false
 }
 
+/// The text has the form `#1=value`, with nothing but a comment after it. The values are not worked
+/// out: `#1=[2/#3]` has the form also when `#3` is zero.
+pub(crate) fn is_setting(text: &str) -> bool {
+    let Some((left, right)) = text.split_once('=') else {
+        return false;
+    };
+    left.starts_with('#')
+        && !left.contains(['(', ';'])
+        && is_formula(left, "")
+        && is_formula(right, "+-*")
+}
+
+/// Values with operators between them, only those of `bare` outside brackets.
+fn is_formula(text: &str, bare: &str) -> bool {
+    let (mut rest, mut depth, mut value) = (text.trim_start(), 0_usize, true);
+    let (mut before, mut signed) = (' ', false);
+    while let Some(c) = rest.chars().next() {
+        let number = rest.find(|c: char| !c.is_ascii_digit() && c != '.');
+        let (digits, after) = rest.split_at(number.unwrap_or(rest.len()));
+        if !value && depth == 0 && (c == '(' || c == ';') {
+            return only_comments(rest);
+        }
+        let fits = match c {
+            '0'..='9' | '.' if value => {
+                value = false;
+                let points = digits.matches('.').count();
+                digits != "." && points < 2 && (points == 0 || before != '#')
+            }
+            '#' => value,
+            '[' if value => {
+                depth += 1;
+                true
+            }
+            '-' | '+' if value => {
+                let first = !signed && before != '#';
+                signed = true;
+                first
+            }
+            ']' if !value && depth > 0 => {
+                depth -= 1;
+                true
+            }
+            '+' | '-' | '*' | '/' if !value => {
+                value = true;
+                depth > 0 || bare.contains(c)
+            }
+            _ => false,
+        };
+        if !fits {
+            return false;
+        }
+        signed &= matches!(c, '-' | '+') && value;
+        before = c;
+        let step = if digits.is_empty() { &rest[1..] } else { after };
+        rest = step.trim_start();
+    }
+    !value && depth == 0
+}
+
 #[cfg(test)]
 mod tests {
-    use super::o_number;
+    use super::{is_setting, o_number};
+
+    #[test]
+    fn the_form_of_a_setting() {
+        for yes in [
+            "#1=2.",
+            "#1 = -#2 (a)",
+            "#[#2+1]=[[#3-1]/#4]*2",
+            "##1=[-1+.5];x",
+            "#1=2*-3--4",
+        ] {
+            assert!(is_setting(yes), "{yes}");
+        }
+        for no in [
+            "#1",
+            "G0 X5.",
+            "#1=",
+            "#2=[3 FOO",
+            "#2=3 #3=4",
+            "#2=3 4",
+            "#2=3/4",
+            "#2=[3",
+            "#2=3]",
+            "#2=1..2",
+            "#2=.",
+            "#2=#1.5",
+            "#2=1+",
+            "#2=--1",
+            "#2+1=3",
+            "#=3",
+            "#2=SIN[3]",
+            "#2=é",
+            "#2;=3",
+        ] {
+            assert!(!is_setting(no), "{no}");
+        }
+    }
 
     #[test]
     fn the_o_number_of_a_macro_line() {

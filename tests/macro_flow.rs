@@ -213,6 +213,26 @@ fn a_then_that_is_not_read() {
         let o = go(control, body);
         assert!(o.program.moves.iter().all(|m| m.to[1] != 9.0), "{control}");
     }
+    // A jump there is not allowed, and what cannot be read is an error, also when it does not run.
+    refused(
+        "haas",
+        "#1=1.\nIF [#1 EQ 2] THEN GOTO 10\nN10\n",
+        2,
+        "after THEN",
+    );
+    for text in ["#2=[3 FOO GOTO 10", "#2=3 #3=4", "#2=3/4"] {
+        refused(
+            "fanuc",
+            &format!("#1=1.\nIF [#1 EQ 2] THEN {text}\n"),
+            2,
+            "after THEN",
+        );
+    }
+    // A condition may stand before a division by a value that is zero.
+    let guard = "#1=0\n#2=5.\nIF [#1 NE 0] THEN #2=[10./#1]\nG0 X#2\n";
+    for control in TWO {
+        same(control, guard, "G0 X5.\n");
+    }
     // Haas passes over what follows a false condition.
     let body = "#1=1.\nIF [#1 EQ 2] THEN G0 X5.\nG0 Y#1\n";
     same("haas", body, "G0 Y1.\n");

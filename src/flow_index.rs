@@ -10,7 +10,8 @@ use nc_lint::token::Block;
 use crate::calls::{Cursor, each, label, read};
 use crate::catalog::{t, tr};
 use crate::dialect::Dialect;
-use crate::flow::{Statement, statement};
+use crate::flow::{Statement, hides_loop, statement};
+use crate::macro_text::{after_comments, after_number};
 
 /// Most GOTO lines, and most loops, that one program may have. A bound of the simulation (it keeps
 /// the place of each), not a limit of a control.
@@ -57,11 +58,19 @@ impl FlowIndex {
     pub fn build(text: &str, d: &Dialect) -> Result<FlowIndex, String> {
         let mut index = FlowIndex::default();
         let mut open: Vec<usize> = Vec::new();
-        let (mut scope, mut fault) = (0, None);
+        let (mut scope, mut started, mut fault) = (0, false, None);
         each(text, d, |b, at| {
             if label(b).is_some() {
                 scope = at.line;
                 fault = index.not_closed(&open);
+            } else if started && may_start_program(b) {
+                fault = Some(tr!("flow_index.other_program", line = at.line));
+            }
+            started |= b.is_macro || !b.words.is_empty();
+            if hides_loop(b, d) {
+                fault = fault
+                    .take()
+                    .or_else(|| Some(tr!("flow_index.loop_not_read", line = at.line)));
             }
             if fault.is_none()
                 && let Some(Ok(found)) = statement(b, d)
@@ -157,6 +166,12 @@ impl FlowIndex {
         });
     }
 
+    /// The lines that a GOTO names.
+    pub fn targets(&self) -> impl Iterator<Item = usize> + '_ {
+        let found = self.places.values().filter_map(|p| p.found);
+        found.map(|f| f.0.line)
+    }
+
     /// The loop that starts or ends on this line.
     pub fn loop_at(&self, line: usize) -> Option<Loop> {
         self.of_line.get(&line).map(|i| self.loops[*i])
@@ -184,6 +199,20 @@ impl FlowIndex {
         }
         Ok(at)
     }
+}
+
+/// The line may start another program, in a form that `label` does not read: `O2 IF [..] GOTO 5`,
+/// `O2.`, `:2`, `<NAME>`. A GOTO must not go there, and no page at hand says how each is read.
+fn may_start_program(b: &Block) -> bool {
+    let mut text = b.text.trim_start();
+    loop {
+        let after = after_number(after_comments(text.trim_start_matches(['/', ' ', '\t'])));
+        if after.len() == text.len() {
+            break;
+        }
+        text = after;
+    }
+    text.starts_with(['O', 'o', ':', '<']) || (!b.is_macro && b.has('O'))
 }
 
 /// The N numbers of a line, and whether each is the first word, with no `/` or comment before it.

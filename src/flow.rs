@@ -10,7 +10,7 @@ use crate::block_skip::slashed;
 use crate::catalog::{t, tr};
 use crate::dialect::{Control, Dialect};
 use crate::formula::Reader;
-use crate::macro_text::{after_comments, after_number, only_comments};
+use crate::macro_text::{after_comments, after_number, is_setting, only_comments};
 
 /// The largest block number of a GOTO (B-63944EN/02 p.456).
 const MAX_BLOCK: u64 = 99_999_999;
@@ -72,6 +72,33 @@ fn keyword(text: &str) -> (&str, &str) {
     (word, rest.trim_start())
 }
 
+/// One of the keywords is in the text, outside its comments.
+fn has_keyword(text: &str, keys: &[&str]) -> bool {
+    let mut rest = after_comments(text);
+    while let Some(c) = rest.chars().next().filter(|c| *c != ';') {
+        let (word, after) = keyword(rest);
+        if keys.iter().any(|k| word.eq_ignore_ascii_case(k)) {
+            return true;
+        }
+        let after = if word.is_empty() {
+            &rest[c.len_utf8()..]
+        } else {
+            after
+        };
+        rest = after_comments(after);
+    }
+    false
+}
+
+/// The line has a DO or an END that `statement` does not read: the loops of the program are in doubt.
+pub(crate) fn hides_loop(b: &Block, d: &Dialect) -> bool {
+    let read = matches!(
+        statement(b, d),
+        Some(Ok(Statement::Do(..) | Statement::End(_)))
+    );
+    !read && has_keyword(&b.text, &["DO", "END"])
+}
+
 /// Digits only, and nothing but a comment after them.
 fn digits(text: &str) -> Option<u64> {
     let end = text.find(|c: char| !c.is_ascii_digit());
@@ -114,7 +141,11 @@ fn read_if(text: &str) -> Result<Statement<'_>, String> {
     if !word.eq_ignore_ascii_case("THEN") {
         return Err(t("flow.goto_or_then").into());
     }
-    let sets = rest.starts_with('#').then_some(rest);
+    // A jump there is not allowed (96-8210 p.340), also when this run does not come to it.
+    if has_keyword(rest, &["GOTO", "IF", "THEN", "WHILE", "WH", "DO", "END"]) {
+        return Err(t("flow.then_setting").into());
+    }
+    let sets = is_setting(rest).then_some(rest);
     let sets = sets.ok_or_else(|| t("flow.then_setting").into());
     Ok(Statement::IfThen(condition, sets))
 }
