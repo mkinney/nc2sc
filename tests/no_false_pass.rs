@@ -60,7 +60,9 @@ fn other_blocks_that_are_not_followed_fail_the_run() {
     let head = "G21 G90 G17\nT1 M6\nM3\nG0 X0 Y0 Z5.\n";
     for (control, line, rule) in [
         ("haas", "G12 I5 Z-2 F100", "code-not-interpreted"),
-        ("fanuc", "G65 P9000 Z-2", "code-not-interpreted"),
+        ("fanuc", "G65 P9000 Z-2", "subprogram"),
+        ("linuxcnc", "G65 P9000 Z-2", "code-not-interpreted"),
+        ("fanuc", "G66 P9000 Z-2", "code-not-interpreted"),
         ("haas", "M97 P100", "subprogram"),
         ("fanuc", "M198 P100", "subprogram"),
         ("linuxcnc", "G38.2 Z-5 F50", "probe"),

@@ -344,7 +344,7 @@ impl Index {
             let target = match w {
                 Some(w) if w.keyword == Keyword::Call => Some(Target::Sub(w.name)),
                 Some(_) => None,
-                None => call_of(b, d).and_then(Result::ok).map(|c| c.target),
+                None => crate::macro_call::called(b, d),
             };
             called.extend(target.map(|t| key(t, scope)));
             called.len() <= MAX_CALLED

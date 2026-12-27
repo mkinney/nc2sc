@@ -207,10 +207,21 @@ On LinuxCNC, PathPilot, FANUC, Haas and Centroid, a line may set a numbered vari
 - A variable may be in the words X, Y, Z, I, J, K, R, Q, F and S, and as a whole number in T, D and H. An F of zero or less, and an S below zero, is an error there. In G, M, N, O, P and L, in the K of a FANUC cycle, and in the block of a subprogram call or return it is an error.
 - `o100 call [1.5]` sets `#1` in the subroutine; the caller has its own `#1` to `#30` again afterwards. One that the call does not give has no value. A value in the call that is not known (`[#7]` with no value, `[#5221]`) is an error at the call, also when the subroutine does not use it. M98 and M97 leave the variables as they are, but on PathPilot `#1` to `#30` have no value in and after an M98, and again in each repeat of it (`L2`). The value of an `o100 endsub [#1]` or `return [#1]` must be known too, although nothing reads it yet.
 - **A block with `/`** that uses a variable is run, with the warning of [these blocks](#blocks-with-a-slash). So are a call with `/` (`/M98 P50`) and a line with `/` that sets a variable (`/#100=-5.`). The switch skips all of these lines or none, so the variable is known in the other lines and calls with `/`. In a line without one it has another value with the switch on: a use there is an error, until a line without `/` sets it again.
-- **Errors on every control:** IF, WHILE, GOTO, G65, functions (SQRT, SIN, ROUND), MOD, `**`, comparisons, parameters with a name (`#<depth>`), system variables, `#0`, a setting with its `/` behind a comment (`(a) /#1=5.`) or on the line of an O number, and a division by zero.
+- **Errors on every control:** IF, WHILE, GOTO, functions (SQRT, SIN, ROUND), MOD, `**`, comparisons, parameters with a name (`#<depth>`), system variables, `#0`, a setting with its `/` behind a comment (`(a) /#1=5.`) or on the line of an O number, and a division by zero.
 - On Grbl, grblHAL, Mach3, Mach4 and Mazak every line with a variable is an error.
 
 The reasons are in the [decision](decisions/10-macro-variables.md).
+
+### Macro calls with G65
+
+On FANUC, Haas and Centroid, `G65 P9100 X1.5 Z-#100` runs the macro O9100 of the same program (#10). The words of the line move nothing. Each letter sets a variable of the macro: A, B, C are #1 to #3, I, J, K are #4 to #6, D, E, F are #7 to #9, H is #11, M is #13, and Q to Z are #17 to #26.
+
+- **The macro has its own #1 to #33.** The caller has its values again after the M99. A letter that the call does not give leaves its variable with no value, and a use of it is an error, also on Centroid, where it is 0. The variables from #100 on are shared.
+- **A value** is a number, a variable or a formula in brackets, by the rules above. One that is not known is an error at the call, also when the macro does not use it. A number needs its decimal point on FANUC and Haas (`X7.`), because the control may read `X7` as 0.007. On Haas D, E, F, H, S and T may be written without it. A formula with more than 3 decimals (4 in inch) is passed on as it is, with a warning (`macro-rounding`) on FANUC and Haas.
+- **L repeats the macro:** 1 to 999999999 on FANUC, 1 to 9999 on Haas. On Centroid L0 skips the call. On Haas the variables go on from one run to the next. For FANUC and Centroid no page was found, so a variable of #1 to #33 that the macro has changed has no value in the next run.
+- **The macro** is a program number, as for M98: up to four digits on FANUC, up to five on Haas, and on Centroid O9100 to O9999, above the call. A macro that is not in the file is an error (`subprogram`), such as a probing cycle of the machine.
+- **Errors** (`subprogram`): a word before the G65, but not an N number or a `/`; a letter that is there twice; I, J and K in another order; G, N or O behind the G65; a P or an L from a variable; M on Haas, where it is a value on one page and an M code on another.
+- On LinuxCNC, PathPilot and the other controls G65 is an error, and so are G66 and a G or M code that calls a macro.
 
 ## Mazak EIA/ISO
 

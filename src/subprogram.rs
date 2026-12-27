@@ -18,6 +18,7 @@ use crate::interp::Interp;
 use crate::issue::Severity;
 use crate::labels;
 use crate::limits::MAX_PROGRAM_BYTES;
+use crate::macro_call::macro_call;
 use crate::macro_line::Solved;
 use crate::modal_groups::has_exact_m;
 use crate::oword::{Keyword, OWord, oword};
@@ -37,6 +38,8 @@ struct Frame {
     left: u64,
     /// The call has a `/`: the control may skip it (#160).
     skip: bool,
+    /// The variables that a G65 sets, with their values (#10).
+    macro_call: Option<Vec<(u32, Option<f64>)>>,
 }
 
 struct Runner<'t> {
@@ -163,6 +166,10 @@ impl Interp<'_> {
             return false;
         }
         r.started |= b.is_macro || !b.words.is_empty();
+        if let Some(found) = macro_call(b, self.d) {
+            self.run_macro(r, b, found);
+            return !self.full;
+        }
         let solved = match self.solve(b) {
             Solved::Set => return true,
             Solved::Block(with_values) => Some(with_values),
@@ -312,21 +319,9 @@ impl Interp<'_> {
             back: r.at,
             left: c.repeats,
             skip: self.vars.line_may_be_skipped(),
+            macro_call: None,
         });
         r.at = start;
-    }
-
-    /// The subprograms of the program, when a call of `t` may be in it.
-    fn index<'r>(&self, r: &'r Runner, t: &Target) -> Result<&'r Index, String> {
-        let index = match &r.index {
-            Some(Ok(index)) => index,
-            Some(Err(e)) => return Err(e.clone()),
-            None => return Err(catalog::t("subprogram.program_not_read_subprograms").into()),
-        };
-        if self.d.linuxcnc_family() && !matches!(t, Target::Sub(_)) && index.subs {
-            return Err(catalog::t("subprogram.m98_program_word_subroutines").into());
-        }
-        Ok(index)
     }
 
     /// Where the target starts, when the control can call it from `line`.
@@ -380,7 +375,7 @@ impl Interp<'_> {
         f.left -= 1;
         if f.left > 0 {
             r.at = f.start;
-            self.forget_locals(&f.target);
+            self.before_repeat(f);
             return;
         }
         r.at = f.back;
