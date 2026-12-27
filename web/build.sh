@@ -16,7 +16,7 @@ export RUSTFLAGS
 cargo build -p nc2sc-web --release --target wasm32-unknown-unknown --target-dir target/web-build --locked
 rm -rf "$out"
 mkdir -p "$out"
-cp target/web-build/wasm32-unknown-unknown/release/nc2sc_web.wasm web/page/* examples/part4/part4-cut.nc "$out/"
+cp target/web-build/wasm32-unknown-unknown/release/nc2sc_web.wasm web/page/* web/pictures/*.svg web/pictures/*.webp examples/part4/part4-cut.nc "$out/"
 python3 -I web/stamp.py "$out" "$NC2SC_COMMIT"
 python3 -I web/licences.py "$out/licences.txt"
 if grep -rlaF -e "$HOME" "$out"; then
