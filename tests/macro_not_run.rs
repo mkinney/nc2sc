@@ -61,7 +61,10 @@ fn a_comment_with_macro_signs_is_no_statement() {
     for control in FIVE {
         let body = "#1=-1.\n(#1=-5. [old])\n; #1=-5.\n/ (#1=-5.)\nG1 Z#1 F100 (#1=-5.)\n";
         let o = go(control, body);
-        assert_eq!(o.report.errors, 0, "{control}: {:?}", o.report.issues);
+        // A `;` starts no comment on FANUC and Haas (#204).
+        let errors = usize::from(["fanuc", "haas"].contains(&control));
+        assert_eq!(o.report.errors, errors, "{control}: {:?}", o.report.issues);
+        assert_eq!(rules(&o).contains(&("second-block", 7)), errors == 1);
         assert_eq!(lowest(&o), -1.0, "{control}");
     }
 }

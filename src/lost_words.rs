@@ -15,6 +15,7 @@ use crate::comments::quote;
 use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::Severity;
+use crate::second_block::semicolon_is_known;
 
 const RULE: &str = "word-not-read";
 
@@ -113,10 +114,15 @@ impl Interp<'_> {
     /// What the tokenizer passes over in a line: a comment that is not closed, and a line with only
     /// the old end-of-file mark (0x1A). `rest` is the program after the line.
     pub(crate) fn odd_text(&mut self, b: &Block, rest: &str) {
-        if open_comment(&b.text) {
+        // On Mach3 the `;` of the block may be its own `//` (`mach.rs`).
+        let c = self.d.control;
+        if open_comment(&b.text, semicolon_is_known(c) || c == Control::Mach3) {
             // LinuxCNC p.909, NIST RS274NGC v3 p.18, Mach3Mill p.116.
-            let refuses = self.d.linuxcnc_family() || self.d.control == Control::Mach3;
-            let (severity, text) = if refuses {
+            let refuses = self.d.linuxcnc_family() || c == Control::Mach3;
+            let (severity, text) = if c == Control::Fanuc {
+                // The comment goes on over the end of the block (B-62684EN/02 p.59, #204).
+                (Severity::Error, t("lost_words.comment_goes_on").into())
+            } else if refuses {
                 let text = tr!("lost_words.comment_refused", control = self.d.name);
                 (Severity::Error, text)
             } else {
@@ -139,14 +145,15 @@ impl Interp<'_> {
     }
 }
 
-/// The line has a `(` with no `)` after it, outside a `;` comment.
-fn open_comment(text: &str) -> bool {
+/// The line has a `(` with no `)` after it. `semicolon`: a `;` starts a comment, and a `(` in that
+/// opens none.
+fn open_comment(text: &str, semicolon: bool) -> bool {
     let mut open = false;
     for c in text.chars() {
         match c {
             '(' => open = true,
             ')' => open = false,
-            ';' if !open => return false,
+            ';' if !open && semicolon => return false,
             _ => {}
         }
     }
@@ -160,10 +167,10 @@ mod tests {
     #[test]
     fn a_comment_is_open_only_with_no_bracket_after_it() {
         for text in ["(a G1 X20. Y0.", "G1 X1. (a) (b", "(a ; b"] {
-            assert!(open_comment(text), "{text}");
+            assert!(open_comment(text, true), "{text}");
         }
         for text in ["(a) G1", "G1 ; (a", "(a (b)", "G1 X1.", "(a;b)"] {
-            assert!(!open_comment(text), "{text}");
+            assert!(!open_comment(text, true), "{text}");
         }
     }
 }

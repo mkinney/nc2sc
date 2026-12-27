@@ -192,7 +192,9 @@ impl Interp<'_> {
         while let Some((s, next)) = read(r.text, r.at, self.d) {
             r.at = next;
             self.read_comments(&s);
-            if s.is_macro || !s.words.is_empty() {
+            // Also a line with no letter (`12.5`), but not one with only `%` signs (#204).
+            let marks = s.text.chars().all(|c| c == '%' || c.is_whitespace());
+            if is_text(&s) && !marks {
                 let text = t("subprogram_skip.program_text_after_closing");
                 self.issue(s.line, Severity::Error, "after-end", text.into());
                 break;
