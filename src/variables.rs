@@ -56,6 +56,9 @@ const MAX_DEPTH: usize = 20;
 /// The local variables of LinuxCNC and PathPilot: the values of an `o100 call`.
 const LOCALS: RangeInclusive<u32> = 1..=30;
 
+/// Those of a G65 on FANUC (B-63944EN/02 p.384), Haas (96-8210 p.307) and Centroid (p.234).
+const MACRO_LOCALS: RangeInclusive<u32> = 1..=33;
+
 /// The numbers of Haas that have a second, older name, 10000 lower: #10100 is #100 (96-8210 p.308,
 /// p.309). The others from #10000 to #10999 have one name.
 const HAAS_TWO_NAMES: &[RangeInclusive<u32>] = &[
@@ -95,7 +98,7 @@ pub(crate) fn rules(c: Control) -> Option<Rules> {
             indirect: true,
             depth: 5,
             rounding: Rounding::BySetting,
-            source: "FANUC Series 30i/31i/32i-MODEL A User's Manual B-63944EN/02 (PDF pages): variables #1-#33, #100-#199 and #500-#999 p.384 (#150-#199 and #550-#999 only with the 600-variable option), #[formula] p.383, a value needs no decimal point p.385 and p.445, and is rounded in a word p.385 (the angle R of G68 to 0.001 degree: B-64694EN-2/01 p.199); operators p.445, * and / before + and -, 5 levels of brackets p.449; / divides only in brackets p.509; M98 keeps the local variables p.464",
+            source: "FANUC Series 30i/31i/32i-MODEL A User's Manual B-63944EN/02 (PDF pages): variables #1-#33, #100-#199 and #500-#999 p.384 (#150-#199 and #550-#999 only with the 600-variable option), #[formula] p.383, a value needs no decimal point p.385 and p.445, and is rounded in a word p.385 (the angle R of G68 to 0.001 degree: B-64694EN-2/01 p.199); operators p.445, * and / before + and -, 5 levels of brackets p.449; / divides only in brackets p.509; M98 keeps the local variables p.464; G65 P with L from 1 to 999999999 p.465, its letters set the variables of the macro p.465, G65 before them p.466, a value with no decimal point depends on settings p.467, each macro has its own #1-#33 p.471",
             ..strict
         },
         Control::Haas => Rules {
@@ -114,12 +117,12 @@ pub(crate) fn rules(c: Control) -> Option<Rules> {
             minus: true,
             indirect: true,
             rounding: Rounding::Yes,
-            source: "Haas Mill Operator's Manual, Next Generation Control, 96-8210: variables #1-#33 p.307, #100-#199 p.308 (#147-#199 are for probe values when the probe option is installed p.309), #500-#549, #600-#699 and #800-#999 p.309, #10000-#10999 p.314 (#10550-#10599 are not read), #10100 and #100 are one variable p.308, and so are the others with an older name p.309, #[formula] p.328; formulas are in brackets p.335, operators p.334; in a word also with a minus sign, rounded to 3 decimals in mm and 4 in inch p.330, an angle to 3 p.332 and p.397; M97 and M98 keep the local variables p.308",
+            source: "Haas Mill Operator's Manual, Next Generation Control, 96-8210: variables #1-#33 p.307, #100-#199 p.308 (#147-#199 are for probe values when the probe option is installed p.309), #500-#549, #600-#699 and #800-#999 p.309, #10000-#10999 p.314 (#10550-#10599 are not read), #10100 and #100 are one variable p.308, and so are the others with an older name p.309, #[formula] p.328; formulas are in brackets p.335, operators p.334; in a word also with a minus sign, rounded to 3 decimals in mm and 4 in inch p.330, an angle to 3 p.332 and p.397; M97 and M98 keep the local variables p.308; G65 P with L p.345, its letters set the variables of the macro p.304 and p.305, a value with no decimal point p.306, each macro has its own #1-#33, which a repeat keeps p.307",
             ..strict
         },
         Control::Centroid => Rules {
             user: &[1..=33, 100..=159],
-            source: "Centroid CNC12 Milling Machine Operators Manual: variables #1-#33 and #100-#159 p.197, formulas in brackets, anywhere a number may be p.195; M98 keeps the local variables p.233",
+            source: "Centroid CNC12 Milling Machine Operators Manual: variables #1-#33 and #100-#159 p.197, formulas in brackets, anywhere a number may be p.195; M98 keeps the local variables p.233; G65 P with L, L0 skips it p.255, its letters set the variables of the macro p.197, each macro has its own #1-#33 p.233 and p.234",
             ..strict
         },
         Control::LinuxCnc => Rules {
@@ -168,12 +171,15 @@ pub(crate) struct Value {
     skipped: Option<f64>,
 }
 
+/// Variables that were taken away, with their values.
+type Taken = Vec<(u32, Value)>;
+
 /// The values of the variables. One that is not here has no value.
 #[derive(Debug, Default)]
 pub(crate) struct Variables {
     values: HashMap<u32, Value>,
-    /// The local variables of the callers of the open O-word subroutines.
-    callers: Vec<Vec<(u32, Value)>>,
+    /// Which variables are local in the open O-word subroutines and macros, and those of the caller.
+    callers: Vec<(RangeInclusive<u32>, Taken)>,
     /// The switch of the line that is run now.
     line: Switches,
     /// For each open call that may be skipped: its switch, and those of the calls that it is in.
@@ -247,27 +253,53 @@ impl Variables {
 
     /// Takes the local variables away. No page, or two that disagree, say what they are now.
     pub fn take_locals(&mut self) -> Vec<(u32, Value)> {
-        let taken = LOCALS.filter_map(|n| Some((n, self.values.remove(&n)?)));
+        self.take(LOCALS)
+    }
+
+    fn take(&mut self, locals: RangeInclusive<u32>) -> Taken {
+        let taken = locals.filter_map(|n| Some((n, self.values.remove(&n)?)));
         taken.collect()
     }
 
     /// An `o100 call` starts, with these values for #1, #2, ... One that is `None` is not known,
     /// and neither are those that the call does not give.
     pub fn enter(&mut self, args: Vec<Option<f64>>) {
-        let caller = self.take_locals();
-        self.callers.push(caller);
-        for (n, v) in (1..).zip(args) {
+        self.enter_with(LOCALS, (1..).zip(args));
+    }
+
+    /// The same for a G65, which has its own #1 to #33 and gives each value with its variable.
+    pub fn enter_macro(&mut self, args: &[(u32, Option<f64>)]) {
+        self.enter_with(MACRO_LOCALS, args.iter().copied());
+    }
+
+    fn enter_with(
+        &mut self,
+        locals: RangeInclusive<u32>,
+        args: impl Iterator<Item = (u32, Option<f64>)>,
+    ) {
+        let caller = self.take(locals.clone());
+        self.callers.push((locals, caller));
+        for (n, v) in args {
             if let Some(v) = v {
                 self.put(n, v);
             }
         }
     }
 
+    /// A G65 runs its macro again, and no page says if the local variables start again from the
+    /// call or go on: only those that are the same in both have a value.
+    pub fn same_again(&mut self, args: &[(u32, Option<f64>)]) {
+        let given = |n: u32| args.iter().find(|a| a.0 == n).and_then(|a| a.1);
+        self.values
+            .retain(|n, value| !MACRO_LOCALS.contains(n) || given(*n) == Some(value.v));
+    }
+
     /// The subroutine ends: the caller has its own local variables again.
     pub fn leave(&mut self) {
-        self.take_locals();
-        let caller = self.callers.pop().unwrap_or_default();
-        self.values.extend(caller);
+        if let Some((locals, caller)) = self.callers.pop() {
+            self.take(locals);
+            self.values.extend(caller);
+        }
     }
 }
 

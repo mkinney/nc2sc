@@ -8,10 +8,11 @@ use nc_lint::token::Block;
 use super::{Frame, Runner};
 use crate::after_end::is_text;
 use crate::block_skip::slashed;
-use crate::calls::{Target, label, read};
+use crate::calls::{Index, Target, label, read};
 use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::Severity;
+use crate::macro_call::MacroCall;
 use crate::modal_groups::has_exact_m;
 use crate::oword::{Keyword, oword};
 
@@ -38,7 +39,11 @@ impl Interp<'_> {
     /// M98 of Haas calls a program of its own (#9).
     pub(super) fn before_call(&mut self, b: &Block, target: &Target) {
         if self.d.control == Control::Haas && matches!(target, Target::Program(_)) {
-            let text = tr!("subprogram.m98_calls_program_own", target = target);
+            let text = if has_exact_m(b, 980) {
+                tr!("subprogram.m98_calls_program_own", target = target)
+            } else {
+                tr!("macro_call.own_program", target = target)
+            };
             self.once(b.line, Severity::Warning, "subprogram-file", text);
         }
         self.forget_locals(target);
@@ -49,13 +54,62 @@ impl Interp<'_> {
 
     /// The variables after a subprogram has run for the last time.
     pub(super) fn after_call(&mut self, f: &Frame) {
-        match f.target {
-            Target::Sub(_) => self.vars.leave(),
-            _ => self.forget_locals(&f.target),
+        if f.macro_call.is_some() || matches!(f.target, Target::Sub(_)) {
+            self.vars.leave();
+        } else {
+            self.forget_locals(&f.target);
         }
         if f.skip {
             self.vars.skip_ends();
         }
+    }
+
+    /// The variables before a subprogram runs once more.
+    pub(super) fn before_repeat(&mut self, f: &Frame) {
+        match &f.macro_call {
+            // They go on from the run before (96-8210 p.307).
+            Some(_) if self.d.control == Control::Haas => {}
+            Some(args) => self.vars.same_again(args),
+            None => self.forget_locals(&f.target),
+        }
+    }
+
+    /// Calls the macro of a G65 line (#10). Its words are values for the macro: they move nothing.
+    pub(super) fn run_macro(
+        &mut self,
+        r: &mut Runner,
+        b: &Block,
+        found: Result<MacroCall, String>,
+    ) {
+        self.read_comments(b);
+        let c = match found {
+            Ok(c) => c,
+            Err(e) => {
+                self.sub_error(b.line, tr!("subprogram.call_not_run", error = e));
+                return;
+            }
+        };
+        // Read before the macro has variables of its own.
+        let args = self.argument_values(b, &c);
+        let open = r.frames.len();
+        self.call(r, b, c.call);
+        if let Some(f) = r.frames.get_mut(open) {
+            self.vars.enter_macro(&args);
+            f.macro_call = Some(args);
+        }
+    }
+
+    /// The subprograms of the program, when a call of `t` may be in it.
+    pub(super) fn index<'r>(&self, r: &'r Runner, target: &Target) -> Result<&'r Index, String> {
+        let index = match &r.index {
+            Some(Ok(index)) => index,
+            Some(Err(e)) => return Err(e.clone()),
+            None => return Err(t("subprogram.program_not_read_subprograms").into()),
+        };
+        if self.d.linuxcnc_family() && !matches!(target, Target::Sub(_)) && index.subs {
+            return Err(t("subprogram.m98_program_word_subroutines").into());
+        }
+        Ok(index)
     }
 
     /// The end of a definition that starts on line `first`. With the block delete switch on, a `/`

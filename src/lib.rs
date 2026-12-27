@@ -60,6 +60,7 @@ mod lost_words;
 mod m_codes;
 mod mach;
 mod mach_modes;
+mod macro_call;
 mod macro_line;
 mod macro_text;
 mod main_tapping;

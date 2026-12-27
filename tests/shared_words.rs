@@ -51,7 +51,8 @@ fn the_p_of_a_centroid_g64_is_not_a_wrong_work_offset() {
     assert_eq!(errors(&read("centroid", "G54.1 G64 P20")), ["work-offset"]);
 }
 
-/// CNC12 mill manual p.247: the P of G30 is the number of its reference point. G65 is not run (p.255).
+/// CNC12 mill manual p.247: the P of G30 is the number of its reference point. That of G65 is the
+/// number of its macro (p.255).
 #[test]
 fn the_p_of_a_centroid_g30_or_g65_is_not_taken_as_a_work_offset() {
     let p = read("centroid", "G54 G30 P2 Z20.");
@@ -60,8 +61,9 @@ fn the_p_of_a_centroid_g30_or_g65_is_not_taken_as_a_work_offset() {
     // No number of an offset.
     let p = read("centroid", "G54 G30 P13 Z20.");
     assert_eq!(errors(&p), ["work-offset"]);
+    // A word before the G65 is an error of the call (#10).
     let p = read("centroid", "G54 G65 P9100");
-    assert_eq!(errors(&p), ["code-not-interpreted"]);
+    assert_eq!((errors(&p), offset_warnings(&p)), (vec!["subprogram"], 0));
 }
 
 /// G54.1 takes P1 to P500 (Tormach KB Programming 1100MX p.13), and an arc a P that counts its turns.
