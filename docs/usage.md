@@ -104,9 +104,15 @@ Each cut needs a turning spindle: M3 or M4, and an S above 0. Where the facts of
 
 - **No feed** (`feed-unset`): a feed move with no F in the program so far, with F0 or a negative F, or with no new F after G93, G94 or G95 changed the feed mode. An error where a fact says that the control stops (LinuxCNC and PathPilot for G1 to G3, FANUC for no F and F0), a warning on the others. Grbl and grblHAL refuse the block. The size of a feed is not judged.
 - **A cut after G49** or after an H0 that cancels (on Okuma after G53 or H0) (`length-cancelled`): an error when Z was given again in G90 with the same tool, because the tool is then lower than shown by its length, else a warning. A program that never takes a length offset gets no message.
+- **A cut whose length offset is not sure** (`length-cancelled` too), a warning but for the first case on LinuxCNC:
+  - with no G43 since another tool was loaded: the offset can still be that of the tool before it. On LinuxCNC it is, so there it is an error when Z was given again in G90;
+  - with a tool that took no offset, in a program that takes one later;
+  - after `G43 H0` on PathPilot, Mach4 and grblHAL;
+  - after a G43 with no H on FANUC, Haas, Mazak and Mach4, and on Centroid when no H came before it. On Mach3 a G43 with no H cancels the offset;
+  - on FANUC after G28, G30 or G53 moved Z, with no G43 or H since.
 - **An H that is not the tool number** (`T1` with `G43 H2`): a note (`length-offset-number`).
 
-The pages are in the [decision](decisions/114-feed-and-length.md).
+The pages are in the decisions [#114](decisions/114-feed-and-length.md) and [#154](decisions/154-length-offset-unsure.md).
 
 ## Rapids and machine positions
 

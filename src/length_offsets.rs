@@ -14,7 +14,7 @@ use crate::catalog::tr;
 use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::Severity;
-use crate::length_cancel::Length;
+use crate::length_cancel::{Before, Length};
 use crate::transform_codes::runs;
 use crate::words::NO_GEOMETRY;
 
@@ -26,6 +26,11 @@ pub(crate) struct LengthOffsets {
     pub(crate) now: Length,
     /// Whether G43 or G44 is on: an H0 leaves it on, G49 does not.
     pub(crate) g43: bool,
+    /// The last H that is a length offset.
+    pub(crate) last_h: Option<f64>,
+    /// The tool in the spindle at the last block.
+    pub(crate) tool: Option<u32>,
+    pub(crate) before: Before,
 }
 
 /// Codes that give an H of their block no other meaning than a length offset: the facts of FANUC,

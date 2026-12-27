@@ -197,6 +197,9 @@ impl Interp<'_> {
     pub(crate) fn source_of_machine(&mut self, b: &Block, g: i64, all: bool) {
         let named = ['X', 'Y', 'Z'].map(|l| all || b.has(l));
         let clears = self.d.control == Control::Fanuc && named[2];
+        if clears {
+            self.length_cleared(b.line);
+        }
         if clears && self.turns.sources.taken != Taken::No {
             self.turns.sources.set(Taken::Perhaps);
         }
