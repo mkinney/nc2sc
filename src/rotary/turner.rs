@@ -22,6 +22,9 @@ use crate::tools::Tool;
 /// Longer than any X that a program can have.
 const FAR: f64 = 1e9;
 
+/// A does not move: only the rounding of added G91 steps is less than this (degrees).
+const STILL_DEG: f64 = 1e-9;
+
 /// What a part of the tool goes into, by line, map, tool, part and thing.
 type Hits = BTreeMap<(usize, usize, u32, &'static str, &'static str), Hit>;
 
@@ -128,8 +131,10 @@ impl<'a> Turner<'a> {
         for turn in due {
             self.next += 1;
             let from = self.angle;
-            // The first A word may turn the bar from any angle.
-            let stays = self.known && self.next > 1 && turn.to.is_some_and(|to| same(to, from));
+            // The first A word may turn the bar from any angle. A whole turn ends at the same map, but
+            // it sweeps the circle: the angles count here as they are written, not modulo 360.
+            let still = |to: f64| (to - from).abs() < STILL_DEG;
+            let stays = self.known && self.next > 1 && turn.to.is_some_and(still);
             if !stays {
                 self.check_room(turn, from, prog, tools);
             }

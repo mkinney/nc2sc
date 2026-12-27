@@ -11,7 +11,7 @@ The program turns A with G0 while the tool is clear, and then cuts at that angle
 | Which A words are read | G0 in force in the block, with only codes beside it that set modes. In a feed move, an arc, a cycle or a call, in G93, with cutter compensation on, with no decimal point on a control that may read it in 0.001 degree (Haas Workbook 2015 p.30), or negative in G90 on FANUC (the sign can be the direction of the turn, parameter 1008 bit 1, B-64697EN/01 p.212): the error `axis-not-simulated`. B, C, U, V and W: as before |
 | After such an error, or G28, G30 or G53 with A | The angle is not known. Nothing is cut until the next plain `G0 A`, and a move into the bar's circle before it is an error (`a-not-known`) |
 | G28 or G30 with no axis | It turns A too (Haas 96-8210 p.371): a warning |
-| A turn with the tool low | An error when any part of the tool, with the spindle nose when it is given, is inside the circle that the bar or the chuck sweeps, anywhere on the way of that block (`a-turns-low`) |
+| A turn with the tool low | An error when any part of the tool, with the spindle nose when it is given, is inside the circle that the bar or the chuck sweeps, anywhere on the way of that block (`a-turns-low`). A whole turn (`G91 A360.`, or A0 to A360) counts as a turn on every control: where the control would not move A there, that is an error too many and never a false pass |
 | Chuck and tailstock | Cylinders about the line of A. A cutter, shank, holder or nose in one is an error at any angle. Without a chuck: a warning that it was not checked |
 | The tip below the bar | An error past `--through` (0 when not given) |
 | More than one work offset | An error: the line of A is given for one |

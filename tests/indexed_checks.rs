@@ -83,6 +83,45 @@ fn a_turn_counts_the_chuck_the_holder_and_the_nose() {
 }
 
 #[test]
+fn a_whole_turn_with_the_tool_low_is_an_error() {
+    // The square's top is at Z10, and its corners sweep a radius of 10 * sqrt(2) = 14.142: a tool at
+    // Z12 is 2.142 mm inside, also when the bar ends as it was.
+    let bar = setup(Bar::Square(20.0));
+    let run = |control: &str, body: &str| {
+        let program = format!("{START}G0 X-20. Y0.\n{body}G90\nG0 Z30.\nM30\n");
+        go(control, &program, &bar, None)
+    };
+    for control in [
+        "haas", "linuxcnc", "tormach", "fanuc", "centroid", "grblhal", "mach3", "mach4",
+    ] {
+        for (body, line) in [
+            ("G0 Z12.\nG90 G0 A360.\n", FIRST + 2),
+            ("G0 Z12.\nG91 G0 A360.\n", FIRST + 2),
+            ("G0 Z12.\nG91 G0 A720.\n", FIRST + 2),
+            ("G0 Z12.\nG91 G0 A-360.\n", FIRST + 2),
+            ("G0 A90.\nG0 Z12.\nG0 A450.\n", FIRST + 3),
+            ("G0 A270.\nG0 Z12.\nG91 G0 A-360.\n", FIRST + 3),
+        ] {
+            let o = run(control, body);
+            assert_eq!(found(&o), [("a-turns-low", line)], "{control} {body}");
+            assert!(!o.report.pass, "{control} {body}");
+            let said = text(&o, "a-turns-low");
+            assert!(said.contains("2.142 mm inside"), "{said}");
+        }
+        // A that does not move sweeps nothing, and a whole turn over the circle is clear.
+        for body in [
+            "G0 Z12.\nG0 A0.\n",
+            "G0 Z12.\nG91 G0 A0.\n",
+            "G91 G0 A0.1\nG0 A0.2\nG90 G0 Z12.\nG0 A0.3\n",
+            "G0 A360.\nG0 Z12.\nG0 A360.\n",
+            "G0 Z15.\nG0 A360.\nG91 G0 A-720.\n",
+        ] {
+            assert_eq!(found(&run(control, body)), [], "{control} {body}");
+        }
+    }
+}
+
+#[test]
 fn a_turn_after_the_last_move_is_looked_at_too() {
     let o = haas("G0 X-20. Y0. Z14.\nG0 Z10.\nG0 A90.\n");
     assert!(found(&o).contains(&("a-turns-low", FIRST + 2)));

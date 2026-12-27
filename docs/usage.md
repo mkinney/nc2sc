@@ -388,7 +388,7 @@ Without this option nothing runs, because no manual page that we have settles it
 
 | Finding | What to do |
 |---|---|
-| `a-turns-low` | A turns while the cutter, the shank, the holder or the spindle nose is inside the circle that the bar or the chuck sweeps. Go up to the Z that the text gives before the `G0 A` |
+| `a-turns-low` | A turns while the cutter, the shank, the holder or the spindle nose is inside the circle that the bar or the chuck sweeps, also in a whole turn (`A360.` after `A0.`). Go up to the Z that the text gives before the `G0 A` |
 | `chuck-hit`, `tailstock-hit` | A part of the tool goes into it: a longer stick-out, a smaller holder, or more bar out of the chuck |
 | `past-far-side` | The tip comes out below the bar, where the chuck, a support or the table can be |
 | `axis-not-simulated` | An A word that is not a plain turn: in a feed move, an arc, a cycle or a call, with cutter compensation on, with no decimal point on Haas and FANUC, or negative on FANUC. B, C, U, V and W are always errors |
