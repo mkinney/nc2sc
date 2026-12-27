@@ -45,7 +45,11 @@ fn go(control: &str, body: &str) -> Indexed {
 /// The turns and the moves in their order, without line numbers.
 fn path(p: &Program) -> Vec<String> {
     let turns = p.turns.iter();
-    let turns = turns.map(|t| format!("{} {:?} {:?}", t.at, t.to, t.path));
+    let turns = turns.map(|t| {
+        let mut t = t.clone();
+        t.line = 0;
+        format!("{t:?}")
+    });
     let moves = p.moves.iter();
     let moves = moves.map(|m| format!("{:?} {:?} {:?}", m.kind, m.from, m.to));
     turns.chain(moves).collect()

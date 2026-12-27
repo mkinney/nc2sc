@@ -26,6 +26,8 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 
 | Issue | Decision | File |
 |---|---|---|
+| #208 | What a report of a bar says when the model fits both ways, of the plunges (the deepest, and a line for each tool), and of A in feed moves (one error with a count) | [208-bar-report.md](208-bar-report.md) |
+| #207 | The height of the tool at each turn of A: worked out from the program or from the numbers of the machine, and a warning in the result line where it is not known | [207-a-turn-heights.md](207-a-turn-heights.md) |
 | CamCraftLabs#668 | gcode-sim level 1: own interpreter and Z-dexel stock, deviation at the column tops, errors for skipped blocks, the five dialect rules with manual pages, the fold-in plan | [668-gcode-sim.md](668-gcode-sim.md) |
 | CamCraftLabs#668 | A STEP model is meshed to a tenth of the tolerance, so facets neither fail a correct round wall nor hide a gouge; the pages and plugins of CamCraftLabs keep their mesh | [668-step-mesh.md](668-step-mesh.md) |
 | CamCraftLabs#668 | Clean-room problem reports: the reporting page, the issue form with a required clean-room box, the fixture rule | [668-nc2sc-reporting.md](668-nc2sc-reporting.md) |
@@ -94,6 +96,7 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | #160 | Macro variables: one that a call with `/` changes is not known after it; Haas #800 to #999 and #10000 to #10999, with their two names; a setting beside an O number or after a comment is run, with a warning where no page says it; a written S below 0 is reported with no cut too | [160-macro-places.md](160-macro-places.md) |
 | #13 | An indexed A axis: one height map for each angle; the way that A turns comes from a page (Haas) or from the user, never from a guess; what is an error when A turns; the JSON report gets a part `bar`; web page and plugin not yet | [13-indexed-axis.md](13-indexed-axis.md) |
 | #195 | Macro variables: a value set in a line or call with `/` is known in the lines that the same switch skips, and not outside them; `/#100=-5.` is run under this rule; `/2` stays an error, no fact gives it | [195-switch-values.md](195-switch-values.md) |
+| #204 | Words after a `;` are an error on FANUC and Haas, where it starts no comment, and a warning where no page was found; they are never run as a guess. An open comment on FANUC is an error, because it goes on over the next lines | [204-second-block.md](204-second-block.md) |
 | #148 | Two M codes in a block are an error on Haas, Centroid and Mach4, whose facts allow one; M19 beside M3 or M4 is a warning where no fact gives the order; `:1234` is still not read as a FANUC program number | [148-two-m-codes.md](148-two-m-codes.md) |
 | #177 | A crate is published only when MIT and Apache-2.0 are enough for its whole licence expression; pushes to `main` build and deploy the page one after the other; `--locked` on each cargo command, because cargo does not know `CARGO_LOCKED` | [177-ci-gaps.md](177-ci-gaps.md) |
 | #166 to #173 | Programs that passed in silence: a cycle that starts below R, G53 in G91, a rapid that is not straight, a cut at an unknown Z, M codes and words that nothing reads, no G90 or G17, an arc that does not close, an open comment, no M30: an error where a page or a setting makes it unsafe, else a warning | [166-false-passes.md](166-false-passes.md) |

@@ -10,6 +10,7 @@ use crate::comments::quote;
 use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::{Severity, Units};
+use crate::rotary::source::Source;
 use crate::transform_codes::{runs, takes_axes};
 
 /// Codes that change nothing that gcode-sim models (dwell, exact stop, path mode, tool length,
@@ -54,7 +55,8 @@ impl Interp<'_> {
         if self.d.linuxcnc_family() && ms.contains(&610) {
             let q = b.word('Q').and_then(|w| w.value);
             let q = q.filter(|q| *q >= 0.0 && q.fract() == 0.0);
-            self.st.tool = q.map(|q| q as u32);
+            let old = std::mem::replace(&mut self.st.tool, q.map(|q| q as u32));
+            self.source_of_name(old);
         }
         self.note_length_offset(b);
     }
@@ -165,7 +167,7 @@ impl Interp<'_> {
         if let Some([x, y]) = polar {
             (t[0], t[1]) = (Some(x), Some(y));
             // Both are of the work offset in force, also when the block names only one of them.
-            (0..2).for_each(|axis| self.reach.written(axis, self.st.tool));
+            (0..2).for_each(|axis| self.axis_written(axis));
         }
         for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
             if polar.is_some() && i < 2 {
@@ -175,7 +177,7 @@ impl Interp<'_> {
                 continue;
             };
             t[i] = if self.st.absolute {
-                self.reach.written(i, self.st.tool);
+                self.axis_written(i);
                 Some(v * scale)
             } else {
                 match self.st.pos[i] {
@@ -234,6 +236,7 @@ impl Interp<'_> {
     /// The position of the axis is not known from here on.
     pub(crate) fn forget(&mut self, axis: usize) {
         self.st.pos[axis] = None;
+        self.turns.sources.axes[axis] = Source::Lost;
         self.reach.left(axis);
     }
 

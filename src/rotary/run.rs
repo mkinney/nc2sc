@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use super::height::Known;
 use super::turner::Turner;
 use super::views::Views;
 use super::{Bar, Round, Setup, Side, compare, mesh};
@@ -39,9 +40,16 @@ pub struct BarReport {
     /// Program lines where a part of a tool goes into the chuck or the tailstock.
     pub chuck_hits: usize,
     pub tailstock_hits: usize,
+    /// The turns of A, and at how many of them the room was not judged: each is a warning
+    /// (`a-turn-not-judged`). At every other one it was.
+    pub turns: usize,
+    pub turns_not_judged: usize,
     /// The least room between the tool and what a turn of A sweeps (mm, below 0: inside), and its line.
     pub least_turn_room_mm: Option<f64>,
     pub least_turn_room_line: Option<usize>,
+    /// The part passes the comparison also when A turns the other way, so the model does not show
+    /// which way is right (`a-direction-not-proven`). `None`: no model, or the part does not pass.
+    pub model_fits_both_ways: Option<bool>,
     /// The comparison from each angle; empty without a model.
     pub views: Vec<ViewReport>,
 }
@@ -84,6 +92,7 @@ const HERE: &[&str] = &[
     "rotary.run.axes",
     "rotary.run.walls",
     "rotary.run.ends",
+    "rotary.run.heights",
     "rotary.run.turning",
     "rotary.run.round_chuck",
 ];
@@ -110,7 +119,8 @@ pub fn run_indexed(
 
     let (views, mut dexel) = Views::new(setup, side.sign(), cfg.resolution)?;
     let stock = views.box_mm();
-    let mut turner = Turner::new(views, &prog);
+    let facts = Known::new(&prog, &dialect, cfg.travel.as_ref());
+    let mut turner = Turner::new(views, &prog, facts);
     let mut goes_on = |_| true;
     let watch = Watch::new(MAX_WORK, &mut goes_on);
     let (summary, found) = sim::run_turned(
@@ -121,7 +131,7 @@ pub fn run_indexed(
         Some(&mut turner),
         watch,
     );
-    let (turns, mut views, [chuck_hits, tailstock_hits], closest) = turner.finish();
+    let (turns, mut views, [chuck_hits, tailstock_hits], rooms) = turner.finish();
     views.leave(&mut dexel);
 
     let mut issues = std::mem::take(&mut prog.issues);
@@ -140,11 +150,19 @@ pub fn run_indexed(
             issues.add("model-outside-stock", Severity::Error, 0, text);
         }
     }
-    issues.sort();
     let compared = model
         .map(|m| compare::compare(&views, m, cfg.tolerance, &cfg.other_setup))
         .transpose()?;
     let (deviation, seen): (Option<Deviation>, _) = compared.unzip();
+    let fits = model.filter(|_| deviation.as_ref().is_some_and(|d| d.pass));
+    let both_ways = fits
+        .map(|m| compare::other_way_passes(&mut views, m, cfg.tolerance, &cfg.other_setup))
+        .transpose()?;
+    if both_ways == Some(true) {
+        let text = t("rotary.run.fits_both_ways").into();
+        issues.add("a-direction-not-proven", Severity::Note, 0, text);
+    }
+    issues.sort();
     let (errors, warnings) = (
         issues.count(Severity::Error),
         issues.count(Severity::Warning),
@@ -161,10 +179,10 @@ pub fn run_indexed(
         resolution_mm: cfg.resolution,
         work_offsets: prog.work_offsets.iter().cloned().collect(),
         travel: prog.travel.clone(),
+        issues: crate::found::listed(&issues, &summary.plunges),
         run: summary,
         errors,
         warnings,
-        issues: crate::cap(&issues),
         model_box_mm: model.map(|m| [m.min, m.max]),
         pass: errors == 0 && deviation.as_ref().is_none_or(|d| d.pass),
         deviation,
@@ -182,8 +200,11 @@ pub fn run_indexed(
             through_mm: setup.through,
             chuck_hits,
             tailstock_hits,
-            least_turn_room_mm: closest.map(|c| c.0),
-            least_turn_room_line: closest.map(|c| c.1),
+            turns: rooms.turns,
+            turns_not_judged: rooms.not_judged,
+            least_turn_room_mm: rooms.closest.map(|c| c.0),
+            least_turn_room_line: rooms.closest.map(|c| c.1),
+            model_fits_both_ways: both_ways,
             views: seen.unwrap_or_default(),
         }),
         limits: HERE.iter().chain(limits).map(|id| t(id)).collect(),

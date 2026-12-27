@@ -24,6 +24,8 @@ const MAX_REPEATS: usize = 10_000;
 pub(crate) struct CycleState {
     /// Z before the first hole of the cycle (`Some(None)`: above the stock, not known).
     pub initial: Option<Option<f64>>,
+    /// Where that Z is from (#207).
+    pub initial_from: crate::rotary::source::Source,
     pub z: Option<f64>,
     pub r: Option<f64>,
     /// Z and R were given in G90. Not kept for Mazak, which has its own check (`mazak.rs`).
@@ -259,6 +261,9 @@ impl Interp<'_> {
                 self.reach.see(b.line, at);
             }
         }
+        if !self.st.retract_r && self.st.pos[2] != Some(r) {
+            self.turns.sources.axes[2] = self.st.cycle.initial_from;
+        }
         self.other_levels(b.line, initial, zw);
     }
 
@@ -293,6 +298,7 @@ impl Interp<'_> {
     pub(crate) fn start_cycle(&mut self) {
         if self.st.cycle.initial.is_none() {
             self.st.cycle.initial = Some(self.st.pos[2]);
+            self.st.cycle.initial_from = self.turns.sources.axes[2];
             let placed = self.st.transform.apply(self.st.pos);
             self.reach.cycle_starts(placed[2]);
         }
@@ -309,7 +315,7 @@ impl Interp<'_> {
     /// started from.
     fn reach_levels(&mut self, initial: Option<f64>, levels: bool, here: Option<&Frame>) {
         if levels {
-            self.reach.written(2, self.st.tool);
+            self.axis_written(2);
         } else if let Some(start) = here {
             self.reach.count_from(start);
         } else if let Some(z) = initial {

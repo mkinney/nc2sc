@@ -7,12 +7,13 @@ use std::ops::Deref;
 
 use crate::catalog::tr;
 use crate::issue::{Issue, Severity};
+use crate::plunges::{ToolPlunges, microns};
 use crate::shown::shown;
 
 /// Of a rule with more findings than this, only the first [`KEPT`] are kept.
-const MOST: usize = 2000;
+pub(crate) const MOST: usize = 2000;
 /// At least as many as any report lists of one rule ([`crate::LIST_MAX`]).
-const KEPT: usize = 1000;
+pub(crate) const KEPT: usize = 1000;
 const _: () = assert!(KEPT >= crate::LIST_MAX && KEPT < MOST);
 
 /// After this many errors of the interpreter, or different messages that are said once, the program
@@ -36,6 +37,8 @@ pub struct Findings {
     /// How many of each rule and severity were counted and not kept.
     dropped: BTreeMap<(&'static str, Severity), usize>,
     errors: usize,
+    /// How deep the findings are that a short list takes by depth, by line and text (mm).
+    depths: BTreeMap<(usize, String), f64>,
 }
 
 impl Findings {
@@ -71,6 +74,26 @@ impl Findings {
         });
     }
 
+    /// [`Findings::add`] of a finding that a short list takes by its depth and not by its line.
+    pub(crate) fn add_deep(
+        &mut self,
+        rule: &'static str,
+        severity: Severity,
+        line: usize,
+        text: String,
+        depth: f64,
+    ) {
+        self.depths.insert((line, text.clone()), depth);
+        self.add(rule, severity, line, text);
+    }
+
+    /// `n` more of a rule were found, and are not kept.
+    pub(crate) fn not_listed(&mut self, rule: &'static str, severity: Severity, n: usize) {
+        if n > 0 {
+            *self.dropped.entry((rule, severity)).or_insert(0) += n;
+        }
+    }
+
     /// Keeps the first [`KEPT`] findings of `rule` by severity and line; of equal ones, the first found.
     fn thin(&mut self, rule: &'static str) {
         let of_rule = self.list.iter().enumerate().filter(|(_, i)| i.rule == rule);
@@ -91,6 +114,7 @@ impl Findings {
             *self.dropped.entry(key).or_insert(0) += n;
             self.errors += if key.1 == Severity::Error { n } else { 0 };
         }
+        self.depths.extend(other.depths);
         self.extend(other.list);
     }
 
@@ -126,20 +150,69 @@ impl Findings {
         self.list.sort_by_key(|i| (i.severity, i.line));
     }
 
-    /// The first `most` of each rule, and the rules of which there are more, with their full count.
+    /// A short list has the deepest findings of this rule, not the first ones.
+    pub fn is_by_depth(&self, rule: &str) -> bool {
+        let mut own = self.list.iter().filter(|i| i.rule == rule);
+        own.any(|i| self.depth(i).is_some())
+    }
+
+    fn depth(&self, i: &Issue) -> Option<f64> {
+        if self.depths.is_empty() {
+            return None;
+        }
+        self.depths.get(&(i.line, i.text.clone())).copied()
+    }
+
+    /// The first `most` of each rule, or the deepest where a finding has a depth, and the rules of
+    /// which there are more, with their full count.
     pub fn first(&self, most: usize) -> (Vec<&Issue>, Vec<(&'static str, usize)>) {
         let mut seen: BTreeMap<&'static str, usize> = BTreeMap::new();
         let mut out = Vec::new();
-        for i in &self.list {
+        let mut deep = Vec::new();
+        for (k, i) in self.list.iter().enumerate() {
             let n = seen.entry(i.rule).or_insert(0);
             *n += 1;
-            if *n <= most {
-                out.push(i);
+            if let Some(depth) = self.depth(i) {
+                deep.push((-microns(depth), i.line, k));
+            } else if *n <= most {
+                out.push(k);
             }
         }
+        deep.sort_unstable();
+        out.extend(deep.into_iter().take(most).map(|d| d.2));
+        out.sort_unstable();
+        let out = out.into_iter().map(|k| &self.list[k]).collect();
         let full = seen.into_keys().map(|rule| (rule, self.count_of(rule)));
         (out, full.filter(|(_, n)| *n > most).collect())
     }
+}
+
+/// The list of a report: at most [`crate::LIST_MAX`] of each rule, with a note of the full count where
+/// there are more. Of the plunges it then has a note for each tool too.
+pub(crate) fn listed(issues: &Findings, plunges: &[ToolPlunges]) -> Vec<Issue> {
+    let max = crate::LIST_MAX;
+    let (first, more) = issues.first(max);
+    let mut out: Vec<Issue> = first.into_iter().cloned().collect();
+    for (rule, n) in more {
+        let deepest = issues.is_by_depth(rule);
+        let text = if deepest {
+            tr!("found.deepest_listed", count = n, list_max = max)
+        } else {
+            tr!("found.first_listed", count = n, list_max = max)
+        };
+        let note = |text: String| Issue {
+            line: 0,
+            severity: Severity::Note,
+            rule,
+            text,
+        };
+        out.push(note(text));
+        if deepest {
+            let tools = plunges.iter().take(max);
+            out.extend(tools.map(|t| note(t.issue().text)));
+        }
+    }
+    out
 }
 
 /// The findings that are kept.

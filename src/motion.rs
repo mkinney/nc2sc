@@ -213,6 +213,7 @@ impl Interp<'_> {
                 Ok(t) => self.emit(b.line, MoveKind::Rapid, t, false),
                 Err(e) => self.issue(b.line, Severity::Error, "position", e),
             }
+            self.turn_passes();
         }
         // A bare G28 moves all axes together (Haas NGC manual p.371). Centroid's G28 raises Z
         // before it moves X and Y (CNC12 mill manual p.246).
@@ -228,6 +229,7 @@ impl Interp<'_> {
         } else {
             self.unknown_axes(b);
         }
+        self.source_of_machine(b, g, all);
     }
 }
 

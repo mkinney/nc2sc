@@ -18,6 +18,7 @@ use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::Severity;
 use crate::length_offsets::plain;
+use crate::rotary::source::Change;
 
 /// The tool length offset, as far as the program states it.
 #[derive(Debug, Default)]
@@ -72,7 +73,9 @@ impl Interp<'_> {
         let takes = has(on) || bare;
         self.lengths.g43 = !has(&[off]) && (self.lengths.g43 || has(on));
         let zero = takes && h == Some(0.0) && zero_cancels(control);
+        let mut change = Change::None;
         if has(&[off]) || zero {
+            change = Change::Cancels;
             let was_on = match &self.lengths.now {
                 Length::Unused => false,
                 Length::On => true,
@@ -95,7 +98,11 @@ impl Interp<'_> {
             && let Length::Cancelled(c) = &mut self.lengths.now
         {
             c.unsure = true;
+            change = Change::Unsure;
         } else if takes || (has(&[431]) && self.d.linuxcnc_family()) {
+            // G43.1 gives the length of the tool in the spindle itself.
+            let own = self.st.tool.map(f64::from).filter(|_| !takes);
+            change = Change::Takes(h.or(own));
             self.lengths.now = Length::On;
             if let (Some(h), Some(tool)) = (h, self.st.tool)
                 && h > 0.0
@@ -105,6 +112,7 @@ impl Interp<'_> {
                 self.note_once(b.line, "length-offset-number", text);
             }
         }
+        self.source_of_length(change);
     }
 
     /// The checks of a block that is run in the motion in force: its F in G93, and its length offset.
