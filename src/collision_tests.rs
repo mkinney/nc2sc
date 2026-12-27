@@ -72,6 +72,7 @@ fn agrees(mut seed: u64) {
                 shank: Some(diameter + random(r, 0.1, 2.0)),
                 stickout: Some(flute + random(r, 0.0, 4.0)),
                 holder: vec![(random(r, 5.0, 12.0), 5.0)],
+                nose: None,
             },
         };
         let (mut exact, mut plain) = (new_stock(), new_stock());

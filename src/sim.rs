@@ -1,20 +1,24 @@
 //! Runs the interpreted moves over the dexel stock with their tools and reports the moves that
 //! cut where they must not: a rapid that removes stock, a cut with the spindle stopped, and a
-//! steep feed plunge into stock with a tool that is not a drill, and the tools whose point angle
-//! was assumed (#54). The shank, the holder and the fixtures are in collision.rs. Provenance: our own checks.
+//! steep feed plunge into stock with a tool that is not a drill. What it says of the tools is in
+//! sim_tools.rs; the shank, the holder and the fixtures are in collision.rs. Provenance: our own checks.
 
 use std::collections::BTreeMap;
 
-use crate::catalog::{f3, names, t, tr};
+use crate::catalog::{f3, t, tr};
 use serde::Serialize;
 
 use crate::coarse::Coarse;
 use crate::collision::Checker;
 use crate::dexel::Dexel;
+use crate::dogleg::Doglegs;
 use crate::fixture::Fixture;
 use crate::found::Findings;
 use crate::interp::{Move, MoveKind, Program};
-use crate::issue::{Issue, Severity};
+use crate::issue::Severity;
+use crate::rotary::Turner;
+pub use crate::sim_tools::{AssumedAngle, MAX_DISAGREE, assumed_angles};
+use crate::sim_tools::{tools_without_shape, unchecked};
 use crate::thread_check::{Checks, Thread};
 use crate::tools::{Shape, Tool};
 use crate::work::Watch;
@@ -22,13 +26,6 @@ pub use crate::work::run_with_fixtures;
 
 /// A cut shallower than this (mm) is taken as touching, not cutting (float noise of the levels).
 pub const TOUCH_MM: f64 = 0.001;
-
-/// The rule of a tool whose comments do not all say the same tool (#54).
-const DISAGREE: &str = "tool-comments-disagree";
-/// Most tools named one by one under [`DISAGREE`]; the rest are one more line (#54). A bound of
-/// the report's size, not of the check: every such tool is an error. With the last line it fits the
-/// converter's 20 items of one rule, so that line is not cut there.
-pub const MAX_DISAGREE: usize = 19;
 
 /// What the run removed and found.
 #[derive(Debug, Clone, Default, Serialize)]
@@ -69,112 +66,6 @@ pub enum Met {
     NoShape,
 }
 
-/// A tool that takes an assumed point angle (#54).
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct AssumedAngle {
-    pub tool: u32,
-    /// `drill` or `spot drill`.
-    pub kind: &'static str,
-    pub angle_deg: f64,
-}
-
-/// Every tool with an assumed angle, used or not: each tool of the table (`Config::tools`) and each
-/// tool of the program's comments that the table does not name, by its effective number: the key
-/// it is used under (the table's key, which [`crate::run`] checks is the tool's own number). The
-/// fact is the tool's own ([`Tool::assumed`]), so a tool made with an assumed angle
-/// (`tools::from_comment`) and given in the table is reported too.
-pub fn assumed_angles(prog: &Program, table: &BTreeMap<u32, Tool>) -> Vec<AssumedAngle> {
-    let from_comments = (prog.comment_tools.iter()).filter(|(n, _)| !table.contains_key(n));
-    let mut all: Vec<(&u32, &Tool)> = table.iter().chain(from_comments).collect();
-    all.sort_by_key(|(n, _)| **n);
-    let assumed = all
-        .into_iter()
-        .filter_map(|(&n, t)| match (t.assumed, t.shape) {
-            (Some(kind), Shape::Drill(angle_deg)) => Some(AssumedAngle {
-                tool: n,
-                kind,
-                angle_deg,
-            }),
-            _ => None,
-        });
-    assumed.collect()
-}
-
-/// One warning that names every tool with an assumed angle, grouped by kind and angle.
-fn assumed_issue(all: &[AssumedAngle]) -> Option<Issue> {
-    let mut groups: BTreeMap<(&str, String), Vec<String>> = BTreeMap::new();
-    for a in all {
-        let key = (a.kind, format!("{}", a.angle_deg));
-        groups.entry(key).or_default().push(format!("T{}", a.tool));
-    }
-    let said: Vec<String> = (groups.iter())
-        .map(|((kind, a), tools)| {
-            tr!(
-                "sim.degrees",
-                kind = names::drill(kind),
-                angle = a,
-                tools = tools.join(", ")
-            )
-        })
-        .collect();
-    (!said.is_empty()).then(|| Issue {
-        line: 0,
-        severity: Severity::Warning,
-        rule: "assumed-angle",
-        text: tr!(
-            "sim.assumed_point_angle_not",
-            tools_take = match all.len() {
-                1 => t("sim.tool_takes").to_string(),
-                n => tr!("sim.tools_take", count = n),
-            },
-            angles = said.join("; ")
-        ),
-    })
-}
-
-/// What was not checked, once the user gave a holder, a flute length or a fixture (#17): a used
-/// tool without them must not look checked.
-fn unchecked(
-    prog: &Program,
-    table: &BTreeMap<u32, Tool>,
-    fixtures: &[Fixture],
-    used: &BTreeMap<u32, String>,
-) -> Vec<Issue> {
-    if fixtures.is_empty() && table.values().all(|t| t.body == Default::default()) {
-        return Vec::new();
-    }
-    let without = |has: fn(&Tool) -> bool| {
-        let tools = used.keys().filter(|n| {
-            let tool = table.get(n).or_else(|| prog.comment_tools.get(n));
-            !tool.is_some_and(has)
-        });
-        tools.map(|n| format!("T{n}")).collect::<Vec<_>>()
-    };
-    let holder = without(|t| !t.body.holder.is_empty());
-    let flute = without(|t| t.body.flute.is_some());
-    [
-        (
-            "holder-not-checked",
-            t("sim.holder_stickout_holder"),
-            holder,
-        ),
-        ("shank-not-checked", t("sim.flute_length_flute"), flute),
-    ]
-    .into_iter()
-    .filter(|(_, _, tools)| !tools.is_empty())
-    .map(|(rule, what, tools)| Issue {
-        line: 0,
-        severity: Severity::Note,
-        rule,
-        text: tr!(
-            "sim.tools_list_gives_no",
-            what = what,
-            tools = tools.join(", ")
-        ),
-    })
-    .collect()
-}
-
 impl Program {
     /// The shape of the tool of a move: from the table, or from the program's comments.
     pub fn tool_of<'a>(&'a self, m: &Move, table: &'a BTreeMap<u32, Tool>) -> Option<&'a Tool> {
@@ -202,6 +93,19 @@ pub fn run_watched(
     table: &BTreeMap<u32, Tool>,
     fixtures: &[Fixture],
     dex: &mut Dexel,
+    watch: Watch,
+) -> (RunSummary, Findings) {
+    run_turned(prog, table, fixtures, dex, None, watch)
+}
+
+/// [`run_watched`], also of a bar that `rotary` turns (#13): `dex` is then the bar as it is seen at
+/// the angle of the moment.
+pub(crate) fn run_turned(
+    prog: &Program,
+    table: &BTreeMap<u32, Tool>,
+    fixtures: &[Fixture],
+    dex: &mut Dexel,
+    mut rotary: Option<&mut Turner>,
     mut watch: Watch,
 ) -> (RunSummary, Findings) {
     let mut sum = RunSummary {
@@ -211,18 +115,33 @@ pub fn run_watched(
         ..RunSummary::default()
     };
     let (mut issues, add) = (Findings::default(), Findings::add);
+    // What was found at the angles before this one.
+    let mut before = Findings::default();
     let mut missing: BTreeMap<Option<u32>, usize> = BTreeMap::new();
     let mut checker = Checker::new(dex, fixtures);
     // Where a tool of unknown height is taken to be: above the stock and the fixtures.
     let above = fixtures.iter().map(Fixture::top).fold(dex.top, f64::max);
     let mut threads = Checks::new(prog);
     let mut coarse = Coarse::default();
-    let mut doglegs = crate::dogleg::Doglegs::new(prog.rapids, dex, fixtures, above);
+    let mut doglegs = Doglegs::new(prog.rapids, dex, fixtures, above);
     for (i, m) in prog.moves.iter().enumerate() {
         let at = (i, prog.moves.len(), m.line);
         let work = dex.work + checker.work + doglegs.work();
         if watch.ends(at, work, &mut issues) {
             break;
+        }
+        if let Some(r) = rotary.as_deref_mut() {
+            let leaves = r.leaves(i);
+            if leaves {
+                dex.work += checker.work + doglegs.work();
+                issues.extend(doglegs.finish());
+                issues.extend(checker.finish(&mut sum));
+                issues.mark(&r.tail());
+                before.append(std::mem::take(&mut issues));
+                checker = Checker::new(dex, fixtures);
+                doglegs = Doglegs::new(prog.rapids, dex, fixtures, above);
+            }
+            r.turn(i, prog, table, dex);
         }
         let tool = prog.tool_of(m, table);
         let from = start(m, above);
@@ -243,6 +162,11 @@ pub fn run_watched(
         {
             let text = tr!("sim.from_xy_not_known", z = f3(z.min(m.to[2])));
             add(&mut issues, "unknown-xy", Severity::Error, m.line, text);
+            continue;
+        }
+        if let Some(r) = rotary.as_deref_mut()
+            && !r.sees(m, from, tool, dex)
+        {
             continue;
         }
         coarse.see(m.line, [from, m.to], tool, dex);
@@ -314,11 +238,24 @@ pub fn run_watched(
             );
         }
     }
-    issues.append(threads.finish());
-    issues.extend(coarse.finish(dex.cell));
-    issues.extend(doglegs.finish());
-    issues.extend(checker.finish(&mut sum));
-    issues.extend(unchecked(prog, table, fixtures, &sum.tools));
+    if let Some(r) = rotary.as_deref_mut() {
+        issues.extend(doglegs.finish());
+        issues.extend(checker.finish(&mut sum));
+        issues.mark(&r.tail());
+        before.append(issues);
+        issues = before;
+        issues.append(threads.finish());
+        issues.extend(coarse.finish(dex.cell));
+        // The turns after the last move.
+        r.turn(usize::MAX, prog, table, dex);
+    } else {
+        issues.append(threads.finish());
+        issues.extend(coarse.finish(dex.cell));
+        issues.extend(doglegs.finish());
+        issues.extend(checker.finish(&mut sum));
+    }
+    let asked = rotary.is_some();
+    issues.extend(unchecked(prog, table, fixtures, &sum.tools, asked));
     let top = if above > dex.top {
         t("sim.fixture_top")
     } else {
@@ -336,60 +273,6 @@ pub fn run_watched(
             add(&mut issues, "low-home-move", Severity::Error, line, text);
         }
     }
-    issues.extend(assumed_issue(&sum.assumed_angles));
-    // A tool with no shape that is in a cycle or a tapping code is an error even when it made no
-    // move (a G84 alone): the facts do not all say that such a block moves nothing (#63). So is a
-    // cycle with no tool loaded, as the moves before the first tool change are.
-    for &t in &prog.cycled_tools {
-        let shaped =
-            t.is_some_and(|t| table.contains_key(&t) || prog.comment_tools.contains_key(&t));
-        if !shaped {
-            missing.entry(t).or_insert(0);
-        }
-    }
-    // A tool with no shape from its comments, and why: each finding, when the tool moves or is in
-    // a cycle (also a code that made no move: G84 alone, G33.1, G174...). The tools list wins over
-    // every comment. At most MAX_DISAGREE tools are named one by one, then one line for the rest.
-    let refused = (prog.refused_tools.iter()).filter(|(t, _)| !table.contains_key(t));
-    let mut more = Vec::new();
-    let mut disagree = 0;
-    for (t, r) in refused {
-        let n = missing.remove(&Some(*t));
-        if n.is_none() && !r.in_cycle {
-            continue;
-        }
-        let n = n.unwrap_or(0);
-        for (rule, why) in &r.findings {
-            if *rule == DISAGREE {
-                disagree += 1;
-                if disagree > MAX_DISAGREE {
-                    more.push(format!("T{t}"));
-                    continue;
-                }
-            }
-            let text = tr!(
-                "sim.moves_not_simulated_give",
-                why = why,
-                moves = n,
-                tool = t
-            );
-            add(&mut issues, rule, Severity::Error, 0, text);
-        }
-    }
-    if !more.is_empty() {
-        let text = tr!(
-            "sim.more_tools_whose_comments",
-            count = more.len(),
-            tools = more.join(", ")
-        );
-        add(&mut issues, DISAGREE, Severity::Error, 0, text);
-    }
-    for (t, n) in missing {
-        let text = match t {
-            Some(t) => tr!("sim.no_shape_no_tool", tool = t, moves = n),
-            None => tr!("sim.moves_before_first_tool", moves = n),
-        };
-        add(&mut issues, "tool-unknown", Severity::Error, 0, text);
-    }
+    tools_without_shape(prog, table, &sum, missing, &mut issues);
     (sum, issues)
 }

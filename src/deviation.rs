@@ -88,6 +88,15 @@ pub struct Deviation {
     pub field: Vec<f32>,
 }
 
+/// What is compared of a column. All of it, but for a bar that is cut from several sides (#13).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Column {
+    Whole,
+    /// Only the model material that is gone: its top is a face that is judged from another side.
+    GoneOnly,
+    Skip,
+}
+
 /// Compares `dex` with `model` at `tol` (mm). Another setup removes the uncut stock of the
 /// regions in `other_setup`. A model too far from zero is an error.
 pub fn compare(
@@ -95,6 +104,17 @@ pub fn compare(
     model: &Model,
     tol: f64,
     other_setup: &[Region],
+) -> Result<Deviation, String> {
+    compare_columns(dex, model, tol, other_setup, |_| Column::Whole)
+}
+
+/// [`compare`], with what `how` says of each column.
+pub(crate) fn compare_columns(
+    dex: &Dexel,
+    model: &Model,
+    tol: f64,
+    other_setup: &[Region],
+    how: impl Fn(usize) -> Column,
 ) -> Result<Deviation, String> {
     let grid = Grid::new(model, (dex.cell * 4.0).max(0.5))?;
     let cap = (20.0 * tol).max(10.0 * dex.cell).max(1.0);
@@ -110,11 +130,15 @@ pub fn compare(
     for j in 0..dex.ny {
         for i in 0..dex.nx {
             let k = j * dex.nx + i;
+            let how = how(k);
+            if how == Column::Skip {
+                continue;
+            }
             let (x, y) = dex.centre(i, j);
             let zs = grid.crossings(x, y);
             let h = dex.h[k];
             let gone = removed(&grid, &zs, [x, y, h], cap);
-            let top = (h > dex.bottom + 1e-9).then(|| {
+            let top = (how == Column::Whole && h > dex.bottom + 1e-9).then(|| {
                 let above = zs.iter().filter(|&&z| z > h).count();
                 (surface(&grid, &zs, [x, y, h], cap), above % 2 == 1)
             });
@@ -228,7 +252,7 @@ fn removed(grid: &Grid, zs: &[f64], [x, y, h]: [f64; 3], cap: f64) -> Option<Pro
     worst
 }
 
-fn worst_lines(m: BTreeMap<u32, ByLine>) -> Vec<ByLine> {
+pub(crate) fn worst_lines(m: BTreeMap<u32, ByLine>) -> Vec<ByLine> {
     let mut v: Vec<ByLine> = m.into_values().collect();
     v.sort_by(|a, b| b.max_mm.total_cmp(&a.max_mm).then(a.line.cmp(&b.line)));
     v.truncate(BY_LINE_MAX);

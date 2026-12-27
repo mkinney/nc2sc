@@ -6,7 +6,7 @@ use findings::catalog::Entries;
 pub const ENTRIES: Entries = &[
     ("main.usage", "usage:
   gcode-sim <program.nc> --control <linuxcnc|tormach|fanuc|centroid|haas|grbl|grblhal|mach3|mach4|mazak|okuma|sinumerik>
-            --stock <spec> [--tools <table>] [--model <part.stl|part.step>] [--model-units mm|inch]
+            --stock <spec>|--bar <spec> [--tools <table>] [--model <part.stl|part.step>] [--model-units mm|inch]
             [--model-offset X,Y,Z] [--tol <mm>] [--res <mm>] [--units mm|inch]
             [--facts <ncfacts dir>] [--out <dir>] [--format json|brief] [--chord <mm>]
             [--probe X,Y]... [--other-setup xmin,ymin,xmax,ymax]...
@@ -14,10 +14,21 @@ pub const ENTRIES: Entries = &[
             [--travel <spec>] [--work-offset G54=X,Y[,Z]]... [--tool-length T1=<mm>]...
             [--fixture xmin,ymin,zmin,xmax,ymax,zmax]... [--lang <tag>]
             [--time] [--rapid <mm/min>|X,Y,Z] [--tool-change <s>]
+            [--bar-x X,X] [--a90-top front|back] [--a-line Y,Z] [--chuck D,X] [--tailstock D,X]
+            [--spindle-nose <mm>] [--through <mm>]
   gcode-sim --version
 
 --stock: X,Y,Z (a size in mm, centred on X0 Y0, top at Z0), or xmin,ymin,zmin,xmax,ymax,zmax
 (mm), or model[,XY,TOP] (the model's box grown by XY mm on each side and TOP mm on top).
+--bar: a bar in an A axis along X that turns with G0 between the cuts, instead of --stock:
+round,<diameter> or square,<side> (mm). A model is then the part at A0. With it:
+  --bar-x: the X of the two ends of the bar outside of the chuck, for example -110,0.
+  --a90-top: the side that is on top after a turn from A0 to A90: front (Y-) or back (Y+). Needed
+  but on Haas; look at your machine.
+  --a-line: the Y and Z of the line that A turns about (default 0,0).
+  --chuck, --tailstock: a cylinder about that line: its diameter and the X of its front face.
+  --spindle-nose: the diameter of the spindle nose above the holder of the tools list.
+  --through: how far a tool may come out below the bar (default 0).
 --tools: one tool per line `<T> <flat|ball|bull|drill|chamfer|tap|threadmill> <diameter>
 [r=<corner>] [angle=<deg>] [pitch=<pitch>|tpi=<n>] [f=feed|pitch] [flute=<length>]
 [shank=<diameter>] [stickout=<length> holder=<diameter>x<length>,...]`, `units mm|inch` lines.
