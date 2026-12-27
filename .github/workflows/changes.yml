@@ -1,0 +1,29 @@
+# Is only text changed that no build, test, page or package reads? Then ci.yml runs only `rules`, and pages.yml and
+# plugin.yml build nothing. The list is in tools/ci/text_only.py. Not `paths-ignore`: a required check that never
+# starts blocks the merge.
+name: Changes
+on:
+  workflow_call:
+    outputs:
+      text_only:
+        description: "true or false; false also for a first commit and every doubt"
+        value: ${{ jobs.text.outputs.text_only }}
+permissions:
+  contents: read
+jobs:
+  text:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      text_only: ${{ steps.look.outputs.text_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # also the commit where the branch left main
+          persist-credentials: false
+      - id: look
+        env:
+          EVENT: ${{ github.event_name }} # that of the calling workflow
+          OLD: ${{ github.event.pull_request.base.sha || github.event.before }}
+          NEW: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 -I tools/ci/text_only.py "$EVENT" "$OLD" "$NEW" >> "$GITHUB_OUTPUT"

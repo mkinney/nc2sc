@@ -8,7 +8,12 @@ on:
 permissions:
   contents: read
 jobs:
+  # Only text is changed? Then nothing is built. Every doubt builds.
+  changes:
+    uses: ./.github/workflows/changes.yml
   package:
+    needs: changes
+    if: needs.changes.outputs.text_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

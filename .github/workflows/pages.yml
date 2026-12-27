@@ -16,7 +16,15 @@ concurrency:
   group: pages-${{ github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: false
 jobs:
+  # A pull request that changes only text builds no page. A push to main always does: of the pushes that
+  # wait, GitHub keeps the newest, so a push of text can take the place of one of code.
+  changes:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/changes.yml
   build:
+    needs: changes
+    if: github.event_name == 'push' || needs.changes.outputs.text_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

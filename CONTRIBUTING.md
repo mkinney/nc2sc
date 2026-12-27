@@ -12,7 +12,7 @@ Thank you. The full rules are in [AGENTS.md](AGENTS.md); they hold for people an
 ## Changing the code
 
 - One issue, one pull request; `Fixes #N` or `Refs #N` in the body.
-- `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test` pass (CI runs them).
+- `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test` pass (CI runs them, but not for a pull request that changes only text that no program reads: [the list](tools/ci/text_only.py)).
 - No `unwrap()`, `expect()` or `panic!()` outside tests; files under 400 lines; a one-line provenance comment at the top of each module.
 - A control rule comes from the control's manual, with the page, in your own words.
 - A new test fixture gets a row with its source and licence in [tests/README.md](tests/README.md), and each new file a row in [tests/fixtures/PROVENANCE.md](tests/fixtures/PROVENANCE.md), in the same PR.

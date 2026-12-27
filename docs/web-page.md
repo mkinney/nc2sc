@@ -30,4 +30,4 @@ The page needs a web server, also on your own computer (browsers do not load mod
 | `web/src/` | its WebAssembly interface, and the vertices that the page draws |
 | `web/page/` | the page: plain HTML, CSS and JavaScript modules, no packages |
 
-[Pages](../.github/workflows/pages.yml) builds and tests the page in each pull request. From `main`, labs.craftydevs.org takes the built page by itself, usually within an hour, and the old address on github.io leads there ([why](decisions/198-moved.md)). What was decided and why: [decisions/23-web-page.md](decisions/23-web-page.md).
+[Pages](../.github/workflows/pages.yml) builds and tests the page in each pull request that changes more than [text](../tools/ci/text_only.py). From `main`, labs.craftydevs.org takes the built page by itself, usually within an hour, and the old address on github.io leads there ([why](decisions/198-moved.md)). What was decided and why: [decisions/23-web-page.md](decisions/23-web-page.md).
