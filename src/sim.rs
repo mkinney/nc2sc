@@ -16,6 +16,7 @@ use crate::fixture::Fixture;
 use crate::found::Findings;
 use crate::interp::{Move, MoveKind, Program};
 use crate::issue::Severity;
+use crate::plunges::{Plunges, ToolPlunges};
 use crate::rotary::Turner;
 pub use crate::sim_tools::{AssumedAngle, MAX_DISAGREE, assumed_angles};
 use crate::sim_tools::{tools_without_shape, unchecked};
@@ -50,6 +51,9 @@ pub struct RunSummary {
     /// The threads of the program (#16), the first [`crate::thread_check::MAX_THREADS`] of them.
     pub threads: Vec<Thread>,
     pub threads_count: usize,
+    /// The feed plunges of each tool (#208). The report has them as findings.
+    #[serde(skip)]
+    pub plunges: Vec<ToolPlunges>,
     /// What each move of the program met (#21).
     #[serde(skip)]
     pub met: Vec<Met>,
@@ -117,6 +121,7 @@ pub(crate) fn run_turned(
     let (mut issues, add) = (Findings::default(), Findings::add);
     // What was found at the angles before this one.
     let mut before = Findings::default();
+    let mut plunges = Plunges::default();
     let mut missing: BTreeMap<Option<u32>, usize> = BTreeMap::new();
     let mut checker = Checker::new(dex, fixtures);
     // Where a tool of unknown height is taken to be: above the stock and the fixtures.
@@ -229,26 +234,25 @@ pub(crate) fn run_turned(
         let run = (m.to[0] - from[0]).hypot(m.to[1] - from[1]);
         if !m.cycle && !tool.is_drill() && dz > TOUCH_MM && run < dz {
             sum.feed_plunges += 1;
-            add(
-                &mut issues,
-                "feed-plunge",
-                Severity::Warning,
-                m.line,
-                tr!("sim.feed_plunge_steeper_degrees", what = what),
-            );
+            let at = rotary.as_deref().map(|r| r.tail()).unwrap_or_default();
+            plunges.add(tool.number, m.line, cut.depth, what + &at);
         }
     }
+    let (steep, by_tool) = plunges.finish();
+    sum.plunges = by_tool;
     if let Some(r) = rotary.as_deref_mut() {
         issues.extend(doglegs.finish());
         issues.extend(checker.finish(&mut sum));
         issues.mark(&r.tail());
         before.append(issues);
-        issues = before;
+        issues = steep;
+        issues.append(before);
         issues.append(threads.finish());
         issues.extend(coarse.finish(dex.cell));
         // The turns after the last move.
         r.turn(usize::MAX, prog, table, dex);
     } else {
+        issues.append(steep);
         issues.append(threads.finish());
         issues.extend(coarse.finish(dex.cell));
         issues.extend(doglegs.finish());

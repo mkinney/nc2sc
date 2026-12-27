@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use super::height::{Known, Rooms};
 use super::solid::{Lying, parts};
 use super::views::{Views, same};
 use super::words::Turn;
@@ -20,7 +21,7 @@ use crate::sim::TOUCH_MM;
 use crate::tools::Tool;
 
 /// Longer than any X that a program can have.
-const FAR: f64 = 1e9;
+pub(super) const FAR: f64 = 1e9;
 
 /// A does not move: only the rounding of added G91 steps is less than this (degrees).
 const STILL_DEG: f64 = 1e-9;
@@ -43,9 +44,10 @@ pub(crate) struct Turner<'a> {
     hits: Hits,
     /// The lines whose tool comes out below the bar, by line and map: the tool and how far.
     past: BTreeMap<(usize, usize), (u32, f64)>,
-    /// The least room of a turn so far, with its line.
-    pub closest: Option<(f64, usize)>,
-    issues: Findings,
+    /// What the heights at the turns are worked out with, and what the turns have so far.
+    pub(super) room_facts: Known<'a>,
+    pub(super) rooms: Rooms,
+    pub(super) issues: Findings,
 }
 
 /// An angle as the program writes it.
@@ -55,7 +57,7 @@ pub(crate) fn a(deg: f64) -> String {
 }
 
 impl<'a> Turner<'a> {
-    pub fn new(views: Views, prog: &'a Program) -> Turner<'a> {
+    pub fn new(views: Views, prog: &'a Program, facts: Known<'a>) -> Turner<'a> {
         Turner {
             views,
             turns: &prog.turns,
@@ -66,7 +68,8 @@ impl<'a> Turner<'a> {
             unset: None,
             hits: BTreeMap::new(),
             past: BTreeMap::new(),
-            closest: None,
+            room_facts: facts,
+            rooms: Rooms::default(),
             issues: Findings::default(),
         }
     }
@@ -85,7 +88,7 @@ impl<'a> Turner<'a> {
     }
 
     /// What a turn sweeps, with its name.
-    fn swept(&self) -> impl Iterator<Item = (&'static str, Lying)> {
+    pub(super) fn swept(&self) -> impl Iterator<Item = (&'static str, Lying)> {
         let Setup {
             bar, ends, line, ..
         } = self.views.setup;
@@ -100,7 +103,7 @@ impl<'a> Turner<'a> {
     }
 
     /// The room to the nearest thing that turns, with its name and the part of the tool.
-    fn room(
+    pub(super) fn room(
         &self,
         parts: &[Part],
         [x, y]: [[f64; 2]; 2],
@@ -130,6 +133,11 @@ impl<'a> Turner<'a> {
         let due = self.due(i);
         for turn in due {
             self.next += 1;
+            if turn.feed {
+                // Its error says that nothing is looked at up to the next angle.
+                (self.known, self.told) = (false, true);
+                continue;
+            }
             let from = self.angle;
             // The first A word may turn the bar from any angle. A whole turn ends at the same map, but
             // it sweeps the circle: the angles count here as they are written, not modulo 360.
@@ -153,49 +161,9 @@ impl<'a> Turner<'a> {
         }
     }
 
-    /// The tool is out of the circle that the bar and the chuck sweep, on its whole way in the block.
-    fn check_room(&mut self, turn: &Turn, from: f64, prog: &Program, tools: &BTreeMap<u32, Tool>) {
-        let tool = turn.tool.and_then(|n| {
-            let listed = tools.get(&n);
-            listed.or_else(|| prog.comment_tools.get(&n))
-        });
-        let low = turn.path.iter().filter_map(|p| p[2]);
-        let low = low.fold(f64::INFINITY, f64::min);
-        if low == f64::INFINITY {
-            return; // above the stock, as after a tool change or G28 (`assume-high`)
-        }
-        let bare = Part {
-            what: "cutter",
-            radius: 0.0,
-            up: 0.0,
-        };
-        let parts = tool.map_or_else(|| vec![bare], parts);
-        let span = |k: usize| match [turn.path[0][k], turn.path[1][k]] {
-            [Some(a), Some(b)] => [a.min(b), a.max(b)],
-            _ => [-FAR, FAR],
-        };
-        let Some((room, thing, part, lying)) = self.room(&parts, [span(0), span(1)], low) else {
-            return;
-        };
-        if self.closest.is_none_or(|c| room < c.0) {
-            self.closest = Some((room, turn.line));
-        }
-        if room >= -1e-6 {
-            return;
-        }
-        let to = turn.to.map_or(t("rotary.turner.zero").to_string(), a);
-        let text = tr!(
-            "rotary.turner.turns_low",
-            from = if self.known { a(from) } else { "A?".into() },
-            to = to,
-            what = names::part(part),
-            thing = thing,
-            by = f3(-room),
-            low = f3(low),
-            safe = f3(lying.line[1] + lying.radius)
-        );
-        self.issues
-            .add("a-turns-low", Severity::Error, turn.line, text);
+    /// The angle before the turn at hand is known. The first A word can turn the bar from any.
+    pub(super) fn known_angle(&self) -> bool {
+        self.known && self.next > 1
     }
 
     /// Looks at a move before it cuts. False: A is not known, so the move is not cut.
@@ -264,7 +232,7 @@ impl<'a> Turner<'a> {
     }
 
     /// The findings, with how many lines hit the chuck and the tailstock.
-    pub fn finish(mut self) -> (Findings, Views, [usize; 2], Option<(f64, usize)>) {
+    pub fn finish(mut self) -> (Findings, Views, [usize; 2], Rooms) {
         let mut count = [0, 0];
         let deg = |k: usize| a(one_turn(self.views.list[k].deg));
         for ((line, view, tool, _, name), hit) in &self.hits {
@@ -303,6 +271,6 @@ impl<'a> Turner<'a> {
             let text = t("rotary.turner.not_set").into();
             self.issues.add("a-not-set", Severity::Warning, line, text);
         }
-        (self.issues, self.views, count, self.closest)
+        (self.issues, self.views, count, self.rooms)
     }
 }

@@ -1,10 +1,12 @@
 //! What `--format brief` prints. Provenance: our own code.
 
 use gcode_sim::Report;
-use gcode_sim::catalog::{f4, names, t, tr};
+use gcode_sim::catalog::{f3, f4, names, t, tr};
 use gcode_sim::cycle_time_text;
 use gcode_sim::found::STOPS;
 use gcode_sim::issue::Issue;
+use gcode_sim::plunges::ToolPlunges;
+use gcode_sim::rotary::{BarReport, ViewReport};
 
 /// The whole run passes: the simulation, and the rebuilt model when one was asked for.
 pub fn passes(r: &Report) -> bool {
@@ -15,7 +17,7 @@ pub fn passes(r: &Report) -> bool {
 /// it (#43). With `--rebuild`, a model that is not the whole cut fails the run too (#75).
 fn verdict(r: &Report) -> String {
     if passes(r) {
-        return t("main.pass").into();
+        return with_turns(r, t("main.pass").into());
     }
     let mut why = Vec::new();
     match r.errors {
@@ -29,11 +31,74 @@ fn verdict(r: &Report) -> String {
     if r.rebuild.as_ref().is_some_and(|b| !b.matches) {
         why.push(t("main.rebuilt_model_differs").into());
     }
-    if why.is_empty() {
+    let said = if why.is_empty() {
         t("main.fail_only").into()
     } else {
         tr!("main.fail", why = why.join(", "))
+    };
+    with_turns(r, said)
+}
+
+/// The verdict of a bar names the turns of A whose room was not judged (#207).
+fn with_turns(r: &Report, verdict: String) -> String {
+    match &r.bar {
+        Some(b) if b.turns_not_judged > 0 => tr!(
+            "main_brief.turns_not_judged",
+            verdict = verdict,
+            count = b.turns_not_judged,
+            turns = b.turns
+        ),
+        _ => verdict,
     }
+}
+
+/// The turns of A, and the least room at one.
+fn turns(b: &BarReport) -> String {
+    let judged = b.turns - b.turns_not_judged;
+    let room = match (b.least_turn_room_mm, b.least_turn_room_line) {
+        (Some(room), Some(line)) => tr!("main_brief.least_room", room = f3(room), line = line),
+        _ => String::new(),
+    };
+    tr!(
+        "main_brief.turns",
+        turns = b.turns,
+        judged = judged,
+        room = room
+    )
+}
+
+/// The comparison by angle (#208).
+fn by_angle(b: &BarReport) -> String {
+    let row = |v: &ViewReport| {
+        tr!(
+            "main_brief.angle",
+            angle = v.a_deg,
+            cut = if v.cut {
+                t("main_brief.cut")
+            } else {
+                t("main_brief.not_cut")
+            },
+            over = f4(v.max_overcut_mm),
+            under = f4(v.max_undercut_mm),
+            left = f4(v.max_stock_left_uncut_mm),
+            result = if v.pass {
+                t("main.within_tolerance")
+            } else {
+                t("main.out_tolerance")
+            }
+        ) + "\n"
+    };
+    b.views.iter().map(row).collect()
+}
+
+/// The findings, with one for the feed plunges of each tool (#208).
+fn findings(r: &Report) -> Vec<Issue> {
+    let others = r.issues.iter().filter(|i| i.rule != "feed-plunge");
+    let plunges = r.run.plunges.iter().map(ToolPlunges::issue);
+    let mut all: Vec<Issue> = others.cloned().chain(plunges).collect();
+    // The notes of a cut list stay at its end.
+    all.sort_by_key(|i| (i.severity, i.line));
+    all
 }
 
 /// The counts, the deviation, the time when `time` asks for it, the first findings and the verdict.
@@ -67,6 +132,9 @@ pub fn text(r: &Report, time: bool) -> String {
         );
         out.push('\n');
     }
+    if let Some(b) = &r.bar {
+        out += &by_angle(b);
+    }
     if let Some(b) = &r.rebuild {
         out += &b.brief();
         out.push('\n');
@@ -77,9 +145,15 @@ pub fn text(r: &Report, time: bool) -> String {
     // An assumed angle is never cut (#54), nor is the error of a run that ended early: they come
     // first, then the first 20 other findings.
     // So do the way that A turns and a chuck that was not checked (#13).
-    const FIRST: [&str; 3] = ["assumed-angle", "a-direction", "chuck-not-checked"];
+    const FIRST: [&str; 4] = [
+        "assumed-angle",
+        "a-direction",
+        "a-direction-not-proven",
+        "chuck-not-checked",
+    ];
     let always = |i: &&Issue| FIRST.contains(&i.rule) || STOPS.contains(&i.rule);
-    let (first, rest): (Vec<_>, Vec<_>) = r.issues.iter().partition(always);
+    let all = findings(r);
+    let (first, rest): (Vec<_>, Vec<_>) = all.iter().partition(always);
     for i in first.into_iter().chain(rest.into_iter().take(20)) {
         out += &tr!(
             "main.issue_line",
@@ -88,6 +162,10 @@ pub fn text(r: &Report, time: bool) -> String {
             rule = i.rule,
             text = i.text
         );
+        out.push('\n');
+    }
+    if let Some(b) = &r.bar {
+        out += &turns(b);
         out.push('\n');
     }
     out += &tr!("main.verdict", verdict = verdict(r));

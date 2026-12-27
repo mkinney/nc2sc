@@ -93,7 +93,7 @@ impl Interp<'_> {
         for (axis, l) in AXES.into_iter().enumerate() {
             // In polar coordinates X or Y gives both.
             if polar || b.has(l) {
-                self.reach.written(axis, self.st.tool);
+                self.axis_written(axis);
             }
         }
     }

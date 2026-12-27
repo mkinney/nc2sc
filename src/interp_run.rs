@@ -148,6 +148,7 @@ fn run<'a>(
     it.settle_grbl_tool();
     it.comp_off(0);
     it.settle_comment_tools();
+    it.settle_fed_turns();
     it.out.units = it.st.units;
     it
 }

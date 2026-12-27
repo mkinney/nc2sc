@@ -4,7 +4,6 @@ use findings::catalog::Entries;
 
 #[rustfmt::skip]
 pub const ENTRIES: Entries = &[
-    ("lib.issues_rule_first_listed", "{count} issues of this rule; the first {list_max} are listed"),
     ("lib.side_by", "{axis}{sign} by {by} mm"),
     ("lib.model_outside_stock_check", "the model is outside the stock on {sides}: check --stock and --model-offset"),
     ("lib.tools_list_tool_given", "tools list: the tool given as T{given} is tool T{tool}; give each tool under its own number"),

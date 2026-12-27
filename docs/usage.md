@@ -2,7 +2,7 @@
 
 [README](../README.md) · from CamCraftLabs `docs/tools/gcode-sim.md`
 
-Reads a posted 3-axis milling program for a named control, removes material from a stock block with the program's tools, and shows what the program actually cuts before any metal is cut. It reports rapids that cut stock, cuts with the spindle stopped and steep feed plunges. It writes the machined part as STL and 3MF. With a model it gives the deviation: the worst over-cut and the worst material left, the program lines that cause them, pass or fail at a tolerance, and a colour map (PLY and 3MF, a colour on each vertex). Level 1 of CamCraftLabs#668; the decisions are in [docs/decisions/668-gcode-sim.md](decisions/668-gcode-sim.md). To report a problem, read [REPORTING.md](REPORTING.md) first.
+Reads a posted 3-axis milling program for a named control, removes material from a stock block with the program's tools, and shows what the program actually cuts before any metal is cut. It reports rapids that cut stock, cuts with the spindle stopped and steep feed plunges. Of more than 50 plunges the report lists the deepest, and the brief output has one line for each tool, with the count and the deepest one. It writes the machined part as STL and 3MF. With a model it gives the deviation: the worst over-cut and the worst material left, the program lines that cause them, pass or fail at a tolerance, and a colour map (PLY and 3MF, a colour on each vertex). Level 1 of CamCraftLabs#668; the decisions are in [docs/decisions/668-gcode-sim.md](decisions/668-gcode-sim.md). To report a problem, read [REPORTING.md](REPORTING.md) first.
 
 ```sh
 cargo run --release -- part.nc --control tormach --stock 101.6,76.2,19.05 \
@@ -403,13 +403,26 @@ Without this option nothing runs, because no manual page that we have settles it
 | `a-turns-low` | A turns while the cutter, the shank, the holder or the spindle nose is inside the circle that the bar or the chuck sweeps, also in a whole turn (`A360.` after `A0.`). Go up to the Z that the text gives before the `G0 A` |
 | `chuck-hit`, `tailstock-hit` | A part of the tool goes into it: a longer stick-out, a smaller holder, or more bar out of the chuck |
 | `past-far-side` | The tip comes out below the bar, where the chuck, a support or the table can be |
-| `axis-not-simulated` | An A word that is not a plain turn: in a feed move, an arc, a cycle or a call, with cutter compensation on, with no decimal point on Haas and FANUC, or negative on FANUC. B, C, U, V and W are always errors |
-| `a-not-known` | The tool goes to the bar after such a word, or after a `G28` that moved A. Write `G0 A0.` first |
+| `axis-not-simulated` | An A word that is not a plain turn: in a feed move, an arc, a cycle or a call, with cutter compensation on, with no decimal point on Haas and FANUC, or negative on FANUC. All feed moves, arcs and cycles that turn A are one error, at the first one, with their count: nothing is cut or checked from such a block to the next `G0` with an angle. B, C, U, V and W are always errors |
+| `a-not-known` | The tool goes to the bar after an A word that was not read, or after a `G28` that moved A. Write `G0 A0.` first |
 | `a-work-offsets` | More than one work offset: the line of A is given for one only |
+
+**Read the last line too.** `PASS, BUT the room at 2 of 5 turns of A was not judged` is not a clean run: at those turns nothing says how high the tool is, and the bar can hit it. Each one is the warning `a-turn-not-judged`, with the reason and what to give or write. The line `turns of A` has the count, and every turn that is in no warning was judged.
+
+| Where Z is at the turn | What gcode-sim does |
+|---|---|
+| At a Z of the program, with the length offset (G43) of the tool in force | It judges the turn |
+| At a `G53` position; on Haas also after `G28` or a tool change to another tool, which end at machine zero | It judges the turn when you give `--travel` with 6 numbers, `--work-offset G54=X,Y,Z` and `--tool-length T1=<mm>`; without them, the warning |
+| After `G28` or `G30` on the other controls, after a tool change, before the first Z of the program | The warning: that place is in the control and not in the program. Write a Z of the work offset before the `G0 A` |
+| At a Z that was written with no length offset, or with that of another tool, or before the program names its work offset | The warning. With `--tool-length` a Z with no length offset is judged as the height of the spindle. A program with one tool and no G43 at all is read as a tool that was set by hand |
 
 These are warnings or notes: the program cuts before it gives A an angle (`a-not-set`), a `G28` with no axis letter, which also turns A (`a-goes-home`), a tool change that can turn A (`a-tool-change`), and a chuck that was not checked (`chuck-not-checked`).
 
-**The model** is the finished part with A at 0, in the same coordinates. The bar and the model are compared from each angle of the program and from A0, A90, A180 and A270, so a wrong direction or angle shows as over-cut and as metal left. Model only the length that the program makes, or give the rest to another setup with `--other-setup` (its Y does not count here). The part is written as STL and 3MF; there is no colour map for a bar yet, and `--rebuild` and `--probe` do not work with `--bar`.
+**The model** is the finished part with A at 0, in the same coordinates. The bar and the model are compared from each angle of the program and from A0, A90, A180 and A270, so a wrong direction or angle shows as over-cut and as metal left. The brief output has a line for each angle: whether the program cuts there, over-cut, under-cut and metal left. Many equal sides that are out of tolerance and `not cut` are a program that is not finished; one side that is wrong is more often a wrong `G0 A`.
+
+**A part that is the same both ways** (four equal flats, for example) passes with A turning either way. The report then has the note `a-direction-not-proven`: the PASS says nothing about `--a90-top`, so only the look at the machine in step 1 does.
+
+Model only the length that the program makes, or give the rest to another setup with `--other-setup` (its Y does not count here). The part is written as STL and 3MF; there is no colour map for a bar yet, and `--rebuild` and `--probe` do not work with `--bar`.
 
 **Not looked at:** a feed move that turns A (4 axes at once), the brake and the play of A, a bar that bends or runs out, a clamp that turns with the bar, and the time of the turns. A `--fixture` box stands still while the bar turns: it is checked against the tool, not against the bar. LinuxCNC, PathPilot, FANUC, Centroid, Haas, grblHAL, Mach3 and Mach4 are read; Grbl, Mazak, Okuma and SINUMERIK are refused with an A axis. How it works, with the measurements: [13-indexed-axis.md](decisions/13-indexed-axis.md).
 

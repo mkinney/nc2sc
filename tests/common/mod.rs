@@ -85,3 +85,17 @@ pub fn facing(z: f64) -> String {
     s.push_str("G0 Z5\n");
     s
 }
+
+/// A closed box from `min` to `max` as ASCII STL.
+pub fn box_stl(min: V, max: V) -> String {
+    let mut s = String::from("solid box\n");
+    for t in block(min, max).tris {
+        s.push_str("facet normal 0 0 0\nouter loop\n");
+        for [x, y, z] in t {
+            s.push_str(&format!("vertex {x} {y} {z}\n"));
+        }
+        s.push_str("endloop\nendfacet\n");
+    }
+    s.push_str("endsolid box\n");
+    s
+}

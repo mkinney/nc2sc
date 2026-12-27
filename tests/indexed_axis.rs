@@ -247,6 +247,35 @@ mod model {
     }
 
     #[test]
+    fn a_part_that_is_the_same_both_ways_does_not_prove_the_direction() {
+        let told = |o: &Indexed| {
+            let own = |i: &&gcode_sim::issue::Issue| i.rule == "a-direction-not-proven";
+            let said = o.report.issues.iter().find(own).is_some();
+            (o.report.bar.as_ref().unwrap().model_fits_both_ways, said)
+        };
+        // One flat at A90 is on the other side when A turns the other way; a wrong one says nothing.
+        assert_eq!(told(&against(90.0, 7.0, Side::Front)), (Some(false), false));
+        assert_eq!(told(&against(90.0, 7.0, Side::Back)), (None, false));
+        // Four equal flats look the same.
+        let step = prism_step(
+            &[[-7.0, -7.0], [7.0, -7.0], [7.0, 7.0], [-7.0, 7.0]],
+            [-33.0, 0.0],
+        );
+        let four = read_step(&step, step_deflection(0.05)).unwrap();
+        for side in [Side::Front, Side::Back] {
+            let given = Setup {
+                a90_top: Some(side),
+                ends: [-33.0, 0.0],
+                ..setup(Bar::Square(20.0))
+            };
+            let p = turned(&[0.0, 90.0, 180.0, 270.0], 7.0);
+            let o = go("linuxcnc", &p, &given, Some(&four));
+            assert!(o.report.pass, "{:?} {:?}", found(&o), o.report.bar);
+            assert_eq!(told(&o), (Some(true), true));
+        }
+    }
+
+    #[test]
     fn the_worst_place_is_told_in_the_frame_of_the_bar() {
         // 0.5 mm too deep at A90: the face at the front, Y-7, is at Y-6.5.
         let o = against(90.0, 6.5, Side::Front);

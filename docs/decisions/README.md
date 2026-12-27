@@ -26,6 +26,8 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 
 | Issue | Decision | File |
 |---|---|---|
+| #208 | What a report of a bar says when the model fits both ways, of the plunges (the deepest, and a line for each tool), and of A in feed moves (one error with a count) | [208-bar-report.md](208-bar-report.md) |
+| #207 | The height of the tool at each turn of A: worked out from the program or from the numbers of the machine, and a warning in the result line where it is not known | [207-a-turn-heights.md](207-a-turn-heights.md) |
 | CamCraftLabs#668 | gcode-sim level 1: own interpreter and Z-dexel stock, deviation at the column tops, errors for skipped blocks, the five dialect rules with manual pages, the fold-in plan | [668-gcode-sim.md](668-gcode-sim.md) |
 | CamCraftLabs#668 | A STEP model is meshed to a tenth of the tolerance, so facets neither fail a correct round wall nor hide a gouge; the pages and plugins of CamCraftLabs keep their mesh | [668-step-mesh.md](668-step-mesh.md) |
 | CamCraftLabs#668 | Clean-room problem reports: the reporting page, the issue form with a required clean-room box, the fixture rule | [668-nc2sc-reporting.md](668-nc2sc-reporting.md) |

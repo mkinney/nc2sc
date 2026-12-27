@@ -57,11 +57,19 @@ pub fn issue_items(issues: &Findings) -> Vec<Value> {
         out.push(item(severity, title, &subject, &i.text, i.rule));
     }
     for (rule, n) in more {
-        let text = tr!(
-            "convert.report.findings_rule_first_listed",
-            count = n,
-            per_rule = PER_RULE
-        );
+        let text = if issues.is_by_depth(rule) {
+            tr!(
+                "convert.report.findings_rule_deepest_listed",
+                count = n,
+                per_rule = PER_RULE
+            )
+        } else {
+            tr!(
+                "convert.report.findings_rule_first_listed",
+                count = n,
+                per_rule = PER_RULE
+            )
+        };
         out.push(item(
             "info",
             t("convert.report.findings_not_listed"),

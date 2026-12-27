@@ -6,6 +6,7 @@ use findings::catalog::Entries;
 pub const ENTRIES: Entries = &[
     ("rotary.run.nose_needs_holder", "--spindle-nose needs a tool with stickout= and holder= in the tools list: the nose is above the holder"),
     ("rotary.run.direction", "at A90 the side that was at the {side} is on top ({source}). Before the first run, turn A to 90 with the tool far away and look: if the other side is on top, this report is for another part"),
+    ("rotary.run.fits_both_ways", "the model does not prove which way A turns: with A turning the other way, the part passes the comparison too. Only the look at the machine shows whether --a90-top is right"),
     ("rotary.run.front", "front (Y-)"),
     ("rotary.run.back", "back (Y+)"),
     ("rotary.run.no_chuck", "the chuck was not checked, because it was not given (--chuck <diameter>,<X of its front face>): the tool or the holder can hit it"),
@@ -15,6 +16,7 @@ pub const ENTRIES: Entries = &[
     ("rotary.run.axes", "3 axes and an A axis that only turns between cuts, with an upright tool: one height map for each angle, so no undercut at an angle, no T-slot or side cutter. A feed move that turns A, and B, C, U, V, W, are errors"),
     ("rotary.run.walls", "a face that was cut at another angle is known to within half a cell: a rapid nearer to it than that can be reported, or missed"),
     ("rotary.run.ends", "the end faces of the bar are compared only where they are seen from above, and the model with the bar from the angles of the program and from A0, A90, A180 and A270"),
+    ("rotary.run.heights", "the height of the tool at each turn of A is worked out from the program, and at a machine position from --travel, --work-offset and --tool-length; where it is not known, the turn is the warning a-turn-not-judged. A tool with no G43 in the whole program is taken as set by hand, until a second tool comes"),
     ("rotary.run.turning", "the time of the turns is not in the cycle time; the brake of A, its play, and a bar that runs out or bends are not checked"),
     ("rotary.run.round_chuck", "the chuck and the tailstock are cylinders about the line of A: jaws that stand out further must be in the diameter that you give"),
 ];
