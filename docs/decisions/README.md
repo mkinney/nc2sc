@@ -103,3 +103,4 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | #202 | IF, WHILE and GOTO are followed on FANUC and Haas with the values that the program sets; a jump in doubt is an error and is not guessed, and a loop with no end is stopped | [202-macro-control-flow.md](202-macro-control-flow.md) |
 | none | The demos in `examples/`: what is published and where it comes from, no private test part | [demos-gallery.md](demos-gallery.md) |
 | none | Test part 4's program and model as a public demo, unchanged, with the owner's permission | [part4-demo.md](part4-demo.md) |
+| none | What CI runs for a change of text alone, the required check `rust`, and the tests in a slightly optimised build | [faster-ci.md](faster-ci.md) |
