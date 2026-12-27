@@ -106,8 +106,9 @@ pub(crate) fn run_turned(
     fixtures: &[Fixture],
     dex: &mut Dexel,
     mut rotary: Option<&mut Turner>,
-    mut watch: Watch,
+    watch: Watch,
 ) -> (RunSummary, Findings) {
+    let mut watch = watch.of(prog);
     let mut sum = RunSummary {
         moves: prog.moves.len(),
         met: vec![Met::Air; prog.moves.len()],
@@ -126,7 +127,7 @@ pub(crate) fn run_turned(
     let mut doglegs = Doglegs::new(prog.rapids, dex, fixtures, above);
     for (i, m) in prog.moves.iter().enumerate() {
         let at = (i, prog.moves.len(), m.line);
-        let work = dex.work + checker.work + doglegs.work();
+        let work = dex.work_of(prog) + checker.work + doglegs.work();
         if watch.ends(at, work, &mut issues) {
             break;
         }

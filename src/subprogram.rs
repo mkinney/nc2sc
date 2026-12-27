@@ -104,6 +104,7 @@ impl Interp<'_> {
             ended = !self.step(&mut r, &b, here) || self.full;
             last = b.line;
         }
+        self.out.unending |= self.full && r.looped();
         if !ended && r.started && r.frames.is_empty() {
             self.no_program_end(last);
         }

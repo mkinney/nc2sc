@@ -239,7 +239,8 @@ On FANUC and Haas a program may choose its next line (#202). gcode-sim follows i
 - **A condition** is two values with EQ (equal), NE (not equal), GT (greater), GE (greater or equal), LT (less) or LE (less or equal) between them. A formula in it needs brackets of its own: `[[#1+1.] GT #2]`.
 - **Only the lines that this run comes to are checked.** The report says so with a note (`macro-path`). When you change a value at the top of the program, check it again.
 - **Two values that are almost the same** are an error, because the control may round otherwise. Ten steps of 0.1 do not give exactly 1 in a computer: write `[#1 LT 0.95]`, not `[#1 LT 1.]`.
-- **A loop with no end** is stopped with the error `too-large`, after a million jumps back, at the most moves, or when more than 4 million lines are run again.
+- **A loop with no end** is stopped with an error (`too-large`, or `too-many-moves`), after a million jumps back, at the most moves, or when more than 4 million lines are run again. Its cut is ended early too (`too-much-work`).
+- **With [a bar in an A axis](#a-bar-in-an-a-axis-indexed)** each turn in a loop is made and checked in each run of it, so `G0 A[#1*60.]` in a loop cuts six sides. A turn that is jumped over is not made.
 - **Errors** (`macro`): a condition with a variable that has no value; a block number that is missing, that two blocks of the program have, or that is not the first word of its line; a jump into a loop from outside; a DO and an END that do not pair; a line of these with a `/` or a comment before it; a number from a variable (`GOTO #1`); AND, OR and XOR; and after THEN anything but the setting of a variable. On Haas, text after a false condition is passed over. After a jump or loop that is not followed, the lines are run in the order in which they stand, and no later jump is run.
 - A jump while G41 or G42 is on ends the compensation with an error, as a subprogram call does.
 

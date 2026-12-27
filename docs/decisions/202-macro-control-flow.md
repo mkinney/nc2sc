@@ -25,6 +25,10 @@ The step after [10-macro-variables.md](10-macro-variables.md) and [10-macro-call
 
 **No end.** A loop is stopped after a million jumps back, or as many as the most moves when that is less, at 64 MiB of lines run again, or at 4 million of such lines (blank lines take time too). That is an error, never a pass. The last bound holds for subprograms without a loop as well.
 
+The cut of such a program is ended early too, after 2 x 10^9 units of work (`src/work.rs`) and not 10^13: it fails whatever the rest is, and a million runs of a loop can each cost as much as a whole program. The error is `too-much-work`, with its own text. Searches along a slope that cut nothing are counted here only, so the work of every other program stays as it was. Measured on one PC, release build, at 0.1 mm: endless loops of a face mill, of a ball nose on a slope, and of cuts at two or at 36 angles of a bar end in 4 to 15 s, much of it for the reading and the files; one that goes on to new angles takes 35 s. Before, the slow ones did not end within the 50 to 100 s that they were given.
+
+**With a bar in an A axis** (#13). A turn in a loop is made and checked in each run of it, and one that is jumped over is not made. In G91 the turns of a loop add up. A line `/G0 A90.` is run, as with the switch off, with the warning `block-skip`; a value that depends on the switch is no angle and no condition. The work of a turn now grows with the number of angles, as its time does: before, it was about 1 for each column. An angle that has no room for its map leaves the map in use as it was.
+
 **After the end.** A part after the M30 or M99 that a GOTO ran is in the part. When a GOTO names it and this run did not come to it, that is the warning `after-end`; as an error, no program with such a branch could pass.
 
 **What a pass means.** One way through the program was checked. The report has the note `macro-path`, because the lines that were jumped over are not read, also their comments about tools.

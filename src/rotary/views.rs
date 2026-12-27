@@ -69,17 +69,23 @@ impl Views {
         self.sign * deg
     }
 
-    /// The uncut bar at an angle.
-    fn fresh(&self, deg: f64) -> Result<Dexel, String> {
-        let mut d = Dexel::new(&self.box_mm(), self.cell)?;
-        let used: usize = self.list.iter().map(|v| v.dexel.nx * v.dexel.ny).sum();
-        if used + d.h.len() > MAX_CELLS {
+    /// `cells` more columns fit beside the maps of the list.
+    fn fits(&self, cells: usize) -> Result<(), String> {
+        let kept: usize = self.list.iter().map(|v| v.dexel.nx * v.dexel.ny).sum();
+        if kept + cells > MAX_CELLS {
             return Err(tr!(
                 "rotary.views.too_many",
                 count = self.list.len(),
                 cells = MAX_CELLS
             ));
         }
+        Ok(())
+    }
+
+    /// The uncut bar at an angle.
+    fn fresh(&self, deg: f64) -> Result<Dexel, String> {
+        let mut d = Dexel::new(&self.box_mm(), self.cell)?;
+        self.fits(d.h.len())?;
         stand(self, deg, &mut d, None);
         Ok(d)
     }
@@ -91,9 +97,15 @@ impl Views {
         if same(self.list[self.now].deg, deg) {
             return Ok(false);
         }
-        let work = dex.work;
+        let (work, idle) = (dex.work, dex.idle);
+        let known = self.list.iter().position(|v| same(v.deg, deg));
+        if known.is_none() {
+            // The map in use and the new one, which has as many columns. When they do not fit, `dex`
+            // stays as it is.
+            self.fits(2 * dex.nx * dex.ny)?;
+        }
         self.leave(dex);
-        let next = match self.list.iter().position(|v| same(v.deg, deg)) {
+        let next = match known {
             Some(k) => {
                 let held = empty(dex);
                 let mut d = std::mem::replace(&mut self.list[k].dexel, held);
@@ -113,6 +125,7 @@ impl Views {
         };
         self.now = next;
         dex.work += work;
+        dex.idle += idle;
         Ok(true)
     }
 
@@ -122,7 +135,7 @@ impl Views {
         let view = &mut self.list[self.now];
         view.dexel = std::mem::replace(dex, held);
         view.strips = strips(&view.dexel, self.setup.line);
-        view.dexel.work = 0;
+        (view.dexel.work, view.dexel.idle) = (0, 0);
         view.dexel.h = Vec::new();
         if let Some(below) = &mut view.dexel.below {
             below.foot = Vec::new();
@@ -190,5 +203,34 @@ fn empty(d: &Dexel) -> Dexel {
         below: None,
         edges: Default::default(),
         ..*d
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rotary::Bar;
+
+    #[test]
+    fn an_angle_with_no_room_leaves_the_map_in_use_as_it_is() {
+        let setup = Setup::new(Bar::Round(10.0), [0.0, 10.0]);
+        let (mut views, mut dex) = Views::new(&setup, 1.0, 1.0).unwrap();
+        // Another angle whose map takes nearly all the room.
+        let mut large = empty(&dex);
+        (large.nx, large.ny) = (MAX_CELLS - dex.h.len(), 1);
+        views.list.push(View {
+            deg: 45.0,
+            dexel: large,
+            strips: Vec::new(),
+        });
+        dex.h[0] = 1.25;
+        let before = dex.h.clone();
+        for deg in [90.0, 91.0, 90.0] {
+            assert!(views.enter(deg, &mut dex).is_err());
+            assert_eq!((views.now, views.list.len()), (0, 2));
+            assert_eq!(dex.h, before);
+        }
+        assert_eq!(views.enter(360.0, &mut dex), Ok(false));
+        assert_eq!(dex.h, before);
     }
 }

@@ -39,7 +39,12 @@ pub(super) struct Flow {
 impl Runner<'_> {
     /// Lines may run more than once now: in a subprogram, or after a jump to a line above.
     pub(super) fn repeats(&self) -> bool {
-        !self.frames.is_empty() || self.flow.back > 0
+        !self.frames.is_empty() || self.looped()
+    }
+
+    /// The program has jumped to a line above.
+    pub(super) fn looped(&self) -> bool {
+        self.flow.back > 0
     }
 
     /// Counts a line that may run more than once; true when these are too many.
@@ -57,7 +62,7 @@ impl Interp<'_> {
         let max_program_bytes = MAX_PROGRAM_BYTES >> 20;
         let text = if r.spent.0 <= MAX_PROGRAM_BYTES {
             tr!("flow_run.too_many_lines", lines = r.spent.1 - 1)
-        } else if r.flow.back > 0 {
+        } else if r.looped() {
             tr!("flow_run.too_long", megabytes = max_program_bytes)
         } else {
             tr!(
@@ -66,6 +71,7 @@ impl Interp<'_> {
             )
         };
         self.issue(line, Severity::Error, "too-large", text);
+        self.out.unending = r.looped();
     }
 
     /// One statement; false ends the run.
@@ -198,6 +204,7 @@ impl Interp<'_> {
         if r.flow.back > most {
             let text = tr!("flow_run.no_end", most = most);
             self.issue(line, Severity::Error, "too-large", text);
+            self.out.unending = true;
             return false;
         }
         true

@@ -55,6 +55,8 @@ pub struct Program {
     pub moves: Vec<Move>,
     pub arcs: Vec<Arc>,
     pub issues: crate::found::Findings,
+    /// The reading was ended in a loop that may have no end (#202): the cut is ended early too.
+    pub unending: bool,
     /// Tools described by the program's own comments (CamCraft posts write them).
     pub comment_tools: BTreeMap<u32, Tool>,
     /// Tools that get no shape from their comments, with each rule and reason ([`Refused`], #54).
