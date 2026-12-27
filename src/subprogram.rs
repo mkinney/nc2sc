@@ -76,6 +76,7 @@ impl Interp<'_> {
         for (line, fault) in labels::faults(text, self.d) {
             self.sub_error(line, fault);
         }
+        self.second_blocks(text);
         let mut r = Runner {
             text,
             at: Cursor::START,

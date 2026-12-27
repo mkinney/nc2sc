@@ -49,6 +49,24 @@ fn with(old: &str, new: &str) -> String {
     program(&OUTLINE.replacen(old, new, 1))
 }
 
+/// No page of this control says that a `;` starts a comment (#204).
+#[test]
+fn words_after_a_semicolon_are_a_warning() {
+    let found = |text: &str| -> Vec<usize> {
+        let r = read(text, &abrasive());
+        let own = r.issues.into_iter().filter(|i| i.rule == "second-block");
+        own.map(|i| i.line).collect()
+    };
+    let line = |new: &str| with("X20.\n", &format!("{new}\n"));
+    assert_eq!(found(&line("X20. ; G0 X5.")), [9]);
+    for right in ["X20. ;", "X20. ; (G0 X5.)", "X20. ; right side"] {
+        assert_eq!(found(&line(right)).len(), 0, "{right}");
+    }
+    let whole = program(OUTLINE);
+    let last = whole.lines().count() + 1;
+    assert_eq!(found(&format!("{whole}; G0 X5.\n")), [last]);
+}
+
 #[test]
 fn camcraft_plates_come_out_in_size() {
     // The same plate with other M codes, and with chords for its arcs.

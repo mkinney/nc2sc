@@ -178,9 +178,10 @@ These words are an error (`word-not-read`), because the program asks for somethi
 
 Okuma and SINUMERIK refuse each word that they do not read. The reasons are in the [decision](decisions/113-silent-words.md).
 
-Three more things in the text of a program are not passed over (not on Okuma and SINUMERIK):
+Four more things in the text of a program are not passed over (not on Okuma and SINUMERIK):
 
-- **a comment with no closing bracket** (`comment-open`): the rest of the line is not run. An error on LinuxCNC, PathPilot and Mach3, a warning on the others.
+- **words after a `;`** (`second-block`), such as `G0 X1. ; G0 X2.` or `G1 X5. ; GOTO 10`: they are not run. An error on FANUC and Haas, where a `;` starts no comment, and a warning on Mach3, Mach4, Mazak and Grbl, where no page was found that says it does. Write each block on its own line and a comment in round brackets. A note with a letter and a number, such as `; tool T8`, counts as words. Other text after a `;` is one warning on FANUC and Haas. A `;` at the end of a line is right, and on the other controls a `;` starts a comment. The pages are in the [decision](decisions/204-second-block.md).
+- **a comment with no closing bracket** (`comment-open`): the rest of the line is not run. An error on LinuxCNC, PathPilot and Mach3, and on FANUC, where the comment goes on over the next lines; a warning on the others.
 - **an end-of-file mark** (Ctrl-Z) with program text after it (`end-of-file-mark`): a warning.
 - **no M2, M30 or closing `%`** (`no-program-end`): a warning, because the file may be cut off.
 

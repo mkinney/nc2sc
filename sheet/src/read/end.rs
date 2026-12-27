@@ -6,6 +6,7 @@
 use gcode_sim::catalog::t;
 use gcode_sim::issue::Severity;
 use gcode_sim::oword::{SubLine, sub_line};
+use gcode_sim::second_block::{After, after_semicolon};
 use nc_lint::token::{Block, tokenize};
 
 use super::Reader;
@@ -30,6 +31,20 @@ impl Sub {
 }
 
 impl Reader<'_> {
+    /// Words after a `;`, in each line of a laser or waterjet program: they are not read, and no page
+    /// says that a `;` starts a comment there (#204). It does on PathPilot (KB 1100MX p.4).
+    pub(super) fn after_semicolons(&mut self, text: &str) {
+        if self.is_plasma() {
+            return;
+        }
+        for (i, line) in text.lines().enumerate() {
+            if after_semicolon(line) == After::Words {
+                let said = t("sheet.read.end.after_semicolon").into();
+                self.issue(i + 1, Severity::Warning, "second-block", said);
+            }
+        }
+    }
+
     /// The text below the line that ended the program: it is never run, so an outline there is not
     /// cut. The first line of it is an error. A laser has this from gcode-sim's reader (#111).
     pub(super) fn after_end(&mut self, text: &str, line: usize) {

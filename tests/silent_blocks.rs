@@ -204,11 +204,12 @@ fn an_e_word_is_no_exponent() {
 
 #[test]
 fn a_comment_that_is_not_closed_is_reported() {
-    for control in RS274 {
+    // FANUC: the comment goes on over the next lines (#204).
+    for control in RS274.into_iter().chain(["fanuc"]) {
         let [errors, _] = of(control, "(a G0 X20. Y0.");
         assert_eq!(errors, [("comment-open", 5)], "{control}");
     }
-    for control in ["fanuc", "haas", "centroid", "mach4", "mazak"] {
+    for control in ["haas", "centroid", "mach4", "mazak"] {
         let [errors, warnings] = of(control, "(a G0 X20. Y0.");
         assert_eq!(errors, [], "{control}");
         assert!(warnings.contains(&("comment-open", 5)), "{control}");

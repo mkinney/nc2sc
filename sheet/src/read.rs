@@ -151,6 +151,7 @@ pub fn read(text: &str, t: &Table, kerf: Option<f64>, through: Option<f64>) -> R
         r.motion = Some(0); // Grbl starts in G0 (wiki p.2)
         r.beam_refusals(text);
     }
+    r.after_semicolons(text);
     let mut last = 0;
     for (i, line) in text.lines().enumerate() {
         for b in tokenize(line) {
