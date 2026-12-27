@@ -256,7 +256,7 @@ checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 [[package]]
 name = "findings"
 version = "0.1.0"
-source = "git+https://github.com/mkinney/CamCraftLabs?rev=c581e596bba5b3c8b48d28e7e5398ffcfcb73726#c581e596bba5b3c8b48d28e7e5398ffcfcb73726"
+source = "git+https://github.com/mkinney/CamCraftLabs?rev=50b9f7a8313a1006cabaa34a4d7916f0286ecec8#50b9f7a8313a1006cabaa34a4d7916f0286ecec8"
 dependencies = [
  "serde",
  "serde_json",
@@ -469,7 +469,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "machinability"
 version = "0.1.0"
-source = "git+https://github.com/mkinney/CamCraftLabs?rev=c581e596bba5b3c8b48d28e7e5398ffcfcb73726#c581e596bba5b3c8b48d28e7e5398ffcfcb73726"
+source = "git+https://github.com/mkinney/CamCraftLabs?rev=50b9f7a8313a1006cabaa34a4d7916f0286ecec8#50b9f7a8313a1006cabaa34a4d7916f0286ecec8"
 dependencies = [
  "findings",
  "serde",
@@ -480,7 +480,7 @@ dependencies = [
 [[package]]
 name = "machinability-web"
 version = "0.1.0"
-source = "git+https://github.com/mkinney/CamCraftLabs?rev=c581e596bba5b3c8b48d28e7e5398ffcfcb73726#c581e596bba5b3c8b48d28e7e5398ffcfcb73726"
+source = "git+https://github.com/mkinney/CamCraftLabs?rev=50b9f7a8313a1006cabaa34a4d7916f0286ecec8#50b9f7a8313a1006cabaa34a4d7916f0286ecec8"
 dependencies = [
  "machinability",
  "monstertruck-io",
@@ -659,7 +659,7 @@ dependencies = [
 [[package]]
 name = "nc-lint"
 version = "0.1.0"
-source = "git+https://github.com/mkinney/CamCraftLabs?rev=c581e596bba5b3c8b48d28e7e5398ffcfcb73726#c581e596bba5b3c8b48d28e7e5398ffcfcb73726"
+source = "git+https://github.com/mkinney/CamCraftLabs?rev=50b9f7a8313a1006cabaa34a4d7916f0286ecec8#50b9f7a8313a1006cabaa34a4d7916f0286ecec8"
 dependencies = [
  "findings",
  "ncfacts",
@@ -708,7 +708,7 @@ dependencies = [
 [[package]]
 name = "ncfacts"
 version = "0.1.0"
-source = "git+https://github.com/mkinney/CamCraftLabs?rev=c581e596bba5b3c8b48d28e7e5398ffcfcb73726#c581e596bba5b3c8b48d28e7e5398ffcfcb73726"
+source = "git+https://github.com/mkinney/CamCraftLabs?rev=50b9f7a8313a1006cabaa34a4d7916f0286ecec8#50b9f7a8313a1006cabaa34a4d7916f0286ecec8"
 dependencies = [
  "serde",
  "serde_json",

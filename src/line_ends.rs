@@ -7,7 +7,7 @@ use crate::catalog::tr;
 /// only, so what comes after such a carriage return would be a part of the same line, or of its
 /// comment and lost. Beside the LF it is a blank at the start or the end of a line: nothing is lost.
 pub(crate) fn check(what: &str, text: &str) -> Result<(), String> {
-    let inside = |l: &str| l.trim_matches('\r').contains('\r');
+    let inside = |l: &str| trim(l).contains('\r');
     match text.lines().position(inside) {
         Some(i) => Err(tr!(
             "line_ends.carriage_return_inside",
@@ -16,4 +16,10 @@ pub(crate) fn check(what: &str, text: &str) -> Result<(), String> {
         )),
         None => Ok(()),
     }
+}
+
+/// A line without the carriage returns of its line end, for the tokenizer. That ends a line at each
+/// carriage return: after LF CR its first block is empty, and the words would be lost (#140).
+pub(crate) fn trim(line: &str) -> &str {
+    line.trim_matches('\r')
 }

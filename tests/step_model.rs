@@ -2,12 +2,15 @@
 //! bore and outside round pass, and a gouge between two facets is found (CamCraftLabs#668).
 //! Part: tests/fixtures/thin_tube.step (from CamCraftLabs data/machinability/parts), a 60 x 40 x
 //! 8 mm plate with a tube on it, 16 mm outside, 15 mm bore through, top at Z28.
+//! A SolidCraft plate with blind drilled holes is read, and its drill points are judged (#140).
+//! Part: tests/fixtures/drill_points.step, made from drill_points.nc beside it.
 
 mod common;
 
 use common::config;
 use gcode_sim::dexel::Stock;
 use gcode_sim::model::{Model, read_step, step_deflection};
+use gcode_sim::tools;
 use gcode_sim::{Outcome, StockSpec};
 
 fn tube(deflection: f64) -> Model {
@@ -87,4 +90,40 @@ fn a_deflection_that_is_no_length_is_refused() {
         let e = read_step("ISO-10303-21;", bad).unwrap_err();
         assert!(e.contains("deflection"), "{e}");
     }
+}
+
+/// Runs `program` against the plate with three 5 mm holes, 118 degree points, tips at Z-7.
+fn drilled(program: &str) -> Outcome {
+    let step = include_str!("fixtures/drill_points.step");
+    let model = read_step(step, step_deflection(0.05)).unwrap();
+    let mut cfg = config("linuxcnc");
+    cfg.tools = tools::parse_table("units mm\n4 drill 5 angle=118\n").unwrap();
+    cfg.tolerance = 0.05;
+    cfg.stock = StockSpec::Box(Stock {
+        min: [-40.0, -30.0, -10.0],
+        max: [40.0, 30.0, 0.0],
+    });
+    gcode_sim::run(program, "drill_points.nc", Some(&model), &cfg).unwrap()
+}
+
+#[test]
+fn a_solidcraft_plate_with_blind_drilled_holes_is_read() {
+    // SolidCraft places the cone of each drill point at its tip, with radius 0. The STEP reader
+    // refused these three: "a boundary point is not on its surface" (#140).
+    let o = drilled(include_str!("fixtures/drill_points.nc"));
+    let d = o.deviation.as_ref().unwrap();
+    assert!(d.pass && o.report.pass, "{d:?} {:?}", o.report.issues);
+    assert!(d.max_overcut.amount_mm < 0.008, "{:?}", d.max_overcut);
+    assert!(d.max_undercut.amount_mm < 0.008, "{:?}", d.max_undercut);
+}
+
+#[test]
+fn a_hole_drilled_too_deep_into_that_plate_fails() {
+    // The points are in the model, not flat or missing: 0.2 mm more depth is found. Square to a
+    // cone of 118 degrees that is 0.2 sin 59 = 0.171 mm.
+    let deep = include_str!("fixtures/drill_points.nc").replace("Z-7 ", "Z-7.2 ");
+    let d = drilled(&deep).deviation.unwrap();
+    assert!(!d.pass);
+    let got = d.max_overcut.amount_mm;
+    assert!((0.169..0.175).contains(&got), "{got}");
 }

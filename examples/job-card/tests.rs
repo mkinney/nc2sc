@@ -127,3 +127,18 @@ fn a_text_of_the_program_is_no_markup_in_the_page() {
     // The table row has its three cells.
     assert_eq!(row.matches('|').count(), 4, "{row}");
 }
+
+#[test]
+fn a_tool_length_question_names_its_line_with_other_line_ends() {
+    // LF CR is one line end, not two (#140).
+    let text = GOOD.replace("G0 X-40. Y0. Z5.", "G43 H2 G0 X-40. Y0. Z5.");
+    let job = JOB.replace("tools.txt", "@tools.txt");
+    for end in ["\n", "\r\n", "\n\r", "\n\r\r"] {
+        let f = Folder::new("ends");
+        f.put("p.nc", &text.replace('\n', end));
+        f.go(&format!("@p.nc {job}")).unwrap();
+        let page = f.read("p.md");
+        let row = page.lines().find(|l| l.contains("tool H2")).unwrap();
+        assert!(row.contains("| 4 |"), "{end:?}: {row}");
+    }
+}

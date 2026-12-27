@@ -13,6 +13,7 @@ What a user can do with each version of nc2sc. The part of a version is also the
 - `sheet-sim`: a piece in a notch that is missed at the mouth is named also when one single cut goes round the piece and the part. It is the warning `open-cut`, with its place, and the program passes: a right part with an open notch can have the same path. Before, that passed with no message, in 0.2.0 too. A gap within `--tabs` is a tab there, with a note ([#186](https://github.com/mkinney/nc2sc/issues/186)). The same when the notch is cut first and the mouth in line with the top of the part ([#188](https://github.com/mkinney/nc2sc/issues/188)), also when that cut goes round a larger part too ([#190](https://github.com/mkinney/nc2sc/issues/190)).
 - `sheet-sim`: an outline with a forgotten side, and a missed part in a chain whose gap is wide for it, are named with the warning `open-cut`. Before, they could pass with no message ([#155](https://github.com/mkinney/nc2sc/issues/155)).
 - `gcode-sim --rebuild`: a cut in the last, partial cell at a side of the stock is named, also when it does not reach the side ([#155](https://github.com/mkinney/nc2sc/issues/155)).
+- Only for a `gcode-sim` that you build with the STEP reader: a STEP file from SolidCraft with blind drilled holes is read now. Before, it could be refused with "a boundary point is not on its surface" ([#140](https://github.com/mkinney/nc2sc/issues/140)).
 
 ## 0.2.0
 

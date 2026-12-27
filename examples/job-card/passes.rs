@@ -184,7 +184,9 @@ pub fn length_words(text: &str, control: Control) -> Vec<(usize, String)> {
     // M6 of Okuma comes after the move and the length word of its block (ncfacts
     // `okuma-osp-p300`, M06): the new tool is in the spindle from the next block.
     let mut change_after = false;
-    for b in tokenize(text) {
+    // The program was run, so each carriage return is beside an LF (`line_ends`). The tokenizer would
+    // count LF CR as two lines (#140).
+    for b in tokenize(&text.replace('\r', "")) {
         if std::mem::take(&mut change_after) {
             tool = selected;
             waiting = tool.is_some();
