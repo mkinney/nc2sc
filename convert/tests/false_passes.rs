@@ -1,6 +1,6 @@
-//! The verdict that the web page and the SolidCraft plugin show for the programs of #166 to #173:
-//! each passed there with no message at 1f147a7. The rules are tested in tests/false_passes.rs and
-//! tests/silent_blocks.rs. Provenance: our own programs.
+//! The verdict that the web page and the SolidCraft plugin show for the programs of #166 to #173
+//! and #204: each passed there before its fix. The rules are tested in tests/false_passes.rs,
+//! tests/silent_blocks.rs and tests/second_block.rs. Provenance: our own programs.
 
 use nc2sc_convert::{MemoryHost, cut, options};
 use serde_json::{Value, json};
@@ -49,6 +49,9 @@ fn the_page_and_the_plugin_show_the_errors() {
         (172, "haas", "G2 X20. Y0. I3. J0.", "arc-radius"),
         (173, "linuxcnc", "G1 X1E1", "word-not-read"),
         (173, "linuxcnc", "(a G1 X20. Y0.", "comment-open"),
+        (204, "fanuc", "(a G1 X20. Y0.", "comment-open"),
+        (204, "fanuc", "G1 X10. ; G1 X20.", "second-block"),
+        (204, "haas", "G1 X10. ; GOTO 10", "second-block"),
     ] {
         let r = report(control, &format!("{HEAD}{lines}\n{END}"));
         assert!(
@@ -80,6 +83,8 @@ fn the_page_and_the_plugin_show_the_warnings() {
     assert_eq!(items(&r, "no-program-end"), 1, "#173: {}", r["items"]);
     let r = report("fanuc", &format!("{HEAD}\u{1a}\n{END}"));
     assert_eq!(items(&r, "end-of-file-mark"), 1, "#173: {}", r["items"]);
+    let r = report("mach4", &format!("{HEAD}G1 X10. ; G1 X20.\n{END}"));
+    assert_eq!(items(&r, "second-block"), 1, "#204: {}", r["items"]);
     // A good program has none of them.
     let r = report("fanuc", &format!("{HEAD}G1 X10.\n{END}"));
     assert_eq!(r["details"]["errors"], 0);

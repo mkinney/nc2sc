@@ -50,6 +50,16 @@ fn with(old: &str, new: &str) -> String {
 
 const NONE: [&str; 0] = [];
 
+/// No page at hand says that a `;` starts a comment on Grbl (#204).
+#[test]
+fn words_after_a_semicolon_are_a_warning() {
+    for (line, count) in [("X20. ; G0 X5.\n", 1), ("X20. ; right side\n", 0)] {
+        let r = read(&with("X20.\n", line), &laser());
+        let own = r.issues.iter().filter(|i| i.rule == "second-block");
+        assert_eq!(own.count(), count, "{line}");
+    }
+}
+
 #[test]
 fn camcraft_plates_come_out_in_size() {
     for (name, size_mm, area) in [
