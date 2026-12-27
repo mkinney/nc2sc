@@ -41,6 +41,15 @@ impl<'a> Reader<'a> {
         found
     }
 
+    /// The letters that come next.
+    pub fn letters(&mut self) -> &'a str {
+        self.peek();
+        let end = self.rest.find(|c: char| !c.is_ascii_alphabetic());
+        let (word, rest) = self.rest.split_at(end.unwrap_or(self.rest.len()));
+        self.rest = rest;
+        word
+    }
+
     /// The text of a number: a sign, digits and at most one point.
     pub fn number(&mut self) -> Option<&'a str> {
         self.peek();

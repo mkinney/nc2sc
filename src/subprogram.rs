@@ -14,6 +14,7 @@ use crate::calls::{
     Call, Cursor, Index, Order, Rules, Target, call_of, centroid_own_file, label, read, rules,
 };
 use crate::dialect::Control;
+use crate::flow::statement;
 use crate::interp::Interp;
 use crate::issue::Severity;
 use crate::labels;
@@ -23,6 +24,8 @@ use crate::macro_line::Solved;
 use crate::modal_groups::has_exact_m;
 use crate::oword::{Keyword, OWord, oword};
 
+#[path = "flow_run.rs"]
+mod flow_run;
 #[path = "subprogram_skip.rs"]
 mod skip;
 
@@ -54,13 +57,14 @@ struct Runner<'t> {
     main_line: usize,
     /// The main program has had a word.
     started: bool,
-    /// Bytes of the lines run in subprograms, each time they run.
+    /// Bytes of the lines that may run more than once, each time they run.
     spent: usize,
     /// The first move of the open call of the main program, and the line of that call.
     from: (usize, usize),
     /// The first line of each subprogram that was run.
     called: BTreeSet<usize>,
     passed: Passed,
+    flow: flow_run::Flow,
 }
 
 impl Runner<'_> {
@@ -88,19 +92,16 @@ impl Interp<'_> {
             from: (0, 0),
             called: BTreeSet::new(),
             passed: Passed::default(),
+            flow: Default::default(),
         };
         self.out.rapids = crate::dogleg::rapid_path(self.d.control);
         let (mut ended, mut last) = (false, 0);
         while !ended && let Some((b, next)) = read(text, r.at, self.d) {
             let here = std::mem::replace(&mut r.at, next);
-            if !r.frames.is_empty() {
+            if r.repeats() {
                 r.spent += next.at - here.at;
                 if r.spent > MAX_PROGRAM_BYTES {
-                    let text = tr!(
-                        "subprogram.subprograms_written_out_often",
-                        max_program_bytes = MAX_PROGRAM_BYTES >> 20
-                    );
-                    self.issue(b.line, Severity::Error, "too-large", text);
+                    self.too_long(&r, b.line);
                     break;
                 }
             }
@@ -108,7 +109,7 @@ impl Interp<'_> {
             ended = !self.step(&mut r, &b, here) || self.full;
             last = b.line;
         }
-        if !ended && r.started && r.frames.is_empty() {
+        if !ended && r.started && r.frames.is_empty() && r.spent <= MAX_PROGRAM_BYTES {
             self.no_program_end(last);
         }
         if let Some(f) = r.frames.last() {
@@ -169,6 +170,9 @@ impl Interp<'_> {
         if let Some(found) = macro_call(b, self.d) {
             self.run_macro(r, b, found);
             return !self.full;
+        }
+        if let Some(found) = statement(b, self.d) {
+            return self.flow(r, b, here, found);
         }
         let solved = match self.solve(b) {
             Solved::Set => return true,

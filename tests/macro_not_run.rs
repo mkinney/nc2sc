@@ -70,6 +70,10 @@ fn a_comment_with_macro_signs_is_no_statement() {
 fn a_statement_that_is_not_run_leaves_no_old_value() {
     for control in FIVE {
         for line in ["IF [1 EQ 1] THEN #1=2.", "G1 X5. F100 #1=2.", "(c) / #1=2."] {
+            // Those two run it (#202, tests/macro_flow.rs).
+            if line.starts_with("IF") && ["fanuc", "haas"].contains(&control) {
+                continue;
+            }
             let o = go(control, &format!("#1=1.\n{line}\nG1 X#1 F100\n"));
             let found = rules(&o);
             for at in [6, 7] {

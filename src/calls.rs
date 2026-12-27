@@ -382,7 +382,7 @@ impl Index {
 }
 
 /// Calls `f` with each block and its place, until it is false or the closing `%` comes.
-fn each(text: &str, d: &Dialect, mut f: impl FnMut(&Block, Cursor) -> bool) {
+pub(crate) fn each(text: &str, d: &Dialect, mut f: impl FnMut(&Block, Cursor) -> bool) {
     let (mut at, mut started) = (Cursor::START, false);
     while let Some((b, next)) = read(text, at, d) {
         if (b.is_percent && started) || !f(&b, at) {

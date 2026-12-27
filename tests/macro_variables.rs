@@ -135,11 +135,19 @@ fn system_variables_are_errors() {
 }
 
 #[test]
-fn conditions_loops_and_calls_stay_errors() {
+fn conditions_stay_errors_where_no_rules_are_read() {
+    for control in ["linuxcnc", "tormach", "centroid"] {
+        for line in ["IF [#1 GT 0] THEN #1=2.", "N10 IF [#1 GT 5] GOTO 10"] {
+            refused(control, &format!("#1=1.\n{line}\n"), 2, "not simulated");
+        }
+    }
+}
+
+#[test]
+fn unpaired_loops_and_functions_and_calls_are_errors() {
     for control in FIVE {
         for line in [
             "IF [#1 GT 0] GOTO 10",
-            "IF [#1 GT 0] THEN #1=2.",
             "WHILE [#1 LT 5] DO1",
             "END1",
             "GOTO 10",
