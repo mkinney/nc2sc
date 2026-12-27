@@ -46,6 +46,8 @@ pub struct Dexel {
     pub(crate) proper: bool,
     /// The work so far, in the units of [`crate::work`].
     pub(crate) work: u64,
+    /// The searches along a slope that cut nothing, which `work` does not have (#202).
+    pub(crate) idle: u64,
     /// The air under the tops, for a bar that is cut from several sides (#13).
     pub(crate) below: Option<Below>,
 }
@@ -113,6 +115,7 @@ impl Dexel {
             edges: Edges::default(),
             proper: false,
             work: 0,
+            idle: 0,
             below: None,
         };
         let finest = 8.0 * dexel.stl_step();
@@ -182,11 +185,6 @@ impl Dexel {
         (s0 <= s1).then_some((s0, s1))
     }
 
-    /// The work of the cuts so far, against [`crate::work::MAX_WORK`].
-    pub fn work(&self) -> u64 {
-        self.work
-    }
-
     /// The column over (x, y), or `None` outside the stock.
     pub fn column(&self, x: f64, y: f64) -> Option<usize> {
         let i = ((x - self.x0) / self.cell).floor();
@@ -250,7 +248,7 @@ impl Dexel {
             // No point of the tool gets below its tip, so a column that is already this low cannot
             // be cut: most columns under the tool in a pocket, and the test is much cheaper.
             let floor = q0[2].min(q1[2]).max(self.bottom);
-            let mut work = rows.len() as u64 * columns.len() as u64;
+            let (mut work, mut idle) = (rows.len() as u64 * columns.len() as u64, 0);
             for j in rows {
                 for i in columns.clone() {
                     let k = j * self.nx + i;
@@ -271,8 +269,8 @@ impl Dexel {
                         }
                         continue;
                     };
-                    if slope && f < old {
-                        work += SEARCHED;
+                    if slope {
+                        *(if f < old { &mut work } else { &mut idle }) += SEARCHED;
                     }
                     let new = f.max(self.bottom);
                     if bar {
@@ -303,6 +301,7 @@ impl Dexel {
                 }
             }
             self.work += work;
+            self.idle += idle;
         }
         cut
     }

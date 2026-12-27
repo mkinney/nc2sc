@@ -110,6 +110,9 @@ pub(crate) fn stand(v: &Views, deg: f64, d: &mut Dexel, own: Option<usize>) -> V
             }
         })
         .collect();
+    // What a column of each row across X costs (`work.rs`), measured on loops of turns.
+    let tests = |i: usize| -> usize { others.iter().map(|o| 1 + 4 * o.strips[i].len()).sum() };
+    let work: Vec<u64> = (0..d.nx).map(|i| 4 + tests(i) as u64).collect();
     let cells = d.nx * d.ny;
     let level = d.below.take().map(|b| b.level);
     let mut below = Below {
@@ -124,7 +127,7 @@ pub(crate) fn stand(v: &Views, deg: f64, d: &mut Dexel, own: Option<usize>) -> V
     for j in 0..d.ny {
         let u = d.centre(0, j).1 - yc;
         let bar = v.setup.bar.column(u, turned);
-        for i in 0..d.nx {
+        for (i, cost) in work.iter().enumerate() {
             let k = j * d.nx + i;
             let Some([lo, hi]) = bar else {
                 continue;
@@ -135,7 +138,7 @@ pub(crate) fn stand(v: &Views, deg: f64, d: &mut Dexel, own: Option<usize>) -> V
                 .iter()
                 .for_each(|o| o.gone(i, u, [lo, hi], &mut gone));
             pieces([lo, hi], &mut gone, &mut left);
-            d.work += 1 + gone.len() as u64;
+            d.work += cost;
             let Some([foot, top]) = left.pop() else {
                 cut_elsewhere[k] = true;
                 continue;

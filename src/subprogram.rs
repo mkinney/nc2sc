@@ -3,26 +3,26 @@
 //! error, `subprogram`. Modes stay as they are at a call and a return, as on the controls.
 //! Provenance: the control facts named in `calls.rs`, in our own words; our own code.
 
-use std::collections::BTreeSet;
-
 use crate::catalog;
 use crate::catalog::tr;
 use nc_lint::token::Block;
 
-use crate::after_end::Passed;
+use crate::after_end::{Passed, Reached};
 use crate::calls::{
     Call, Cursor, Index, Order, Rules, Target, call_of, centroid_own_file, label, read, rules,
 };
 use crate::dialect::Control;
+use crate::flow::statement;
 use crate::interp::Interp;
 use crate::issue::Severity;
 use crate::labels;
-use crate::limits::MAX_PROGRAM_BYTES;
 use crate::macro_call::macro_call;
 use crate::macro_line::Solved;
 use crate::modal_groups::has_exact_m;
 use crate::oword::{Keyword, OWord, oword};
 
+#[path = "flow_run.rs"]
+mod flow_run;
 #[path = "subprogram_skip.rs"]
 mod skip;
 
@@ -54,13 +54,13 @@ struct Runner<'t> {
     main_line: usize,
     /// The main program has had a word.
     started: bool,
-    /// Bytes of the lines run in subprograms, each time they run.
-    spent: usize,
+    /// Bytes and lines that may run more than once, each time they run.
+    spent: (usize, usize),
     /// The first move of the open call of the main program, and the line of that call.
     from: (usize, usize),
-    /// The first line of each subprogram that was run.
-    called: BTreeSet<usize>,
+    reached: Reached,
     passed: Passed,
+    flow: flow_run::Flow,
 }
 
 impl Runner<'_> {
@@ -85,35 +85,32 @@ impl Interp<'_> {
             main: None,
             main_line: 0,
             started: false,
-            spent: 0,
+            spent: (0, 0),
             from: (0, 0),
-            called: BTreeSet::new(),
+            reached: Reached::default(),
             passed: Passed::default(),
+            flow: Default::default(),
         };
         self.out.rapids = crate::dogleg::rapid_path(self.d.control);
         let (mut ended, mut last) = (false, 0);
         while !ended && let Some((b, next)) = read(text, r.at, self.d) {
             let here = std::mem::replace(&mut r.at, next);
-            if !r.frames.is_empty() {
-                r.spent += next.at - here.at;
-                if r.spent > MAX_PROGRAM_BYTES {
-                    let text = tr!(
-                        "subprogram.subprograms_written_out_often",
-                        max_program_bytes = MAX_PROGRAM_BYTES >> 20
-                    );
-                    self.issue(b.line, Severity::Error, "too-large", text);
-                    break;
-                }
+            r.reached.pass(here, next);
+            if r.repeats() && r.over(next.at - here.at, self.max_moves) {
+                self.too_long(&r, b.line);
+                ended = true;
+                break;
             }
             self.out.clock.called_at = (!r.frames.is_empty()).then_some(r.from.1);
             ended = !self.step(&mut r, &b, here) || self.full;
             last = b.line;
         }
+        self.out.unending |= self.full && r.looped();
         if !ended && r.started && r.frames.is_empty() {
             self.no_program_end(last);
         }
         if let Some(f) = r.frames.last() {
-            if !ended && r.spent <= MAX_PROGRAM_BYTES {
+            if !ended {
                 let text = tr!("subprogram.program_ends_inside_no", target = f.target);
                 self.issue(f.start.line, Severity::Error, "subprogram", text);
             }
@@ -171,6 +168,9 @@ impl Interp<'_> {
             self.run_macro(r, b, found);
             return !self.full;
         }
+        if let Some(found) = statement(b, self.d) {
+            return self.flow(r, b, here, found);
+        }
         let solved = match self.solve(b) {
             Solved::Set => return true,
             Solved::Block(with_values) => Some(with_values),
@@ -185,7 +185,7 @@ impl Interp<'_> {
         // `block` reports the calls of a control that has no rules.
         if rules(self.d.control).is_none() {
             if !goes_on {
-                self.after_main_end(r.text, r.at, &r.called);
+                self.after_main_end(r.text, r.at, &r.reached);
             }
             return goes_on;
         }
@@ -211,7 +211,7 @@ impl Interp<'_> {
             return false;
         }
         if !goes_on {
-            self.after_main_end(r.text, r.at, &r.called);
+            self.after_main_end(r.text, r.at, &r.reached);
         }
         if b.is_macro || !has_exact_m(b, 990) {
             return goes_on;
@@ -312,7 +312,7 @@ impl Interp<'_> {
             Target::Block(_) | Target::Sub(_) => r.scope(),
         };
         self.before_call(b, &c.target);
-        r.called.insert(start.line);
+        r.reached.called.insert(start.line);
         r.frames.push(Frame {
             target: c.target,
             start,

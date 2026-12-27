@@ -1,6 +1,6 @@
 //! A line with macro variables: an assignment (`#1=[#2+1]`), or a block whose words take the value
-//! of a variable or a formula (`G1 X#1`) (#10). The block is run with the values written out. Any
-//! other macro statement (IF, WHILE, GOTO) stays an error.
+//! of a variable or a formula (`G1 X#1`) (#10). The block is run with the values written out. IF,
+//! WHILE and GOTO are in `flow.rs`; any other macro statement stays an error.
 //! Provenance: the rules of `variables.rs`, with their pages; our own code.
 
 use nc_lint::token::{Block, tokenize};
@@ -123,7 +123,7 @@ impl Interp<'_> {
     }
 
     /// `#n=value`. A variable that could not be set has no value afterwards, not its old one.
-    fn assign(&mut self, line: usize, text: &str, r: &Rules) -> Result<(), String> {
+    pub(crate) fn assign(&mut self, line: usize, text: &str, r: &Rules) -> Result<(), String> {
         let mut t = Reader::new(text, r, &self.vars);
         t.take('#');
         let n = match t.index(0) {

@@ -21,7 +21,12 @@ const _: () = assert!(KEPT >= crate::LIST_MAX && KEPT < MOST);
 pub const MAX_ERRORS: usize = 1_000_000;
 
 /// The errors that say that the run ended before the program did. A short list shows them first.
-pub const STOPS: &[&str] = &["too-many-moves", "too-many-findings", "too-much-work"];
+pub const STOPS: &[&str] = &[
+    "too-large",
+    "too-many-moves",
+    "too-many-findings",
+    "too-much-work",
+];
 
 /// A list of findings, in the order in which they were found.
 #[derive(Debug, Clone, Default, PartialEq)]

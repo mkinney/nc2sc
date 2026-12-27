@@ -81,6 +81,7 @@ fn strip(sim: &Dexel, axis: usize, per: usize, partial: f64) -> Dexel {
         edges: Edges::default(),
         proper: false,
         work: 0,
+        idle: 0,
         below: None,
     }
 }

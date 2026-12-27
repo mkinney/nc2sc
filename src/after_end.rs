@@ -25,6 +25,45 @@ pub(crate) struct Passed {
     closed: bool,
 }
 
+/// The lines that a run has come to, and those that it could have come to.
+#[derive(Debug, Default)]
+pub(crate) struct Reached {
+    /// The first line of each subprogram that was run.
+    pub called: BTreeSet<usize>,
+    /// The lines that a GOTO names.
+    pub targets: BTreeSet<usize>,
+    /// The first and the last line of each part that was run with no jump, call or return in it.
+    spans: BTreeSet<(usize, usize)>,
+    /// The part that is run now, and where its next line is.
+    open: (usize, usize),
+    next: usize,
+}
+
+impl Reached {
+    /// The run comes to the line at `here`.
+    pub fn pass(&mut self, here: Cursor, next: Cursor) {
+        if here.at != self.next {
+            self.spans.insert(self.open);
+            self.open.0 = here.line;
+        }
+        (self.open.1, self.next) = (here.line, next.at);
+    }
+
+    /// The parts in the order of their lines, each line in one of them only.
+    fn parts(&self) -> Vec<(usize, usize)> {
+        let mut all: Vec<_> = self.spans.iter().copied().chain([self.open]).collect();
+        all.sort_unstable();
+        let mut out: Vec<(usize, usize)> = Vec::new();
+        for (from, to) in all {
+            match out.last_mut() {
+                Some(last) if from <= last.1 => last.1 = last.1.max(to),
+                _ => out.push((from, to)),
+            }
+        }
+        out
+    }
+}
+
 /// The text of a `%` line after its `%`, without comments; `None`: the line does not start with `%`.
 fn beside_percent(text: &str) -> Option<String> {
     let rest = text.trim_start().strip_prefix('%')?;
@@ -52,7 +91,7 @@ pub(crate) fn is_text(b: &Block) -> bool {
 /// The part of the text that a line is in.
 enum Part {
     None,
-    /// A subprogram that a call has run.
+    /// A subprogram that a call has run, or lines that a jump goes to.
     Run,
     /// The same, after its return.
     RunDone,
@@ -90,14 +129,19 @@ fn closes(b: &Block, s: &Spare, d: &Dialect) -> bool {
 }
 
 impl Interp<'_> {
-    /// Reports the text from `at` on, after the block that ended the main program. `called`: the
-    /// first line of each subprogram that was run. A subprogram that no call runs is a warning: it
-    /// may be there for another program. Any other text is an error, because the program may have
-    /// ended too early, or the file has a second program.
-    pub(crate) fn after_main_end(&mut self, text: &str, mut at: Cursor, called: &BTreeSet<usize>) {
+    /// Reports the text from `at` on, after the block that ended the main program. A subprogram that
+    /// no call runs is a warning: it may be there for another program. So is a part that a GOTO of
+    /// the program names (#202). Any other text is an error, because the program may have ended too
+    /// early, or the file has a second program.
+    pub(crate) fn after_main_end(&mut self, text: &str, mut at: Cursor, reached: &Reached) {
         if self.full {
             return;
         }
+        let parts = reached.parts();
+        let ran = |line: usize| {
+            let above = parts.partition_point(|p| p.0 <= line);
+            above > 0 && parts[above - 1].1 >= line
+        };
         let (mut part, mut closed) = (Part::None, false);
         // On Haas `N100 M9` may start a part: only the lines below it show that.
         let mut first: Option<(usize, String)> = None;
@@ -117,7 +161,10 @@ impl Interp<'_> {
             if !is_text(&b) {
                 continue;
             }
-            let run = called.contains(&b.line);
+            let named = matches!(part, Part::None | Part::RunDone)
+                && reached.targets.contains(&b.line)
+                && !ran(b.line);
+            let run = reached.called.contains(&b.line) || ran(b.line) || named;
             let between = !matches!(part, Part::Run) && open_line(&part).is_none();
             if between && !run && does_nothing(&b) {
                 if ends(&b) || is_return(&b, self.d) {
@@ -130,6 +177,10 @@ impl Interp<'_> {
             // Grbl has no subprograms, and after the `%` no call reads one.
             if closed || self.d.control == Control::Grbl {
                 return self.dropped(b.line);
+            }
+            if named {
+                let text = t("after_end.not_reached");
+                self.issue(b.line, Severity::Warning, "after-end", text.into());
             }
             if run || between || label(&b).is_some() {
                 // On Haas a part with no return may run on into one that an M97 calls.
@@ -154,7 +205,9 @@ impl Interp<'_> {
                     s.open = None;
                     self.spare(s);
                 }
-                Part::Run if is_return(&b, self.d) && !slashed(&b) => part = Part::RunDone,
+                Part::Run if (is_return(&b, self.d) || ends(&b)) && !slashed(&b) => {
+                    part = Part::RunDone;
+                }
                 // A program, not a subprogram.
                 Part::NotRun(s) if ends(&b) => {
                     let line = s.open.unwrap_or(b.line);

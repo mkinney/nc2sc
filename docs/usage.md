@@ -155,7 +155,7 @@ On Grbl, grblHAL, Mazak, Okuma and SINUMERIK no call is run: each is an error. A
 
 On the five controls of the table the closing `%` ends the program. Program text after it is an error (`after-end`), and it is not run. On Grbl, grblHAL, Mach4, Mazak and Okuma no fact says that, so what follows a `%` is run, with a warning (`after-end`). On Mach3 a line that starts with `%` is a comment. SINUMERIK has its own rule ([SINUMERIK](#sinumerik)).
 
-On every control M2 or M30 ends the run. Program text after it is an error (`after-end`) at its first line, also when it is on a `%` line or after one: the program may end too early, or the file has a second program. A subprogram there that was called gives no message, and one that no call runs is a warning. An `endsub` or `return` with no `sub` above it is program text. Blank lines, comments, `%`, and blocks with only M2, M30, M99, M5 or M9 are no program text.
+On every control M2 or M30 ends the run. Program text after it is an error (`after-end`) at its first line, also when it is on a `%` line or after one: the program may end too early, or the file has a second program. A subprogram there that was called gives no message, and one that no call runs is a warning. The same holds for a part that a [GOTO](#if-while-and-goto) of the program names. An `endsub` or `return` with no `sub` above it is program text. Blank lines, comments, `%`, and blocks with only M2, M30, M99, M5 or M9 are no program text.
 
 A comment between `M98` and `P` is a comment (`M98 (drill) P9`). `M98 (name)` with no number is an error.
 
@@ -208,7 +208,8 @@ On LinuxCNC, PathPilot, FANUC, Haas and Centroid, a line may set a numbered vari
 - A variable may be in the words X, Y, Z, I, J, K, R, Q, F and S, and as a whole number in T, D and H. An F of zero or less, and an S below zero, is an error there. In G, M, N, O, P and L, in the K of a FANUC cycle, and in the block of a subprogram call or return it is an error.
 - `o100 call [1.5]` sets `#1` in the subroutine; the caller has its own `#1` to `#30` again afterwards. One that the call does not give has no value. A value in the call that is not known (`[#7]` with no value, `[#5221]`) is an error at the call, also when the subroutine does not use it. M98 and M97 leave the variables as they are, but on PathPilot `#1` to `#30` have no value in and after an M98, and again in each repeat of it (`L2`). The value of an `o100 endsub [#1]` or `return [#1]` must be known too, although nothing reads it yet.
 - **A block with `/`** that uses a variable is run, with the warning of [these blocks](#blocks-with-a-slash). So are a call with `/` (`/M98 P50`) and a line with `/` that sets a variable (`/#100=-5.`). The switch skips all of these lines or none, so the variable is known in the other lines and calls with `/`. In a line without one it has another value with the switch on: a use there is an error, until a line without `/` sets it again.
-- **Errors on every control:** IF, WHILE, GOTO, functions (SQRT, SIN, ROUND), MOD, `**`, comparisons, parameters with a name (`#<depth>`), system variables, `#0`, a setting with its `/` behind a comment (`(a) /#1=5.`) or on the line of an O number, and a division by zero.
+- **IF, WHILE and GOTO** are run on [FANUC and Haas](#if-while-and-goto) and are errors on the other controls.
+- **Errors on every control:** functions (SQRT, SIN, ROUND), MOD, `**`, a comparison outside a condition, parameters with a name (`#<depth>`), system variables, `#0`, a setting with its `/` behind a comment (`(a) /#1=5.`) or on the line of an O number, and a division by zero.
 - On Grbl, grblHAL, Mach3, Mach4 and Mazak every line with a variable is an error.
 
 The reasons are in the [decision](decisions/10-macro-variables.md).
@@ -223,6 +224,28 @@ On FANUC, Haas and Centroid, `G65 P9100 X1.5 Z-#100` runs the macro O9100 of the
 - **The macro** is a program number, as for M98: up to four digits on FANUC, up to five on Haas, and on Centroid O9100 to O9999, above the call. A macro that is not in the file is an error (`subprogram`), such as a probing cycle of the machine.
 - **Errors** (`subprogram`): a word before the G65, but not a `/` or an N with a block number in digits only (`N10 #100=1. G65 P9100` is an error); a letter that is there twice; I, J and K in another order; G, N or O behind the G65; a P or an L from a variable; M on Haas, where it is a value on one page and an M code on another.
 - On LinuxCNC, PathPilot and the other controls G65 is an error, and so are G66 and a G or M code that calls a macro.
+
+### IF, WHILE and GOTO
+
+On FANUC and Haas a program may choose its next line (#202). gcode-sim follows it with the values that the program sets, as the control does:
+
+| Statement | What it does |
+|---|---|
+| `GOTO 10` | Goes to the block that starts with N10, above or below |
+| `IF [#1 GT 2] GOTO 10` | The same, when the condition is true |
+| `IF [#1 GT 2] THEN #1=2.` | Sets the variable, when the condition is true |
+| `WHILE [#1 LT 5] DO1` ... `END1` | Runs the lines between them as long as the condition is true. The number is 1, 2 or 3, and a loop inside another one needs another number |
+| `DO1` ... `END1` | Runs the lines again until a GOTO leaves them |
+
+- **A condition** is two values with EQ (equal), NE (not equal), GT (greater), GE (greater or equal), LT (less) or LE (less or equal) between them. A formula in it needs brackets of its own: `[[#1+1.] GT #2]`.
+- **Only the lines that this run comes to are checked.** The report says so with a note (`macro-path`). When you change a value at the top of the program, check it again.
+- **Two values that are almost the same** are an error, because the control may round otherwise. Ten steps of 0.1 do not give exactly 1 in a computer: write `[#1 LT 0.95]`, not `[#1 LT 1.]`.
+- **A loop with no end** is stopped with an error (`too-large`, or `too-many-moves`), after a million jumps back, at the most moves, or when more than 4 million lines are run again. Its cut is ended early too (`too-much-work`).
+- **With [a bar in an A axis](#a-bar-in-an-a-axis-indexed)** each turn in a loop is made and checked in each run of it, so `G0 A[#1*60.]` in a loop cuts six sides. A turn that is jumped over is not made.
+- **Errors** (`macro`): a condition with a variable that has no value; a block number that is missing, that two blocks of the program have, or that is not the first word of its line; a jump into a loop from outside; a DO and an END that do not pair; a line of these with a `/` or a comment before it; a number from a variable (`GOTO #1`); AND, OR and XOR; and after THEN anything but the setting of a variable. On Haas, text after a false condition is passed over. After a jump or loop that is not followed, the lines are run in the order in which they stand, and no later jump is run.
+- A jump while G41 or G42 is on ends the compensation with an error, as a subprogram call does.
+
+The reasons are in the [decision](decisions/202-macro-control-flow.md).
 
 ## Mazak EIA/ISO
 
