@@ -211,6 +211,34 @@ fn a_call_that_cannot_be_followed_is_an_error() {
     refused("fanuc", main, &deep, "subprogram", "more than 5");
 }
 
+/// Text that stands around the G65 and that the call does not run must not go away in silence: the
+/// macro would cut at the old Z.
+#[test]
+fn an_assignment_in_the_line_of_a_call_is_refused() {
+    let macros = "O9100\nG1 Z#100 F100.\nM99\n";
+    for control in THREE {
+        for line in [
+            "N10 #100=-9. G65 P9100",
+            "N#5221 G65 P9100",
+            "N1.2.3 G65 P9100",
+            "N10 G65 P9100 #100=-9.",
+        ] {
+            let main = format!("#100=-1.\n{line}\n");
+            refused(control, &main, macros, "subprogram", "G65");
+        }
+        // No G65 word is read here: the line is refused as macro text.
+        for line in ["#100=-9. G65 P9100", "N10 G65 #100=-9. P9100"] {
+            let o = go(control, &format!("#100=-1.\n{line}\n"), macros);
+            assert!(
+                !o.report.pass && !errors(&o).is_empty(),
+                "{control}: {line}"
+            );
+        }
+        let main = "#100=-1.\nN0010 G65 P9100\n";
+        same(control, main, macros, "G1 Z-1. F100.\n");
+    }
+}
+
 #[test]
 fn a_call_with_a_slash_leaves_a_common_variable_unsure() {
     let macros = "O9100\n#100=#26\nG1 Z#100 F100.\nM99\n";

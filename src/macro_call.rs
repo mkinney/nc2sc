@@ -117,7 +117,11 @@ fn count((letter, value): Written) -> Result<u64, String> {
 
 fn read(words: &[Written], control: Control, most: u64) -> Result<MacroCall, String> {
     let words = match words {
-        [('N', _), rest @ ..] => rest,
+        // Its value ends at the next letter: `N10 #100=1.` would hide an assignment.
+        [n @ ('N', _), rest @ ..] => {
+            count(*n).map_err(|_| catalog::t("macro_call.block_number"))?;
+            rest
+        }
         all => all,
     };
     // FANUC p.466; a word before it on Haas and Centroid: no fact says what it does.

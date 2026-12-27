@@ -13,6 +13,7 @@ The second half of the first step of #10, after [10-macro-variables.md](10-macro
 | More than one set of I, J and K, or another order | An error. The second set goes to #7 and on (FANUC p.466, Haas p.305, Centroid p.255), and on FANUC the order counts by a parameter (p.465) |
 | M in the line on Haas | An error: it sets #13 (p.305), and an M code behind the G65 is also said to work (p.345) |
 | A word before the G65 | An error. FANUC wants the G65 before the values (p.466), Haas gives an alarm for an M code before it (p.345), and no page says what a G code there does |
+| The N of the line | A block number in digits only. An assignment, a variable or another number behind the N is an error: the call does not run it |
 | L | FANUC 1 to 999999999 (p.465). Haas up to 9999, the four digits of its form (p.345). Centroid also L0, which skips the call (p.255) |
 | The local variables in a repeat | Haas: they go on, the letters count for the first run only (p.307). FANUC and Centroid: no page was found. A variable that is the same in both readings is known, any other has no value |
 | Rounding of a value | No page says if FANUC or Haas rounds a formula on its way into the macro. It is passed on as it is, with the warning `macro-rounding` when that is not what a word would keep |
