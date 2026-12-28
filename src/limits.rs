@@ -51,6 +51,9 @@ fn check_lengths(text: &str) -> Result<(), String> {
 /// Most moves of a program: they are all kept until the sweep, about 100 bytes each (#38).
 pub const MAX_MOVES: usize = 4_000_000;
 
+/// Most turns of a bar in a program: they are all kept until the sweep, about 500 bytes each (#211).
+pub const MAX_TURNS: usize = 1_000_000;
+
 /// A program is within [`MAX_PROGRAM_BYTES`], and each of its lines within [`MAX_LINE_BYTES`].
 pub fn check_program(text: &str) -> Result<(), String> {
     check_size(t("limits.program"), text.len(), MAX_PROGRAM_BYTES)?;

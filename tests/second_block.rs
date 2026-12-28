@@ -171,6 +171,34 @@ fn an_open_comment_is_an_error_on_fanuc() {
     }
 }
 
+/// The target of a jump can be in a comment that opens in a line that the jump goes past (#211).
+#[test]
+fn an_open_comment_in_a_line_that_is_not_run_is_an_error_on_fanuc() {
+    let jump = |n: u8| {
+        format!(
+            "O1\n{HEAD}#1={n}\nIF [#1 EQ 1] GOTO 10\n(ROUGHING\nN10 G0 X1.\nG1 Z-1. F100.\nG0 Z5.\nM30\n"
+        )
+    };
+    for n in [1, 2] {
+        let o = run("fanuc", &jump(n), None);
+        assert_eq!(rule_lines(&o, "comment-open", Error), [8], "#1={n}");
+        assert!(!o.report.pass);
+    }
+    // With the bracket the program is right.
+    let o = run("fanuc", &jump(1).replace("(ROUGHING", "(ROUGHING)"), None);
+    assert_eq!(rule_lines(&o, "comment-open", Error), NIL);
+    assert!(o.report.pass, "{:?}", o.report.issues);
+    // No page says that the comment goes on over the next lines on Haas.
+    let o = run("haas", &jump(1), None);
+    assert_eq!(rule_lines(&o, "comment-open", Error), NIL);
+    // A subprogram that nothing calls, and a line that runs three times.
+    for (calls, line) in [("", 8), ("M98 P2 L3\n", 9)] {
+        let program = format!("O1\n{HEAD}{calls}M30\nO2\n(slot\nM99\n");
+        let o = run("fanuc", &program, None);
+        assert_eq!(rule_lines(&o, "comment-open", Error), [line], "{calls}");
+    }
+}
+
 /// A `(` after a `;` that is no comment opens one all the same.
 #[test]
 fn an_open_comment_after_a_semicolon_is_reported() {

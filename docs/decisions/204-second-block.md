@@ -16,7 +16,7 @@ So the two controls differ from what the issue took for granted. By p.358 FANUC 
 - FANUC and Haas: words with a number (`X2.`, `T8`), a macro statement, `%` or a program number after a `;` are the error `second-block`, and are not run. Other text there is one warning for the program. A `;` with nothing or a comment in round brackets after it is right.
 - Mach3, Mach4, Mazak, Grbl, and in `sheet-sim` the laser and the waterjet: the same words are a warning. Other text gives no message.
 - Every line of the file is looked at, also below M30 or `%` and in a subprogram that nothing calls.
-- FANUC: a comment with no closing bracket (`comment-open`) is an error now, not a warning. The comment goes on over the next lines up to a `)` (p.59), and gcode-sim runs those lines.
+- FANUC: a comment with no closing bracket (`comment-open`) is an error now, not a warning. The comment goes on over the next lines up to a `)` (p.59), and gcode-sim runs those lines. Every line of the file is looked at for this too (#211): the target of a GOTO that goes past the line can be in the comment.
 - A line with no letter below the closing `%` (`12.5`) is program text (`after-end`).
 
 **Why.** The tokenizer takes a `;` as the start of a comment on each control. A move or a jump after it was lost, and the run could pass.

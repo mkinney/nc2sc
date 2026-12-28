@@ -77,6 +77,7 @@ impl Interp<'_> {
             self.sub_error(line, fault);
         }
         self.second_blocks(text);
+        self.open_comments(text);
         let mut r = Runner {
             text,
             at: Cursor::START,
