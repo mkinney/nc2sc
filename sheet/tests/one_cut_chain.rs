@@ -347,28 +347,23 @@ fn a_loop_at_a_corner_close_under_the_link_gets_the_warning() {
 }
 
 #[test]
-fn a_link_over_the_lead_in_hides_the_piece_at_any_height() {
-    // A known limit (#196): only the slug between the leads has a warning, which does not name the piece.
-    // When the lead-in starts at the height of the link, that warning is missing too.
-    for (high, rule) in [
-        (42.0, "leads-cross"),
-        (60.0, "leads-cross"),
-        (80.0, "pierce-near-edge"),
+fn a_link_over_the_lead_in_does_not_hide_the_piece() {
+    // Before #220 only the slug between the leads had a warning, which does not name the piece. The last
+    // lead-in starts at the height of the link: a known limit, because a loop at the lip can end there too.
+    for (high, found) in [
+        (42.0, &["leads-cross", "open-cut"][..]),
+        (60.0, &["leads-cross", "open-cut"]),
+        (80.0, &["pierce-near-edge"]),
     ] {
         let r = plain(&link_over_lead(80.0, high));
-        assert_eq!(rules(&r), [rule], "{high}: {:?}", r.issues);
+        assert_eq!(rules(&r), found, "{high}: {:?}", r.issues);
         assert!(r.pass, "{high}");
     }
 }
 
 #[test]
 fn a_piece_on_metal_that_is_cut_off_itself_has_no_message() {
-    // Known limits: the piece does not come out, but what it hangs on is no part of the sheet any more, or
-    // no metal is left on the other side of the mouth.
-    // The link to the next part goes back over the lead-in, 4 mm above the mouth, and cuts a slug off there.
-    let mut crossed = plate(2.0);
-    crossed[9] = [27.0, 44.0];
-    crossed.push([70.0, 44.0]);
+    // A known limit: the piece does not come out, but what it hangs on is no part of the sheet any more.
     // The larger part is 1 mm beside the plate, a kerf, and the link closes the skeleton above the plate.
     let mut beside = plate(2.0);
     beside[9] = [27.0, 57.0];
@@ -382,9 +377,7 @@ fn a_piece_on_metal_that_is_cut_off_itself_has_no_message() {
         [-41.0, 36.0],
         [-41.0, 42.0],
     ]);
-    for path in [crossed, beside] {
-        let r = plain(&path);
-        assert_eq!(named(&r, ""), 0, "{:?}", r.issues);
-        assert!(r.pass, "{:?}", r.issues);
-    }
+    let r = plain(&beside);
+    assert_eq!(named(&r, ""), 0, "{:?}", r.issues);
+    assert!(r.pass, "{:?}", r.issues);
 }

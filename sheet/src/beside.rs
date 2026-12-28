@@ -219,6 +219,7 @@ pub fn look(
             // The mouth of a notch that only the end of the path goes across, or only its start.
             let ask = |p| look.borrow_mut()(p);
             for path in turned(&c.pts, c.kerf, half + gap, &freed, ask) {
+                let ask = |p| path.read(p, ask(p));
                 let more = bridge(&path, c.kerf, half + gap, &freed, places, ask);
                 let t = Trail::new(&path.pts);
                 let tongue = |r: &Return| {

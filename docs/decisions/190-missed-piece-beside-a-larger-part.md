@@ -11,7 +11,7 @@ This adds to [188-missed-piece-in-line.md](188-missed-piece-in-line.md). Its war
 3. *Loops that do not overlap are turned together, in one path.* There are at most four such paths, beside the four of #188. A long row of plates in one cut has all of its missed pieces named.
 4. *The strip between two parts is no notch.* In the paths of rule 3 a place counts only when no two parts lie at its two ends. A slug of up to 5 by 5 kerfs there is no part.
 5. *The box in the text goes round the metal that stays.* Where a turned path runs back over itself along a side of the part, that stretch does not count for the box.
-6. *Two more limits are named* in `docs/sheet.md`. `main` has both. The metal at the piece is then no longer the sheet, and the rules ask for that:
+6. (The first of the two is changed by [220-crossing-leads.md](220-crossing-leads.md): the piece is named now.) *Two more limits are named* in `docs/sheet.md`. `main` has both. The metal at the piece is then no longer the sheet, and the rules ask for that:
    - the link to the next part, or the lead-out, crosses the lead-in over the mouth, at any height, and cuts a slug off there. The piece is not named. When another contour in the same cut closes, `leads-cross` can come, which names the slug and not the piece; it is missing when the lead-in starts at the height of the link. A plate that is alone in its cut has no message at all, and the program passes (#196; the missing message is #220);
    - the skeleton that holds the piece is cut off itself, for example by a part only a kerf away.
 

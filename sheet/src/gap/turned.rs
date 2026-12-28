@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::slug::{Slug, slugs};
 use super::{MOST, Metal, ROUND, WIDEST};
 use crate::geom::{P, dist, dot, sub};
 use crate::trail::{Return, Trail, nearest};
@@ -19,6 +20,8 @@ pub struct Path<'a> {
     pub pts: Cow<'a, [P]>,
     /// A larger piece came off in the same cut: see [`between_parts`].
     pub in_chain: bool,
+    /// What the leads of its turned loops cut off where they cross.
+    pub slugs: Vec<Slug>,
 }
 
 impl Path<'_> {
@@ -27,17 +30,23 @@ impl Path<'_> {
         Path {
             pts: pts.into(),
             in_chain: false,
+            slugs: Vec::new(),
         }
+    }
+
+    /// The metal at `p` as the rules of gap.rs read it beside this path; `now` is there.
+    pub fn read(&self, p: P, now: Option<Metal>) -> Option<Metal> {
+        self.slugs.iter().fold(now, |m, s| s.read(p, m))
     }
 }
 
-fn end(r: &Return) -> f64 {
+pub(super) fn end(r: &Return) -> f64 {
     r.from + r.way
 }
 
 /// Adds `r` to `loops`; of two loops that begin and end within 3 kerfs of each other, the one that closes
 /// better stays.
-fn collect(loops: &mut Vec<Return>, r: Return, kerf: f64) {
+pub(super) fn collect(loops: &mut Vec<Return>, r: Return, kerf: f64) {
     let near = |a: f64, b: f64| (a - b).abs() <= 3.0 * kerf;
     let same = |b: &&mut Return| near(b.from, r.from) && near(end(b), end(&r));
     match loops.iter_mut().find(same) {
@@ -116,20 +125,24 @@ pub fn turned(
             None => groups.push(vec![r]),
         }
     }
-    let one = large.iter().map(|r| Path {
+    let mut cut_off = |r: &Return| slugs(&t, r, [beside, kerf], freed, &mut metal);
+    let one = |r: &Return| Path {
         pts: t.turned(r).into(),
         in_chain: false,
-    });
-    let more = groups.into_iter().map(|mut group| {
+        slugs: cut_off(r),
+    };
+    let mut out: Vec<Path> = large.iter().map(one).collect();
+    out.extend(groups.into_iter().map(|mut group| {
         // The last loop first: the way to the others stays the same.
         group.sort_by(|a, b| b.from.total_cmp(&a.from));
         let turn = |path: Vec<P>, r: &Return| Trail::new(&path).turned(r);
         Path {
             pts: group.iter().fold(pts.to_vec(), turn).into(),
             in_chain: true,
+            slugs: group.iter().flat_map(&mut cut_off).collect(),
         }
-    });
-    one.chain(more).collect()
+    }));
+    out
 }
 
 /// One piece that this cut let go lies along half of the inside of the loop or more, and it is no loop at

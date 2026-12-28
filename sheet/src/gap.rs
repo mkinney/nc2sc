@@ -9,6 +9,7 @@ use crate::geom::{P, add, dist, dot, inside, mul, sub, unit};
 use crate::trail::{Return, Trail};
 
 mod mouth;
+mod slug;
 mod turned;
 
 use mouth::across_mouth;
