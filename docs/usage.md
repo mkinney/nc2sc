@@ -109,7 +109,9 @@ Each cut needs a turning spindle: M3 or M4, and an S above 0. Where the facts of
   - with a tool that took no offset, in a program that takes one later;
   - after `G43 H0` on PathPilot, Mach4 and grblHAL;
   - after a G43 with no H on FANUC, Haas, Mazak and Mach4, and on Centroid when no H came before it. On Mach3 a G43 with no H cancels the offset;
-  - on FANUC after G28, G30 or G53 moved Z, with no G43 or H since.
+  - on FANUC after G28, G30 or G53 moved Z, with no G43 or H since, also when another tool was loaded in between.
+
+  Each tool that cuts so gets its own message.
 - **An H that is not the tool number** (`T1` with `G43 H2`): a note (`length-offset-number`).
 
 The pages are in the decisions [#114](decisions/114-feed-and-length.md) and [#154](decisions/154-length-offset-unsure.md).

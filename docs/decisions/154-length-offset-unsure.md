@@ -29,7 +29,9 @@ What [114-feed-and-length.md](114-feed-and-length.md) left out. The rule is the 
 - a tool that was given H0 where H0 cancels: it is meant to have no length;
 - a program that never takes an offset.
 
-Each other tool that cuts with an old offset is told once, not only the first one.
+Each other tool that cuts with an old offset is told once, not only the first one. So is each tool that comes after a `G43 H0` or a G43 with no H that is not sure, or after a G49 (#216).
+
+On FANUC an offset that was cleared stays cleared while another tool is in the spindle, and a G28, G30 or G53 given with that other tool clears it too (#216). When its tool comes back and cuts with no G43 or H since, that is the warning of the table.
 
 **Why.** Each case gave PASS with no message, and the tool can be off by its whole length or by the difference of two lengths.
 
