@@ -1,7 +1,7 @@
 //! A cut whose tool length offset is cancelled or not known, and an H that is not the tool number
-//! (#114, #154). The lengths are not simulated: a program is run as if the offset of its tool is
-//! always in force. After a G49 that is not true any more, so a cut there may go deeper by the length
-//! of the tool. A program that never takes an offset is left alone, and so are SINUMERIK, which
+//! (#114, #154, #216). The lengths are not simulated: a program is run as if the offset of its tool
+//! is always in force. After a G49 that is not true any more, so a cut there may go deeper by the
+//! length of the tool. A program that never takes an offset is left alone, and so are SINUMERIK, which
 //! refuses another D, and Grbl, which has no G43. On Okuma the codes are G56 and G53, and a move of Z
 //! after G53 is the error `tool-length` (`okuma_motion.rs`), so only the other cuts come here.
 //! Provenance: ncfacts claims, page-checked, in our own words. G49 cancels G43 and G44: LinuxCNC
@@ -56,9 +56,13 @@ enum Why {
 #[derive(Debug)]
 pub(crate) struct Off {
     why: Why,
+    /// The cancel, or the G43 that is not sure any more.
     line: usize,
     /// The number of the tool that the offset was for, when it can still be in force.
     of: Option<f64>,
+    /// Since this line Z has been at a machine position on FANUC, which clears the offset. That
+    /// stays so while another tool is in the spindle.
+    cleared: Option<usize>,
     /// The tool that was in the spindle then.
     tool: Option<u32>,
     /// Z was given in G90 since: the tool is lower by its length, if it has one.
@@ -130,7 +134,7 @@ impl Interp<'_> {
                 Length::Off(o) => o.why != Why::Cancelled || o.unsure,
             };
             if was_on {
-                self.length_off(Why::Cancelled, b.line, None);
+                self.length_off(Why::Cancelled, b.line, None, None);
             } else if !has(&[off]) {
                 self.lengths.before.zero = self.st.tool;
             }
@@ -192,7 +196,7 @@ impl Interp<'_> {
             Taken::Number(n) => (n.or(own), Change::Takes(n)),
             Taken::Own | Taken::Zero => (own, Change::Takes(h)),
             Taken::Unsure(why) => {
-                self.length_off(why, b.line, None);
+                self.length_off(why, b.line, None, None);
                 return Change::Takes(h);
             }
         };
@@ -207,11 +211,12 @@ impl Interp<'_> {
         change
     }
 
-    fn length_off(&mut self, why: Why, line: usize, of: Option<f64>) {
+    fn length_off(&mut self, why: Why, line: usize, of: Option<f64>, cleared: Option<usize>) {
         self.lengths.now = Length::Off(Off {
             why,
             line,
             of,
+            cleared,
             tool: self.st.tool,
             z_given: false,
             unsure: false,
@@ -219,21 +224,29 @@ impl Interp<'_> {
         });
     }
 
-    /// Another tool in the spindle has the offset of the one before it, until it takes its own.
+    /// Another tool in the spindle has the offset of the one before it, until it takes its own. The
+    /// tool of the offset has it again when it comes back, but not one that was cleared. Where the
+    /// offset was not sure for the tool before, it is not for this one, which is told too.
     fn length_of_new_tool(&mut self) {
         let Some(tool) = self.st.tool else { return };
         if self.lengths.tool.replace(tool) == Some(tool) {
             return;
         }
         let tool = f64::from(tool);
-        let (line, of, back) = match &self.lengths.now {
-            Length::On { line, of } => (*line, *of, false),
-            Length::Off(o) if o.of.is_some() => (o.line, o.of, o.why == Why::OtherTool),
-            _ => return,
+        let (line, of, cleared) = match &mut self.lengths.now {
+            Length::Unused => return,
+            Length::On { line, of } => (*line, *of, None),
+            Length::Off(o) if o.of.is_some() => (o.line, o.of, o.cleared),
+            Length::Off(o) => {
+                o.said = [false; 2];
+                return;
+            }
         };
         if of != Some(tool) {
-            self.length_off(Why::OtherTool, line, of);
-        } else if back {
+            self.length_off(Why::OtherTool, line, of, cleared);
+        } else if cleared.is_some() {
+            self.length_off(Why::Machine, line, of, cleared);
+        } else {
             self.lengths.now = Length::On { line, of };
         }
     }
@@ -241,9 +254,16 @@ impl Interp<'_> {
     /// FANUC: Z has gone to a machine position with G28, G30 or G53, which clears its offset. It
     /// comes back in the next buffered block, or in the next one with an H, G43 or G44: a parameter
     /// decides (P5001#6, B-64694EN-2/01 p.119).
-    pub(crate) fn length_cleared(&mut self, line: usize) {
-        if let Length::On { of, .. } = self.lengths.now {
-            self.length_off(Why::Machine, line, of);
+    pub(crate) fn length_cleared(&mut self, at: usize) {
+        match &mut self.lengths.now {
+            Length::Unused => {}
+            Length::On { line, of } => {
+                let (line, of) = (*line, *of);
+                self.length_off(Why::Machine, line, of, Some(at));
+            }
+            Length::Off(o) => {
+                o.cleared.get_or_insert(at);
+            }
         }
     }
 
@@ -304,7 +324,11 @@ impl Interp<'_> {
             return;
         }
         o.said[usize::from(sure)] = true;
-        let (from, why) = (o.line, o.why);
+        let why = o.why;
+        let from = match why {
+            Why::Machine => o.cleared.unwrap_or(o.line),
+            _ => o.line,
+        };
         let code = self.takes();
         let text = match (why, sure) {
             (Why::Cancelled, true) => tr!("length_cancel.cut_at_z", from = from),

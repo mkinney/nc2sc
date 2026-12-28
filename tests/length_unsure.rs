@@ -1,6 +1,6 @@
-//! Cuts at a height that the tool length offset may not give (#154): with the offset of another tool,
-//! after `G43 H0` or a G43 with no H, and after a machine position on FANUC. The programs are made up
-//! for the tests.
+//! Cuts at a height that the tool length offset may not give (#154, #216): with the offset of
+//! another tool, after `G43 H0` or a G43 with no H, and after a machine position on FANUC. The
+//! programs are made up for the tests.
 
 mod common;
 
@@ -190,6 +190,72 @@ fn a_cut_after_a_machine_position_on_fanuc() {
     // The other axes keep the offset of Z.
     let body = "G43 H1 Z5.\nG91 G28 X0. Y0.\nG90\nG0 X0. Y0.\nG1 Z-1.\n";
     assert_eq!(found("fanuc", body), NONE);
+}
+
+/// #216: the offset of T1 is cleared, T5 comes and goes, and T1 cuts with no G43 since.
+#[test]
+fn a_cleared_offset_stays_cleared_over_a_tool_change() {
+    let cut = "M0\nT1 M6\nS1000 M3\nG0 X0. Y0. Z5.\nG1 Z-1.\n";
+    for home in ["G53 G0 Z0.", "G91 G28 Z0.\nG90", "G91 G30 Z0.\nG90"] {
+        let before = format!("G43 H1 Z5.\nG1 Z-1.\n{home}\nT5 M6\n{cut}");
+        let during = format!("G43 H1 Z5.\nG1 Z-1.\nG0 Z5.\nT5 M6\n{home}\n{cut}");
+        for body in [&before, &during] {
+            let last = 4 + body.lines().count();
+            assert_eq!(found("fanuc", body), [(Warning, last)], "{body}");
+            // The other controls have no fact that it is cleared.
+            assert_eq!(found("haas", body), NONE, "{body}");
+            assert_eq!(found("linuxcnc", body), NONE, "{body}");
+            // Its own offset again.
+            let taken = body.replace("Y0. Z5.", "Y0.\nG43 H1 Z5.");
+            assert_eq!(found("fanuc", &taken), NONE, "{taken}");
+        }
+    }
+}
+
+/// Each message names the line that it is about: the G43 for the other tool, the G53 for the first.
+#[test]
+fn the_messages_of_a_cleared_offset_name_their_lines() {
+    let body = "G43 H1 Z5.\nG1 Z-1.\nG53 G0 Z0.\nT5 M6\nS1000 M3\nG0 X0. Y0. Z5.\nG1 Z-1.\nG0 Z5.\n\
+                T1 M6\nS1000 M3\nG0 Z5.\nG1 Z-1.\n";
+    let o = program("fanuc", body);
+    let text = |line: usize| {
+        let all = &o.report.issues;
+        let i = (all.iter()).find(|i| i.rule == "length-cancelled" && i.line == line);
+        i.map(|i| i.text.clone()).unwrap_or_default()
+    };
+    assert!(
+        text(11).contains("of line 5 was for another tool"),
+        "{}",
+        text(11)
+    );
+    assert!(text(16).contains("after line 7 moved Z"), "{}", text(16));
+}
+
+/// #216: the offset is not sure for the first tool, nor for the one that comes after it.
+#[test]
+fn each_tool_after_an_unsure_offset_is_told() {
+    let cuts = "G1 Z-1.\nG0 Z5.\nT5 M6\nS1000 M3\nG0 Z5.\nG1 Z-1.\nG1 X5.\n";
+    let zero = format!("G43 H1 Z5.\nG43 H0 Z5.\n{cuts}");
+    for control in ["tormach", "mach4", "grblhal"] {
+        let want = [(Warning, 7), (Warning, 12)];
+        assert_eq!(found(control, &zero), want, "{control}");
+    }
+    let none = format!("G43 H1 Z5.\nG43 Z5.\n{cuts}");
+    for control in ["fanuc", "haas", "mazak", "mach4"] {
+        let want = [(Warning, 7), (Warning, 12)];
+        assert_eq!(found(control, &none), want, "{control}");
+    }
+    // After G49 too: an error for the tool that had the offset, a warning for the next one.
+    let off = format!("G43 H1 Z5.\nG49 Z5.\n{cuts}");
+    for control in SHARED {
+        let want = [(Error, 7), (Warning, 12)];
+        assert_eq!(found(control, &off), want, "{control}");
+    }
+    // The next tool takes its own.
+    for body in [&zero, &none, &off] {
+        let own = body.replace("M3\nG0 Z5.", "M3\nG43 H5 Z5.");
+        assert_eq!(found("mach4", &own).len(), 1, "{own}");
+    }
 }
 
 /// What a usual program does between two tools.
