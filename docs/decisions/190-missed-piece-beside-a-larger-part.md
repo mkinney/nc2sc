@@ -12,7 +12,7 @@ This adds to [188-missed-piece-in-line.md](188-missed-piece-in-line.md). Its war
 4. *The strip between two parts is no notch.* In the paths of rule 3 a place counts only when no two parts lie at its two ends. A slug of up to 5 by 5 kerfs there is no part.
 5. *The box in the text goes round the metal that stays.* Where a turned path runs back over itself along a side of the part, that stretch does not count for the box.
 6. *Two more limits are named* in `docs/sheet.md`. `main` has both. The metal at the piece is then no longer the sheet, and the rules ask for that:
-   - the link to the next part, or the lead-out, crosses the lead-in over the mouth, at any height, and cuts a slug off there. The only finding is then `leads-cross`, which names the slug and not the piece, and it is missing too when the lead-in starts at the height of the link (#196);
+   - the link to the next part, or the lead-out, crosses the lead-in over the mouth, at any height, and cuts a slug off there. The piece is not named. When another contour in the same cut closes, `leads-cross` can come, which names the slug and not the piece; it is missing when the lead-in starts at the height of the link. A plate that is alone in its cut has no message at all, and the program passes (#196; the missing message is #220);
    - the skeleton that holds the piece is cut off itself, for example by a part only a kerf away.
 
 **Why.** The area was there to leave the small loops at the lips of a notch alone. The part at such a corner tells the same, and does not depend on what else is in the cut.
@@ -38,6 +38,6 @@ This adds to [188-missed-piece-in-line.md](188-missed-piece-in-line.md). Its war
 
 **Can be wrong.** *A right part gets the warning* when the link to the next part goes over the mouth of its open notch within 5 kerfs of the other lip. The program passes, as in #186.
 
-*A right part with no notch gets it too* (#196): the part has a small loop at an outer corner, and the link from or to another part of the same cut passes up to 5 kerfs beside that loop. The strip of the sheet between the two reads as metal in a notch. The program passes.
+*A right part with no notch gets it too* (#196): the part has a small loop at an outer corner, and a link to or from another part of the same cut, or the plate's own lead-in or lead-out, passes up to 5 kerfs beside that loop. No other part is needed for it. The strip of the sheet between the two reads as metal in a notch. The program passes.
 
 **Cost to change.** `turned`, `round_its_part`, `between_parts` and `no_spurs` in `sheet/src/gap/turned.rs`; their use in `look` in `sheet/src/beside.rs` and in `bridge` in `sheet/src/gap.rs`.
