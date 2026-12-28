@@ -187,7 +187,7 @@ Okuma and SINUMERIK refuse each word that they do not read. The reasons are in t
 Four more things in the text of a program are not passed over (not on Okuma and SINUMERIK):
 
 - **words after a `;`** (`second-block`), such as `G0 X1. ; G0 X2.` or `G1 X5. ; GOTO 10`: they are not run. An error on FANUC and Haas, where a `;` starts no comment, and a warning on Mach3, Mach4, Mazak and Grbl, where no page was found that says it does. Write each block on its own line and a comment in round brackets. A note with a letter and a number, such as `; tool T8`, counts as words. Other text after a `;` is one warning on FANUC and Haas. A `;` at the end of a line is right, and on the other controls a `;` starts a comment. The pages are in the [decision](decisions/204-second-block.md).
-- **a comment with no closing bracket** (`comment-open`): the rest of the line is not run. An error on LinuxCNC, PathPilot and Mach3, and on FANUC, where the comment goes on over the next lines; a warning on the others.
+- **a comment with no closing bracket** (`comment-open`): the rest of the line is not run. An error on LinuxCNC, PathPilot and Mach3, and on FANUC, where the comment goes on over the next lines; a warning on the others. On FANUC every line of the file is looked at, also one that a jump goes past.
 - **an end-of-file mark** (Ctrl-Z) with program text after it (`end-of-file-mark`): a warning.
 - **no M2, M30 or closing `%`** (`no-program-end`): a warning, because the file may be cut off.
 
@@ -247,7 +247,7 @@ On FANUC and Haas a program may choose its next line (#202). gcode-sim follows i
 - **Only the lines that this run comes to are checked.** The report says so with a note (`macro-path`). When you change a value at the top of the program, check it again.
 - **Two values that are almost the same** are an error, because the control may round otherwise. Ten steps of 0.1 do not give exactly 1 in a computer: write `[#1 LT 0.95]`, not `[#1 LT 1.]`.
 - **A loop with no end** is stopped with an error (`too-large`, or `too-many-moves`), after a million jumps back, at the most moves, or when more than 4 million lines are run again. Its cut is ended early too (`too-much-work`).
-- **With [a bar in an A axis](#a-bar-in-an-a-axis-indexed)** each turn in a loop is made and checked in each run of it, so `G0 A[#1*60.]` in a loop cuts six sides. A turn that is jumped over is not made.
+- **With [a bar in an A axis](#a-bar-in-an-a-axis-indexed)** each turn in a loop is made and checked in each run of it, so `G0 A[#1*60.]` in a loop cuts six sides. A turn that is jumped over is not made. After a million turns of A the run ends with an error (`too-large`), also in a program with no loop.
 - **Errors** (`macro`): a condition with a variable that has no value; a block number that is missing, that two blocks of the program have, or that is not the first word of its line; a jump into a loop from outside; a DO and an END that do not pair; a line of these with a `/` or a comment before it; a number from a variable (`GOTO #1`); AND, OR and XOR; and after THEN anything but the setting of a variable. On Haas, text after a false condition is passed over. After a jump or loop that is not followed, the lines are run in the order in which they stand, and no later jump is run.
 - A jump while G41 or G42 is on ends the compensation with an error, as a subprogram call does.
 

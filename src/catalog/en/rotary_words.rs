@@ -19,5 +19,6 @@ pub const ENTRIES: Entries = &[
     ("rotary.words.sign_is_direction", "on fanuc a minus can be the direction of the turn and not a part of the angle (parameter 1008 bit 1, B-64697EN/01 p.212): write the angle from 0 to 360, such as A270. for A-90."),
     ("rotary.words.bare_home", "G{code} with no axis moves every axis, A too: A turns to its machine zero, and its angle is not known after it"),
     ("rotary.words.home", "G{code} also turns A, to its machine position: its angle is not known after it"),
+    ("rotary.words.too_many", "the program turns A more than {most} times, the most that is simulated: it may have a loop with no end, and it is not simulated from here on"),
     ("rotary.words.offset_at_start", "the one at the start"),
 ];

@@ -29,9 +29,11 @@ The cut of such a program is ended early too, after 2 x 10^9 units of work (`src
 
 **With a bar in an A axis** (#13). A turn in a loop is made and checked in each run of it, and one that is jumped over is not made. In G91 the turns of a loop add up. A line `/G0 A90.` is run, as with the switch off, with the warning `block-skip`; a value that depends on the switch is no angle and no condition. The work of a turn now grows with the number of angles, as its time does: before, it was about 1 for each column. An angle that has no room for its map leaves the map in use as it was.
 
+A run has at most a million turns (#211), in a loop or not: one more is the error `too-large`, and nothing is cut after it. Each turn is kept with the places of the tool, so an endless loop of turns took up to 2.5 GB before. No program that could pass is known to need more: with a rapid, a plunge, a cut and a retract at each angle it would reach the most moves (4 million) first.
+
 **After the end.** A part after the M30 or M99 that a GOTO ran is in the part. When a GOTO names it and this run did not come to it, that is the warning `after-end`; as an error, no program with such a branch could pass.
 
-**What a pass means.** One way through the program was checked. The report has the note `macro-path`, because the lines that were jumped over are not read, also their comments about tools.
+**What a pass means.** One way through the program was checked. The report has the note `macro-path`, because the lines that were jumped over are not read, also their comments about tools. Two things are looked for in every line, because they can change where a jump goes: text after a `;`, and on FANUC a comment with no closing bracket ([#204](204-second-block.md), #211).
 
 **Sources.** The FANUC claims are those of CamCraftLabs `fanuc-macro-b`, the Haas ones are in `data/ncfacts`, by PDF page. The manuals themselves were not opened for this change. No probing macro was read or used.
 
