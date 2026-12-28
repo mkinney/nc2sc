@@ -47,13 +47,13 @@ impl Interp<'_> {
         }
         // From a known position, an arc that fails is one that cannot be made: no chord is cut.
         let known = self.st.pos.iter().all(Option::is_some);
-        let moves = self.out.moves.len();
+        let moves = self.made();
         match self.arc_inner(b, ccw) {
             Ok(cut) => cut,
             Err(e) => {
                 self.issue(b.line, Severity::Error, "arc", e);
                 self.unknown_axes(b);
-                self.d.control != Control::Grbl || !known || self.out.moves.len() > moves
+                self.d.control != Control::Grbl || !known || self.made() > moves
             }
         }
     }
@@ -284,7 +284,7 @@ impl Interp<'_> {
         {
             return Err(tr!("arc.arc_goes_more_from", max_coord_mm = MAX_COORD_MM));
         }
-        let first = self.out.moves.len();
+        let first = self.made();
         for k in 1..=count {
             self.emit(line, MoveKind::Feed, point(k).map(Some), false);
         }

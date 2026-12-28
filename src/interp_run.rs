@@ -9,10 +9,11 @@ use crate::comments::Reading;
 use crate::cycles::CycleState;
 use crate::dialect::{Control, Dialect};
 use crate::grbl_block::Feed;
-use crate::interp::{Interp, Options, Program, State};
+use crate::interp::{Interp, Move, Options, Program, State};
 use crate::issue::{Issue, Severity};
 use crate::limits::MAX_MOVES;
 use crate::mazak::Seen;
+use crate::moves::{Hand, Made};
 use crate::reach::Reach;
 use crate::rotary::words::Words;
 use crate::threads::Rates;
@@ -38,7 +39,7 @@ pub fn interpret_on(
     max_moves: usize,
     travel: Option<&Travel>,
 ) -> Program {
-    read(text, d, o, max_moves, travel, false)
+    read(text, d, o, max_moves, travel, false, None).0
 }
 
 /// [`interpret_on`] for a bar in a rotary axis: A is read (#13).
@@ -48,25 +49,37 @@ pub(crate) fn interpret_bar(
     o: &Options,
     travel: Option<&Travel>,
 ) -> Program {
-    read(text, d, o, MAX_MOVES, travel, true)
+    read(text, d, o, MAX_MOVES, travel, true, None).0
 }
 
-fn read(
+/// Reads the program; with a `hand` its moves go there as they are made, and none is kept (#19).
+pub(crate) fn read<'a>(
     text: &str,
-    d: &Dialect,
-    o: &Options,
+    d: &'a Dialect,
+    o: &'a Options,
     max_moves: usize,
     travel: Option<&Travel>,
     bar: bool,
-) -> Program {
+    hand: Option<Hand<'a>>,
+) -> (Program, Made) {
     if let Some(refused) = crate::limits::refuse_program(text) {
-        return refused;
+        let made = Made {
+            moves: 0,
+            first_tool: None,
+        };
+        return (refused, made);
     }
     // Grbl changes no tool, and names the one in the spindle only at its first T: a first run finds
     // it, because the travel check needs the length of the moves before that T too.
     let reach = |t, loaded| Reach::new(t, loaded, crate::travel::start(d.control));
+    let mut pass = |_: usize, _: &Move| true;
+    let none: Hand = &mut pass;
     let loaded = (travel.is_some() && d.control == Control::Grbl)
-        .then(|| run(text, d, o, max_moves, reach(None, 0), bar).st.tool)
+        .then(|| {
+            run(text, d, o, max_moves, reach(None, 0), bar, Some(none))
+                .st
+                .tool
+        })
         .flatten();
     // The SINUMERIK reader (#5) does not tell the travel check its work offsets: no check, an error.
     let unchecked = travel.is_some() && d.control == Control::Sinumerik;
@@ -78,6 +91,7 @@ fn read(
         max_moves,
         reach(travel, loaded.unwrap_or(0)),
         bar,
+        hand,
     );
     let (travel, found) = it.reach.finish();
     it.out.travel = travel;
@@ -90,7 +104,11 @@ fn read(
             text: t("interp.travel_machine_not_checked").into(),
         });
     }
-    it.out
+    let made = Made {
+        moves: it.made(),
+        first_tool: it.first_tool.filter(|_| d.control == Control::Grbl),
+    };
+    (it.out, made)
 }
 
 fn run<'a>(
@@ -100,6 +118,7 @@ fn run<'a>(
     max_moves: usize,
     reach: Reach,
     bar: bool,
+    hand: Option<Hand<'a>>,
 ) -> Interp<'a> {
     let mut it = Interp {
         d,
@@ -132,6 +151,9 @@ fn run<'a>(
         seen: Seen::default(),
         max_moves,
         full: false,
+        hand,
+        gone: 0,
+        first_tool: None,
         reach,
         zero: Default::default(),
         lengths: Default::default(),
@@ -149,6 +171,7 @@ fn run<'a>(
     it.comp_off(0);
     it.settle_comment_tools();
     it.settle_fed_turns();
+    it.hand_over();
     it.out.units = it.st.units;
     it
 }
@@ -164,7 +187,7 @@ mod tests {
             let text =
                 format!("O1\nG21 G90 G17\nT1 M6\nG0 X0. Y0. Z50. A0.\n{body}G0 X5. A7.\nM30\n");
             let d = Dialect::by_name("haas").unwrap();
-            let p = read(&text, &d, &Options::default(), 10, None, true);
+            let p = read(&text, &d, &Options::default(), 10, None, true, None).0;
             let errors = p.issues.iter().filter(|i| i.severity == Severity::Error);
             let errors: Vec<_> = errors.map(|i| (i.rule, i.line)).collect();
             (errors, p)

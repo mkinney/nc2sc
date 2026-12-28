@@ -373,7 +373,7 @@ impl Interp<'_> {
         let programmed = std::mem::replace(&mut self.st.pos, act.tool);
         let now = self.own();
         self.set_own(h.own.clone());
-        let first = self.out.moves.len();
+        let first = self.made();
         for k in 1..=count {
             let f = k as f64 / count as f64;
             let (p, z) = match (z0, h.z) {

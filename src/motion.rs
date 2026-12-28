@@ -116,7 +116,7 @@ impl Interp<'_> {
         to: [f64; 3],
         cycle: bool,
     ) {
-        if self.out.moves.len() >= self.max_moves {
+        if self.made() >= self.max_moves {
             if !self.full {
                 self.full = true;
                 let max = self.max_moves;
@@ -129,6 +129,10 @@ impl Interp<'_> {
             }
             return;
         }
+        if self.out.moves.last().is_some_and(|m| m.line != line) {
+            self.hand_over();
+        }
+        self.first_tool = self.first_tool.or(self.st.tool);
         if kind == MoveKind::Feed {
             self.feed_lack(line, cycle);
             self.note_pace(line);
@@ -160,7 +164,7 @@ impl Interp<'_> {
         } = *path
         {
             let programmed = Arc {
-                moves: first..self.out.moves.len(),
+                moves: first..self.made(),
                 centre,
                 radius: (r0 + r1) / 2.0,
                 start: a0 + sweep * span.0,

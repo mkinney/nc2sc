@@ -16,6 +16,7 @@ use crate::fixture::Fixture;
 use crate::found::Findings;
 use crate::interp::{Move, MoveKind, Program};
 use crate::issue::Severity;
+use crate::moves::Moves;
 use crate::plunges::{Plunges, ToolPlunges};
 use crate::rotary::Turner;
 pub use crate::sim_tools::{AssumedAngle, MAX_DISAGREE, assumed_angles};
@@ -99,13 +100,25 @@ pub fn run_watched(
     dex: &mut Dexel,
     watch: Watch,
 ) -> (RunSummary, Findings) {
-    run_turned(prog, table, fixtures, dex, None, watch)
+    run_moves(prog, &Moves::Kept(&prog.moves), table, fixtures, dex, watch)
+}
+
+/// [`run_watched`] with the moves of `prog` from `moves`: each is swept as it comes (#19).
+pub fn run_moves(
+    prog: &Program,
+    moves: &Moves,
+    table: &BTreeMap<u32, Tool>,
+    fixtures: &[Fixture],
+    dex: &mut Dexel,
+    watch: Watch,
+) -> (RunSummary, Findings) {
+    run_turned((prog, moves), table, fixtures, dex, None, watch)
 }
 
 /// [`run_watched`], also of a bar that `rotary` turns (#13): `dex` is then the bar as it is seen at
 /// the angle of the moment.
 pub(crate) fn run_turned(
-    prog: &Program,
+    (prog, moves): (&Program, &Moves),
     table: &BTreeMap<u32, Tool>,
     fixtures: &[Fixture],
     dex: &mut Dexel,
@@ -114,8 +127,8 @@ pub(crate) fn run_turned(
 ) -> (RunSummary, Findings) {
     let mut watch = watch.of(prog);
     let mut sum = RunSummary {
-        moves: prog.moves.len(),
-        met: vec![Met::Air; prog.moves.len()],
+        moves: moves.len(),
+        met: vec![Met::Air; moves.len()],
         assumed_angles: assumed_angles(prog, table),
         ..RunSummary::default()
     };
@@ -130,34 +143,34 @@ pub(crate) fn run_turned(
     let mut threads = Checks::new(prog);
     let mut coarse = Coarse::default();
     let mut doglegs = Doglegs::new(prog.rapids, dex, fixtures, above);
-    for (i, m) in prog.moves.iter().enumerate() {
-        let at = (i, prog.moves.len(), m.line);
+    moves.each(&mut |i, m| {
+        let at = (i, moves.len(), m.line);
         let work = dex.work_of(prog) + checker.work + doglegs.work();
         if watch.ends(at, work, &mut issues) {
-            break;
+            return false;
         }
         if let Some(r) = rotary.as_deref_mut() {
             let leaves = r.leaves(i);
             if leaves {
                 dex.work += checker.work + doglegs.work();
-                issues.extend(doglegs.finish());
-                issues.extend(checker.finish(&mut sum));
+                let rapids = Doglegs::new(prog.rapids, dex, fixtures, above);
+                issues.extend(std::mem::replace(&mut doglegs, rapids).finish());
+                let parts = Checker::new(dex, fixtures);
+                issues.extend(std::mem::replace(&mut checker, parts).finish(&mut sum));
                 issues.mark(&r.tail());
                 before.append(std::mem::take(&mut issues));
-                checker = Checker::new(dex, fixtures);
-                doglegs = Doglegs::new(prog.rapids, dex, fixtures, above);
             }
             r.turn(i, prog, table, dex);
         }
         let tool = prog.tool_of(m, table);
         let from = start(m, above);
         let cuts = sum.cutting_moves;
-        let threaded = threads.step(i, [from, m.to], tool, dex, &mut sum);
+        let threaded = threads.step((i, m), [from, m.to], tool, dex, &mut sum);
         let Some(tool) = tool else {
             sum.met[i] = Met::NoShape;
             *missing.entry(m.tool).or_insert(0) += 1;
             sum.moves_without_tool += 1;
-            continue;
+            return true;
         };
         sum.tools
             .entry(tool.number)
@@ -168,12 +181,12 @@ pub(crate) fn run_turned(
         {
             let text = tr!("sim.from_xy_not_known", z = f3(z.min(m.to[2])));
             add(&mut issues, "unknown-xy", Severity::Error, m.line, text);
-            continue;
+            return true;
         }
         if let Some(r) = rotary.as_deref_mut()
             && !r.sees(m, from, tool, dex)
         {
-            continue;
+            return true;
         }
         coarse.see(m.line, [from, m.to], tool, dex);
         doglegs.look(m, tool, dex);
@@ -188,13 +201,13 @@ pub(crate) fn run_turned(
             }
             // A thread removes nothing, but its shank, holder and fixtures are still checked.
             checker.pass(dex, tool, from, m.to, m.line);
-            continue;
+            return true;
         }
         dex.proper = m.kind != MoveKind::Rapid && crate::spindle::stopped(m).is_none();
         let (cut, again) = checker.sweep(dex, tool, from, m.to, m.line);
         if cut.depth <= TOUCH_MM {
             sum.removed_mm3 += cut.wall;
-            continue;
+            return true;
         }
         sum.met[i] = Met::Stock;
         sum.cutting_moves += 1;
@@ -217,7 +230,7 @@ pub(crate) fn run_turned(
                 m.line,
                 tr!("sim.rapid_move_cuts_stock", what = what),
             );
-            continue;
+            return true;
         }
         if let Some(why) = crate::spindle::stopped(m) {
             sum.cut_with_spindle_off += 1;
@@ -238,7 +251,8 @@ pub(crate) fn run_turned(
             let at = rotary.as_deref().map(|r| r.tail()).unwrap_or_default();
             plunges.add(tool.number, m.line, cut.depth, what + &at);
         }
-    }
+        true
+    });
     let (steep, by_tool) = plunges.finish();
     sum.plunges = by_tool;
     if let Some(r) = rotary.as_deref_mut() {

@@ -5,6 +5,7 @@
 use std::ops::Range;
 
 use crate::interp::{MoveKind, Program};
+use crate::moves::Moves;
 use crate::shown::shown;
 
 /// A run of moves with one tool, from a tool change or an operation comment to the next.
@@ -45,11 +46,21 @@ fn default_name(tool: Option<u32>) -> String {
 /// Splits the moves into operations. Returns them and whether more than `max`
 /// were found (the moves after the last one kept are in it).
 pub fn operations(text: &str, prog: &Program, max: usize) -> (Vec<Operation>, bool) {
+    operations_in(text, prog, &Moves::Kept(&prog.moves), max)
+}
+
+/// [`operations`] with the moves of `prog` from `moves` (#19).
+pub fn operations_in(
+    text: &str,
+    prog: &Program,
+    moves: &Moves,
+    max: usize,
+) -> (Vec<Operation>, bool) {
     let marks = marks(text);
     let (mut ops, mut more) = (Vec::<Operation>::new(), false);
     let (mut next, mut fed) = (0, false);
     let mut subs = prog.subs.iter().peekable();
-    for (k, m) in prog.moves.iter().enumerate() {
+    moves.each(&mut |k, m| {
         // A move in a subprogram belongs where the main program calls it: its own line can be
         // below every operation comment.
         while subs.next_if(|(moves, _)| moves.end <= k).is_some() {}
@@ -96,7 +107,8 @@ pub fn operations(text: &str, prog: &Program, max: usize) -> (Vec<Operation>, bo
         if let Some(op) = ops.last_mut() {
             op.moves.end = k + 1;
         }
-    }
+        true
+    });
     (ops, more)
 }
 

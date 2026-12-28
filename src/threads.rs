@@ -270,7 +270,7 @@ impl Interp<'_> {
         pitch: Option<f64>,
         out: f64,
     ) {
-        let first = self.out.moves.len();
+        let first = self.made();
         for (z, times) in [(bottom, 1.0), (top, out)] {
             self.st.rates.words.turn = Some(pitch.map(|p| p * times));
             let to = [Some(at[0]), Some(at[1]), Some(z)];
@@ -278,7 +278,7 @@ impl Interp<'_> {
         }
         self.st.rates.words.turn = None;
         // Where the transform in force puts the hole, as it does the moves.
-        if let [down, up] = &self.out.moves[first..] {
+        if let [down, up] = self.since(first) {
             let hole = Tapped {
                 line,
                 code,
@@ -356,8 +356,9 @@ impl Interp<'_> {
     /// Notes an arc of the XY plane where cutter compensation or a transform puts it: the moves
     /// from `first` on. It is joined to the one before it when it goes on from there.
     pub(crate) fn note_helix(&mut self, first: usize, centre: [f64; 2], radius: f64, turn: f64) {
-        let moves = first..self.out.moves.len();
-        let (Some(start), Some(end)) = (self.out.moves.get(first), self.out.moves.last()) else {
+        let moves = first..self.made();
+        let since = self.since(first);
+        let (Some(start), Some(end)) = (since.first(), since.last()) else {
             return;
         };
         let inch = self.st.units.is_some_and(|u| u.scale() > 1.0);

@@ -220,7 +220,7 @@ impl Interp<'_> {
         let mut path = Vec::with_capacity(2);
         path.extend([self.here()]);
         self.out.turns.push(Turn {
-            at: self.out.moves.len(),
+            at: self.made(),
             line,
             to,
             path,

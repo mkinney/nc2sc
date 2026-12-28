@@ -48,8 +48,13 @@ fn check_lengths(text: &str) -> Result<(), String> {
     }
 }
 
-/// Most moves of a program: they are all kept until the sweep, about 100 bytes each (#38).
+/// Most moves of a program (#38). They bound the time of a run, and the memory of one that keeps its
+/// moves (`--rebuild`, a bar, a library run with the list): about 100 bytes each.
 pub const MAX_MOVES: usize = 4_000_000;
+
+/// Most moves that a run of the command line keeps in memory (about 26 MB): a longer program is read
+/// again for each walk over its moves, which takes more time (#19).
+pub const KEPT_MOVES: usize = 250_000;
 
 /// Most turns of a bar in a program: they are all kept until the sweep, about 500 bytes each (#211).
 pub const MAX_TURNS: usize = 1_000_000;

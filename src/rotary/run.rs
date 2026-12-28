@@ -18,6 +18,7 @@ use crate::interp::{self, Program};
 use crate::issue::Severity;
 use crate::mesh::Mesh;
 use crate::model::Model;
+use crate::moves::Moves;
 use crate::tools::Tool;
 use crate::work::{MAX_WORK, Watch};
 use crate::{Config, LIMITS, Report, limits, sim};
@@ -124,7 +125,7 @@ pub fn run_indexed(
     let mut goes_on = |_| true;
     let watch = Watch::new(MAX_WORK, &mut goes_on);
     let (summary, found) = sim::run_turned(
-        &prog,
+        (&prog, &Moves::Kept(&prog.moves)),
         &tools,
         fixtures,
         &mut dexel,

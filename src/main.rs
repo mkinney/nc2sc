@@ -5,25 +5,28 @@
 mod bar;
 #[path = "main/brief.rs"]
 mod brief;
+#[path = "main/probe.rs"]
+mod probe;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use gcode_sim::catalog::{f4, from_command_line, set_language, t, tr};
+use gcode_sim::catalog::{from_command_line, set_language, t, tr};
 use gcode_sim::cycle_time::{self, Machine};
 use gcode_sim::deviation::Region;
 use gcode_sim::dexel::Stock;
 use gcode_sim::fixture::Fixture;
 use gcode_sim::interp::Program;
 use gcode_sim::issue::Units;
+use gcode_sim::moves::Moves;
 use gcode_sim::outputs::Outputs;
 use gcode_sim::rotary::{Setup, run_indexed};
 use gcode_sim::shown::{complain, print, shown};
 use gcode_sim::tools::AssumedAngles;
 use gcode_sim::travel::Travel;
-use gcode_sim::{Config, Outcome, Report, StockSpec, limits, mesh, model, operations};
+use gcode_sim::{Config, Report, StockSpec, limits, mesh, model, operations};
 use gcode_sim::{rebuild, tools, write};
 
 const USAGE: &str = "main.usage";
@@ -257,41 +260,22 @@ fn add_part(files: &mut Outputs, part: &mesh::Mesh) -> Result<(), String> {
     files.add(".part.3mf", &write::three_mf(part)?)
 }
 
-/// What `--probe` prints of one place.
-fn probe(out: &Outcome, &[x, y]: &[f64; 2]) -> String {
-    let d = &out.dexel;
-    let (i, j) = (((x - d.x0) / d.cell).floor(), ((y - d.y0) / d.cell).floor());
-    if i < 0.0 || j < 0.0 || i as usize >= d.nx || j as usize >= d.ny {
-        return tr!("main.probe_outside_stock", x = x, y = y);
-    }
-    let k = j as usize * d.nx + i as usize;
-    let dev = out
-        .deviation
-        .as_ref()
-        .and_then(|v| v.field.get(k))
-        .map_or(String::new(), |v| tr!("main.deviation", by = f4(v)));
-    tr!(
-        "main.probe_top_last_cut",
-        x = x,
-        y = y,
-        z = f4(d.h[k]),
-        line = d.line[k],
-        deviation = dev
-    )
-}
-
 /// The time, the report and what is printed.
 fn finish(
     mut files: Outputs,
     a: &Args,
     text: &str,
-    program: &Program,
+    (program, moves): (&Program, &Moves),
     mut r: Report,
     probes: &[String],
 ) -> Result<bool, String> {
-    let (ops, _) = operations::operations(text, program, usize::MAX);
-    r.time = Some(cycle_time::cycle_time(
-        program, &r.run.met, &ops, &a.machine, r.errors,
+    let (ops, _) = operations::operations_in(text, program, moves, usize::MAX);
+    r.time = Some(cycle_time::cycle_time_in(
+        (program, moves),
+        &r.run.met,
+        &ops,
+        &a.machine,
+        r.errors,
     ));
     let json = serde_json::to_string_pretty(&r).map_err(|e| e.to_string())?;
     files.add(".report.json", json.as_bytes())?;
@@ -321,9 +305,19 @@ fn go(mut a: Args) -> Result<bool, String> {
     if let Some(setup) = &a.setup {
         let out = run_indexed(&text, &name, model.as_ref(), &a.cfg, &a.fixtures, setup)?;
         add_part(&mut files, &out.part())?;
-        return finish(files, &a, &text, &out.program, out.report, &[]);
+        let moves = Moves::Kept(&out.program.moves);
+        return finish(files, &a, &text, (&out.program, &moves), out.report, &[]);
     }
-    let mut out = gcode_sim::run_with_fixtures(&text, &name, model.as_ref(), &a.cfg, &a.fixtures)?;
+    // Only the rebuild goes back and forth in the moves; no other run keeps many (#19).
+    let model = model.as_ref();
+    let (mut out, again) = if a.rebuild {
+        let out = gcode_sim::run_with_fixtures(&text, &name, model, &a.cfg, &a.fixtures)?;
+        (out, None)
+    } else {
+        let run =
+            gcode_sim::run_streamed(&text, &name, model, &a.cfg, &a.fixtures, limits::KEPT_MOVES)?;
+        (run.0, Some(run.1))
+    };
     add_part(&mut files, &mesh::part(&out.dexel, 0.001))?;
     if let Some(dev) = &out.deviation {
         let cells = out.dexel.nx * out.dexel.ny;
@@ -339,8 +333,17 @@ fn go(mut a: Args) -> Result<bool, String> {
         files.add(".solidcraft.json", script.as_bytes())?;
         out.report.rebuild = Some(r);
     }
-    let probes: Vec<String> = a.probes.iter().map(|at| probe(&out, at)).collect();
-    finish(files, &a, &text, &out.program, out.report, &probes)
+    let probes: Vec<String> = a.probes.iter().map(|at| probe::probe(&out, at)).collect();
+    let kept = Moves::Kept(&out.program.moves);
+    let moves = again.as_ref().map_or(kept, Moves::Again);
+    finish(
+        files,
+        &a,
+        &text,
+        (&out.program, &moves),
+        out.report,
+        &probes,
+    )
 }
 
 fn main() -> ExitCode {

@@ -23,6 +23,7 @@ What a user can do with each version of nc2sc. The part of a version is also the
 - `sheet-sim`: an outline with a forgotten side, and a missed part in a chain whose gap is wide for it, are named with the warning `open-cut`. Before, they could pass with no message ([#155](https://github.com/mkinney/nc2sc/issues/155)).
 - `gcode-sim --rebuild`: a cut in the last, partial cell at a side of the stock is named, also when it does not reach the side ([#155](https://github.com/mkinney/nc2sc/issues/155)).
 - Only for a `gcode-sim` that you build with the STEP reader: a STEP file from SolidCraft with blind drilled holes is read now. Before, it could be refused with "a boundary point is not on its surface" ([#140](https://github.com/mkinney/nc2sc/issues/140)).
+- `gcode-sim` needs less memory for a program of more than 250,000 moves: it keeps at most 250,000 of them (about 26 MB), where 4,000,000 took more than 400 MB. The report is the same. Such a program takes longer: about 6 seconds more for each 500,000 moves on our computer. Not with `--rebuild` or `--bar`; the limits of the web page and the plugin are the same as before ([#19](https://github.com/mkinney/nc2sc/issues/19)).
 
 ## 0.2.0
 
