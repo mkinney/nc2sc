@@ -149,6 +149,8 @@ pub use crate::limits::MAX_MOVES;
 impl Interp<'_> {
     /// One block; false ends the run (M2, M30).
     pub(crate) fn block(&mut self, b: &Block) -> bool {
+        // In a loop with one line that cuts, each move is of the same line.
+        self.hand_over();
         let go_on = self.run_block(b);
         // After the run: an arc that Grbl refuses gives the unit of its block back.
         self.read_comments(b);

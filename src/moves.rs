@@ -136,8 +136,8 @@ impl Interp<'_> {
         self.out.moves.get(from..).unwrap_or_default()
     }
 
-    /// Hands over the moves made so far. Before a move of another line: what looks back at a move (a
-    /// tapped hole, an arc, a bore) looks at those of its own line only.
+    /// Hands over the moves made so far. At the start of a block, and before a move of another line:
+    /// what looks back at a move (a tapped hole, an arc, a bore) looks at those of its own block only.
     pub(crate) fn hand_over(&mut self) {
         let Some(hand) = self.hand.as_mut() else {
             return;

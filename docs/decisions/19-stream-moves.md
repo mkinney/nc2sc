@@ -4,7 +4,7 @@
 
 - The program is read once for what only its end settles: the tools of its comments, its threads, whether it has an end, and the first tool on Grbl. Up to 250,000 moves stay in memory from that reading, about 26 MB. With one more, all are let go, and the program is read again for each walk over the moves: the cut, the operations and the cycle time.
 - `Moves` is one source for both ways, a list or a program that is read again. The cut, the checks, the operations and the time have one code for both, so they cannot drift apart.
-- Moves are handed over when the next line makes one. What looks back at a move (a tapped hole, an arc, a bore) looks at its own line only.
+- Moves are handed over at the start of the next block, and when another line makes one. What looks back at a move (a tapped hole, an arc, a bore) looks at its own block only.
 - Still with a list: `--rebuild`, which goes back and forth in the moves, `--bar`, the library's `run`, and the converter of the web page and the plugin, which shows the path. Its cap of 250,000 moves is about 26 MB, inside the 128 MiB of the plugin.
 - The stated limit for a program that is read again is 16 bytes for each move, beside the program text and the grid. `tests/streamed_memory.rs` counts every allocation and fails above it.
 
@@ -28,4 +28,4 @@ The numbers of the table can be made again with `cargo test --release --test str
 - A higher cap on the moves. 4,000,000 moves already take long to cut with a large tool, so the cap also bounds the time.
 - To hand the moves over in the web page and the plugin: the shown path and its spacing need the moves, and their memory is not what limits them.
 
-**Cost to change.** A look-back over more than one line must keep those moves: `hand_over` in `src/moves.rs` is the one place that lets them go. A new step that walks over the moves takes a `Moves`, and costs one more reading of the program.
+**Cost to change.** A look-back over more than one block must keep those moves: `hand_over` in `src/moves.rs` is the one place that lets them go. A new step that walks over the moves takes a `Moves`, and costs one more reading of the program.

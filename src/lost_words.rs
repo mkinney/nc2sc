@@ -116,13 +116,13 @@ impl Interp<'_> {
     pub(crate) fn odd_text(&mut self, b: &Block, rest: &str) {
         // On Mach3 the `;` of the block may be its own `//` (`mach.rs`).
         let c = self.d.control;
-        if open_comment(&b.text, semicolon_is_known(c) || c == Control::Mach3) {
+        // On FANUC `open_comments` has looked at the line.
+        if c != Control::Fanuc
+            && open_comment(&b.text, semicolon_is_known(c) || c == Control::Mach3)
+        {
             // LinuxCNC p.909, NIST RS274NGC v3 p.18, Mach3Mill p.116.
             let refuses = self.d.linuxcnc_family() || c == Control::Mach3;
-            let (severity, text) = if c == Control::Fanuc {
-                // The comment goes on over the end of the block (B-62684EN/02 p.59, #204).
-                (Severity::Error, t("lost_words.comment_goes_on").into())
-            } else if refuses {
+            let (severity, text) = if refuses {
                 let text = tr!("lost_words.comment_refused", control = self.d.name);
                 (Severity::Error, text)
             } else {
@@ -134,6 +134,21 @@ impl Interp<'_> {
         if mark && rest.contains(|c: char| c.is_ascii_alphanumeric()) {
             let text = t("lost_words.end_mark");
             self.once(b.line, Severity::Warning, "end-of-file-mark", text.into());
+        }
+    }
+
+    /// On FANUC a comment goes on over the end of the block, up to a `)` (B-62684EN/02 p.59, #204). So
+    /// each line of the program is looked at, also one that is not run: the target of the jump that
+    /// goes past it can be in the comment (#211).
+    pub(crate) fn open_comments(&mut self, program: &str) {
+        if self.d.control != Control::Fanuc {
+            return;
+        }
+        for (i, raw) in program.lines().enumerate() {
+            if open_comment(raw, false) {
+                let text = t("lost_words.comment_goes_on");
+                self.issue(i + 1, Severity::Error, "comment-open", text.into());
+            }
         }
     }
 

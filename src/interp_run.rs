@@ -175,3 +175,36 @@ fn run<'a>(
     it.out.units = it.st.units;
     it
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The turns of a bar are bounded (#211), here by the most moves.
+    #[test]
+    fn a_program_with_too_many_turns_is_not_read_further() {
+        let of = |body: &str| {
+            let text =
+                format!("O1\nG21 G90 G17\nT1 M6\nG0 X0. Y0. Z50. A0.\n{body}G0 X5. A7.\nM30\n");
+            let d = Dialect::by_name("haas").unwrap();
+            let p = read(&text, &d, &Options::default(), 10, None, true, None).0;
+            let errors = p.issues.iter().filter(|i| i.severity == Severity::Error);
+            let errors: Vec<_> = errors.map(|i| (i.rule, i.line)).collect();
+            (errors, p)
+        };
+        // Ten turns are read, with the first and the last.
+        let (errors, p) = of(&"G0 A20.\n".repeat(8));
+        assert_eq!((errors, p.turns.len(), p.moves.len()), (vec![], 10, 2));
+        assert_eq!(p.turns.last().unwrap().to, Some(7.0));
+        // One more is an error, and the angle is not known then: the move of its block cuts nothing.
+        let (errors, p) = of(&"G0 A20.\n".repeat(9));
+        assert_eq!(errors, [("too-large", 14)]);
+        assert!(!p.unending);
+        let last = p.turns.last().unwrap();
+        assert_eq!((p.turns.len(), last.to, last.feed), (11, None, true));
+        // A loop with no end: the eleventh turn is the first of the fourth run.
+        let (errors, p) = of("DO1\nG0 A10.\nG0 A20.\nG0 A30.\nEND1\n");
+        assert_eq!((errors, p.turns.len()), (vec![("too-large", 6)], 11));
+        assert!(p.unending);
+    }
+}

@@ -108,6 +108,21 @@ fn a_long_program_takes_at_most_16_bytes_for_each_move() {
     assert!(each(0) >= 80.0, "the list: {:.1} bytes a move", each(0));
 }
 
+/// Each move of a loop with one line that cuts has the same line number, and is let go too.
+#[test]
+fn a_loop_of_one_line_does_not_keep_its_moves() {
+    let _one = ONE.lock().unwrap();
+    let text = "O1\nG21 G90 G17 G40 G49 G80 G94\nT2 M6\nS8000 M3\nG0 X-18. Y0. Z5.\nG1 Z-1. F900.\n\
+                #100=0.\nWHILE[#100LT20000.]DO1\nG91 G1 X0.001\n#100=[#100+1.]\nEND1\nG90 G0 Z5.\nM30\n";
+    let bytes = most(|| {
+        let (out, again) = run_streamed(text, "t.nc", None, &config(), &[], 0).unwrap();
+        assert_eq!(out.report.errors, 0, "{:?}", out.report.issues);
+        assert!(gcode_sim::moves::Moves::Again(&again).len() > 20_000);
+    });
+    println!("a loop of one line: {bytes} bytes");
+    assert!(bytes < 1_000_000, "{bytes}");
+}
+
 #[test]
 #[ignore = "a measurement, for docs/decisions/19-stream-moves.md"]
 fn measure() {

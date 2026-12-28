@@ -12,6 +12,7 @@ use crate::comments::quote;
 use crate::dialect::Control;
 use crate::interp::{Interp, MoveKind, fmt_code};
 use crate::issue::Severity;
+use crate::limits::MAX_TURNS;
 use crate::motion::in_range;
 use crate::words::has_axis;
 
@@ -203,14 +204,26 @@ impl Interp<'_> {
     }
 
     fn turn(&mut self, line: usize, to: Option<f64>, feed: bool) {
+        // No more than the moves, for a caller with less memory.
+        let most = self.max_moves.min(MAX_TURNS);
+        let over = self.out.turns.len() >= most;
+        if over && !self.full {
+            self.full = true;
+            let text = tr!("rotary.words.too_many", most = most);
+            self.issue(line, Severity::Error, "too-large", text);
+        }
+        // After the last turn that is kept, nothing is cut or checked: as after one in a feed move.
+        let (to, feed) = (to.filter(|_| !over), feed || over);
         self.turns.angle = to;
         self.turns.open = true;
-        let here = self.here();
+        // Most turns have two places. A list that grows by itself takes room for four.
+        let mut path = Vec::with_capacity(2);
+        path.extend([self.here()]);
         self.out.turns.push(Turn {
             at: self.made(),
             line,
             to,
-            path: vec![here],
+            path,
             tool: self.st.tool,
             feed,
         });
