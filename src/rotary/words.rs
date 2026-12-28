@@ -207,7 +207,7 @@ impl Interp<'_> {
         self.turns.open = true;
         let here = self.here();
         self.out.turns.push(Turn {
-            at: self.out.moves.len(),
+            at: self.made(),
             line,
             to,
             path: vec![here],

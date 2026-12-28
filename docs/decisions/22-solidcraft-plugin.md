@@ -19,7 +19,7 @@
 
 - FANUC as the default, as in the converter: see above.
 - To refuse a program with errors: the user could then not see where it goes wrong.
-- To hand each move to the simulation as it is read (#19): the interpreter and the simulation are two steps in the API ([38-move-cap.md](38-move-cap.md)). The 250,000 moves stay the limit; #19 stays open for this.
+- To hand each move to the simulation as it is read (#19): the interpreter and the simulation were two steps in the API ([38-move-cap.md](38-move-cap.md)). Since #19 the command line does it; the plugin shows the path, so it keeps its list, and the 250,000 moves stay the limit ([19-stream-moves.md](19-stream-moves.md)).
 - Pictures that imitate the app's window: the pictures here are renders of the opened design, and say so.
 
 **Cost to change.** A default control is one line in `plugin/src/manifest.rs` and one check in `plugin/src/open.rs`. A new field goes into the converter's options and the manifest; `plugin/tests/manifest.rs` fails when they differ. A new SolidCraft interface needs a new `plugin/wit/plugin.wit` and a higher `min_host_version`.

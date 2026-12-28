@@ -9,63 +9,16 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use crate::catalog::t;
+pub use crate::cycle_time_machine::*;
 use crate::cycle_time_notes::notes;
 use crate::interp::{Move, MoveKind, Program};
+use crate::moves::Moves;
 use crate::operations::Operation;
 use crate::pace::{Pace, Pause, Seen, Stop};
 use crate::sim::Met;
 
-/// The rapid rate of each axis (mm/min) when none is given. A round number of our own, from no
-/// machine: the report says that it is assumed.
-pub const ASSUMED_RAPID_MM_MIN: f64 = 10_000.0;
-/// The seconds of a tool change when none are given; as [`ASSUMED_RAPID_MM_MIN`].
-pub const ASSUMED_TOOL_CHANGE_S: f64 = 10.0;
 /// How many stretches are listed.
 pub const LONGEST: usize = 10;
-
-/// What the user says about the machine; `None` takes the assumed number.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Machine {
-    /// X, Y and Z (mm/min).
-    pub rapid_mm_min: Option<[f64; 3]>,
-    pub tool_change_s: Option<f64>,
-}
-
-impl Machine {
-    /// Sets the rapid rate from `V` (every axis) or `X,Y,Z`, in mm/min.
-    pub fn set_rapid(&mut self, text: &str) -> Result<(), String> {
-        let v: Result<Vec<f64>, _> = text.split(',').map(|v| v.trim().parse::<f64>()).collect();
-        let v = match v.as_deref() {
-            Ok([v]) => [*v; 3],
-            Ok([x, y, z]) => [*x, *y, *z],
-            _ => return Err(t("cycle_time.give_one_rate").into()),
-        };
-        if !v.iter().all(|v| v.is_finite() && *v > 0.0) {
-            return Err(t("cycle_time.rapid_above").into());
-        }
-        self.rapid_mm_min = Some(v);
-        Ok(())
-    }
-
-    /// Sets the time of one tool change.
-    pub fn set_tool_change(&mut self, seconds: f64) -> Result<(), String> {
-        if !(seconds.is_finite() && seconds >= 0.0) {
-            return Err(t("cycle_time.change_not_negative").into());
-        }
-        self.tool_change_s = Some(seconds);
-        Ok(())
-    }
-}
-
-/// The machine times that the table was made with.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct MachineUsed {
-    pub rapid_mm_min: [f64; 3],
-    /// Not given by the user.
-    pub rapid_assumed: bool,
-    pub tool_change_s: f64,
-    pub tool_change_assumed: bool,
-}
 
 /// Seconds, by what the machine does.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
@@ -269,13 +222,14 @@ impl Table<'_> {
         (0..3).map(|k| d[k] / v[k] * 60.0).fold(0.0, f64::max)
     }
 
-    fn fill(&mut self, met: &[Met]) {
+    fn fill(&mut self, met: &[Met], moves: &Moves) {
         let prog = self.prog;
         let clock = &prog.clock;
         let (mut op, mut sub, mut stop, mut next) = (0, 0, 0, 0);
         let (mut pace, mut per_mm) = (Pace::Unknown, 0.0);
         let last_op = self.ops.len().saturating_sub(1);
-        for (i, m) in prog.moves.iter().enumerate() {
+        let blocks = block_lengths(&clock.paces, moves);
+        moves.each(&mut |i, m| {
             let before = op;
             while op < last_op && self.ops[op].moves.end <= i {
                 op += 1;
@@ -293,10 +247,7 @@ impl Table<'_> {
                 pace = p;
                 if let Pace::Block { seconds, .. } = p {
                     // The time of the block is shared by its moves, by their length.
-                    let end = clock.paces.get(next).map_or(prog.moves.len(), |p| p.0);
-                    let moves = prog.moves[i..end].iter();
-                    let feeds = moves.filter(|m| m.kind == MoveKind::Feed);
-                    let all: f64 = feeds.map(length).sum();
+                    let all = blocks.get(next - 1).copied().unwrap_or(0.0);
                     per_mm = if all > 0.0 { seconds / all } else { 0.0 };
                 }
             }
@@ -328,12 +279,32 @@ impl Table<'_> {
                 operation: op,
                 sub: inside.then_some(sub),
             });
-        }
+            true
+        });
         for s in &clock.stops[stop..] {
             self.stop(s, op, op);
         }
         self.close();
     }
+}
+
+/// The length of the feed moves of each pace, for those that share the time of a block (G93). It
+/// needs a walk of its own, because the first move of a block needs the length of them all.
+fn block_lengths(paces: &[(usize, Pace)], moves: &Moves) -> Vec<f64> {
+    if !paces.iter().any(|p| matches!(p.1, Pace::Block { .. })) {
+        return Vec::new();
+    }
+    let (mut all, mut next) = (vec![0.0; paces.len()], 0);
+    moves.each(&mut |i, m| {
+        while paces.get(next).is_some_and(|p| p.0 <= i) {
+            next += 1;
+        }
+        if m.kind == MoveKind::Feed && next > 0 {
+            all[next - 1] += length(m);
+        }
+        true
+    });
+    all
 }
 
 /// Makes the table. `met` is what each move met ([`crate::sim::RunSummary::met`]), and `errors` the
@@ -345,16 +316,22 @@ pub fn cycle_time(
     machine: &Machine,
     errors: usize,
 ) -> CycleTime {
-    let machine = MachineUsed {
-        rapid_mm_min: machine.rapid_mm_min.unwrap_or([ASSUMED_RAPID_MM_MIN; 3]),
-        rapid_assumed: machine.rapid_mm_min.is_none(),
-        tool_change_s: machine.tool_change_s.unwrap_or(ASSUMED_TOOL_CHANGE_S),
-        tool_change_assumed: machine.tool_change_s.is_none(),
-    };
+    let moves = Moves::Kept(&prog.moves);
+    cycle_time_in((prog, &moves), met, ops, machine, errors)
+}
+
+/// [`cycle_time`] with the moves of the program from a [`Moves`] (#19).
+pub fn cycle_time_in(
+    (prog, moves): (&Program, &Moves),
+    met: &[Met],
+    ops: &[Operation],
+    machine: &Machine,
+    errors: usize,
+) -> CycleTime {
     let mut t = Table {
         prog,
         ops,
-        machine,
+        machine: machine.used(),
         total: Split::default(),
         tools: BTreeMap::new(),
         by_op: vec![Split::default(); ops.len()],
@@ -363,7 +340,7 @@ pub fn cycle_time(
         no_pace: Seen::default(),
         blind: 0,
     };
-    t.fill(met);
+    t.fill(met, moves);
     let longest = t.longest.iter().map(|s| Stretch {
         what: s.what,
         seconds: s.seconds,

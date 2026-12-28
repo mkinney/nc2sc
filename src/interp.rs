@@ -16,6 +16,7 @@ use crate::dialect::{self, Control, Dialect};
 use crate::grbl_block::Feed;
 use crate::issue::{Severity, Units};
 use crate::mazak::Seen;
+use crate::moves::Hand;
 use crate::reach::{Reach, TravelReport};
 use crate::spindle::Turning;
 use crate::threads::{Helix, Rates, Tapped};
@@ -127,6 +128,11 @@ pub(crate) struct Interp<'a> {
     /// Most moves to keep, and whether one more was asked for (which ends the run).
     pub max_moves: usize,
     pub full: bool,
+    /// Takes the moves as they are made, with none kept, and how many it has (`moves.rs`).
+    pub hand: Option<Hand<'a>>,
+    pub gone: usize,
+    /// The tool of the first move that has one.
+    pub first_tool: Option<u32>,
     pub reach: Reach,
     pub zero: crate::repeat::Zero, // what a cycle with a repeat count of zero leaves open
     pub lengths: crate::length_offsets::LengthOffsets,
