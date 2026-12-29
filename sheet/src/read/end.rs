@@ -118,6 +118,8 @@ impl Reader<'_> {
     }
 
     /// M0, M1 or M6 with the torch on. No page says that the torch goes out there.
+    /// M212 and M213 pause like an M1 when the machine has no Hypertherm adapter (Tormach UM10770
+    /// p.148), and the program does not say if it has one.
     pub(super) fn torch_stop(&mut self, b: &Block) {
         if !self.lit || !self.is_plasma() {
             return;
@@ -126,6 +128,8 @@ impl Reader<'_> {
             t("sheet.read.end.stop_torch_on")
         } else if b.has_code(('M', 60)) {
             t("sheet.read.end.change_torch_on")
+        } else if b.has_code(('M', 2120)) || b.has_code(('M', 2130)) {
+            t("sheet.read.end.adapter_torch_on")
         } else {
             return;
         };

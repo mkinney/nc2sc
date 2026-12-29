@@ -1,6 +1,6 @@
 ## #11 - Rotation, mirror, polar coordinates and scaling are applied one at a time
 
-**Decided.** G68, G51.1 (Haas G101), G16 and G51 are applied in the XY plane on the controls whose facts describe them: FANUC, Haas and Centroid (G51 only). Before, each was an error. The interpreter keeps programmed coordinates, and each move is put in place when it is added, so arcs, cycles and incremental moves need no rules of their own. The pages of the facts are in `src/transform.rs`; what each control accepts is in [usage.md](../usage.md#rotation-mirror-polar-coordinates-and-scaling).
+**Decided.** G68, G51.1 (Haas G101), G16 and G51 are applied in the XY plane on the controls whose facts describe them: FANUC, Haas and Centroid (G51, and since #134 also G68, only with X, Y and R: [59-tap-comments.md](59-tap-comments.md)). Before, each was an error. The interpreter keeps programmed coordinates, and each move is put in place when it is added, so arcs, cycles and incremental moves need no rules of their own. The pages of the facts are in `src/transform.rs`; what each control accepts is in [usage.md](../usage.md#rotation-mirror-polar-coordinates-and-scaling).
 
 These choices decide whether a bad program can pass:
 
@@ -27,6 +27,6 @@ These choices decide whether a bad program can pass:
 
 **Why.** Bolt circles, turned features and mirrored parts are often written this way, and none of them could be checked.
 
-**Dropped.** The order of combined transforms: it needs its own tests, and the issue asks for one at a time. Rotation in G18 and G19. Centroid G68: its facts name only the angle R, not what X and Y mean. G51 on FANUC with I, J and K: their meaning is a parameter.
+**Dropped.** The order of combined transforms: it needs its own tests, and the issue asks for one at a time. Rotation in G18 and G19. Centroid G68, at first: its facts name only the angle R, not what X and Y mean. It runs since #134, with a manual page that names X and Y as the centre ([59-tap-comments.md](59-tap-comments.md)). G51 on FANUC with I, J and K: their meaning is a parameter.
 
 **Cost to change.** Each refusal is one check in `src/transform_codes.rs` with a row in `tests/transforms.rs`. A combination needs a list of transforms in `State` in place of one.
