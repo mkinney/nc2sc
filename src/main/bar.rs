@@ -1,7 +1,11 @@
 //! The options of a bar in a rotary axis (#13). Provenance: our own code.
 
+use std::path::PathBuf;
+
 use gcode_sim::catalog::{t, tr};
+use gcode_sim::limits;
 use gcode_sim::rotary::{Bar, Round, Setup, Side, numbers};
+use gcode_sim::shown::shown;
 
 #[derive(Default)]
 pub struct Given {
@@ -13,6 +17,7 @@ pub struct Given {
     a90_top: Option<Side>,
     nose: Option<f64>,
     through: Option<f64>,
+    cut_off: Vec<f64>,
     /// The first option that was given.
     first: Option<String>,
 }
@@ -31,6 +36,16 @@ fn one(s: &str) -> Result<f64, String> {
     }
 }
 
+/// The names and texts of the programs that cut the bar before the one that is checked (#208).
+pub fn read_before(paths: &[PathBuf]) -> Result<Vec<(String, String)>, String> {
+    let read = |p: &PathBuf| {
+        let name = p.file_name().unwrap_or(p.as_os_str()).to_string_lossy();
+        let text = limits::read_text(p, t("main.program"), limits::MAX_PROGRAM_BYTES)?;
+        Ok((shown(&name), text))
+    };
+    paths.iter().map(read).collect()
+}
+
 impl Given {
     /// The option is one of a bar.
     pub fn knows(arg: &str) -> bool {
@@ -44,6 +59,7 @@ impl Given {
                 | "--a90-top"
                 | "--spindle-nose"
                 | "--through"
+                | "--cut-off"
         )
     }
 
@@ -57,6 +73,7 @@ impl Given {
             "--chuck" => self.chuck = Some(Round::parse(v).map_err(said)?),
             "--tailstock" => self.tailstock = Some(Round::parse(v).map_err(said)?),
             "--a90-top" => self.a90_top = Some(Side::parse(v).map_err(said)?),
+            "--cut-off" => self.cut_off.push(one(v).map_err(said)?),
             "--spindle-nose" => self.nose = Some(one(v).map_err(said)?),
             _ => self.through = Some(one(v).map_err(said)?),
         }
@@ -82,6 +99,7 @@ impl Given {
             a90_top: self.a90_top,
             nose: self.nose,
             through: self.through.unwrap_or_default(),
+            cut_off: self.cut_off,
             ..Setup::new(bar, ends)
         };
         setup.check()?;

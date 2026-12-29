@@ -63,7 +63,12 @@ pub fn tool_name(t: &Tool) -> String {
             tr!("convert.cut.drill_assumed", angle = round(a, 1))
         }
         Shape::Drill(a) => tr!("convert.cut.drill", angle = round(a, 1)),
-        Shape::Chamfer(a) => tr!("convert.cut.chamfer", angle = round(a, 1)),
+        Shape::Chamfer(a, 0.0) => tr!("convert.cut.chamfer", angle = round(a, 1)),
+        Shape::Chamfer(a, tip) => tr!(
+            "convert.cut.chamfer_tip",
+            angle = round(a, 1),
+            tip = round(tip, 3)
+        ),
         Shape::Tap(p) => tr!("convert.cut.tap_pitch", pitch = round(p, 4)),
         Shape::ThreadMill(p) => tr!("convert.cut.thread_mill_pitch", pitch = round(p, 4)),
     };

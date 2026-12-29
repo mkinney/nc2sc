@@ -143,6 +143,16 @@ impl Views {
         }
     }
 
+    /// The map of A0 for the next program on the same bar, after [`Views::leave`] of the last one.
+    pub fn restart(&mut self) -> Dexel {
+        // A0 is the first of the list, always.
+        self.now = 0;
+        let held = empty(&self.list[0].dexel);
+        let mut d = std::mem::replace(&mut self.list[0].dexel, held);
+        stand(self, 0.0, &mut d, Some(0));
+        d
+    }
+
     /// The bar as it is at the end, seen at `deg`; and for each column whether its top is a face that
     /// was cut at another angle.
     pub fn seen(&self, deg: f64) -> Result<(Dexel, Vec<bool>), String> {

@@ -20,6 +20,7 @@ pub const ENTRIES: Entries = &[
     ("catalog.names.bull", "Bull({radius})"),
     ("catalog.names.drill_shape", "Drill({angle})"),
     ("catalog.names.chamfer", "Chamfer({angle})"),
+    ("catalog.names.chamfer_tip", "Chamfer({angle}, tip {tip})"),
     ("catalog.names.tap", "Tap({pitch})"),
     ("catalog.names.thread_mill", "ThreadMill({pitch})"),
     ("catalog.names.no_number", "NoNumber"),

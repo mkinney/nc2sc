@@ -121,6 +121,8 @@ impl Findings {
     /// Adds `tail` to the text of each finding.
     pub(crate) fn mark(&mut self, tail: &str) {
         self.list.iter_mut().for_each(|i| i.text += tail);
+        let depths = std::mem::take(&mut self.depths).into_iter();
+        self.depths = depths.map(|((l, t), d)| ((l, t + tail), d)).collect();
     }
 
     /// Every finding of a severity, also those that are not kept.

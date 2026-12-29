@@ -12,6 +12,7 @@ pub const ENTRIES: Entries = &[
     ("rotary.bar", "bar"),
     ("rotary.chuck", "chuck"),
     ("rotary.tailstock", "tailstock"),
+    ("rotary.cut_off_in_bar", "--cut-off takes an X between the two ends of the bar (X{from} and X{to}), and at most two of them: one at each end of the part"),
     ("rotary.face_in_bar", "the front face of the {what} (X{x}) is between the two ends of the bar: give --bar-x only for the part of the bar that is outside of the chuck and the tailstock"),
     ("rotary.same_end", "the chuck and the tailstock are at the same end of the bar"),
     ("rotary.control_not_read", "a program with an A axis is not read for --control {control} yet"),

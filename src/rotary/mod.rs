@@ -3,6 +3,7 @@
 //! gives (the bar, the line of A, the chuck, the tailstock) and the way that A turns.
 //! Provenance: our own geometry; the one direction that a manual gives is named at [`Setup::side`].
 
+mod before;
 mod compare;
 mod height;
 mod mesh;
@@ -15,7 +16,8 @@ mod turner;
 mod views;
 pub(crate) mod words;
 
-pub use run::{BarReport, Indexed, ViewReport, run_indexed};
+pub use before::{BeforeReport, MAX_BEFORE};
+pub use run::{BarReport, Indexed, ViewReport, run_indexed, run_indexed_after};
 pub use shape::Bar;
 pub(crate) use turner::Turner;
 
@@ -90,6 +92,9 @@ pub struct Setup {
     pub nose: Option<f64>,
     /// How far a tool may come out below the bar (a hole that goes through).
     pub through: f64,
+    /// The X where the part is sawn off the bar later, at most one at each end of it (#208). What is
+    /// past it is not compared with the model.
+    pub cut_off: Vec<f64>,
 }
 
 /// Numbers with commas between them.
@@ -124,6 +129,7 @@ impl Setup {
             a90_top: None,
             nose: None,
             through: 0.0,
+            cut_off: Vec::new(),
         }
     }
 
@@ -138,6 +144,9 @@ impl Setup {
         }
         if self.through < 0.0 {
             return Err(t("rotary.above_zero").into());
+        }
+        if self.cut_off.len() > 2 || self.cut_off.iter().any(|x| !(*x > a && *x < b)) {
+            return Err(tr!("rotary.cut_off_in_bar", from = a, to = b));
         }
         // Each is beyond the end of the bar that is nearer to it, so the bar is not inside it.
         for (what, round) in [
@@ -246,6 +255,14 @@ mod tests {
             },
             Setup {
                 through: -1.0,
+                ..good.clone()
+            },
+            Setup {
+                cut_off: vec![-110.0],
+                ..good.clone()
+            },
+            Setup {
+                cut_off: vec![-90.0, -50.0, -10.0],
                 ..good.clone()
             },
             Setup {

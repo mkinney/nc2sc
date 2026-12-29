@@ -23,8 +23,9 @@ pub enum Shape {
     Bull(f64),
     /// A drill with this included point angle (degrees); plunging is its job.
     Drill(f64),
-    /// A chamfer (V) cone with this included angle (degrees).
-    Chamfer(f64),
+    /// A chamfer (V) cone: its included angle (degrees) and the diameter of its flat tip (mm), 0 for
+    /// a sharp one (#208).
+    Chamfer(f64, f64),
     /// A tap with this pitch (mm); the diameter is the thread's major diameter.
     Tap(f64),
     /// A thread mill with this pitch (mm); the diameter is the cutter's own.
@@ -80,7 +81,8 @@ impl Tool {
                     rc - (rc * rc - e * e).max(0.0).sqrt()
                 }
             }
-            Shape::Drill(a) | Shape::Chamfer(a) => d / (a.to_radians() / 2.0).tan(),
+            Shape::Drill(a) => d / (a.to_radians() / 2.0).tan(),
+            Shape::Chamfer(a, tip) => (d - tip / 2.0).max(0.0) / (a.to_radians() / 2.0).tan(),
         })
     }
 
@@ -99,8 +101,11 @@ fn check(t: &Tool) -> Result<(), String> {
         Shape::Bull(rc) if !(rc >= 0.0 && rc <= t.radius()) => {
             bad(catalog::t("tools.corner_radius_must_between"))
         }
-        Shape::Drill(a) | Shape::Chamfer(a) if !(a > 0.0 && a < 180.0) => {
+        Shape::Drill(a) | Shape::Chamfer(a, _) if !(a > 0.0 && a < 180.0) => {
             bad(catalog::t("tools.included_angle_must_between"))
+        }
+        Shape::Chamfer(_, tip) if !(tip >= 0.0 && tip < t.diameter) => {
+            bad(catalog::t("tools.tip_must_between"))
         }
         Shape::Tap(p) | Shape::ThreadMill(p) if !(p > 0.0 && t.core_radius() > 0.0) => {
             bad(catalog::t("tools.pitch_must_above_fit"))
@@ -113,9 +118,10 @@ fn check(t: &Tool) -> Result<(), String> {
 }
 
 /// Reads a tool table. One tool per line: `<T> <kind> <diameter> [r=<corner>] [angle=<deg>]
-/// [pitch=<pitch>|tpi=<threads per inch>] [comp=<diameter>] [wear=<radius>] [flute=<length>]
+/// [tip=<diameter>] [pitch=<pitch>|tpi=<threads per inch>] [comp=<diameter>] [wear=<radius>] [flute=<length>]
 /// [shank=<diameter>] [stickout=<length> holder=<diameter>x<length>[,...]]`, kinds `flat`, `ball`,
-/// `bull`, `drill`, `chamfer`, `tap`, `threadmill`; the last four fields are in [`Body`]. A line
+/// `bull`, `drill`, `chamfer`, `tap`, `threadmill`; `tip` is the flat end of a `chamfer`, and the
+/// last four fields are in [`Body`]. A line
 /// `units mm` or `units inch` sets the unit of the lines after it (mm by default). `#` starts a
 /// comment. `comp` and `wear` are for G41/G42 with this number as D (#1): `comp` is the diameter in
 /// the D register (Centroid offsets by half the D diameter, CNC12 mill manual p.247), `wear` is
@@ -156,11 +162,12 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
         };
         let diameter = num(f[2])? * scale;
         let (mut corner, mut angle, mut pitch, mut comp) = (None, None, None, None::<f64>);
-        let (mut body, mut tap_feed) = (Body::default(), None);
+        let (mut body, mut tap_feed, mut tip) = (Body::default(), None, None);
         for kv in &f[3..] {
             match kv.split_once('=') {
                 Some(("r", v)) => corner = Some(num(v)? * scale),
                 Some(("angle", v)) => angle = Some(num(v)?),
+                Some(("tip", v)) => tip = Some(num(v)? * scale),
                 Some(("pitch", v)) => pitch = Some(num(v)? * scale),
                 Some(("tpi", v)) => pitch = Some(25.4 / num(v)?),
                 Some(("comp" | "wear", _)) if comp.is_some() => {
@@ -189,13 +196,16 @@ pub fn parse_table(text: &str) -> Result<BTreeMap<u32, Tool>, String> {
                 corner.ok_or_else(|| at(catalog::t("tools.bull_tool_needs_corner").into()))?,
             ),
             "drill" => Shape::Drill(need_angle("drill")?),
-            "chamfer" => Shape::Chamfer(need_angle("chamfer")?),
+            "chamfer" => Shape::Chamfer(need_angle("chamfer")?, tip.unwrap_or(0.0)),
             "tap" => Shape::Tap(need_pitch("tap")?),
             "threadmill" => Shape::ThreadMill(need_pitch("threadmill")?),
             k => {
                 return Err(at(tr!("tools.unknown_kind_flat_ball", kind = quote(k))));
             }
         };
+        if tip.is_some() && !matches!(shape, Shape::Chamfer(..)) {
+            return Err(at(catalog::t("tools.tip_is_for_chamfer").into()));
+        }
         let tool = Tool {
             number,
             shape,
@@ -248,7 +258,7 @@ impl Said {
                 let shape = match shape {
                     Shape::Bull(r) => Shape::Bull(round(r)),
                     Shape::Drill(a) => Shape::Drill(round(a)),
-                    Shape::Chamfer(a) => Shape::Chamfer(round(a)),
+                    Shape::Chamfer(a, tip) => Shape::Chamfer(round(a), round(tip)),
                     s => s,
                 };
                 let d = round(d);
@@ -343,7 +353,7 @@ fn said(inner: &str, name: &str, spec: &str, scale: f64) -> Option<Said> {
     } else if drill {
         Shape::Drill(angle?)
     } else if kind.starts_with("CHAMFER") {
-        Shape::Chamfer(angle?)
+        Shape::Chamfer(angle?, 0.0)
     } else {
         return None;
     };

@@ -22,6 +22,11 @@ pub struct ToolPlunges {
 }
 
 impl ToolPlunges {
+    /// Adds `tail` to the text, as `Findings::mark` does.
+    pub(crate) fn mark(&mut self, tail: &str) {
+        self.what += tail;
+    }
+
     /// One finding for all of them.
     pub fn issue(&self) -> Issue {
         let text = match self.count {
