@@ -118,6 +118,62 @@ fn two_programs_with_two_work_offsets_are_an_error() {
 }
 
 #[test]
+fn a_program_that_names_no_work_offset_is_not_in_that_of_another_one() {
+    let unnamed = program(SLOT).replace(" G54", "");
+    for offset in ["G54", "G55"] {
+        let named = program(SLOT).replace("G54", offset);
+        for (first, last, who) in [
+            (&named, &unnamed, "last.nc"),
+            (&unnamed, &named, "first.nc"),
+        ] {
+            let o = run(&[("first.nc", first)], last);
+            assert!(!o.report.pass);
+            let said = text(&o, "a-work-offsets");
+            assert!(said.contains(&format!("{offset}, the one at the start of {who}")));
+            assert_eq!(o.report.work_offsets.len(), 2);
+        }
+    }
+    // Two that name none are in one offset, and one that does not cut is in none.
+    let o = run(&[("first.nc", &unnamed)], &unnamed);
+    assert!(o.report.pass && o.report.work_offsets.is_empty());
+    let still = program("G0 Z40.\n").replace(" G54", "");
+    let o = run(&[("first.nc", &still)], &program(SLOT));
+    assert!(o.report.pass);
+    assert_eq!(o.report.work_offsets, ["G54"]);
+}
+
+#[test]
+fn one_t_number_for_two_tools_is_an_error() {
+    // T7 is not in the tools list, so the comment says what it is.
+    let with = |d: &str, body: &str| {
+        let text = program(body).replace("T1 M6", "T7 M6");
+        text.replacen('\n', &format!("\n(T7 mill - FLAT END MILL D{d})\n"), 1)
+    };
+    let disagree = |o: &Indexed| {
+        let all = o.report.issues.iter();
+        all.filter(|i| i.rule == "tool-comments-disagree").count()
+    };
+    let o = run(&[("first.nc", &with("6.", SLOT))], &with("10.", SLOT));
+    assert_eq!(disagree(&o), 1, "{:?}", o.report.issues);
+    assert!(!o.report.pass);
+    let said = text(&o, "tool-comments-disagree");
+    assert!(said.starts_with("T7 ") && said.contains("first.nc") && said.contains("last.nc"));
+    // The same tool, written in another way.
+    let o = run(&[("first.nc", &with("6.", SLOT))], &with("6.000", SLOT));
+    assert_eq!(disagree(&o), 0);
+    assert_eq!(o.report.run.tools.len(), 1);
+    assert!(o.report.pass, "{:?}", o.report.issues);
+    // No program uses T7: its comments change nothing.
+    let idle = |d: &str| with(d, SLOT).replace("T7 M6", "T1 M6");
+    let o = run(&[("first.nc", &idle("6."))], &idle("10."));
+    assert_eq!(disagree(&o), 0);
+    // The tools list goes before the comments.
+    let listed = |d: &str| with(d, SLOT).replace("T7", "T1");
+    let o = run(&[("first.nc", &listed("6."))], &listed("10."));
+    assert_eq!(disagree(&o), 0);
+}
+
+#[test]
 fn the_line_of_an_earlier_program_is_named_in_the_comparison() {
     let model = common::block([-50.0, -10.0, -10.0], [0.0, 10.0, 10.0]);
     let mut cfg = common::config("haas");

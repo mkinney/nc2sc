@@ -1,7 +1,7 @@
 //! The whole run of an indexed program on a bar (#13): read, turn and cut, compare, report. The
 //! report is the 3-axis one with a `bar` part. Provenance: our own code.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::Serialize;
 
@@ -213,18 +213,18 @@ pub fn run_indexed_after(
     let stock = views.box_mm();
     let (mut issues, mut plunges) = (Findings::default(), Vec::new());
     let (mut hits, mut rooms, mut nearest) = ([0, 0], Rooms::default(), None);
-    let mut offsets: BTreeSet<String> = BTreeSet::new();
+    let mut shared = before::Shared::default();
     let (mut from_a0, mut done) = (true, Vec::new());
-    let mut add = |ran: &Ran, name: Option<&str>| {
+    let mut add = |ran: &Ran, name: &str, last: bool| {
         hits = [0, 1].map(|k: usize| hits[k] + ran.hits[k]);
         rooms.turns += ran.rooms.turns;
         rooms.not_judged += ran.rooms.not_judged;
-        offsets.extend(ran.prog.work_offsets.iter().cloned());
+        shared.add(name, &ran.prog, &ran.summary);
         if let Some(c) = ran.rooms.closest
             && rooms.closest.is_none_or(|old| c.0 < old.0)
         {
             rooms.closest = Some(c);
-            nearest = name.map(String::from);
+            nearest = (!last).then(|| name.to_string());
         }
     };
     for (k, (name, text)) in before.iter().enumerate() {
@@ -233,7 +233,7 @@ pub fn run_indexed_after(
         before::mark_lines(&mut views, k);
         dexel = views.restart();
         from_a0 = ran.ends_at_a0;
-        add(&ran, Some(name));
+        add(&ran, name, false);
         let tail = tr!("rotary.run.in_program", program = name);
         ran.issues.mark(&tail);
         ran.summary.plunges.iter_mut().for_each(|p| p.mark(&tail));
@@ -249,17 +249,13 @@ pub fn run_indexed_after(
         issues.append(ran.issues);
     }
     let (ran, mut views) = job.run(program, views, &mut dexel, from_a0);
-    add(&ran, None);
+    add(&ran, name, true);
     let (prog, mut summary) = (ran.prog, ran.summary);
     issues.append(ran.issues);
     summary.plunges.extend(plunges);
 
     said(&mut issues, setup, side, &source);
-    if offsets.len() > 1 {
-        let all: Vec<&str> = offsets.iter().map(String::as_str).collect();
-        let text = tr!("rotary.run.offsets", offsets = all.join(", "));
-        issues.add("a-work-offsets", Severity::Error, 0, text);
-    }
+    let offsets = shared.settle(&tools, &mut issues);
     let keep = model.map(|m| {
         let by = compare::outside_bar(&views, m);
         if by > cfg.tolerance {

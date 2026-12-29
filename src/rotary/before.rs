@@ -2,13 +2,19 @@
 //! an earlier program keeps its line with the number of that program in front of it, so that the
 //! comparison names both. Provenance: our own code.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::Serialize;
 
 use super::views::Views;
 use crate::catalog::tr;
 use crate::deviation::{ByLine, Deviation, Worst};
+use crate::found::Findings;
+use crate::interp::{MoveKind, Program};
+use crate::issue::Severity;
 use crate::limits;
 use crate::sim::RunSummary;
+use crate::tools::{Said, Tool};
 
 /// At most this many programs before the last one.
 pub const MAX_BEFORE: usize = 15;
@@ -43,6 +49,78 @@ pub(super) fn check(before: &[(String, String)], last: &str) -> Result<(), Strin
         }
     }
     Ok(())
+}
+
+/// What must be the same in all the programs on the bar: the work offset, and the tool of a T number.
+#[derive(Default)]
+pub(super) struct Shared {
+    offsets: BTreeSet<String>,
+    /// The programs that cut and name no work offset: they cut in the one that the control starts with.
+    unnamed: Vec<String>,
+    /// The first program whose comments say what a tool is, and that tool.
+    tools: BTreeMap<u32, (String, Tool)>,
+    /// The first two programs whose comments say two tools for one T number.
+    differ: BTreeMap<u32, [String; 2]>,
+    used: BTreeSet<u32>,
+}
+
+impl Shared {
+    pub fn add(&mut self, name: &str, prog: &Program, summary: &RunSummary) {
+        self.offsets.extend(prog.work_offsets.iter().cloned());
+        if prog.work_offsets.is_empty() && prog.moves.iter().any(|m| m.kind != MoveKind::Rapid) {
+            self.unnamed.push(name.to_string());
+        }
+        self.used.extend(summary.tools.keys());
+        for (n, tool) in &prog.comment_tools {
+            let (first, known) =
+                (self.tools.entry(*n)).or_insert_with(|| (name.to_string(), tool.clone()));
+            if !cuts_the_same(known, tool) {
+                let two = || [first.clone(), name.to_string()];
+                self.differ.entry(*n).or_insert_with(two);
+            }
+        }
+    }
+
+    /// The findings, and the work offsets of all the programs. `table` is the tools list, which goes
+    /// before the comments.
+    pub fn settle(
+        mut self,
+        table: &BTreeMap<u32, Tool>,
+        issues: &mut Findings,
+    ) -> BTreeSet<String> {
+        // Programs that all name none are in one offset, as a single program that names none.
+        if !self.offsets.is_empty() {
+            let start = |name: &String| tr!("rotary.before.offset_at_start", program = name);
+            self.offsets.extend(self.unnamed.iter().map(start));
+        }
+        if self.offsets.len() > 1 {
+            let all: Vec<&str> = self.offsets.iter().map(String::as_str).collect();
+            let text = tr!("rotary.run.offsets", offsets = all.join(", "));
+            issues.add("a-work-offsets", Severity::Error, 0, text);
+        }
+        let differ = self.differ.iter();
+        let differ = differ.filter(|(n, _)| self.used.contains(n) && !table.contains_key(n));
+        for (n, [first, other]) in differ {
+            let text = tr!(
+                "rotary.before.two_tools",
+                tool = n,
+                first = first,
+                other = other
+            );
+            issues.add("tool-comments-disagree", Severity::Error, 0, text);
+        }
+        self.offsets
+    }
+}
+
+/// Two tools from comments have one shape and size, in the rounding of the comments of one program.
+fn cuts_the_same(a: &Tool, b: &Tool) -> bool {
+    let said = |t: &Tool| Said::Tool {
+        shape: t.shape,
+        d: t.diameter,
+        spot: false,
+    };
+    said(a).agrees(&said(b))
 }
 
 /// The cuts since the last call are of program `k` of the earlier ones.
