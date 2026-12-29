@@ -174,6 +174,41 @@ fn one_t_number_for_two_tools_is_an_error() {
 }
 
 #[test]
+fn a_program_with_no_length_offset_is_told_when_another_one_takes_one() {
+    let none = program(SLOT);
+    let takes = program(SLOT).replace("G0 Z30.\nG0 A0.", "G0 G43 H1 Z30.\nG0 A0.");
+    let warned = |o: &Indexed| -> Vec<(usize, String)> {
+        let all = o.report.issues.iter();
+        let own = all.filter(|i| i.rule == "length-cancelled");
+        own.map(|i| (i.line, i.text.clone())).collect()
+    };
+    // The feed move of SLOT is its third block.
+    let o = run(&[("first.nc", &takes)], &none);
+    let said = warned(&o);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0].0, FIRST + 2);
+    assert!(said[0].1.contains("first.nc takes one with G43"));
+    assert!(!said[0].1.ends_with("(in last.nc)"));
+    assert!(o.report.pass && o.report.warnings == 1);
+    // The other order: the warning is of the earlier program, and counted there too.
+    let o = run(&[("first.nc", &none)], &takes);
+    let said = warned(&o);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0].0, FIRST + 2);
+    assert!(said[0].1.contains("last.nc takes one") && said[0].1.ends_with("(in first.nc)"));
+    let bar = o.report.bar.as_ref().unwrap();
+    assert_eq!((bar.before[0].warnings, o.report.warnings), (1, 1));
+    // Another tool in the last program is told in the same way.
+    let other = none.replace("T1 M6", "T4 M6");
+    assert_eq!(warned(&run(&[("first.nc", &takes)], &other)).len(), 1);
+    // All of them take one, none of them does, or the one without does not cut.
+    let still = program("G0 Z40.\n");
+    for (first, last) in [(&takes, &takes), (&none, &none), (&takes, &still)] {
+        assert_eq!(warned(&run(&[("first.nc", first)], last)), []);
+    }
+}
+
+#[test]
 fn the_line_of_an_earlier_program_is_named_in_the_comparison() {
     let model = common::block([-50.0, -10.0, -10.0], [0.0, 10.0, 10.0]);
     let mut cfg = common::config("haas");

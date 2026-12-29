@@ -255,14 +255,18 @@ pub fn run_indexed_after(
     summary.plunges.extend(plunges);
 
     said(&mut issues, setup, side, &source);
-    let offsets = shared.settle(&tools, &mut issues);
+    let offsets = shared.settle(&tools, &mut issues, &mut done);
     let keep = model.map(|m| {
         let by = compare::outside_bar(&views, m);
         if by > cfg.tolerance {
             let text = tr!("rotary.run.model_outside", by = f3(by));
             issues.add("model-outside-stock", Severity::Error, 0, text);
         }
-        let (keep, through) = compare::kept(setup, m, cfg.tolerance);
+        let (keep, through, idle) = compare::kept(setup, m, cfg.tolerance);
+        if let Some(x) = idle {
+            let text = tr!("rotary.run.cut_off_idle", x = x);
+            issues.add("cut-off-one-side", Severity::Warning, 0, text);
+        }
         for x in through {
             let text = tr!("rotary.run.cut_off_through", x = x);
             issues.add("cut-off-in-part", Severity::Error, 0, text);

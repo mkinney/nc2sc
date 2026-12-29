@@ -13,8 +13,6 @@
 //! A tool change leaves the offset as it is: LinuxCNC p.979 (M6), p.982 (M61). G28, G30 and G53 clear
 //! it on FANUC: B-64694EN-2/01 p.119. A G43 with no H: [`Interp::offset_taken`].
 
-use std::collections::BTreeMap;
-
 use nc_lint::token::Block;
 
 use crate::catalog::tr;
@@ -73,11 +71,9 @@ pub(crate) struct Off {
     said: [bool; 2],
 }
 
-/// The cuts before the first length offset of the program.
+/// What is known before the first length offset of the program. The cuts are in `Lengths::bare`.
 #[derive(Debug, Default)]
 pub(crate) struct Before {
-    /// The first cut of each tool.
-    cuts: BTreeMap<Option<u32>, usize>,
     /// This tool was given H0: it is meant to have no length, as a reference tool.
     zero: Option<u32>,
 }
@@ -270,7 +266,7 @@ impl Interp<'_> {
     /// The program takes its first offset: the tools that have cut without one can be at another
     /// height than shown, but for one that was given H0.
     fn cuts_before(&mut self, from: usize) {
-        for (_, line) in std::mem::take(&mut self.lengths.before.cuts) {
+        for (_, line) in std::mem::take(&mut self.out.lengths.bare) {
             let text = tr!("length_cancel.cut_before", from = from, code = self.takes());
             self.issue(line, Severity::Warning, "length-cancelled", text);
         }
@@ -304,9 +300,8 @@ impl Interp<'_> {
         let o = match &mut self.lengths.now {
             Length::On { .. } => return,
             Length::Unused => {
-                let before = &mut self.lengths.before;
-                if feeds && (tool.is_none() || before.zero != tool) {
-                    before.cuts.entry(tool).or_insert(b.line);
+                if feeds && (tool.is_none() || self.lengths.before.zero != tool) {
+                    self.out.lengths.bare.entry(tool).or_insert(b.line);
                 }
                 return;
             }

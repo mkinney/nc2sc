@@ -4,7 +4,7 @@
 //! Provenance: ncfacts claims (data/ncfacts, page-checked; the pages are named below), in our own
 //! words; our own code.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use nc_lint::token::Block;
 
@@ -83,6 +83,9 @@ pub struct Lengths {
     pub(crate) used: bool,
     /// The tools that the program puts into the spindle.
     pub(crate) tools: BTreeSet<u32>,
+    /// The line of the first cut of each tool while the program has taken no length offset; empty once
+    /// it takes one (`length_cancel.rs` reports them then).
+    pub(crate) bare: BTreeMap<Option<u32>, usize>,
 }
 
 /// What a block does to the length offset (`length_cancel.rs`).

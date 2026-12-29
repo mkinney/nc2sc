@@ -62,10 +62,19 @@ pub(super) struct Shared {
     /// The first two programs whose comments say two tools for one T number.
     differ: BTreeMap<u32, [String; 2]>,
     used: BTreeSet<u32>,
+    /// The first program that takes a tool length offset.
+    takes: Option<String>,
+    /// Of each program, in order: the first cut of each tool, when it never takes a length offset.
+    bare: Vec<Vec<usize>>,
 }
 
 impl Shared {
     pub fn add(&mut self, name: &str, prog: &Program, summary: &RunSummary) {
+        if prog.lengths.used && self.takes.is_none() {
+            self.takes = Some(name.to_string());
+        }
+        self.bare
+            .push(prog.lengths.bare.values().copied().collect());
         self.offsets.extend(prog.work_offsets.iter().cloned());
         if prog.work_offsets.is_empty() && prog.moves.iter().any(|m| m.kind != MoveKind::Rapid) {
             self.unnamed.push(name.to_string());
@@ -82,12 +91,14 @@ impl Shared {
     }
 
     /// The findings, and the work offsets of all the programs. `table` is the tools list, which goes
-    /// before the comments.
+    /// before the comments; `done` are the earlier programs, which count their own warnings.
     pub fn settle(
         mut self,
         table: &BTreeMap<u32, Tool>,
         issues: &mut Findings,
+        done: &mut [BeforeReport],
     ) -> BTreeSet<String> {
+        self.no_length(issues, done);
         // Programs that all name none are in one offset, as a single program that names none.
         if !self.offsets.is_empty() {
             let start = |name: &String| tr!("rotary.before.offset_at_start", program = name);
@@ -110,6 +121,22 @@ impl Shared {
             issues.add("tool-comments-disagree", Severity::Error, 0, text);
         }
         self.offsets
+    }
+
+    /// A program that cuts and never takes a length offset, on a bar where another one takes one: its
+    /// tools were hardly set by hand. In one program it is the same warning (`length_cancel.rs`).
+    fn no_length(&self, issues: &mut Findings, done: &mut [BeforeReport]) {
+        let Some(takes) = &self.takes else { return };
+        for (k, lines) in self.bare.iter().enumerate() {
+            for line in lines {
+                let mut text = tr!("rotary.before.no_length", other = takes);
+                if let Some(own) = done.get_mut(k) {
+                    text += &tr!("rotary.run.in_program", program = own.program);
+                    own.warnings += 1;
+                }
+                issues.add("length-cancelled", Severity::Warning, *line, text);
+            }
+        }
     }
 }
 

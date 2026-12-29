@@ -16,6 +16,7 @@ pub const ENTRIES: Entries = &[
     ("rotary.run.in_program", " (in {program})"),
     ("rotary.run.cut_off_needs_model", "--cut-off needs --model: it says which part of the bar is compared with the model, and changes nothing else"),
     ("rotary.run.cut_off_through", "the model is on both sides of X{x} (--cut-off): the saw would go through the part, so this X is not used. Check --cut-off and --model-offset"),
+    ("rotary.run.cut_off_idle", "X{x} (--cut-off) changes nothing: the other X is on the same side of the model, and not further from it. Two of them are for a part between two saw cuts: check --cut-off and --model-offset"),
     ("rotary.run.compared", "the model is compared from X{from} to X{to} only: you said that the bar is sawn off there later (--cut-off). The chuck, the holder and the rapids are checked on the whole bar"),
     ("rotary.run.axes", "3 axes and an A axis that only turns between cuts, with an upright tool: one height map for each angle, so no undercut at an angle, no T-slot or side cutter. A feed move that turns A, and B, C, U, V, W, are errors"),
     ("rotary.run.walls", "a face that was cut at another angle is known to within half a cell: a rapid nearer to it than that can be reported, or missed"),

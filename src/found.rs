@@ -324,6 +324,22 @@ mod tests {
     }
 
     #[test]
+    fn a_marked_list_still_gives_the_deepest_ones() {
+        let mut f = Findings::default();
+        for (line, depth) in [(1, 0.5), (2, 3.0), (3, 1.0), (4, 2.0)] {
+            f.add_deep("a", Severity::Error, line, format!("cut {line}"), depth);
+        }
+        f.mark(" (in first.nc)");
+        assert!(f.is_by_depth("a"));
+        let mut all = Findings::default();
+        all.append(f);
+        let (first, more) = all.first(2);
+        let texts: Vec<&str> = first.iter().map(|i| i.text.as_str()).collect();
+        assert_eq!(texts, ["cut 2 (in first.nc)", "cut 4 (in first.nc)"]);
+        assert_eq!(more, [("a", 4)]);
+    }
+
+    #[test]
     fn a_program_with_too_many_errors_is_not_read_further() {
         use crate::dialect::Dialect;
         use crate::interp::{Options, interpret};
