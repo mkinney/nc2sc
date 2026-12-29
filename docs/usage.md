@@ -217,10 +217,35 @@ On LinuxCNC, PathPilot, FANUC, Haas and Centroid, a line may set a numbered vari
 - `o100 call [1.5]` sets `#1` in the subroutine; the caller has its own `#1` to `#30` again afterwards. One that the call does not give has no value. A value in the call that is not known (`[#7]` with no value, `[#5221]`) is an error at the call, also when the subroutine does not use it. M98 and M97 leave the variables as they are, but on PathPilot `#1` to `#30` have no value in and after an M98, and again in each repeat of it (`L2`). The value of an `o100 endsub [#1]` or `return [#1]` must be known too, although nothing reads it yet.
 - **A block with `/`** that uses a variable is run, with the warning of [these blocks](#blocks-with-a-slash). So are a call with `/` (`/M98 P50`) and a line with `/` that sets a variable (`/#100=-5.`). The switch skips all of these lines or none, so the variable is known in the other lines and calls with `/`. In a line without one it has another value with the switch on: a use there is an error, until a line without `/` sets it again.
 - **IF, WHILE and GOTO** are run on [FANUC and Haas](#if-while-and-goto) and are errors on the other controls.
-- **Errors on every control:** functions (SQRT, SIN, ROUND), MOD, `**`, a comparison outside a condition, parameters with a name (`#<depth>`), system variables, `#0`, a setting with its `/` behind a comment (`(a) /#1=5.`) or on the line of an O number, and a division by zero.
+- **Functions** (SIN, SQRT, FIX) are read on [FANUC and Haas](#functions) and are errors on the other controls.
+- **Errors on every control:** MOD, `**`, a comparison outside a condition, parameters with a name (`#<depth>`), system variables, `#0`, a setting with its `/` behind a comment (`(a) /#1=5.`) or on the line of an O number, and a division by zero.
 - On Grbl, grblHAL, Mach3, Mach4 and Mazak every line with a variable is an error.
 
 The reasons are in the [decision](decisions/10-macro-variables.md).
+
+### Functions
+
+On FANUC and Haas a formula may use functions (#205), such as `#3=SQRT[[#1*#1]+[#2*#2]]` or `G0 X[10.*COS[#1*60.]]`. Angles are in degrees.
+
+| Function | FANUC | Haas |
+|---|---|---|
+| SIN, COS, TAN, SQRT, ABS | yes | yes |
+| ASIN | of 0 to 1 | of 0 to 1 |
+| ACOS | of -1 to 1 | of 0 to 1 |
+| `ATAN[#1]` | yes | of 0 and more |
+| `ATAN[#1]/[#2]`, the angle of two sides | when the first is not negative | no |
+| FIX (cuts off the decimals) | yes | yes |
+| ROUND (to the nearest whole number) | in a setting or a condition | in a setting or a condition |
+| FUP (to the next whole number, away from zero), LN, EXP | yes | no |
+| Short names | SQR, ATN, RND, RO, FI | no |
+
+- **An angle that depends on a setting** is an error: a FANUC gives `ASIN[-0.5]` as -30 or as 330 degrees. For Haas no page was found that gives the range.
+- **FIX and FUP of a whole number** are a warning (`macro-rounding`): a control may have 1.999999 where the computer has 2, and FIX then gives 1. Write `FIX[#1+0.001]`. A value that is nearly whole, but not quite, is an error. So is ROUND of a half (`ROUND[2.5]`).
+- **ROUND in a word** (`X[ROUND[#1]]`) is an error: there it rounds to the step of the address. The value of a word is rounded to that step in any case, so leave the ROUND out.
+- In a word a function stands in brackets: `X[SIN[30.]]`, not `XSIN[30.]`.
+- **Errors:** a function with no value there (`SQRT[-1.]`, `TAN[90.]`), EXP of more than 110, POW, ADP, BIN, BCD, and MOD, AND, OR and XOR between two values.
+
+The reasons are in the [decision](decisions/205-macro-functions.md).
 
 ### Macro calls with G65
 

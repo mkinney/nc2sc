@@ -107,7 +107,7 @@ fn a_variable_with_no_value_is_an_error() {
         // A statement that is not run leaves no old value behind.
         refused(
             control,
-            "#1=-1.\n#1=ABS[#1]\nG1 Z#1 F100\n",
+            "#1=-1.\n#1=SQRT[#1]\nG1 Z#1 F100\n",
             3,
             "#1 has no value",
         );
@@ -151,7 +151,7 @@ fn unpaired_loops_and_functions_and_calls_are_errors() {
             "WHILE [#1 LT 5] DO1",
             "END1",
             "GOTO 10",
-            "#1=SQRT[#1]",
+            "#1=POW[#1,2]",
             "#1=#<depth>",
             "#1=[#1**2]",
             "G#1 X5.",

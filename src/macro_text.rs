@@ -2,6 +2,8 @@
 //! setting itself (#10, #160).
 //! Provenance: our own code; what each control allows is in `macro_line.rs`, with its pages.
 
+use crate::functions::after_name;
+
 /// The largest program number that is read, as in `calls.rs`.
 const MAX_NUMBER: u64 = 99_999_999;
 
@@ -75,7 +77,7 @@ pub(crate) fn is_setting(text: &str) -> bool {
         && is_formula(right, "+-*")
 }
 
-/// Values with operators between them, only those of `bare` outside brackets.
+/// Values and functions with operators between them, only those of `bare` outside brackets.
 fn is_formula(text: &str, bare: &str) -> bool {
     let (mut rest, mut depth, mut value) = (text.trim_start(), 0_usize, true);
     let (mut before, mut signed) = (' ', false);
@@ -84,6 +86,14 @@ fn is_formula(text: &str, bare: &str) -> bool {
         let (digits, after) = rest.split_at(number.unwrap_or(rest.len()));
         if !value && depth == 0 && (c == '(' || c == ';') {
             return only_comments(rest);
+        }
+        if value
+            && !signed
+            && before != '#'
+            && let Some(after) = after_name(rest)
+        {
+            (rest, before) = (after, c);
+            continue;
         }
         let fits = match c {
             '0'..='9' | '.' if value => {
@@ -134,6 +144,9 @@ mod tests {
             "#[#2+1]=[[#3-1]/#4]*2",
             "##1=[-1+.5];x",
             "#1=2*-3--4",
+            "#2=SIN[3]",
+            "#2=2.*fix [#1/3]+1 (n)",
+            "#2=[ATAN[#1]/[#3]]",
         ] {
             assert!(is_setting(yes), "{yes}");
         }
@@ -154,7 +167,14 @@ mod tests {
             "#2=--1",
             "#2+1=3",
             "#=3",
-            "#2=SIN[3]",
+            "#2=SIN",
+            "#2=SIN 3",
+            "#2=SINE[3]",
+            "#2=-SIN[3]",
+            "#2=#SIN[3]",
+            "#2=3 SIN[3]",
+            "#2=SIN[]",
+            "#2=SIN[3",
             "#2=é",
             "#2;=3",
         ] {
