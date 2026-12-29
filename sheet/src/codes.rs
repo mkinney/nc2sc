@@ -107,6 +107,7 @@ const TORMACH_PLASMA: &[(Code, Act)] = &[
     (('M', 2090), Act::Set("pierce_delay_s", Unit::Plain)),
     (('M', 2100), Act::Set("arc_volts", Unit::Plain)),
     (('M', 2110), Act::Set("amps", Unit::Plain)),
+    // The cut mode and the air pressure are not used, but both can pause: `torch_stop` (read/end.rs).
     (('M', 2120), Act::Nothing),
     (('M', 2130), Act::Nothing),
 ];
