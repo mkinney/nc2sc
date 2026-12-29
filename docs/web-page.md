@@ -20,6 +20,7 @@ node web/tests/page.mjs target/web-page                # the module and the file
 node web/tests/app.mjs target/web-page                 # the page's logic with a slow worker, no browser
 node web/tests/worker.mjs target/web-page              # the order of the worker's answers, no browser
 node web/tests/smoke.mjs target/web-page target/smoke  # headless Chrome, with pictures
+node web/tests/ends.mjs                                # Chrome and its profile go with a test, however it ends
 ```
 
 The page needs a web server, also on your own computer (browsers do not load modules from a file): `python3 -m http.server -d target/web-page`.
