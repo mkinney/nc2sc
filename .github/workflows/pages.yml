@@ -63,6 +63,8 @@ jobs:
           env -u GH_TOKEN sh web/tests/solidcraft.sh target/demo $newest
       - name: Test the page in headless Chrome
         run: node web/tests/smoke.mjs target/web-page target/smoke
+      - name: Chrome and its profile go with the test, however it ends
+        run: node web/tests/ends.mjs
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

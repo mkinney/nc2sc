@@ -1,13 +1,15 @@
 // Headless Chrome for the smoke test: a file server for the built page that logs each request, the
 // browser with a fresh profile, and one page over the DevTools protocol (Google's public debugging
 // interface). Adapted from CamCraftLabs crates/machinability-web/web/chrome.mjs and
-// crates/nclint-web/web/smoke-server.mjs (Apache-2.0). No packages: Node 22 or newer.
+// crates/nclint-web/web/smoke-server.mjs (Apache-2.0); the end of the browser and the clean-up of old
+// profiles are from pdf2sc (its PR 202). No packages: Node 22 or newer.
 
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, readlink, rename, rm, stat } from "node:fs/promises";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -41,19 +43,57 @@ export async function serve(dir, log) {
   return { url: `http://127.0.0.1:${server.address().port}/nc2sc/`, close: () => server.close() };
 }
 
+const PROFILE = "nc2sc-smoke-";
+// Only the names that this file makes: the six characters of mkdtemp, and "-old" of a clean-up that was stopped.
+const OURS = /^nc2sc-smoke-[A-Za-z0-9]{6}(-old)?$/;
+
+// Whether a Chrome uses this profile: on Linux and macOS its mark is a link to "<computer>-<process number>".
+// The number says nothing about a process of another computer, so such a mark counts as in use.
+async function used(profile) {
+  const mark = await readlink(join(profile, "SingletonLock")).catch(() => "");
+  if (mark === "") return false;
+  const dash = mark.lastIndexOf("-");
+  const pid = Number(mark.slice(dash + 1));
+  if (mark.slice(0, dash) !== hostname() || !(pid > 0)) return true;
+  try {
+    return process.kill(pid, 0);
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+
+// Deletes the profiles that stayed when a computer or a whole session was stopped: older than an hour, and not in use.
+async function clear() {
+  for (const name of await readdir(tmpdir())) {
+    if (!OURS.test(name)) continue;
+    const profile = join(tmpdir(), name);
+    const old = name.endsWith("-old") ? profile : `${profile}-old`;
+    try {
+      if (Date.now() - (await stat(profile)).mtimeMs < 3_600_000 || (await used(profile))) continue;
+      if (old !== profile) await rename(profile, old); // Windows refuses this while a program has a file in it open.
+      await rm(old, { recursive: true, force: true });
+    } catch {
+      // Another test was faster, or it belongs to another user.
+    }
+  }
+}
+let cleared;
+
 async function start(chrome, downloads) {
-  const profile = await mkdtemp(join(tmpdir(), "nc2sc-smoke-"));
+  await (cleared ??= clear());
+  const profile = await mkdtemp(join(tmpdir(), PROFILE));
   const flags = ["--headless", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run",
     "--no-default-browser-check", "--disable-dev-shm-usage", "--use-angle=swiftshader",
     "--enable-unsafe-swiftshader", "--window-size=1200,1800", "about:blank"];
-  const child = spawn(chrome, flags, { stdio: "ignore" });
-  const gone = new Promise((done) => child.once("exit", done));
+  const keeper = spawn(process.execPath, [fileURLToPath(new URL("chrome-keeper.mjs", import.meta.url)), profile, chrome, ...flags],
+    { stdio: ["pipe", "ignore", "inherit"], detached: true, windowsHide: true });
+  const gone = new Promise((done) => keeper.once("exit", done));
+  keeper.stdin.on("error", () => {}); // The keeper has ended already.
   const close = async () => {
-    child.kill("SIGKILL");
+    keeper.stdin.end();
     await gone;
-    await rm(profile, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
   };
-  for (let i = 0; i < 200 && child.exitCode === null; i += 1) {
+  for (let i = 0; i < 200 && keeper.exitCode === null; i += 1) {
     const text = await readFile(join(profile, "DevToolsActivePort"), "utf8").catch(() => "");
     const port = Number.parseInt(text, 10);
     if (port > 0) return { port, close, downloads };
