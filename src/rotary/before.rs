@@ -9,9 +9,11 @@ use serde::Serialize;
 use super::views::Views;
 use crate::catalog::tr;
 use crate::deviation::{ByLine, Deviation, Worst};
+use crate::dialect::Dialect;
 use crate::found::Findings;
-use crate::interp::{MoveKind, Program};
+use crate::interp::{MoveKind, Options, Program, interpret_bar};
 use crate::issue::Severity;
+use crate::length_carry::{Others, line_of};
 use crate::limits;
 use crate::sim::RunSummary;
 use crate::tools::{Said, Tool};
@@ -49,6 +51,27 @@ pub(super) fn check(before: &[(String, String)], last: &str) -> Result<(), Strin
         }
     }
     Ok(())
+}
+
+/// For each program but the last, the last of them first: the first line that takes a tool length offset
+/// in the programs after it. They are read once more for it, because a program is judged before them.
+pub(super) fn take_lengths(
+    before: &[(String, String)],
+    (last, name): (&str, &str),
+    d: &Dialect,
+    o: &Options,
+) -> Vec<Option<String>> {
+    let earlier = before.iter().skip(1).rev().map(|(n, t)| (&**n, &**t));
+    let after = [(name, last)].into_iter().chain(earlier);
+    let mut next = None;
+    let one = |(name, text): (&str, &str)| {
+        let first = interpret_bar(text, d, o, None, &Others::default())
+            .lengths
+            .first;
+        next = first.map(|line| line_of(line, name)).or(next.take());
+        next.clone()
+    };
+    after.take(before.len()).map(one).collect()
 }
 
 /// What must be the same in all the programs on the bar: the work offset, and the tool of a T number.

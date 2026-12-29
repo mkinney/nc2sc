@@ -7,7 +7,10 @@ use std::collections::BTreeMap;
 
 use super::views::{Views, same};
 use super::{Setup, ViewReport};
+use crate::catalog::tr;
 use crate::deviation::{ByLine, Column, Deviation, Region, Worst, compare_columns, worst_lines};
+use crate::found::Findings;
+use crate::issue::Severity;
 use crate::model::Model;
 
 /// The model turned to `deg` of A.
@@ -29,7 +32,7 @@ pub(crate) fn outside_bar(v: &Views, model: &Model) -> f64 {
 
 /// The X between which the part is once the bar is sawn off (#208), and each cut that goes through the
 /// model: such a one counts for nothing. The model says on which side of a cut the part is.
-pub(crate) fn kept(setup: &Setup, model: &Model, tol: f64) -> ([f64; 2], Vec<f64>) {
+fn kept(setup: &Setup, model: &Model, tol: f64) -> ([f64; 2], Vec<f64>) {
     let (mut keep, mut through) = (setup.ends, Vec::new());
     for &x in &setup.cut_off {
         if model.max[0] <= x + tol {
@@ -41,6 +44,28 @@ pub(crate) fn kept(setup: &Setup, model: &Model, tol: f64) -> ([f64; 2], Vec<f64
         }
     }
     (keep, through)
+}
+
+/// [`kept`], with the findings of the X that count for nothing and of what is compared.
+pub(crate) fn keep(setup: &Setup, model: &Model, tol: f64, issues: &mut Findings) -> [f64; 2] {
+    let (keep, through) = kept(setup, model, tol);
+    for x in &through {
+        let text = tr!("rotary.run.cut_off_through", x = x);
+        issues.add("cut-off-in-part", Severity::Error, 0, text);
+    }
+    for x in setup
+        .cut_off
+        .iter()
+        .filter(|x| !keep.contains(x) && !through.contains(x))
+    {
+        let text = tr!("rotary.run.cut_off_unused", x = x);
+        issues.add("cut-off-not-used", Severity::Warning, 0, text);
+    }
+    if keep != setup.ends {
+        let text = tr!("rotary.run.compared", from = keep[0], to = keep[1]);
+        issues.add("cut-off", Severity::Note, 0, text);
+    }
+    keep
 }
 
 /// Compares from every angle, between the two X of `keep`. A region of another setup counts by its X

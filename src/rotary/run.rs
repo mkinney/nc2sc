@@ -17,6 +17,7 @@ use crate::fixture::Fixture;
 use crate::found::Findings;
 use crate::interp::{self, Options, Program};
 use crate::issue::Severity;
+use crate::length_carry::Others;
 use crate::mesh::Mesh;
 use crate::model::Model;
 use crate::moves::Moves;
@@ -133,8 +134,14 @@ struct Ran {
 impl Job<'_> {
     /// Cuts the bar as it is in `views`, with the map of A0 in `dexel`; afterwards every map is in the
     /// views.
-    fn run(&self, text: &str, views: Views, dexel: &mut Dexel, from_a0: bool) -> (Ran, Views) {
-        let mut prog = interp::interpret_bar(text, self.dialect, self.opts, self.travel);
+    fn run(
+        &self,
+        (text, others): (&str, &Others),
+        views: Views,
+        dexel: &mut Dexel,
+        from_a0: bool,
+    ) -> (Ran, Views) {
+        let mut prog = interp::interpret_bar(text, self.dialect, self.opts, self.travel, others);
         let facts = Known::new(&prog, self.dialect, self.travel);
         let mut turner = Turner::new(views, &prog, facts);
         turner.from_a0 = from_a0;
@@ -227,8 +234,13 @@ pub fn run_indexed_after(
             nearest = (!last).then(|| name.to_string());
         }
     };
+    let mut later = before::take_lengths(before, (program, name), &dialect, &opts);
+    let mut others = Others::default();
     for (k, (name, text)) in before.iter().enumerate() {
-        let (mut ran, back) = job.run(text, views, &mut dexel, from_a0);
+        others.later = later.pop().flatten();
+        let (mut ran, back) = job.run((text, &others), views, &mut dexel, from_a0);
+        others.before = std::mem::take(&mut ran.prog.lengths.left);
+        others.before.program.get_or_insert_with(|| name.clone());
         views = back;
         before::mark_lines(&mut views, k);
         dexel = views.restart();
@@ -248,7 +260,8 @@ pub fn run_indexed_after(
         });
         issues.append(ran.issues);
     }
-    let (ran, mut views) = job.run(program, views, &mut dexel, from_a0);
+    others.later = None;
+    let (ran, mut views) = job.run((program, &others), views, &mut dexel, from_a0);
     add(&ran, name, true);
     let (prog, mut summary) = (ran.prog, ran.summary);
     issues.append(ran.issues);
@@ -262,16 +275,7 @@ pub fn run_indexed_after(
             let text = tr!("rotary.run.model_outside", by = f3(by));
             issues.add("model-outside-stock", Severity::Error, 0, text);
         }
-        let (keep, through) = compare::kept(setup, m, cfg.tolerance);
-        for x in through {
-            let text = tr!("rotary.run.cut_off_through", x = x);
-            issues.add("cut-off-in-part", Severity::Error, 0, text);
-        }
-        if keep != setup.ends {
-            let text = tr!("rotary.run.compared", from = keep[0], to = keep[1]);
-            issues.add("cut-off", Severity::Note, 0, text);
-        }
-        keep
+        compare::keep(setup, m, cfg.tolerance, &mut issues)
     });
     let (tol, regions) = (cfg.tolerance, &cfg.other_setup);
     let compared = model

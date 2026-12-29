@@ -10,6 +10,7 @@ use nc_lint::token::Block;
 
 use crate::dialect::Control;
 use crate::interp::Interp;
+use crate::length_carry::Carried;
 
 /// The length offset in force, as the tool in the spindle sees it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -83,6 +84,10 @@ pub struct Lengths {
     pub(crate) used: bool,
     /// The tools that the program puts into the spindle.
     pub(crate) tools: BTreeSet<u32>,
+    /// The first line that takes a length offset.
+    pub(crate) first: Option<usize>,
+    /// What the next program on the bar starts with.
+    pub(crate) left: Carried,
 }
 
 /// What a block does to the length offset (`length_cancel.rs`).

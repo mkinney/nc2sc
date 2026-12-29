@@ -323,6 +323,20 @@ mod tests {
         }
     }
 
+    /// The name of a program at the end of a text leaves the deepest finding first (#208).
+    #[test]
+    fn a_marked_finding_keeps_its_depth() {
+        let mut f = Findings::default();
+        for (line, depth) in [(1, 0.5), (2, 3.0), (3, 1.0)] {
+            f.add_deep("deep", Severity::Warning, line, format!("{line}"), depth);
+        }
+        f.mark(" (in a.nc)");
+        assert!(f.is_by_depth("deep"));
+        let (first, more) = f.first(1);
+        assert_eq!((first[0].line, &*first[0].text), (2, "2 (in a.nc)"));
+        assert_eq!((first.len(), more), (1, vec![("deep", 3)]));
+    }
+
     #[test]
     fn a_program_with_too_many_errors_is_not_read_further() {
         use crate::dialect::Dialect;

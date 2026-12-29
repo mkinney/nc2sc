@@ -11,6 +11,7 @@ use crate::dialect::{Control, Dialect};
 use crate::grbl_block::Feed;
 use crate::interp::{Interp, Move, Options, Program, State};
 use crate::issue::{Issue, Severity};
+use crate::length_carry::Others;
 use crate::limits::MAX_MOVES;
 use crate::mazak::Seen;
 use crate::moves::{Hand, Made};
@@ -39,17 +40,19 @@ pub fn interpret_on(
     max_moves: usize,
     travel: Option<&Travel>,
 ) -> Program {
-    read(text, d, o, max_moves, travel, false, None).0
+    read(text, d, o, max_moves, travel, None, None).0
 }
 
-/// [`interpret_on`] for a bar in a rotary axis: A is read (#13).
+/// [`interpret_on`] for a bar in a rotary axis: A is read (#13). `others`: what the
+/// other programs on the bar do with the tool length offset (#208).
 pub(crate) fn interpret_bar(
     text: &str,
     d: &Dialect,
     o: &Options,
     travel: Option<&Travel>,
+    others: &Others,
 ) -> Program {
-    read(text, d, o, MAX_MOVES, travel, true, None).0
+    read(text, d, o, MAX_MOVES, travel, Some(others), None).0
 }
 
 /// Reads the program; with a `hand` its moves go there as they are made, and none is kept (#19).
@@ -59,7 +62,7 @@ pub(crate) fn read<'a>(
     o: &'a Options,
     max_moves: usize,
     travel: Option<&Travel>,
-    bar: bool,
+    bar: Option<&Others>,
     hand: Option<Hand<'a>>,
 ) -> (Program, Made) {
     if let Some(refused) = crate::limits::refuse_program(text) {
@@ -117,7 +120,7 @@ fn run<'a>(
     o: &'a Options,
     max_moves: usize,
     reach: Reach,
-    bar: bool,
+    bar: Option<&Others>,
     hand: Option<Hand<'a>>,
 ) -> Interp<'a> {
     let mut it = Interp {
@@ -159,8 +162,11 @@ fn run<'a>(
         lengths: Default::default(),
         vars: Default::default(),
         macro_fault: None,
-        turns: Words::read(bar),
+        turns: Words::read(bar.is_some()),
     };
+    if let Some(others) = bar {
+        it.carry_in(&others.before);
+    }
     it.note_once(0, "assume-high", t("interp.tool_taken_above_stock").into());
     match d.control {
         Control::Okuma => it.run_okuma(text),
@@ -171,6 +177,9 @@ fn run<'a>(
     it.comp_off(0);
     it.settle_comment_tools();
     it.settle_fed_turns();
+    if let Some(others) = bar {
+        it.carry_out(others);
+    }
     it.hand_over();
     it.out.units = it.st.units;
     it
@@ -187,7 +196,16 @@ mod tests {
             let text =
                 format!("O1\nG21 G90 G17\nT1 M6\nG0 X0. Y0. Z50. A0.\n{body}G0 X5. A7.\nM30\n");
             let d = Dialect::by_name("haas").unwrap();
-            let p = read(&text, &d, &Options::default(), 10, None, true, None).0;
+            let p = read(
+                &text,
+                &d,
+                &Options::default(),
+                10,
+                None,
+                Some(&Others::default()),
+                None,
+            )
+            .0;
             let errors = p.issues.iter().filter(|i| i.severity == Severity::Error);
             let errors: Vec<_> = errors.map(|i| (i.rule, i.line)).collect();
             (errors, p)

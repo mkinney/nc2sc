@@ -152,6 +152,7 @@ impl Interp<'_> {
         // In a loop with one line that cuts, each move is of the same line.
         self.hand_over();
         let go_on = self.run_block(b);
+        self.lengths.ended |= !go_on;
         // After the run: an arc that Grbl refuses gives the unit of its block back.
         self.read_comments(b);
         go_on

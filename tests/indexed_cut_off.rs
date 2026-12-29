@@ -116,6 +116,18 @@ fn a_part_between_two_saw_cuts() {
 }
 
 #[test]
+fn a_second_cut_off_on_the_same_side_is_named() {
+    let unused = |o: &Indexed| {
+        let all = o.report.issues.iter();
+        all.filter(|i| i.rule == "cut-off-not-used").count()
+    };
+    let o = cut(SLOT, &[-20.0, -40.0], &part(true));
+    assert!(text(&o, "cut-off-not-used").starts_with("X-40 "));
+    assert!(o.report.pass && unused(&o) == 1);
+    assert_eq!(unused(&cut(SLOT, &[-20.0], &part(true))), 0);
+}
+
+#[test]
 fn a_cut_off_through_the_part_is_an_error_and_counts_for_nothing() {
     let o = cut("G0 Z30.\n", &[-10.0], &part(true));
     assert!(text(&o, "cut-off-in-part").contains("both sides of X-10"));
