@@ -135,7 +135,11 @@ fn a_haas_variable_with_two_names_has_one_value() {
         refused("haas", &format!("{HEAD}{body}M30\n"), line, why);
     };
     // No name of the two keeps an old value.
-    refused("#100=8.\n#10100=ABS[1]\nG1 X#100 F100\n", 7, "no value");
+    for unread in ["POW[1]", "SQRT[0-1]"] {
+        let body = format!("#100=8.\n#10100={unread}\nG1 X#100 F100\n");
+        refused(&body, 7, "no value");
+    }
+    assert_eq!(x("#100=8.\n#10100=ABS[1]\nG1 X#100 F100\n"), Some(1.0));
     // #10050 and #10700 have no older name, and #700 is the control's own (p.309).
     refused("#10050=5.\nG1 X#50 F100\n", 6, "for free use");
     refused("#10001=5.\nG1 X#1 F100\n", 6, "no value");
