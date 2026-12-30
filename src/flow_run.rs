@@ -181,12 +181,17 @@ impl Interp<'_> {
         let Some(r) = rules(self.d.control) else {
             return Err(t("flow_run.not_followed").into());
         };
-        let yes = holds(Reader::statement(text, &r, &self.vars));
+        let found = holds(Reader::statement(text, &r, &self.vars));
         self.warn_on_step(line);
-        if yes.is_ok() {
-            self.one_way(line);
+        let (yes, same) = found?;
+        self.one_way(line);
+        // The pages name this doubt for EQ (B-63944EN/02 p.450) and for a whole number (96-8210
+        // p.301). A count or a length as written is not in doubt, the result of a function is.
+        if same && self.vars.rough.get() && self.said.insert(format!("macro-at-limit:{line}")) {
+            let text = t("flow_run.at_limit").into();
+            self.issue(line, Severity::Warning, "macro-rounding", text);
         }
-        yes
+        Ok(yes)
     }
 
     /// The report says that the lines of the other ways were not checked.

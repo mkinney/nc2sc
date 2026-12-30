@@ -39,7 +39,7 @@ struct Frame {
     /// The call has a `/`: the control may skip it (#160).
     skip: bool,
     /// The variables that a G65 sets, with their values (#10).
-    macro_call: Option<Vec<(u32, Option<f64>)>>,
+    macro_call: Option<Vec<crate::variables::Argument>>,
 }
 
 struct Runner<'t> {

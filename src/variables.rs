@@ -172,10 +172,23 @@ impl Rules {
     }
 }
 
+/// A value that is known.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Known {
+    pub v: f64,
+    /// It comes from a function such as SQRT: the control may have a little less or more (#205).
+    pub rough: bool,
+}
+
+/// A value of a G65, with the variable of the macro that it sets. `None`: it is not known.
+pub(crate) type Argument = (u32, Option<Known>);
+
 /// The value of a variable (#160, #195).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Value {
     v: f64,
+    /// As in [`Known`].
+    rough: bool,
     /// The switches that must be off for it: it was set in lines that they skip.
     under: Switches,
     /// The value with one of those switches on. `None`: it has none, or it is not followed.
@@ -197,6 +210,8 @@ pub(crate) struct Variables {
     calls: Vec<Switches>,
     /// A FIX or a FUP was read of a value that is a whole number: a warning is due.
     pub on_step: Cell<bool>,
+    /// A value with [`Known::rough`] was read. Whoever reads a formula clears it first.
+    pub rough: Cell<bool>,
 }
 
 impl Variables {
@@ -205,7 +220,10 @@ impl Variables {
     pub fn get(&self, r: &Rules, n: u32) -> Result<f64, String> {
         check(r, n)?;
         match self.values.get(&r.slot(n)) {
-            Some(value) if value.under.all_in(self.under()) => Ok(value.v),
+            Some(value) if value.under.all_in(self.under()) => {
+                self.rough.set(self.rough.get() || value.rough);
+                Ok(value.v)
+            }
             Some(_) => Err(tr!("variables.may_be_skipped", n = n)),
             None => Err(tr!("variables.no_value", n = n)),
         }
@@ -238,20 +256,31 @@ impl Variables {
 
     /// With the switch on, the variable keeps the value that it had. When the two are the same, the
     /// variable is known everywhere.
-    fn put(&mut self, slot: u32, v: f64) {
+    fn put(&mut self, slot: u32, Known { v, mut rough }: Known) {
         let under = self.under();
-        let skipped = self.values.get(&slot).and_then(|old| match old.under {
+        let old = self.values.get(&slot);
+        let skipped = old.and_then(|old| match old.under {
             Switches::NONE => Some(old.v),
             same if same == under => old.skipped,
             _ => None,
         });
         let same = skipped == Some(v);
+        // The line may be skipped, and the old value is then the one that counts.
+        rough |= same && under != Switches::NONE && old.is_some_and(|old| old.rough);
         let under = if same { Switches::NONE } else { under };
-        self.values.insert(slot, Value { v, under, skipped });
+        let value = Value {
+            v,
+            rough,
+            under,
+            skipped,
+        };
+        self.values.insert(slot, value);
     }
 
+    /// Sets `#n` to a value that was read just now: `rough` is that of the formula.
     pub fn set(&mut self, r: &Rules, n: u32, v: f64) {
-        self.put(r.slot(n), v);
+        let rough = self.rough.take();
+        self.put(r.slot(n), Known { v, rough });
     }
 
     /// `#n` has no value any more.
@@ -277,19 +306,18 @@ impl Variables {
     /// An `o100 call` starts, with these values for #1, #2, ... One that is `None` is not known,
     /// and neither are those that the call does not give.
     pub fn enter(&mut self, args: Vec<Option<f64>>) {
+        // The controls with these calls have no functions here.
+        let known = |v| Known { v, rough: false };
+        let args = args.into_iter().map(|v| v.map(known));
         self.enter_with(LOCALS, (1..).zip(args));
     }
 
     /// The same for a G65, which has its own #1 to #33 and gives each value with its variable.
-    pub fn enter_macro(&mut self, args: &[(u32, Option<f64>)]) {
+    pub fn enter_macro(&mut self, args: &[Argument]) {
         self.enter_with(MACRO_LOCALS, args.iter().copied());
     }
 
-    fn enter_with(
-        &mut self,
-        locals: RangeInclusive<u32>,
-        args: impl Iterator<Item = (u32, Option<f64>)>,
-    ) {
+    fn enter_with(&mut self, locals: RangeInclusive<u32>, args: impl Iterator<Item = Argument>) {
         let caller = self.take(locals.clone());
         self.callers.push((locals, caller));
         for (n, v) in args {
@@ -301,8 +329,8 @@ impl Variables {
 
     /// A G65 runs its macro again, and no page says if the local variables start again from the
     /// call or go on: only those that are the same in both have a value.
-    pub fn same_again(&mut self, args: &[(u32, Option<f64>)]) {
-        let given = |n: u32| args.iter().find(|a| a.0 == n).and_then(|a| a.1);
+    pub fn same_again(&mut self, args: &[Argument]) {
+        let given = |n: u32| args.iter().find(|a| a.0 == n).and_then(|a| Some(a.1?.v));
         self.values
             .retain(|n, value| !MACRO_LOCALS.contains(n) || given(*n) == Some(value.v));
     }

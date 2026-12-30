@@ -138,6 +138,90 @@ fn each_line_with_fix_of_a_whole_number_is_named_once() {
     }
 }
 
+/// The lines of the body with the warning on a comparison at its limit.
+fn at_limit(control: &str, body: &str) -> Vec<usize> {
+    let o = go(control, body);
+    assert_eq!(
+        o.report.errors, 0,
+        "{control}: {:?}\n{body}",
+        o.report.issues
+    );
+    let all = o.report.issues.iter();
+    all.filter(|i| i.rule == "macro-rounding" && i.text.contains("values of the condition"))
+        .map(|i| i.line - 5)
+        .collect()
+}
+
+#[test]
+fn a_comparison_at_the_limit_of_a_function_is_a_warning() {
+    for control in TWO {
+        for word in ["EQ", "NE", "GT", "GE", "LT", "LE"] {
+            let body = format!("#1=4.\nIF [SQRT[#1] {word} 2.] THEN #2=1.\n");
+            assert_eq!(at_limit(control, &body), [2], "{control} {word}");
+            let body = format!("IF [2. {word} SQRT[4.1]] THEN #2=1.\n");
+            assert!(at_limit(control, &body).is_empty(), "{control} {word}");
+        }
+        // With the switch on, #1 keeps the value of the function.
+        let body = "#1=SQRT[4.]\n/#1=2.\nIF [#1 EQ 2.] THEN #2=1.\n";
+        assert_eq!(at_limit(control, body), [3], "{control}");
+        // Through variables, a formula, a jump and a loop, which names its line once.
+        let body = "#1=SQRT[4.]\n#2=[ABS[#1]+1.]\nIF [#2 GT 3.] GOTO 10\nN10 #3=#2\n";
+        assert_eq!(at_limit(control, body), [3], "{control}");
+        let body = "#5=0\nWHILE [#5 LT 3] DO1\n#5=[#5+1]\nIF [SQRT[4.] GE 2.] THEN #6=1.\nEND1\n";
+        assert_eq!(at_limit(control, body), [4], "{control}");
+    }
+}
+
+#[test]
+fn a_comparison_of_whole_numbers_and_written_values_is_no_warning() {
+    for control in TWO {
+        for body in [
+            "#1=0\nWHILE [#1 LT 3] DO1\n#1=[#1+1]\nEND1\n",
+            "#1=0.5\nIF [#1 EQ 0.5] THEN #2=1.\n",
+            // ROUND gives a whole number, whatever the control has before it.
+            "#1=ROUND[SQRT[4.]]\nIF [#1 EQ 2.] THEN #2=1.\n",
+            // The variable has a new value, and the function before it is of another line.
+            "#1=SQRT[4.]\n#1=2.\nIF [#1 EQ 2.] THEN #2=1.\n",
+            "G1 X[SQRT[4.]] F100.\nIF [2. EQ 2.] THEN #2=1.\n",
+            "#[SQRT[4.]]=2.\nIF [#2 EQ 2.] THEN #3=1.\n",
+        ] {
+            assert!(at_limit(control, body).is_empty(), "{control}\n{body}");
+        }
+    }
+}
+
+#[test]
+fn the_value_of_a_macro_call_keeps_its_doubt() {
+    for control in TWO {
+        for (value, wanted) in [("[SQRT[4.]]", 1), ("2.", 0), ("[1.+1.]", 0)] {
+            let text = format!(
+                "O1\n{HEAD}G65 P9100 X{value}\nG0 Z5.\nM30\n\
+                 O9100\nIF [#24 EQ 2.] THEN #1=1.\nG1 X#1 F100.\nM99\n"
+            );
+            let o = run(control, &text, None);
+            assert_eq!(o.report.errors, 0, "{control}: {:?}", o.report.issues);
+            let all = o.report.issues.iter();
+            let found = all.filter(|i| i.text.contains("values of the condition"));
+            assert_eq!(found.count(), wanted, "{control} {value}");
+        }
+    }
+}
+
+#[test]
+fn an_angle_of_two_sides_after_then() {
+    let with = "IF [1 EQ 1] THEN #1=ATAN[1.]/[1.]\nG1 X[#1/9.] F100.\n";
+    same("fanuc", with, "G1 X5. F100.\n");
+    // The condition is false: the setting is passed over, and no old value goes.
+    let with = "#1=5.\nIF [1 EQ 2] THEN #1=ATAN[1.]/[1.]\nG1 X#1 F100.\n";
+    same("fanuc", with, "G1 X5. F100.\n");
+    for control in TWO {
+        let body = "IF [1 EQ 1] THEN #1=ATAN[1.]/2.\n";
+        assert!(!go(control, body).report.pass, "{control}");
+    }
+    let body = "IF [1 EQ 1] THEN #1=ATAN[1.]/[1.]\n";
+    refused("haas", body, 1, "after ATAN[..]");
+}
+
 #[test]
 fn a_minus_sign_before_a_function_gets_the_reason_of_its_control() {
     refused("haas", "#1=-SIN[30.]\n", 1, "write [0-SIN[#1]]");
