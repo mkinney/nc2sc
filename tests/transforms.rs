@@ -2,6 +2,8 @@
 //! compared, move by move, with the same path written out by hand, and each use that is not
 //! simulated is an error. All programs are written by us.
 
+#[path = "transforms/after_scaling.rs"]
+mod after_scaling;
 mod common;
 #[path = "transforms/first_move.rs"]
 mod first_move;

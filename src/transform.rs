@@ -76,6 +76,9 @@ pub(crate) struct Transform {
     /// Axes that the last change of the transform touched and that no absolute word has set since:
     /// the facts do not say from which value the control goes on.
     pub loose: [bool; 3],
+    /// Axes that a scaling (G51) moved and that no move in G90 has given since it ended (#117). A
+    /// move that leaves the axis out does not make it known, as it does for `loose`.
+    pub open: [bool; 3],
     /// No move yet since a rotation, mirror or scaling started or ended.
     pub first: bool,
     /// AI contour control is on (FANUC G5.1, G8): no polar coordinates then.
@@ -142,6 +145,18 @@ impl Transform {
         }
     }
 
+    /// The axes that are open when the transform changes to `kind` at the programmed point `at`: those
+    /// that were, and at the end of a scaling each axis whose scaled and programmed values differ. No
+    /// fact says from which of the two the control goes on. Where they are the same, it is no question.
+    pub fn open_after(&self, at: Point, kind: Kind) -> [bool; 3] {
+        let ends = matches!(self.kind, Kind::Scale { mirror: false, .. }) && kind == Kind::Off;
+        let (touched, placed) = (self.touches(), self.apply(at));
+        std::array::from_fn(|i| {
+            let same = matches!((at[i], placed[i]), (Some(a), Some(b)) if (a - b).abs() < 1e-6);
+            self.open[i] || (ends && touched[i] && !same)
+        })
+    }
+
     /// The size of the factor of each axis.
     pub fn factors(&self) -> [f64; 3] {
         match self.kind {
@@ -188,7 +203,8 @@ impl Interp<'_> {
     /// Checks a move against the axes that are loose since the last change of the transform. In a
     /// `cycle` the Z word is a depth, not an end point. `zero_stays`: the way to a G28 or G30,
     /// where incremental zeros move nothing, so such a block is not the first move. That holds on
-    /// an axis that the transform left alone; a loose axis may move on a zero too.
+    /// an axis that the transform left alone; a loose axis may move on a zero too. An axis that is
+    /// `open` stays so until a move in G90 names it, in this block or a later one.
     pub(crate) fn settle_loose(
         &mut self,
         b: &Block,
@@ -219,8 +235,14 @@ impl Interp<'_> {
             if !self.st.absolute && b.has(l) && (t.loose[i] || (t.first && !still)) {
                 return Err(tr!("transform.incremental_first_move_after", axis = l));
             }
+            // The Z of a cycle is a depth: `cycle_needs_z` looks at an open Z.
+            if !self.st.absolute && b.has(l) && t.open[i] && !(cycle && i == 2) {
+                return Err(tr!("transform.axis_open", axis = l));
+            }
         }
         for (i, l) in ['X', 'Y', 'Z'].into_iter().enumerate() {
+            // Named here is named in G90: in G91 an open axis is an error above.
+            self.st.transform.open[i] &= !named[i];
             if !t.loose[i] || !(named[i] || xy) {
                 continue;
             }
@@ -235,6 +257,15 @@ impl Interp<'_> {
             self.st.transform.loose[i] = false;
         }
         self.st.transform.first &= still;
+        Ok(())
+    }
+
+    /// The cycle `m` goes back to the Z that it starts from, so an open Z is an error (#117). A block
+    /// with a repeat count of 0 drills nothing: it does not need Z, and Z stays open for the next hole.
+    pub(crate) fn cycle_needs_z(&self, b: &Block, m: i64) -> Result<(), String> {
+        if self.st.transform.open[2] && self.repeat_count(b, m) != Ok(0) {
+            return Err(tr!("transform.axis_open", axis = 'Z'));
+        }
         Ok(())
     }
 
@@ -272,6 +303,9 @@ impl Interp<'_> {
             Some(_) if self.st.transform.loose[axis] => {
                 Err(tr!("transform.no_axis_right_after", axis = l))
             }
+            Some(_) if self.st.transform.open[axis] => {
+                Err(tr!("transform.no_axis_while_open", axis = l))
+            }
             Some(_) if self.reach.of_another(axis, self.st.tool) => {
                 Err(tr!("transform.no_axis_from_other_offset", axis = l))
             }
@@ -306,6 +340,9 @@ impl Interp<'_> {
         let t = self.st.transform;
         if t.first || t.loose[a] || t.loose[bb] {
             return Err(catalog::t("transform.arc_first_move_after").into());
+        }
+        if let Some(i) = [a, bb].into_iter().find(|i| t.open[*i]) {
+            return Err(tr!("transform.axis_open", axis = ['X', 'Y', 'Z'][i]));
         }
         let centre = ['I', 'J', 'K'].into_iter().any(|l| b.has(l));
         if matches!(t.kind, Kind::Polar { .. }) && (centre || !b.has('R')) {
