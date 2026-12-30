@@ -12,11 +12,11 @@
 
 No fact says that the control stops on G0, and none in the newer manual says that it takes it. With a warning the program passed on a guess. G1 is right by every page above, and changing the lead-in to G1 costs the user one word and a feed.
 
-**What was not read.** The pages above are those of the page-checked claims in `data/ncfacts` and of the issue. The manuals were not opened again for this change, so the reading of the pages that #108 asks for is still to be done. Until then the strict side holds.
+**Read again on 2026-12-29.** Both documents were opened for this change. The Operator's Manual is 96-8210 Revision V of December 2025; the page counted as 256 in the file has the printed number 222. Its first rule is that compensation must be turned on in a G01 move in X and Y, at least as long as the tool radius. Its second rule asks for the same when it is turned off. The Workbook, p.73, allows a straight move with G00 or G01. So they do disagree, and the newer one, which is the control's own manual, names G01 only.
 
 **Dropped.**
 - *Keep the warning.* The program can pass, and nothing shows that the control runs it.
 - *Take G0 with no message.* Only the older document allows it.
-- *The same for the lead-out (G40 with G0).* The issue is about the lead-in only. Page 256 asks for a linear move for G40, and the claim does not name G01.
+- *The same for the lead-out (G40 with G0).* The issue is about the lead-in only. The second rule above speaks for it; that is [#235](https://github.com/mkinney/nc2sc/issues/235).
 
-**Cost to change.** One arm of `comp_lead_in_fault` in `src/comp_words.rs`, its text, and the tests in `tests/cutter_comp_limits.rs`. If the pages, read again, agree that G0 is allowed, the arm goes and the test turns round.
+**Cost to change.** One arm of `comp_lead_in_fault` in `src/comp_words.rs`, its text, and the tests in `tests/cutter_comp_limits.rs`. If a newer Haas document allows G0 there, the arm goes and the test turns round.
