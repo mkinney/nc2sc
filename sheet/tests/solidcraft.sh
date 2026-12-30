@@ -5,8 +5,8 @@
 # separate program, the same pinned release as in web/tests/solidcraft.sh. Linux x86_64 only.
 # Usage: sh sheet/tests/solidcraft.sh  (from the root of the repository)
 set -eu
-VERSION=0.67.0
-SHA256=076366be33fae472c6a4ab91b7b465c89a1896c7c0a6c92b2fffb9cc0ad1d022
+VERSION=0.77.0
+SHA256=a08192e8cc7cf81939b4c66b193b2ed805a3ddeda1e28fc08987d38a5ba4c0f8
 name=solidcraft-cli-$VERSION-linux-x86_64
 tools=$(mktemp -d)
 out=$(mktemp -d)

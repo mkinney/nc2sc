@@ -71,7 +71,7 @@ fn the_manifest_asks_for_nothing_and_fits() {
 }
 
 /// CI runs the cases with the oldest SolidCraft that the manifest allows (#151): the one that the
-/// scripts pin. The format that we write is the newest that this one reads.
+/// scripts pin, the newest stable release when it was pinned (#233).
 #[test]
 fn ci_has_the_oldest_solidcraft_of_the_manifest() {
     let pinned = format!(
@@ -82,6 +82,7 @@ fn ci_has_the_oldest_solidcraft_of_the_manifest() {
     for script in [
         "tools/gcode-rebuild/install-solidcraft.sh",
         "web/tests/solidcraft.sh",
+        "sheet/tests/solidcraft.sh",
     ] {
         let text = std::fs::read_to_string(root.join(script)).unwrap();
         assert!(text.contains(&pinned), "{script}");

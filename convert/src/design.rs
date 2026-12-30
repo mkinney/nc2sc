@@ -17,10 +17,11 @@ use crate::limits::QUANT_MM;
 use crate::shown_path::ShownPath;
 use crate::toolpath::{Ids, Operation, write_operation};
 
-/// The design file format written: the newest that SolidCraft 0.67.0, the oldest that the plugin
-/// takes, reads, so it has nothing to update. 0.67.1 and 0.68 write 96 or later, 0.70 writes 99 and
-/// 0.71 writes 100: each brings this design up to its own on opening, in the memory that `budget.rs`
-/// counts. The changes of 95 are not about anything that we write.
+/// The design file format written: the newest that SolidCraft 0.67.0 reads, so it has nothing to
+/// update there. 0.67.1 and 0.68 write 96 or later, 0.70 writes 99 and 0.71 writes 100: each brings
+/// this design up to its own on opening, in the memory that `budget.rs` counts. Since 0.3.0 the
+/// plugin takes 0.77.0 and later (#233); the format stays as it was, as does that of the web page's
+/// design. The changes of 95 are not about anything that we write.
 pub const FORMAT: &str = "solidcraft/95";
 /// The name of the cut result's body and feature, as an id of the catalog.
 pub const BODY: &str = "convert.design.machined_stock";

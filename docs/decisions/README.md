@@ -26,6 +26,7 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 
 | Issue | Decision | File |
 |---|---|---|
+| #233 | Release 0.3.0: the changelog starts with the ten kinds of wrong program that 0.2.0 passes, each shown with both versions; the plugin asks for SolidCraft 0.77.0, the newest stable release, and CI pins it; the design format stays | [233-release-0.3.0.md](233-release-0.3.0.md) |
 | #208 | What a report of a bar says when the model fits both ways, of the plunges (the deepest, and a line for each tool), and of A in feed moves (one error with a count) | [208-bar-report.md](208-bar-report.md) |
 | #208 | A bar that is sawn off (only the comparison stops there), several programs in order on one bar, and a chamfer tool with a flat tip | [208-bar-cutoff-and-sequence.md](208-bar-cutoff-and-sequence.md) |
 | #207 | The height of the tool at each turn of A: worked out from the program or from the numbers of the machine, and a warning in the result line where it is not known | [207-a-turn-heights.md](207-a-turn-heights.md) |
