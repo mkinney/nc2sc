@@ -92,7 +92,8 @@ A program with one of these can be right on your machine. It gets an error becau
 - On FANUC and Haas a note after a `;` with no number in it is only a warning, and the control may stop there. On Mach3, Mach4, Mazak and Grbl, and in `sheet-sim` for a laser and a waterjet, a move lost after a `;` is only a warning ([#204](https://github.com/mkinney/nc2sc/issues/204)).
 - A rapid that is not straight is looked at with the same rate on each axis; a machine with other rates takes another way. The rapids of G28, G30 and G53 are looked at along the straight line only.
 - Okuma and SINUMERIK: a program with no M2 or M30 gives no message. On SINUMERIK a program with no G90 gives none either. On LinuxCNC, PathPilot, FANUC, Haas and Centroid, a program that ends with `%` and has no M2 or M30 gives no message.
-- After a scaling of Z ends, the height of the next moves can be unsure, and there is only a warning ([#117](https://github.com/mkinney/nc2sc/issues/117)).
+- On Haas a lead-out with G0 (`G40 G0 X...`) gives no message. The lead-in with G0 is an error now (kind 6); the newer Haas manual asks for G01 at the lead-out too ([#235](https://github.com/mkinney/nc2sc/issues/235)). Use G1 for both.
+- After a scaling, a rotation or a mirror ends, an axis that the next move leaves out can stand in another place than we think, and there is only a warning ([#117](https://github.com/mkinney/nc2sc/issues/117), [#238](https://github.com/mkinney/nc2sc/issues/238)).
 - `gcode-sim --bar`: what it does not look at is in [the docs](https://github.com/mkinney/nc2sc/blob/main/docs/usage.md#several-programs-on-one-bar) ("Not looked at").
 - `sheet-sim`: four kinds of missed piece in a notch have no message ([which](https://github.com/mkinney/nc2sc/blob/main/docs/sheet.md)). Wire EDM: what the first step leaves out, and what only a note says when the CAM moved the path ([#149](https://github.com/mkinney/nc2sc/issues/149)).
 
