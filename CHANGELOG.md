@@ -2,9 +2,55 @@
 
 What a user can do with each version of nc2sc. The part of a version is also the text of its [release](https://github.com/mkinney/nc2sc/releases).
 
-## Not released yet
+## 0.3.1
 
-- `gcode-sim`, the web page and the plugin: on FANUC, Haas and Centroid, a program that ends a scaling (`G50`), moves X and Y and then uses Z in G91 (`G91 G28 Z0.`, `G91 G1 Z-1.`) passed with only a warning, though it is not known from which Z the control goes on. It is an error now, and so are X and Y, an arc and a cycle in the same place. The same holds for a `G51` or `G68` that leaves out the centre of such an axis (`G51 X0. Y0. P2.` on Haas): it passed after a G90 move of X or Y, and is an error now until a G90 move names that axis. The message gives the repair: a move in G90 that gives the axis. A program that has that move passes as before ([#117](https://github.com/mkinney/nc2sc/issues/117), [the rule](https://github.com/mkinney/nc2sc/blob/main/docs/decisions/117-axis-open-after-scaling.md)).
+**Please update if your programs use G51 (scaling) on FANUC, Haas or Centroid**
+
+0.3.0 can pass a program that goes on after a scaling from a place that is not known. `gcode-sim` 0.3.0 and the plugin 0.3.0 give only a warning, on the first move after the `G50`, and no error. The web page did the same; it always has the newest version. If you checked such a program with 0.3.0, check it again.
+
+An example for FANUC and Haas:
+
+```gcode
+G51 X0. Y0. Z0. P2.
+G0 X1. Y1. Z5.
+G50
+G0 X2. Y3.
+G91 G28 Z0.
+```
+
+At the `G50` the tool is at Z10, but the program wrote Z5. We found no source that says from which of the two the control goes on, and the move of X and Y does not settle it. So the last line may go to another place than the simulated one. It is an error now.
+
+**Which programs get an error now:** those where a scaling moved an axis, `G50` ended it, the next moves leave that axis out, and then, before a G90 move names it, comes one of these:
+
+- the axis in G91, such as `G91 G28 Z0.` or `G91 G1 Z-1.`;
+- an arc in a plane with that axis;
+- a drilling cycle, when the axis is Z;
+- a `G51` or `G68` that gives no centre for that axis, such as `G51 X0. Y0. P2.` on Haas.
+
+On Centroid this holds for a mirror too, because it is a `G51` with a negative I or J. A `G28` with no axis does not make the axis known.
+
+**The repair is one line** before the line with the error: a G90 move that names the axis, with your own safe value, for example for Z:
+
+```gcode
+G90 G0 Z20.
+```
+
+If the lines after it need G91, write `G91` again. A program that already has such a move passes as before ([#117](https://github.com/mkinney/nc2sc/issues/117), [the rule](https://github.com/mkinney/nc2sc/blob/main/docs/decisions/117-axis-open-after-scaling.md)).
+
+**Controls**
+
+As in 0.3.0. The fix is for FANUC, Haas and Centroid, the three on which G51 is simulated.
+
+**What is checked**
+
+As in 0.3.0, and the axis after a scaling, as above.
+
+**What is not checked**
+
+- As in 0.3.0 (the list is in its part of the [changelog](https://github.com/mkinney/nc2sc/blob/main/CHANGELOG.md#030)).
+- The same gap after a rotation or a mirror ends (`G69`, `G50.1`, `G100` on Haas), and after a scaling starts, when the first move leaves an axis out: that is still only a warning. After these, name X, Y and Z in a G90 move ([#238](https://github.com/mkinney/nc2sc/issues/238)).
+
+nc2sc is not a safety check. **A pass is not a safety certificate:** check every program with the control's own graphics and an air cut.
 
 ## 0.3.0
 
