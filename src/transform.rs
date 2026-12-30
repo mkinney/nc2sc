@@ -235,7 +235,8 @@ impl Interp<'_> {
             if !self.st.absolute && b.has(l) && (t.loose[i] || (t.first && !still)) {
                 return Err(tr!("transform.incremental_first_move_after", axis = l));
             }
-            if !self.st.absolute && b.has(l) && t.open[i] {
+            // The Z of a cycle is a depth: `cycle_needs_z` looks at an open Z.
+            if !self.st.absolute && b.has(l) && t.open[i] && !(cycle && i == 2) {
                 return Err(tr!("transform.axis_open", axis = l));
             }
         }

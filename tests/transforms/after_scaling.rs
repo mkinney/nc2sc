@@ -87,8 +87,13 @@ fn a_cycle_block_that_drills_nothing_does_not_need_z() {
         ("fanuc", ALL_AXES[1].1, "K0"),
     ] {
         let off = format!("{}G0 X2. Y3.\n", ended(start));
-        for at in ["", "X4. Y5. "] {
-            let stored = format!("{off}G98 G81 {at}Z-2. R1. {none} F100\n");
+        // In G91 the Z of the block is a depth from R, no move.
+        for data in [
+            format!("G98 G81 Z-2. R1. {none} F100"),
+            format!("G98 G81 X4. Y5. Z-2. R1. {none} F100"),
+            format!("G91 G98 G81 Z-3. R-4. {none} F100\nG90"),
+        ] {
+            let stored = format!("{off}{data}\n");
             clean(control, &format!("{stored}G80\nG0 Z20.\nG91 G1 Z-1. F100"));
             // Z stays open: for a hole of the same cycle, for a new one, and for a move in G91.
             for next in [
@@ -105,6 +110,23 @@ fn a_cycle_block_that_drills_nothing_does_not_need_z() {
         let one = none.replace('0', "1");
         let hole = format!("{off}G98 G81 X4. Y5. Z-2. R1. {one} F100\nG80");
         open(control, &hole, 'Z');
+        let hole = format!("{off}G91 G98 G81 X4. Y5. Z-3. R-4. F100\nG80");
+        open(control, &hole, 'Z');
+    }
+}
+
+/// A G51 or G68 with no centre needs a move in G90 that names the axis, not just any move in G90.
+#[test]
+fn a_centre_is_not_taken_from_an_open_axis() {
+    let off = ended(ALL_AXES[0].1);
+    for (other, named, start, axis) in [
+        ("G0 X2. Y3.", "G0 Z20.", "G51 X0. Y0. P2.", 'Z'),
+        ("G0 Y3. Z20.", "G0 X2.", "G68 R90.", 'X'),
+        ("G0 X2. Z20.", "G0 Y3.", "G68 R90.", 'Y'),
+    ] {
+        let part = format!("with no {axis}, after a scaling (G51) that moved {axis}");
+        refused("haas", &format!("{off}{other}\n{start}"), &part);
+        clean("haas", &format!("{off}{other}\n{named}\n{start}"));
     }
 }
 
