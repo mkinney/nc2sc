@@ -4,6 +4,7 @@
 
 use gcode_sim::interp::MoveKind;
 use gcode_sim::mesh;
+use gcode_sim::moves::Moves;
 use nc2sc_convert::Cut;
 use nc2sc_convert::limits::QUANT_MM;
 use nc2sc_convert::toolpath::start;
@@ -52,18 +53,20 @@ pub fn part(cut: &Cut) -> Vec<u8> {
     out
 }
 
-/// The toolpath: two vertices a move. Returns the bytes and how many of the vertices are feeds.
-pub fn path(cut: &Cut) -> (Vec<u8>, usize) {
-    let mut out = Vec::with_capacity(cut.prog.moves.len() * 2 * PATH_VERTEX);
-    let mut feeds = 0;
-    for kind in [MoveKind::Feed, MoveKind::Rapid] {
-        for m in cut.prog.moves.iter().filter(|m| m.kind == kind) {
-            push(&mut out, start(m, cut.dexel.top));
-            push(&mut out, m.to);
-        }
-        if kind == MoveKind::Feed {
-            feeds = out.len() / PATH_VERTEX;
-        }
-    }
+/// The toolpath: two vertices a move, in one walk over the moves of a program whose stock ends at `top`.
+/// Returns the bytes and how many of the vertices are feeds.
+pub fn path(moves: &Moves, top: f64) -> (Vec<u8>, usize) {
+    let (mut out, mut rapids) = (Vec::new(), Vec::new());
+    moves.each(&mut |_, m| {
+        let of_kind = match m.kind {
+            MoveKind::Feed => &mut out,
+            MoveKind::Rapid => &mut rapids,
+        };
+        push(of_kind, start(m, top));
+        push(of_kind, m.to);
+        true
+    });
+    let feeds = out.len() / PATH_VERTEX;
+    out.append(&mut rapids);
     (out, feeds)
 }

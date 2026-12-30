@@ -12,9 +12,10 @@
 use std::cell::RefCell;
 
 use gcode_sim::catalog::{set_language, t, tr};
+use gcode_sim::moves::Moves;
 use nc2sc_convert::limits::{MAX_CELLS, MAX_MOVES, MAX_PROGRAM_BYTES};
 use nc2sc_convert::options::{self, CONTROLS};
-use nc2sc_convert::{Cut, MemoryHost, cut};
+use nc2sc_convert::{Cut, MemoryHost, cut_with_moves};
 use serde_json::{Value, json};
 
 use crate::view;
@@ -32,7 +33,15 @@ pub const DESIGN: u32 = 3;
 thread_local! {
     static INPUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static OUTPUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-    static CUT: RefCell<Option<Cut>> = const { RefCell::new(None) };
+    static CUT: RefCell<Option<Done>> = const { RefCell::new(None) };
+}
+
+/// The last conversion. The vertices of its path are made with it: a long program is read again for its
+/// moves, and its text is not kept (#221).
+struct Done {
+    cut: Cut,
+    path: Vec<u8>,
+    feed_vertices: usize,
 }
 
 fn set_output(bytes: Vec<u8>) -> usize {
@@ -98,8 +107,8 @@ pub extern "C" fn nc2sc_convert(name_len: usize, options_len: usize, program_len
         Ok(done) => {
             let report = json!({
                 "ok": true,
-                "report": done.report,
-                "feed_vertices": view::path(&done).1,
+                "report": done.cut.report,
+                "feed_vertices": done.feed_vertices,
             });
             CUT.with(|c| *c.borrow_mut() = Some(done));
             report
@@ -109,7 +118,7 @@ pub extern "C" fn nc2sc_convert(name_len: usize, options_len: usize, program_len
     set_output(report.to_string().into_bytes())
 }
 
-fn run(input: &[u8], name: usize, options: usize, program: usize) -> Result<Cut, String> {
+fn run(input: &[u8], name: usize, options: usize, program: usize) -> Result<Done, String> {
     let sizes = t("web.abi.input_not_size_announced");
     let (head, rest) = input.split_at_checked(name).ok_or(sizes)?;
     let (middle, rest) = rest.split_at_checked(options).ok_or(sizes)?;
@@ -122,7 +131,14 @@ fn run(input: &[u8], name: usize, options: usize, program: usize) -> Result<Cut,
     let opts = options::parse(&params).map_err(|e| e.to_string())?;
     // Old programs have comments in other encodings; only the comments can be affected.
     let text = String::from_utf8_lossy(rest);
-    cut(&text, &name, &opts, &mut MemoryHost::default()).map_err(|e| e.to_string())
+    let made = cut_with_moves(&text, &name, &opts, &mut MemoryHost::default());
+    let (cut, moves) = made.map_err(|e| e.to_string())?;
+    let (path, feed_vertices) = view::path(&Moves::Again(&moves), cut.dexel.top);
+    Ok(Done {
+        cut,
+        path,
+        feed_vertices,
+    })
 }
 
 /// Makes the output `kind` of the last conversion. Returns its length, 0 when there is none.
@@ -130,10 +146,11 @@ fn run(input: &[u8], name: usize, options: usize, program: usize) -> Result<Cut,
 pub extern "C" fn nc2sc_output(kind: u32) -> usize {
     let bytes = CUT.with(|c| {
         let c = c.borrow();
-        let cut = c.as_ref()?;
+        let done = c.as_ref()?;
+        let cut = &done.cut;
         match kind {
             PART => Some(view::part(cut)),
-            PATH => Some(view::path(cut).0),
+            PATH => Some(done.path.clone()),
             STL => Some(cut.stl()),
             DESIGN => {
                 let mut host = MemoryHost::default();

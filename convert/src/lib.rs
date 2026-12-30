@@ -17,7 +17,7 @@ pub mod report;
 pub mod shown_path;
 pub mod toolpath;
 
-pub use cut::{Cut, cut};
+pub use cut::{Cut, cut, cut_with_moves};
 
 /// Why a conversion did not happen.
 #[derive(Debug, Clone, PartialEq)]

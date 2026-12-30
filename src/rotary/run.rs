@@ -132,8 +132,7 @@ struct Ran {
 }
 
 impl Job<'_> {
-    /// Cuts the bar as it is in `views`, with the map of A0 in `dexel`; afterwards every map is in the
-    /// views.
+    /// Cuts the bar as it is in `views`, with the map of A0 in `dexel`; then the views have every map.
     fn run(
         &self,
         (text, others): (&str, &Others),
@@ -154,6 +153,7 @@ impl Job<'_> {
             dexel,
             Some(&mut turner),
             watch,
+            None,
         );
         let ends_at_a0 = turner.ends_at_a0();
         let (turns, mut views, hits, rooms) = turner.finish();

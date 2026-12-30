@@ -59,13 +59,13 @@ fn a_long_surface_takes_at_most_half_of_the_memory() {
 }
 
 #[test]
-#[ignore = "250,000 moves: for a release build (cargo test --release -- --ignored)"]
+#[ignore = "1,000,000 moves: for a release build (cargo test --release -- --ignored)"]
 fn the_most_moves_in_the_most_pieces_take_at_most_half_of_the_memory() {
     let options =
         json!({"control": "linuxcnc", "stock": "100,100,20", "tools": "T1 drill 0.3 angle=118"});
-    let (done, v, bytes) = design(&pecks(62_500), options);
+    let (done, v, bytes) = design(&pecks(250_000), options);
     println!("{}", done.report["summary"]);
-    assert_eq!(done.prog.moves.len(), 250_000);
+    assert_eq!(done.report["details"]["run"]["moves"], 1_000_000);
     assert!(told("pecks", &v, bytes, &done.report) <= SOLIDCRAFT / 2);
     println!("{}", done.report["details"]["design"]);
     let path = items(&done.report, "path-thinned");

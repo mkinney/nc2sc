@@ -12,6 +12,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 
+use gcode_sim::cycle_time::Machine;
 use gcode_sim::{run_streamed, run_with_fixtures};
 
 /// The system's allocator, with the bytes in use and the most that there were.
@@ -84,7 +85,8 @@ fn both(moves: u32) -> [usize; 2] {
         stock = out.dexel.h;
     });
     let made = most(|| {
-        let (out, _) = run_streamed(&text, "t.nc", None, &cfg, &[], 0).unwrap();
+        let (out, _) =
+            run_streamed(&text, "t.nc", None, &cfg, &[], (0, &Machine::default())).unwrap();
         assert_eq!(out.report.errors, 0);
         assert!(out.dexel.h == stock, "another stock");
     });
@@ -115,7 +117,8 @@ fn a_loop_of_one_line_does_not_keep_its_moves() {
     let text = "O1\nG21 G90 G17 G40 G49 G80 G94\nT2 M6\nS8000 M3\nG0 X-18. Y0. Z5.\nG1 Z-1. F900.\n\
                 #100=0.\nWHILE[#100LT20000.]DO1\nG91 G1 X0.001\n#100=[#100+1.]\nEND1\nG90 G0 Z5.\nM30\n";
     let bytes = most(|| {
-        let (out, again) = run_streamed(text, "t.nc", None, &config(), &[], 0).unwrap();
+        let (out, again) =
+            run_streamed(text, "t.nc", None, &config(), &[], (0, &Machine::default())).unwrap();
         assert_eq!(out.report.errors, 0, "{:?}", out.report.issues);
         assert!(gcode_sim::moves::Moves::Again(&again).len() > 20_000);
     });
@@ -134,7 +137,9 @@ fn measure() {
         let list = most(|| drop(run_with_fixtures(&text, "t.nc", None, &cfg, &[]).unwrap()));
         let list_s = t.elapsed().as_secs_f64();
         let t = Instant::now();
-        let made = most(|| drop(run_streamed(&text, "t.nc", None, &cfg, &[], 0).unwrap()));
+        let made = most(|| {
+            drop(run_streamed(&text, "t.nc", None, &cfg, &[], (0, &Machine::default())).unwrap())
+        });
         println!(
             "{moves} moves, text {:.1} MB: list {:.1} MB in {list_s:.2} s, handed over {:.1} MB in {:.2} s",
             mb(text.len()),

@@ -3,11 +3,14 @@
 //! of the fine grid, whatever is shown.
 //! Provenance: our own code on gcode-sim.
 
+use std::cell::Cell;
+
 use gcode_sim::catalog::t;
 use gcode_sim::dexel::{Dexel, Stock};
 use gcode_sim::found::Findings;
-use gcode_sim::interp::Program;
-use gcode_sim::sim;
+use gcode_sim::interp::{Move, Program};
+use gcode_sim::moves::Moves;
+use gcode_sim::sim::{self, Met};
 use gcode_sim::surface::Surface;
 use gcode_sim::work::Watch;
 
@@ -76,25 +79,39 @@ fn fitting(
     Ok(made)
 }
 
-/// Cuts the stock with every move of the program, and fits the part to what is handed over.
+/// Cuts the stock with every move of the program, and fits the part to what is handed over. `after` sees
+/// each move once it is cut; when the user presses Cancel, no more moves are read.
 pub fn simulate(
-    prog: &Program,
+    (prog, moves): (&Program, &Moves),
     opts: &ImportOptions,
     stock: &Stock,
     host: &mut dyn Host,
+    after: &mut dyn FnMut(usize, &Move, Met),
 ) -> Result<Simulated, Refusal> {
     let cell = limits::cell_size(stock, opts.cell_mm);
     host.progress(0.4, t("convert.cut.cutting_stock"));
     let mut fine = Dexel::new(stock, cell).map_err(|e| Refusal::invalid("stock", e))?;
-    let mut cancelled = false;
+    let cancelled = Cell::new(false);
     let mut goes_on = |done: f64| {
         host.progress(0.4 + 0.2 * done as f32, t("convert.cut.cutting_stock"));
-        cancelled = host.cancelled();
-        !cancelled
+        cancelled.set(host.cancelled());
+        !cancelled.get()
     };
     let watch = Watch::new(limits::MAX_WORK, &mut goes_on);
-    let (run, issues) = sim::run_watched(prog, &opts.tools, &[], &mut fine, watch);
-    if cancelled || host.cancelled() {
+    let mut see = |i: usize, m: &Move, met: Met| {
+        after(i, m, met);
+        !cancelled.get()
+    };
+    let (run, issues) = sim::run_moves(
+        prog,
+        moves,
+        &opts.tools,
+        &[],
+        &mut fine,
+        watch,
+        Some(&mut see),
+    );
+    if cancelled.get() || host.cancelled() {
         return Err(Refusal::Cancelled);
     }
     let size = mesh(&fine);

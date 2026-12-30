@@ -56,6 +56,8 @@ pub struct Again<'a> {
     total: usize,
     /// The tool of the moves before the first T of a Grbl program, which only its end settles.
     first_tool: Option<u32>,
+    /// The tool in the spindle of Grbl for the travel check, so that a walk need not look for it.
+    loaded: u32,
     /// All moves as they were made, when there are few.
     few: Option<Vec<Move>>,
 }
@@ -80,7 +82,8 @@ impl<'a> Again<'a> {
             true
         };
         let hand: Hand = &mut pass;
-        let (prog, made) = read(text, dialect, options, max_moves, travel, None, Some(hand));
+        let check = (travel, None);
+        let (prog, made) = read(text, dialect, options, max_moves, check, None, Some(hand));
         let again = Again {
             text,
             dialect: dialect.clone(),
@@ -89,6 +92,7 @@ impl<'a> Again<'a> {
             travel: travel.cloned(),
             total: made.moves,
             first_tool: made.first_tool,
+            loaded: made.loaded,
             few,
         };
         (prog, again)
@@ -112,7 +116,8 @@ impl<'a> Again<'a> {
             let _ = list.iter().enumerate().all(|(i, m)| give(i, m));
             return;
         }
-        let (d, o, travel) = (&self.dialect, &self.options, self.travel.as_ref());
+        let (d, o) = (&self.dialect, &self.options);
+        let travel = (self.travel.as_ref(), Some(self.loaded));
         let hand: Hand = &mut give;
         read(self.text, d, o, self.max_moves, travel, None, Some(hand));
     }
@@ -122,6 +127,8 @@ impl<'a> Again<'a> {
 pub(crate) struct Made {
     pub moves: usize,
     pub first_tool: Option<u32>,
+    /// The tool in the spindle of Grbl, 0 where nothing asked for it.
+    pub loaded: u32,
 }
 
 impl Interp<'_> {

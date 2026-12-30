@@ -20,6 +20,8 @@ In that table the program is read twice. The command line reads it four times (a
 
 The numbers of the table can be made again with `cargo test --release --test streamed_memory -- --ignored --nocapture`. `tests/streamed.rs` compares both ways on every control: the stock to the last bit, the report, the operations and the time.
 
+**Since #221.** The operations and the time are made in the walk of the cut, so the command line reads a long program twice, and the page and the plugin keep no list of its moves either ([221-long-programs.md](221-long-programs.md)). What is said above of four readings, and below of these two, is how it was.
+
 **Dropped.**
 
 - To cut in the first reading: the tools of a comment, the threads and the end of the program are known only when all of it is read, so the checks would need a second code for what comes late.

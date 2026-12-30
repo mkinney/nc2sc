@@ -3,6 +3,7 @@
 //! steep feed plunge into stock with a tool that is not a drill. What it says of the tools is in
 //! sim_tools.rs; the shank, the holder and the fixtures are in collision.rs. Provenance: our own checks.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use crate::catalog::{f3, t, tr};
@@ -71,6 +72,10 @@ pub enum Met {
     NoShape,
 }
 
+/// Takes each move of the program, its number and what it met, after it was cut (#221). A run that ends
+/// early goes on with the moves that it did not cut, which met nothing, until this says false.
+pub type After<'a> = &'a mut dyn FnMut(usize, &Move, Met) -> bool;
+
 impl Program {
     /// The shape of the tool of a move: from the table, or from the program's comments.
     pub fn tool_of<'a>(&'a self, m: &Move, table: &'a BTreeMap<u32, Tool>) -> Option<&'a Tool> {
@@ -100,7 +105,8 @@ pub fn run_watched(
     dex: &mut Dexel,
     watch: Watch,
 ) -> (RunSummary, Findings) {
-    run_moves(prog, &Moves::Kept(&prog.moves), table, fixtures, dex, watch)
+    let moves = Moves::Kept(&prog.moves);
+    run_moves(prog, &moves, table, fixtures, dex, watch, None)
 }
 
 /// [`run_watched`] with the moves of `prog` from `moves`: each is swept as it comes (#19).
@@ -111,8 +117,9 @@ pub fn run_moves(
     fixtures: &[Fixture],
     dex: &mut Dexel,
     watch: Watch,
+    after: Option<After>,
 ) -> (RunSummary, Findings) {
-    run_turned((prog, moves), table, fixtures, dex, None, watch)
+    run_turned((prog, moves), table, fixtures, dex, None, watch, after)
 }
 
 /// [`run_watched`], also of a bar that `rotary` turns (#13): `dex` is then the bar as it is seen at
@@ -124,14 +131,16 @@ pub(crate) fn run_turned(
     dex: &mut Dexel,
     mut rotary: Option<&mut Turner>,
     watch: Watch,
+    mut after: Option<After>,
 ) -> (RunSummary, Findings) {
     let mut watch = watch.of(prog);
     let mut sum = RunSummary {
         moves: moves.len(),
-        met: vec![Met::Air; moves.len()],
         assumed_angles: assumed_angles(prog, table),
         ..RunSummary::default()
     };
+    let met = RefCell::new(vec![Met::Air; moves.len()]);
+    let meets = |i: usize, what: Met| met.borrow_mut()[i] = what;
     let (mut issues, add) = (Findings::default(), Findings::add);
     // What was found at the angles before this one.
     let mut before = Findings::default();
@@ -143,7 +152,7 @@ pub(crate) fn run_turned(
     let mut threads = Checks::new(prog);
     let mut coarse = Coarse::default();
     let mut doglegs = Doglegs::new(prog.rapids, dex, fixtures, above);
-    moves.each(&mut |i, m| {
+    let mut cut = |i: usize, m: &Move| {
         let at = (i, moves.len(), m.line);
         let work = dex.work_of(prog) + checker.work + doglegs.work();
         if watch.ends(at, work, &mut issues) {
@@ -167,7 +176,7 @@ pub(crate) fn run_turned(
         let cuts = sum.cutting_moves;
         let threaded = threads.step((i, m), [from, m.to], tool, dex, &mut sum);
         let Some(tool) = tool else {
-            sum.met[i] = Met::NoShape;
+            meets(i, Met::NoShape);
             *missing.entry(m.tool).or_insert(0) += 1;
             sum.moves_without_tool += 1;
             return true;
@@ -195,9 +204,9 @@ pub(crate) fn run_turned(
             let out = matches!(tool.shape, Shape::Tap(_))
                 && m.cycle
                 && i > 0
-                && sum.met[i - 1] == Met::Stock;
+                && met.borrow()[i - 1] == Met::Stock;
             if sum.cutting_moves > cuts || (out && m.kind == MoveKind::Feed) {
-                sum.met[i] = Met::Stock;
+                meets(i, Met::Stock);
             }
             // A thread removes nothing, but its shank, holder and fixtures are still checked.
             checker.pass(dex, tool, from, m.to, m.line);
@@ -209,7 +218,7 @@ pub(crate) fn run_turned(
             sum.removed_mm3 += cut.wall;
             return true;
         }
-        sum.met[i] = Met::Stock;
+        meets(i, Met::Stock);
         sum.cutting_moves += 1;
         sum.removed_mm3 += cut.volume - again;
         let what = tr!(
@@ -252,7 +261,19 @@ pub(crate) fn run_turned(
             plunges.add(tool.number, m.line, cut.depth, what + &at);
         }
         true
+    };
+    let mut ended = false;
+    moves.each(&mut |i, m| {
+        ended = ended || !cut(i, m);
+        match after.as_deref_mut() {
+            Some(f) => {
+                let what = met.borrow()[i];
+                f(i, m, what)
+            }
+            None => !ended,
+        }
     });
+    sum.met = met.into_inner();
     let (steep, by_tool) = plunges.finish();
     sum.plunges = by_tool;
     if let Some(r) = rotary.as_deref_mut() {

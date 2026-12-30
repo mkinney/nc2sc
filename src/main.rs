@@ -20,7 +20,6 @@ use gcode_sim::dexel::Stock;
 use gcode_sim::fixture::Fixture;
 use gcode_sim::interp::Program;
 use gcode_sim::issue::Units;
-use gcode_sim::moves::Moves;
 use gcode_sim::outputs::Outputs;
 use gcode_sim::rotary::{Setup, run_indexed_after};
 use gcode_sim::shown::{complain, print, shown};
@@ -267,23 +266,20 @@ fn add_part(files: &mut Outputs, part: &mesh::Mesh) -> Result<(), String> {
     files.add(".part.3mf", &write::three_mf(part)?)
 }
 
-/// The time, the report and what is printed.
+/// The time, if the run did not make it, the report and what is printed.
 fn finish(
     mut files: Outputs,
     a: &Args,
     text: &str,
-    (program, moves): (&Program, &Moves),
+    program: &Program,
     mut r: Report,
     probes: &[String],
 ) -> Result<bool, String> {
-    let (ops, _) = operations::operations_in(text, program, moves, usize::MAX);
-    r.time = Some(cycle_time::cycle_time_in(
-        (program, moves),
-        &r.run.met,
-        &ops,
-        &a.machine,
-        r.errors,
-    ));
+    if r.time.is_none() {
+        let (ops, _) = operations::operations(text, program, usize::MAX);
+        let time = cycle_time::cycle_time(program, &r.run.met, &ops, &a.machine, r.errors);
+        r.time = Some(time);
+    }
     let json = serde_json::to_string_pretty(&r).map_err(|e| e.to_string())?;
     files.add(".report.json", json.as_bytes())?;
     files.finish()?;
@@ -314,18 +310,15 @@ fn go(mut a: Args) -> Result<bool, String> {
         let (before, last) = (bar::read_before(&a.before)?, (&*text, &*name));
         let out = run_indexed_after(&before, last, model.as_ref(), &a.cfg, &a.fixtures, setup)?;
         add_part(&mut files, &out.part())?;
-        let moves = Moves::Kept(&out.program.moves);
-        return finish(files, &a, &text, (&out.program, &moves), out.report, &[]);
+        return finish(files, &a, &text, &out.program, out.report, &[]);
     }
     // Only the rebuild goes back and forth in the moves; no other run keeps many (#19).
     let model = model.as_ref();
-    let (mut out, again) = if a.rebuild {
-        let out = gcode_sim::run_with_fixtures(&text, &name, model, &a.cfg, &a.fixtures)?;
-        (out, None)
+    let mut out = if a.rebuild {
+        gcode_sim::run_with_fixtures(&text, &name, model, &a.cfg, &a.fixtures)?
     } else {
-        let run =
-            gcode_sim::run_streamed(&text, &name, model, &a.cfg, &a.fixtures, limits::KEPT_MOVES)?;
-        (run.0, Some(run.1))
+        let way = (limits::KEPT_MOVES, &a.machine);
+        gcode_sim::run_streamed(&text, &name, model, &a.cfg, &a.fixtures, way)?.0
     };
     add_part(&mut files, &mesh::part(&out.dexel, 0.001))?;
     if let Some(dev) = &out.deviation {
@@ -343,16 +336,7 @@ fn go(mut a: Args) -> Result<bool, String> {
         out.report.rebuild = Some(r);
     }
     let probes: Vec<String> = a.probes.iter().map(|at| probe::probe(&out, at)).collect();
-    let kept = Moves::Kept(&out.program.moves);
-    let moves = again.as_ref().map_or(kept, Moves::Again);
-    finish(
-        files,
-        &a,
-        &text,
-        (&out.program, &moves),
-        out.report,
-        &probes,
-    )
+    finish(files, &a, &text, &out.program, out.report, &probes)
 }
 
 fn main() -> ExitCode {

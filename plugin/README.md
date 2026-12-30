@@ -28,7 +28,7 @@ Its releases are in [mkinney/solidcraft-nc2sc](https://github.com/mkinney/solidc
 
 ## Limits
 
-A program over 16 MiB is refused with a message before it is read. After 250,000 moves the program is cut short, and the report says at which line. A program of that size opens: where SolidCraft could not open all of it, the design shows the part on a coarser grid (at most about 700,000 triangles) and the path with fewer points, and the report says which. The simulation and the checks use every move and the full grid ([why](../docs/decisions/151-design-size.md)). The other limits, and what is not simulated: [docs/web-page.md](../docs/web-page.md), [README](../README.md#what-the-converter-does-not-do-not-bugs).
+A program over 16 MiB is refused with a message before it is read. After 1,000,000 moves the program is cut short, and the report says at which line. A program of that size opens: where SolidCraft could not open all of it, the design shows the part on a coarser grid (at most about 700,000 triangles) and the path with fewer points, and the report says which. The simulation and the checks use every move and the full grid ([why](../docs/decisions/151-design-size.md)). The other limits, and what is not simulated: [docs/web-page.md](../docs/web-page.md), [README](../README.md#what-the-converter-does-not-do-not-bugs).
 
 ## Build and test
 
