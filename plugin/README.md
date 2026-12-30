@@ -11,7 +11,7 @@ Opens a 3-axis milling program (`.nc`, `.tap`, `.ngc`) in SolidCraft as the part
 
 A render of the opened design, not SolidCraft's window. More: [a program as a part](docs/images/01-program-as-part.png), [a fault and its message](docs/images/03-fault-and-message.png).
 
-Its releases are in [mkinney/solidcraft-nc2sc](https://github.com/mkinney/solidcraft-nc2sc). It needs SolidCraft 0.77.0 or later and asks for no permission. It is tested with that version, the newest stable release when this plugin version was made ([#233](https://github.com/mkinney/nc2sc/issues/233)). With an older SolidCraft, update SolidCraft first.
+Its releases are in [mkinney/solidcraft-nc2sc](https://github.com/mkinney/solidcraft-nc2sc). It needs SolidCraft 0.77.0 or later and asks for no permission. It is tested with that version, the newest stable release when plugin 0.3.0 was made ([#233](https://github.com/mkinney/nc2sc/issues/233)). With an older SolidCraft, update SolidCraft first.
 
 **It is not a safety check.** A program without a finding can still be wrong. The report says so after every import.
 
