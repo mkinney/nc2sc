@@ -1,5 +1,7 @@
 ## #151 - The size of the SolidCraft design
 
+**Changed since** by [233-release-0.3.0.md](233-release-0.3.0.md): the plugin's minimum, and the SolidCraft that CI pins, is 0.77.0; the step with 0.68 and 0.70 is gone. The format stays 95.
+
 **Decided.**
 
 - **The design takes at most 128 MiB of SolidCraft's memory while it is updated**, half of the 256 MiB that SolidCraft allows. `convert/src/budget.rs` counts it as SolidCraft does. The part's mesh gets at most 96 MiB (about 700,000 triangles), the toolpath what is left.
