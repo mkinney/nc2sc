@@ -14,7 +14,7 @@ use crate::formula::Reader;
 use crate::interp::Interp;
 use crate::issue::{Severity, Units};
 use crate::macro_text::after_comments;
-use crate::variables::{Rounding, rules};
+use crate::variables::{Argument as Given, Known, Rounding, rules};
 
 /// The most digits of a program number or a repeat count that are read.
 const MAX_DIGITS: usize = 9;
@@ -201,10 +201,12 @@ fn variable(letter: char, control: Control) -> Result<u32, String> {
 impl Interp<'_> {
     /// The values of the letters, read with the variables of the caller. One that is not known is
     /// an error here, also when the macro does not use it, and `None`.
-    pub(crate) fn argument_values(&mut self, b: &Block, c: &MacroCall) -> Vec<(u32, Option<f64>)> {
+    pub(crate) fn argument_values(&mut self, b: &Block, c: &MacroCall) -> Vec<Given> {
         let mut out = Vec::new();
         for a in &c.arguments {
+            self.vars.rough.set(false);
             let value = self.argument(a);
+            let rough = self.vars.rough.take();
             self.warn_on_step(b.line);
             if let Err(why) = &value {
                 let text = quote(&b.text);
@@ -216,7 +218,7 @@ impl Interp<'_> {
                 let text = catalog::t("macro_call.not_rounded");
                 self.once(b.line, Severity::Warning, "macro-rounding", text.into());
             }
-            out.push((a.variable, value));
+            out.push((a.variable, value.map(|v| Known { v, rough })));
         }
         out
     }

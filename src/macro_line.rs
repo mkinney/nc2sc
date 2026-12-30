@@ -134,6 +134,8 @@ impl Interp<'_> {
                 return Err(e);
             }
         };
+        // Only what comes after the `=` counts for the value.
+        self.vars.rough.set(false);
         let value = if t.take('=') {
             t.chain(0, false).and_then(|v| match t.peek() {
                 None | Some('(' | ';') if only_comments(t.rest()) => Ok(v),

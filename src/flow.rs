@@ -160,8 +160,9 @@ fn read_while(text: &str) -> Result<Statement<'_>, String> {
 }
 
 /// Two values with one comparison between them. The pages do not say in which order a comparison and
-/// `+ - * /` go, so each side is one value: a formula there needs its own brackets.
-pub(crate) fn holds(mut r: Reader) -> Result<bool, String> {
+/// `+ - * /` go, so each side is one value: a formula there needs its own brackets. The result is if
+/// it holds, and if the two are the same: each comparison turns there.
+pub(crate) fn holds(mut r: Reader) -> Result<(bool, bool), String> {
     let a = r.value(1)?;
     let word = r.letters();
     let compare: fn(f64, f64) -> bool = match word.to_ascii_uppercase().as_str() {
@@ -180,7 +181,7 @@ pub(crate) fn holds(mut r: Reader) -> Result<bool, String> {
     if a != b && (a - b).abs() <= NEAR * a.abs().max(b.abs()).max(1.0) {
         return Err(t("flow.too_near").into());
     }
-    Ok(compare(a, b))
+    Ok((compare(a, b), a == b))
 }
 
 #[cfg(test)]

@@ -87,7 +87,7 @@ fn check(text: &str) -> Result<bool, String> {
     let mut vars = Variables::default();
     vars.set(&r, 1, 10.0);
     vars.set(&r, 2, 0.1 + 0.2);
-    holds(Reader::new(text, &r, &vars))
+    holds(Reader::new(text, &r, &vars)).map(|found| found.0)
 }
 
 #[test]
