@@ -205,6 +205,7 @@ impl Interp<'_> {
         let mut out = Vec::new();
         for a in &c.arguments {
             let value = self.argument(a);
+            self.warn_on_step(b.line);
             if let Err(why) = &value {
                 let text = quote(&b.text);
                 let text = tr!("macro_line.call_value", text = text, why = why);

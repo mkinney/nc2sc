@@ -181,9 +181,12 @@ impl Interp<'_> {
         let Some(r) = rules(self.d.control) else {
             return Err(t("flow_run.not_followed").into());
         };
-        let yes = holds(Reader::new(text, &r, &self.vars))?;
-        self.one_way(line);
-        Ok(yes)
+        let yes = holds(Reader::statement(text, &r, &self.vars));
+        self.warn_on_step(line);
+        if yes.is_ok() {
+            self.one_way(line);
+        }
+        yes
     }
 
     /// The report says that the lines of the other ways were not checked.

@@ -16,6 +16,7 @@ pub const ENTRIES: Entries = &[
     ("macro_line.k_from_variable", "K from a variable is read on an arc only"),
     ("macro_line.polar_angle", "Y is the angle of polar coordinates (G16) here, its value has more than 3 decimals, and no page read for this control says how it is rounded: round it in the program"),
     ("macro_line.rounded", "the value of a variable is rounded in a word, here to 0.001 mm or 0.0001 inch, and an angle to 0.001 degree: a control that is set to another smallest unit rounds it otherwise"),
+    ("macro_line.on_step", "FIX or FUP of a value that is exactly a whole number here: the rounding inside a control can make it a little less or more, and FIX then gives one less, or FUP one more. Write FIX[#1+0.001] or FUP[#1-0.001], so that it does not depend on that"),
     ("macro_line.call_value", "a value of the call is not known, in `{text}`: {why}"),
     ("macro_line.return_value", "the value that the subroutine gives back is not known, in `{text}`: {why}"),
     ("macro_line.feed_not_above_zero", "the feed F from a variable is zero or less"),

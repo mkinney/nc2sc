@@ -46,6 +46,7 @@ mod flow;
 mod flow_index;
 mod formula;
 pub mod found;
+mod functions;
 mod g53_mode;
 mod grbl;
 mod grbl_block;
