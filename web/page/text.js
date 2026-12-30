@@ -8,7 +8,7 @@ import { EN } from "./en.js";
 // By lower-case language tag: "de", "zh-cn".
 export const CATALOGS = { en: EN };
 // The attributes that a reader sees or hears, for example `data-text-placeholder="page.stock_hint"`.
-const ATTRIBUTES = ["placeholder", "aria-label", "content"];
+const ATTRIBUTES = ["placeholder", "aria-label", "alt", "content"];
 
 // The first language of the reader that has a catalog, by its tag or its first part, else English.
 export function pick(tags, catalogs = CATALOGS) {

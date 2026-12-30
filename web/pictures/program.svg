@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200"><!-- Lines 13 to 20 of examples/part4/part4-cut.nc, unchanged (web/tests/page.mjs checks it). -->
+<style>text { font: 15.5px ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace; fill: #1b1f24; } @media (prefers-color-scheme: dark) { text { fill: #e6e9ed; } }</style>
+<text x="26" y="33">S1775 M3</text>
+<text x="26" y="54">M8</text>
+<text x="26" y="75">G0 Z0.9843</text>
+<text x="26" y="96">G0 X-3.5 Y0</text>
+<text x="26" y="117">G0 X-3.5 Y0 Z0.9843</text>
+<text x="26" y="138">G1 X-3.5 Y0 Z-0.015 F11.81</text>
+<text x="26" y="159">G1 X3.5 Y0 Z-0.015 F8.87</text>
+<text x="26" y="180">G0 X3.5 Y0 Z0.9843</text>
+</svg>

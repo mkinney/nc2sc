@@ -75,6 +75,21 @@ try {
   assert.ok(await run(`!!document.querySelector('a[href$="docs/REPORTING.md"]')`));
   assert.match(await run(`${id("plugin")}.href`), /^https:/);
 
+  // The pictures at the top: drawn, with their place kept before they load, and without scrolling,
+  // both ways to start are in view on a laptop, and the first one on a phone with any system font.
+  const drawn = `[...document.querySelectorAll(".steps img")].map((i) => i.complete && i.naturalWidth > 0 && i.offsetHeight / i.offsetWidth)`;
+  await until(`${drawn}.every(Boolean)`);
+  const ratios = await run(drawn);
+  assert.ok(ratios.length === 3 && ratios.every((r) => Math.abs(r - 0.625) < 0.01), JSON.stringify(ratios));
+  for (const [name, width, height, start] of [["laptop", 1200, 800, "#demo"], ["phone", 390, 844, "label.button"]]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: name === "phone" });
+    await sleep(300);
+    const end = await run(`document.querySelector("${start}").getBoundingClientRect().bottom`);
+    assert.ok(end <= height, `${start} ends at ${end} px on a ${name}`);
+    await picture(`top-${name}`);
+  }
+  await send("Emulation.clearDeviceMetricsOverride");
+
   // The demo.
   await click("demo");
   await statusHas("Converted part4-cut.nc");
@@ -124,7 +139,7 @@ try {
   await click("convert");
   await statusHas(`Converted ${ownName}`);
   assert.match(await run(`${id("report")}.textContent`), /a guess from the toolpath/);
-  assert.equal(await run("document.querySelectorAll('img').length"), 0, "no element from the name");
+  assert.equal(await run("document.querySelectorAll('img:not(.steps img)').length"), 0, "no element from the name");
   assert.equal(await run("window.injected"), undefined);
 
   // A program that cannot be converted, then Cancel, then the page still works. The converter's own
@@ -158,7 +173,7 @@ try {
   // Nothing was blocked so far, every request was a GET of the page's own files with no body, and
   // the policy stops a request to another site.
   assert.deepEqual(await run("window.blocked"), []);
-  const names = ["", "app.js", "camera.js", "config.js", "converter.js", "en.js", "glue.js", "icon.svg", "nc2sc_web.wasm", "part4-cut.nc", "report.js", "style.css", "text.js", "time.js", "view.js", "worker.js"];
+  const names = ["", "app.js", "camera.js", "config.js", "converter.js", "design.webp", "en.js", "glue.js", "icon.svg", "nc2sc_web.wasm", "part.webp", "part4-cut.nc", "program.svg", "report.js", "style.css", "text.js", "time.js", "view.js", "worker.js"];
   // A file's only query is the version of this build: an address can carry nothing else out.
   const stamp = (await readFile(join(dir, "index.html"), "utf8")).match(/"app\.js(\?v=[\w.-]+)"/)[1];
   const plain = ["", "part4-cut.nc"];
