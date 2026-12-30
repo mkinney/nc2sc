@@ -222,6 +222,8 @@ impl Interp<'_> {
             let needs_unit = v != 0.0 && self.reach.has_limits();
             let scale = if needs_unit { self.scale(b.line) } else { 1.0 };
             self.reach.see_machine(b.line, axis, v * scale);
+            // A G53 in G90 gives the place of the axis after a scaling too (#117).
+            self.st.transform.open[axis] &= !self.st.absolute;
         }
     }
 
