@@ -203,7 +203,7 @@ On LinuxCNC, PathPilot, FANUC, Haas and Centroid, a line may set a numbered vari
 | `[#1+#2*3]` | yes | yes | yes | write `[#1+[#2*3]]` | write `[#1+[#2*3]]` |
 | `[#1-#2-3]` | yes | yes | write `[[#1-#2]-3]` | write `[[#1-#2]-3]` | write `[[#1-#2]-3]` |
 | `X-#1` | write `X[0-#1]` | write `X[0-#1]` | write `X[0-#1]` | yes | write `X[0-#1]` |
-| `#1=#2+1` | write `#1=[#2+1]` | write `#1=[#2+1]` | yes, but `/` only in brackets | write `#1=[#2+1]` | write `#1=[#2+1]` |
+| `#1=#2+1` | write `#1=[#2+1]` | write `#1=[#2+1]` | yes, but `/` only in brackets and in [`ATAN[#1]/[#3]`](#functions) | write `#1=[#2+1]` | write `#1=[#2+1]` |
 | `#[#1+1]` | yes, and `##1` | yes, and `##1` | yes | yes | no |
 | Value in a length word | as it is | as it is | rounded to 0.001 mm or 0.0001 inch, with a warning (`macro-rounding`), because the step is a setting | rounded to 0.001 mm or 0.0001 inch | as it is |
 
@@ -240,10 +240,11 @@ On FANUC and Haas a formula may use functions (#205), such as `#3=SQRT[[#1*#1]+[
 | Short names | SQR, ATN, RND, RO, FI | no |
 
 - **An angle that depends on a setting** is an error: a FANUC gives `ASIN[-0.5]` as -30 or as 330 degrees. For Haas no page was found that gives the range.
-- **FIX and FUP of a whole number** are a warning (`macro-rounding`): a control may have 1.999999 where the computer has 2, and FIX then gives 1. Write `FIX[#1+0.001]`. A value that is nearly whole, but not quite, is an error. So is ROUND of a half (`ROUND[2.5]`).
+- **FIX and FUP of a whole number** are a warning (`macro-rounding`): a control may have 1.999999 where the computer has 2, and FIX then gives 1. Write `FIX[#1+0.001]`. Each such line has its own warning, and only one when a loop runs it many times. A value that is nearly whole, but not quite, is an error. So is ROUND of a half (`ROUND[2.5]`).
 - **ROUND in a word** (`X[ROUND[#1]]`) is an error: there it rounds to the step of the address. The value of a word is rounded to that step in any case, so leave the ROUND out.
 - In a word a function stands in brackets: `X[SIN[30.]]`, not `XSIN[30.]`.
-- **Errors:** a function with no value there (`SQRT[-1.]`, `TAN[90.]`), EXP of more than 110, POW, ADP, BIN, BCD, and MOD, AND, OR and XOR between two values.
+- A minus sign before a function (`-SIN[30.]`) is an error: write `[0-SIN[30.]]`.
+- **Errors:** `ATAN[#1,#2]`, a second form that FANUC gives and that is not read yet (write `ATAN[#1]/[#2]`), a function with no value there (`SQRT[-1.]`, `TAN[90.]`), EXP of more than 110, POW, ADP, BIN, BCD, and MOD, AND, OR and XOR between two values.
 
 The reasons are in the [decision](decisions/205-macro-functions.md).
 

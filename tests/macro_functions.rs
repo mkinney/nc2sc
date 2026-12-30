@@ -113,6 +113,46 @@ fn a_whole_number_in_fix_is_a_warning_and_nearly_one_an_error() {
     }
 }
 
+/// The lines of the body with the warning on FIX and FUP, in the order of the report.
+fn warned(control: &str, body: &str) -> Vec<usize> {
+    let o = go(control, body);
+    assert_eq!(o.report.errors, 0, "{control}: {:?}", o.report.issues);
+    let all = o.report.issues.iter();
+    all.filter(|i| i.rule == "macro-rounding" && i.text.contains("FIX"))
+        .map(|i| i.line - 5)
+        .collect()
+}
+
+#[test]
+fn each_line_with_fix_of_a_whole_number_is_named_once() {
+    for control in TWO {
+        let two = "#1=FIX[6./2.]\nG1 X#1 F100.\n#20=8.\n#21=4.\n#2=FIX[#20/#21]\nG1 X#2\n";
+        assert_eq!(warned(control, two), [1, 5], "{control}");
+        // Line 3 runs three times, always with a whole number. Line 4 has two of them.
+        let in_loop = "#1=0\nWHILE [#1 LT 3] DO1\n#1=[FIX[#1]+1]\n#2=[FIX[2.]+FIX[3.]]\n\
+                       G1 X#1 F100.\nEND1\n";
+        assert_eq!(warned(control, in_loop), [3, 4], "{control}");
+        // The condition and the setting are one line.
+        let both = "IF [FIX[2.] EQ 2] THEN #2=FIX[3.]\nG1 X#2 F100.\n";
+        assert_eq!(warned(control, both), [1], "{control}");
+    }
+}
+
+#[test]
+fn a_minus_sign_before_a_function_gets_the_reason_of_its_control() {
+    refused("haas", "#1=-SIN[30.]\n", 1, "write [0-SIN[#1]]");
+    refused("fanuc", "#1=-SIN[30.]\n", 1, "no page of this control");
+    for control in TWO {
+        same(
+            control,
+            "#1=[0-SIN[30.]]\nG1 X[#1*2.] F100.\n",
+            "G1 X-1. F100.\n",
+        );
+    }
+    // The second form of the page of ATAN is not read.
+    refused("fanuc", "#1=ATAN[1.,1.]\n", 1, "not expected");
+}
+
 #[test]
 fn what_no_page_settles_is_an_error() {
     for control in TWO {

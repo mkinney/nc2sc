@@ -162,11 +162,12 @@ impl Interp<'_> {
         value.map(|_| ())
     }
 
-    /// A FIX or FUP was read of a whole number, which the control may have a little less or more.
+    /// A FIX or FUP was read of a whole number, which the control may have a little less or more. Each
+    /// such line is named, since the remedy is for the line, and once when it runs many times (#229).
     pub(crate) fn warn_on_step(&mut self, line: usize) {
-        if self.vars.on_step.take() {
+        if self.vars.on_step.take() && self.said.insert(format!("macro-on-step:{line}")) {
             let text = catalog::t("macro_line.on_step");
-            self.once(line, Severity::Warning, "macro-rounding", text.into());
+            self.issue(line, Severity::Warning, "macro-rounding", text.into());
         }
     }
 
