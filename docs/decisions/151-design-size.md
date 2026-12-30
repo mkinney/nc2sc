@@ -19,6 +19,8 @@
 | its checks | on a 0.221 mm grid | on the 0.1 mm grid asked for |
 | `pecks.sh` (250,000 moves, 125,000 runs): memory | | 116 MiB, one run in 4 shown |
 
+Since #221 `pecks.sh` has 1,000,000 moves in 500,000 runs: 109 MiB, one run in 10 shown.
+
 The count is that of SolidCraft's `crates/doc/src/json_budget.rs` (MIT OR Apache-2.0), read at v0.68.0 and v0.71.0, where it is the same: 32 bytes for each place of a list, whose room doubles, and 640 and 96 bytes for the keys of an object. A test applies it to the whole design.
 
 **What stays open.** SolidCraft 0.67.1 and later still update our design when they open it, because each writes a newer format (0.70.0 writes 99, 0.71.0 writes 100). To have nothing updated there, the plugin's minimum would have to be that version, and 0.67 to 0.69 could not use it. That is the owner's choice.

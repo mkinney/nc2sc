@@ -40,7 +40,7 @@ pub fn interpret_on(
     max_moves: usize,
     travel: Option<&Travel>,
 ) -> Program {
-    read(text, d, o, max_moves, travel, None, None).0
+    read(text, d, o, max_moves, (travel, None), None, None).0
 }
 
 /// [`interpret_on`] for a bar in a rotary axis: A is read (#13). `others`: what the
@@ -52,16 +52,17 @@ pub(crate) fn interpret_bar(
     travel: Option<&Travel>,
     others: &Others,
 ) -> Program {
-    read(text, d, o, MAX_MOVES, travel, Some(others), None).0
+    read(text, d, o, MAX_MOVES, (travel, None), Some(others), None).0
 }
 
-/// Reads the program; with a `hand` its moves go there as they are made, and none is kept (#19).
+/// Reads the program; with a `hand` its moves go there as they are made, and none is kept (#19). With the
+/// travel comes the tool that Grbl has in the spindle, when a reading before found it ([`Made::loaded`]).
 pub(crate) fn read<'a>(
     text: &str,
     d: &'a Dialect,
     o: &'a Options,
     max_moves: usize,
-    travel: Option<&Travel>,
+    (travel, loaded): (Option<&Travel>, Option<u32>),
     bar: Option<&Others>,
     hand: Option<Hand<'a>>,
 ) -> (Program, Made) {
@@ -69,6 +70,7 @@ pub(crate) fn read<'a>(
         let made = Made {
             moves: 0,
             first_tool: None,
+            loaded: 0,
         };
         return (refused, made);
     }
@@ -77,25 +79,17 @@ pub(crate) fn read<'a>(
     let reach = |t, loaded| Reach::new(t, loaded, crate::travel::start(d.control));
     let mut pass = |_: usize, _: &Move| true;
     let none: Hand = &mut pass;
-    let loaded = (travel.is_some() && d.control == Control::Grbl)
-        .then(|| {
-            run(text, d, o, max_moves, reach(None, 0), bar, Some(none))
-                .st
-                .tool
-        })
-        .flatten();
+    let loaded = loaded.unwrap_or_else(|| {
+        if travel.is_none() || d.control != Control::Grbl {
+            return 0;
+        }
+        let first = run(text, d, o, max_moves, reach(None, 0), bar, Some(none));
+        first.st.tool.unwrap_or(0)
+    });
     // The SINUMERIK reader (#5) does not tell the travel check its work offsets: no check, an error.
     let unchecked = travel.is_some() && d.control == Control::Sinumerik;
     let travel = travel.filter(|_| !unchecked);
-    let mut it = run(
-        text,
-        d,
-        o,
-        max_moves,
-        reach(travel, loaded.unwrap_or(0)),
-        bar,
-        hand,
-    );
+    let mut it = run(text, d, o, max_moves, reach(travel, loaded), bar, hand);
     let (travel, found) = it.reach.finish();
     it.out.travel = travel;
     it.out.issues.extend(found);
@@ -110,6 +104,7 @@ pub(crate) fn read<'a>(
     let made = Made {
         moves: it.made(),
         first_tool: it.first_tool.filter(|_| d.control == Control::Grbl),
+        loaded,
     };
     (it.out, made)
 }
@@ -201,7 +196,7 @@ mod tests {
                 &d,
                 &Options::default(),
                 10,
-                None,
+                (None, None),
                 Some(&Others::default()),
                 None,
             )

@@ -9,12 +9,11 @@
 //! Provenance: our own code; the sketch wire format is SolidCraft's (MIT OR Apache-2.0).
 
 use gcode_sim::catalog::t;
-use gcode_sim::interp::{Move, Program};
+use gcode_sim::interp::Move;
 pub use gcode_sim::operations::Operation;
 
 use crate::Refusal;
 use crate::json::Writer;
-use crate::limits::MAX_OPERATIONS;
 use crate::shown_path::ShownPath;
 
 pub const WIRE_MAX_PTS: usize = 500;
@@ -35,12 +34,6 @@ const FEED_RGB: [[u8; 3]; 10] = [
     [23, 55, 94],
     [0, 110, 90],
 ];
-
-/// Splits the moves into operations. Returns them and whether more than [`MAX_OPERATIONS`]
-/// were found (the moves after the last one kept are in it).
-pub fn operations(text: &str, prog: &Program) -> (Vec<Operation>, bool) {
-    gcode_sim::operations::operations(text, prog, MAX_OPERATIONS)
-}
 
 /// Feature ids, given out in order.
 #[derive(Debug)]
@@ -181,7 +174,7 @@ pub fn write_operation(
         };
         for piece in path.pieces(index, kind) {
             // Each wire of a long piece starts at the last point of the one before.
-            let mut rest = &piece[..];
+            let mut rest = piece;
             while rest.len() > WIRE_MAX_PTS {
                 s.wire(&rest[..WIRE_MAX_PTS])?;
                 rest = &rest[WIRE_MAX_PTS - 1..];

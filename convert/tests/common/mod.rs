@@ -56,14 +56,14 @@ pub fn surface(rows: u32) -> String {
     p + "G0 Z10.\nM5\nM30\n"
 }
 
-/// The program of plugin/ci/pecks.sh: 62,500 short strokes of four moves each, which is 250,000
+/// The program of plugin/ci/pecks.sh: 250,000 short strokes of four moves each, which is 1,000,000
 /// moves, the converter's limit, in as many pieces as they can make.
 pub fn pecks(strokes: u32) -> String {
     let mut p = String::from("G21 G90 G17\nG54\nT1 M6\nS12000 M3\nG43 H1\n");
     for k in 0..strokes {
         let (x, y) = (
-            f64::from(k % 250) * 0.4 - 50.0,
-            f64::from(k / 250) * 0.4 - 50.0,
+            f64::from(k % 500) * 0.2 - 50.0,
+            f64::from(k / 500) * 0.2 - 50.0,
         );
         p += &format!("G0 X{x:.1} Y{y:.1}\nG0 Z1.\nG1 Z-1. F500.\nG0 Z2.\n");
     }

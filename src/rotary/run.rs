@@ -154,6 +154,7 @@ impl Job<'_> {
             dexel,
             Some(&mut turner),
             watch,
+            None,
         );
         let ends_at_a0 = turner.ends_at_a0();
         let (turns, mut views, hits, rooms) = turner.finish();

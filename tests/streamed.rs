@@ -7,18 +7,20 @@ mod common;
 use std::fmt::Write as _;
 
 use common::{block, config, facing};
-use gcode_sim::cycle_time::{Machine, cycle_time, cycle_time_in};
+use gcode_sim::cycle_time::{Machine, cycle_time};
 use gcode_sim::fixture::Fixture;
 use gcode_sim::model::Model;
 use gcode_sim::moves::Moves;
-use gcode_sim::operations::{operations, operations_in};
+use gcode_sim::operations::operations;
+use gcode_sim::travel::Travel;
 use gcode_sim::{Config, run_streamed, run_with_fixtures, tools};
 
 /// Runs `text` both ways, compares all that a user can see, and gives the number of moves and errors.
 fn same(text: &str, cfg: &Config, model: Option<&Model>, fixtures: &[Fixture]) -> (usize, usize) {
     let name = &cfg.control;
-    let list = run_with_fixtures(text, "t.nc", model, cfg, fixtures).unwrap();
-    let (made, again) = run_streamed(text, "t.nc", model, cfg, fixtures, 0).unwrap();
+    let mut list = run_with_fixtures(text, "t.nc", model, cfg, fixtures).unwrap();
+    let m = Machine::default();
+    let (made, again) = run_streamed(text, "t.nc", model, cfg, fixtures, (0, &m)).unwrap();
     assert!(made.program.moves.is_empty(), "{name}: moves are kept");
     let moves = Moves::Again(&again);
     assert_eq!(moves.len(), list.program.moves.len(), "{name}");
@@ -26,17 +28,14 @@ fn same(text: &str, cfg: &Config, model: Option<&Model>, fixtures: &[Fixture]) -
     let bits = |h: &[f64]| h.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
     assert!(bits(&list.dexel.h) == bits(&made.dexel.h), "{name}: stock");
     assert!(list.dexel.line == made.dexel.line, "{name}: lines");
+    // The list is walked again for the operations and the time; the other way has them with the cut.
+    let ops = operations(text, &list.program, usize::MAX).0;
+    let errors = list.report.errors;
+    let time = cycle_time(&list.program, &list.report.run.met, &ops, &m, errors);
+    list.report.time = Some(time);
     let json = |r| serde_json::to_string_pretty(r).unwrap();
     assert_eq!(json(&list.report), json(&made.report), "{name}");
     assert!(list.report.run.met == made.report.run.met, "{name}: met");
-    let ops = operations(text, &list.program, usize::MAX);
-    let ops_made = operations_in(text, &made.program, &moves, usize::MAX);
-    assert_eq!(format!("{ops:?}"), format!("{ops_made:?}"), "{name}");
-    let (m, errors) = (Machine::default(), list.report.errors);
-    let time = cycle_time(&list.program, &list.report.run.met, &ops.0, &m, errors);
-    let met = &made.report.run.met;
-    let time_made = cycle_time_in((&made.program, &moves), met, &ops_made.0, &m, errors);
-    assert_eq!(time, time_made, "{name}");
     (moves.len(), errors)
 }
 
@@ -110,6 +109,26 @@ fn holes_threads_calls_and_errors_are_the_same() {
         same(&facing(-1.0), &cfg, None, &[]);
     }
     assert!(cut > 0, "no program has an error to compare");
+}
+
+/// Grbl names its one tool at the first T, which the travel check needs from the start; each walk has it
+/// from the first reading. An arc that the travel check refuses makes no move, in every walk.
+#[test]
+fn grbl_with_a_travel_is_the_same() {
+    let mut cfg = config("grbl");
+    cfg.resolution = 0.2;
+    let own = |v: &str| vec![v.to_string()];
+    let body = "G0 X0 Y0 Z95\nT2\nG0 Z5\nG1 Z-1 F100\nX5\nG55 G2 X10 Y0 R45\nX60\nG0 Z5\nM30\n";
+    let text = format!("G21 G90 G17 G54\nS5000 M3\n{body}");
+    let offsets = ["G54=0,0,0".to_string(), "G55=0,50,0".to_string()];
+    let limits = Some("0,0,0,100,100,100");
+    let mut errors = Vec::new();
+    for lengths in [own("T2=10"), own("T2=1"), Vec::new()] {
+        cfg.travel = Travel::parse(limits, &offsets, &lengths).unwrap();
+        errors.push(same(&text, &cfg, None, &[]).1);
+    }
+    // 10 mm of tool 2 at Z95 are past the travel, before the T that names it.
+    assert_eq!(errors[0], errors[1] + 1, "{errors:?}");
 }
 
 /// The programs of `examples/` and of the plugin's tests, whatever they give.

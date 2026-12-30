@@ -13,13 +13,13 @@ pub const FLUSH_BYTES: usize = 512 << 10;
 pub const MAX_DESIGN_BYTES: u64 = 256 << 20;
 /// The largest program read.
 pub const MAX_PROGRAM_BYTES: usize = 16 << 20;
-/// The most tool moves kept (arcs count as their chords): about 100 bytes each.
-pub const MAX_MOVES: usize = 250_000;
+/// The most tool moves (arcs count as their chords). They are cut as they are read, and not kept (#221).
+pub const MAX_MOVES: usize = 1_000_000;
 /// The most grid cells: 26 bytes each while the mesh is written (heights, lines, levels,
 /// corners).
 pub const MAX_CELLS: usize = 1_000_000;
-/// The most work of a cut ([`gcode_sim::work`]): [`MAX_MOVES`] moves of a flat tool that each cut
-/// every one of [`MAX_CELLS`] columns stay within it (a shank or a holder adds work of its own).
+/// The most work of a cut ([`gcode_sim::work`]), which bounds its time: 300,000 moves of a flat tool that
+/// each cut every one of [`MAX_CELLS`] columns stay within it (a shank or a holder adds work of its own).
 pub const MAX_WORK: u64 = 3_000_000_000_000;
 /// The most triangles in the part's mesh for the page's view and the STL. A finely cut 3D surface has
 /// up to eight triangles a cell; the part is then shown on a coarser grid (`part.rs`).

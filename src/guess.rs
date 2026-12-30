@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use crate::dexel::Stock;
 use crate::interp::{MoveKind, Program};
+use crate::moves::Moves;
 use crate::tools::Tool;
 
 /// X and Y are the box that the cutter covers at feed (from the start of each feed move to its
@@ -13,11 +14,17 @@ use crate::tools::Tool;
 /// when every level is below it), the bottom is the deepest cut of a tool that is not a drill (or
 /// of the drill when there is nothing else). `None` when no feed move has a known tool.
 pub fn guess_stock(prog: &Program, tools: &BTreeMap<u32, Tool>) -> Option<Stock> {
+    guess_stock_in(&Moves::Kept(&prog.moves), tools)
+}
+
+/// [`guess_stock`] with the moves of the program from a [`Moves`] (#221): one walk over them.
+pub fn guess_stock_in(moves: &Moves, tools: &BTreeMap<u32, Tool>) -> Option<Stock> {
     let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
     let (mut top, mut mill, mut drill) = (f64::MIN, f64::MAX, f64::MAX);
-    for m in prog.moves.iter().filter(|m| m.kind == MoveKind::Feed) {
-        let Some(t) = m.tool.and_then(|t| tools.get(&t)) else {
-            continue;
+    moves.each(&mut |_, m| {
+        let tool = m.tool.filter(|_| m.kind == MoveKind::Feed);
+        let Some(t) = tool.and_then(|t| tools.get(&t)) else {
+            return true;
         };
         // A feed move cuts from its start to its end, so both count where they are known: the
         // start of a ramp, of an arc's first chord (an arc arrives as chords whose ends lie on it,
@@ -40,7 +47,8 @@ pub fn guess_stock(prog: &Program, tools: &BTreeMap<u32, Tool>) -> Option<Stock>
         } else {
             mill = mill.min(deepest);
         }
-    }
+        true
+    });
     let bottom = if mill < f64::MAX { mill } else { drill };
     if min[0] > max[0] || bottom == f64::MAX {
         return None;

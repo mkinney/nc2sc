@@ -27,7 +27,7 @@ The work is counted and not timed, so a program gives the same report on every c
 | the same, 6 minutes | 1,000,003 | 0.05 mm | 3.4 x 10^11 | 30 |
 | surface, 20 mm ball, 9 minutes | 1,000,003 | 0.1 mm | 4.3 x 10^11 | 23 |
 
-In the page and the plugin, 250,000 moves (their limit) that each cut every one of 1,000,000 columns (their limit) with a flat tool take 2.3 x 10^12 units, so a program of flat tools with no shank or holder described cannot reach the limit there. The check of a shank or a holder that goes below the top of the stock adds work of its own, and so does the search along a slope with the other shapes.
+In the page and the plugin, 250,000 moves (their limit until #221; it is 1,000,000 now, so such a program can reach the limit of the work) that each cut every one of 1,000,000 columns (their limit) with a flat tool take 2.3 x 10^12 units, so a program of flat tools with no shank or holder described cannot reach the limit there. The check of a shank or a holder that goes below the top of the stock adds work of its own, and so does the search along a slope with the other shapes.
 
 The limit of errors cannot refuse a good program: it has a million errors by then.
 

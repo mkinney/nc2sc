@@ -140,9 +140,10 @@ struct Open {
     sub: Option<usize>,
 }
 
-struct Table<'a> {
+/// The table while it is made, for moves that come one at a time (#221): each with what it met, and
+/// with the operations so far, whose last one is that of the move.
+pub struct Table<'a> {
     prog: &'a Program,
-    ops: &'a [Operation],
     machine: MachineUsed,
     total: Split,
     tools: BTreeMap<Option<u32>, Split>,
@@ -151,9 +152,39 @@ struct Table<'a> {
     longest: Vec<Open>,
     no_pace: Seen,
     blind: usize,
+    /// The operation and the call of the last move, and the next stop and pace of the clock.
+    op: usize,
+    sub: usize,
+    stop: usize,
+    next: usize,
+    pace: Pace,
+    per_mm: f64,
+    blocks: Vec<f64>,
 }
 
-impl Table<'_> {
+impl<'a> Table<'a> {
+    /// Walks over `moves`, the moves of `prog`, only when some share the time of their block (G93).
+    pub fn new(prog: &'a Program, moves: &Moves, machine: &Machine) -> Table<'a> {
+        Table {
+            prog,
+            machine: machine.used(),
+            total: Split::default(),
+            tools: BTreeMap::new(),
+            by_op: Vec::new(),
+            open: None,
+            longest: Vec::new(),
+            no_pace: Seen::default(),
+            blind: 0,
+            op: 0,
+            sub: 0,
+            stop: 0,
+            next: 0,
+            pace: Pace::Unknown,
+            per_mm: 0.0,
+            blocks: block_lengths(&prog.clock.paces, moves),
+        }
+    }
+
     fn add(&mut self, what: What, seconds: f64, tool: Option<u32>, op: usize) {
         self.total.add(what, seconds);
         self.tools.entry(tool).or_default().add(what, seconds);
@@ -191,11 +222,11 @@ impl Table<'_> {
         }
     }
 
-    fn stop(&mut self, s: &Stop, before: usize, after: usize) {
+    fn pause(&mut self, ops: &[Operation], s: &Stop, before: usize, after: usize) {
         self.close();
         // A dwell is of the operation before it, but not past the comment that starts the next.
-        let same_tool = self.ops.get(before).is_some_and(|o| o.tool == s.tool);
-        let comment = self.ops.get(after).and_then(|o| o.comment_line);
+        let same_tool = ops.get(before).is_some_and(|o| o.tool == s.tool);
+        let comment = ops.get(after).and_then(|o| o.comment_line);
         let stays = same_tool && comment.is_none_or(|line| s.main_line < line);
         let (what, seconds, op) = match s.what {
             Pause::ToolChange => (What::ToolChange, self.machine.tool_change_s, after),
@@ -222,69 +253,97 @@ impl Table<'_> {
         (0..3).map(|k| d[k] / v[k] * 60.0).fold(0.0, f64::max)
     }
 
-    fn fill(&mut self, met: &[Met], moves: &Moves) {
+    /// Takes move `m`, number `i` of the program, which met `met`.
+    pub fn see(&mut self, ops: &[Operation], (i, m): (usize, &Move), met: Met) {
         let prog = self.prog;
-        let clock = &prog.clock;
-        let (mut op, mut sub, mut stop, mut next) = (0, 0, 0, 0);
-        let (mut pace, mut per_mm) = (Pace::Unknown, 0.0);
-        let last_op = self.ops.len().saturating_sub(1);
-        let blocks = block_lengths(&clock.paces, moves);
-        moves.each(&mut |i, m| {
-            let before = op;
-            while op < last_op && self.ops[op].moves.end <= i {
-                op += 1;
+        self.by_op.resize(ops.len(), Split::default());
+        let before = self.op;
+        while self.op + 1 < ops.len() && ops[self.op].moves.end <= i {
+            self.op += 1;
+        }
+        let op = self.op;
+        while let Some(s) = prog.clock.stops.get(self.stop).filter(|s| s.at <= i) {
+            self.pause(ops, s, before, op);
+            self.stop += 1;
+        }
+        while (prog.subs.get(self.sub)).is_some_and(|(r, _)| r.end <= i) {
+            self.sub += 1;
+        }
+        let inside = (prog.subs.get(self.sub)).is_some_and(|(r, _)| r.contains(&i));
+        while let Some(&(_, p)) = prog.clock.paces.get(self.next).filter(|p| p.0 <= i) {
+            self.next += 1;
+            self.pace = p;
+            if let Pace::Block { seconds, .. } = p {
+                // The time of the block is shared by its moves, by their length.
+                let all = self.blocks.get(self.next - 1).copied().unwrap_or(0.0);
+                self.per_mm = if all > 0.0 { seconds / all } else { 0.0 };
             }
-            while let Some(s) = clock.stops.get(stop).filter(|s| s.at <= i) {
-                self.stop(s, before, op);
-                stop += 1;
-            }
-            while prog.subs.get(sub).is_some_and(|(r, _)| r.end <= i) {
-                sub += 1;
-            }
-            let inside = prog.subs.get(sub).is_some_and(|(r, _)| r.contains(&i));
-            while let Some(&(_, p)) = clock.paces.get(next).filter(|p| p.0 <= i) {
-                next += 1;
-                pace = p;
-                if let Pace::Block { seconds, .. } = p {
-                    // The time of the block is shared by its moves, by their length.
-                    let all = blocks.get(next - 1).copied().unwrap_or(0.0);
-                    per_mm = if all > 0.0 { seconds / all } else { 0.0 };
-                }
-            }
-            self.blind += usize::from(m.from.iter().any(Option::is_none));
-            let (what, seconds) = if m.kind == MoveKind::Rapid {
-                (What::Rapid, self.rapid(m))
-            } else {
-                let what = match met.get(i) {
-                    Some(Met::Stock) => What::Cutting,
-                    Some(Met::Air) => What::Air,
-                    Some(Met::NoShape) | None => What::FeedNoShape,
-                };
-                let seconds = match pace {
-                    Pace::PerMinute(v) => length(m) / v * 60.0,
-                    Pace::Block { .. } => length(m) * per_mm,
-                    Pace::Unknown => {
-                        self.no_pace.at(m.line);
-                        0.0
-                    }
-                };
-                (what, seconds)
+        }
+        self.blind += usize::from(m.from.iter().any(Option::is_none));
+        let (what, seconds) = if m.kind == MoveKind::Rapid {
+            (What::Rapid, self.rapid(m))
+        } else {
+            let what = match met {
+                Met::Stock => What::Cutting,
+                Met::Air => What::Air,
+                Met::NoShape => What::FeedNoShape,
             };
-            self.add(what, seconds, m.tool, op);
-            self.stretch(Open {
-                what,
-                seconds,
-                lines: [m.line; 2],
-                tool: m.tool,
-                operation: op,
-                sub: inside.then_some(sub),
-            });
-            true
+            let seconds = match self.pace {
+                Pace::PerMinute(v) => length(m) / v * 60.0,
+                Pace::Block { .. } => length(m) * self.per_mm,
+                Pace::Unknown => {
+                    self.no_pace.at(m.line);
+                    0.0
+                }
+            };
+            (what, seconds)
+        };
+        self.add(what, seconds, m.tool, op);
+        self.stretch(Open {
+            what,
+            seconds,
+            lines: [m.line; 2],
+            tool: m.tool,
+            operation: op,
+            sub: inside.then_some(self.sub),
         });
-        for s in &clock.stops[stop..] {
-            self.stop(s, op, op);
+    }
+
+    /// The table, after the last move. `errors` is the number of errors of the run.
+    pub fn finish(mut self, ops: &[Operation], errors: usize) -> CycleTime {
+        let prog = self.prog;
+        self.by_op.resize(ops.len(), Split::default());
+        for s in prog.clock.stops.iter().skip(self.stop) {
+            self.pause(ops, s, self.op, self.op);
         }
         self.close();
+        let longest = self.longest.iter().map(|s| Stretch {
+            what: s.what,
+            seconds: s.seconds,
+            first_line: s.lines[0],
+            last_line: s.lines[1],
+            called_at: s.sub.and_then(|k| prog.subs.get(k)).map(|(_, line)| *line),
+            tool: s.tool,
+            operation: ops.get(s.operation).map(|o| o.name.clone()),
+        });
+        CycleTime {
+            longest: longest.collect(),
+            notes: notes(&prog.clock, self.no_pace, self.blind, errors),
+            feed_moves_without_time: self.no_pace.count,
+            total: self.total,
+            by_tool: (self.tools.iter())
+                .map(|(&tool, &time)| ToolTime { tool, time })
+                .collect(),
+            by_operation: (ops.iter().zip(&self.by_op))
+                .map(|(o, &time)| OperationTime {
+                    name: o.name.clone(),
+                    tool: o.tool,
+                    first_line: o.first_line,
+                    time,
+                })
+                .collect(),
+            machine: self.machine,
+        }
     }
 }
 
@@ -316,56 +375,10 @@ pub fn cycle_time(
     machine: &Machine,
     errors: usize,
 ) -> CycleTime {
-    let moves = Moves::Kept(&prog.moves);
-    cycle_time_in((prog, &moves), met, ops, machine, errors)
-}
-
-/// [`cycle_time`] with the moves of the program from a [`Moves`] (#19).
-pub fn cycle_time_in(
-    (prog, moves): (&Program, &Moves),
-    met: &[Met],
-    ops: &[Operation],
-    machine: &Machine,
-    errors: usize,
-) -> CycleTime {
-    let mut t = Table {
-        prog,
-        ops,
-        machine: machine.used(),
-        total: Split::default(),
-        tools: BTreeMap::new(),
-        by_op: vec![Split::default(); ops.len()],
-        open: None,
-        longest: Vec::new(),
-        no_pace: Seen::default(),
-        blind: 0,
-    };
-    t.fill(met, moves);
-    let longest = t.longest.iter().map(|s| Stretch {
-        what: s.what,
-        seconds: s.seconds,
-        first_line: s.lines[0],
-        last_line: s.lines[1],
-        called_at: s.sub.and_then(|k| prog.subs.get(k)).map(|(_, line)| *line),
-        tool: s.tool,
-        operation: ops.get(s.operation).map(|o| o.name.clone()),
-    });
-    CycleTime {
-        longest: longest.collect(),
-        notes: notes(&prog.clock, t.no_pace, t.blind, errors),
-        feed_moves_without_time: t.no_pace.count,
-        total: t.total,
-        by_tool: (t.tools.iter())
-            .map(|(&tool, &time)| ToolTime { tool, time })
-            .collect(),
-        by_operation: (ops.iter().zip(&t.by_op))
-            .map(|(o, &time)| OperationTime {
-                name: o.name.clone(),
-                tool: o.tool,
-                first_line: o.first_line,
-                time,
-            })
-            .collect(),
-        machine: t.machine,
+    let mut table = Table::new(prog, &Moves::Kept(&prog.moves), machine);
+    for (i, m) in prog.moves.iter().enumerate() {
+        let met = met.get(i).copied().unwrap_or(Met::NoShape);
+        table.see(ops, (i, m), met);
     }
+    table.finish(ops, errors)
 }

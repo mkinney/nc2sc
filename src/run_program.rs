@@ -2,13 +2,16 @@
 //! Provenance: our own code.
 
 use crate::catalog::{f3, t, tr};
+use crate::cycle_time::{Machine, Table};
 use crate::dexel::{Dexel, Stock};
 use crate::dialect::{self, Dialect};
 use crate::fixture::Fixture;
-use crate::interp::{self, Options, Program};
+use crate::interp::{self, Move, Options, Program};
 use crate::issue::{Issue, Severity};
 use crate::model::Model;
 use crate::moves::{Again, Moves};
+use crate::operations::Splitter;
+use crate::sim::Met;
 use crate::work::{MAX_WORK, Watch};
 use crate::{Config, Outcome, Report, StockSpec, check_tool_keys, limits_text};
 use crate::{deviation, found, limits, sim};
@@ -72,14 +75,15 @@ pub fn run_with_fixtures(
 /// [`run_with_fixtures`] for a long program (#19): with more than `keep` moves
 /// ([`limits::KEPT_MOVES`] on the command line) the interpreter hands each move to the simulation as it
 /// makes it. `Outcome::program` has no moves: what needs them after the run reads them from the
-/// [`Again`]. The report and the stock are the same.
+/// [`Again`]. The report and the stock are the same, and the report has the time on `machine`, which is
+/// made in the walk of the cut (#221).
 pub fn run_streamed<'a>(
     program: &'a str,
     name: &str,
     model: Option<&Model>,
     cfg: &Config,
     fixtures: &[Fixture],
-    keep: usize,
+    (keep, machine): (usize, &Machine),
 ) -> Result<(Outcome, Again<'a>), String> {
     limits::check_program(program)?;
     cfg.assumed.check()?;
@@ -88,14 +92,16 @@ pub fn run_streamed<'a>(
     let opts = options(cfg, &dialect)?;
     let travel = cfg.travel.as_ref();
     let (prog, again) = Again::survey(program, &dialect, &opts, limits::MAX_MOVES, travel, keep);
-    let out = cut(prog, Some(&again), (name, &dialect), model, cfg, fixtures)?;
+    let walk = Some((program, &again, machine));
+    let out = cut(prog, walk, (name, &dialect), model, cfg, fixtures)?;
     Ok((out, again))
 }
 
-/// Cuts the stock with the program, whose moves are its own list or made `again`.
+/// Cuts the stock with the program. Its moves are its own list, or they are made again from its text, and
+/// the operations and the time are made with the cut then.
 fn cut(
     mut prog: Program,
-    again: Option<&Again>,
+    walk: Option<(&str, &Again, &Machine)>,
     (name, dialect): (&str, &Dialect),
     model: Option<&Model>,
     cfg: &Config,
@@ -116,12 +122,25 @@ fn cut(
         }
     };
     let mut dexel = Dexel::new(&stock, cfg.resolution)?;
-    let moves = again.map_or(Moves::Kept(&prog.moves), Moves::Again);
+    let mut issues = std::mem::take(&mut prog.issues);
+    let moves = walk.map_or(Moves::Kept(&prog.moves), |w| Moves::Again(w.1));
     let mut goes_on = |_| true;
     let watch = Watch::new(MAX_WORK, &mut goes_on);
-    let (summary, sim_issues) =
-        sim::run_moves(&prog, &moves, &cfg.tools, fixtures, &mut dexel, watch);
-    let mut issues = std::mem::take(&mut prog.issues);
+    let mut timed = walk.map(|(text, _, machine)| {
+        let split = Splitter::new(text, &prog, usize::MAX);
+        (split, Table::new(&prog, &moves, machine))
+    });
+    let mut see = |i: usize, m: &Move, met: Met| match &mut timed {
+        Some((split, table)) => {
+            split.see(i, m);
+            table.see(split.ops(), (i, m), met);
+            true
+        }
+        None => false,
+    };
+    let after: Option<sim::After> = walk.is_some().then_some(&mut see);
+    let (tools, dex) = (&cfg.tools, &mut dexel);
+    let (summary, sim_issues) = sim::run_moves(&prog, &moves, tools, fixtures, dex, watch, after);
     issues.append(sim_issues);
     if let Some(text) = model.and_then(|m| outside_stock(m, &stock, cfg.tolerance)) {
         issues.push(Issue {
@@ -138,6 +157,7 @@ fn cut(
     let errors = issues.count(Severity::Error);
     let warnings = issues.count(Severity::Warning);
     let issues = found::listed(&issues, &summary.plunges);
+    let time = timed.map(|(split, table)| table.finish(&split.finish().0, errors));
     let pass = errors == 0 && deviation.as_ref().is_none_or(|d| d.pass);
     let report = Report {
         tool: "gcode-sim",
@@ -158,7 +178,7 @@ fn cut(
         deviation: deviation.clone(),
         pass,
         rebuild: None,
-        time: None,
+        time,
         bar: None,
         limits: limits_text(),
     };
