@@ -1,6 +1,6 @@
 ## #208 - What a report of a bar says: direction, plunges, A in feed moves, angles
 
-Four points of the first real use of `--bar`. The others of the issue stay open.
+Four points of the first real use of `--bar`. The others are in [208-bar-cutoff-and-sequence.md](208-bar-cutoff-and-sequence.md).
 
 **Decided.**
 

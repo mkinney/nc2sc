@@ -5,8 +5,8 @@
 
 use std::collections::BTreeMap;
 
-use super::ViewReport;
 use super::views::{Views, same};
+use super::{Setup, ViewReport};
 use crate::deviation::{ByLine, Column, Deviation, Region, Worst, compare_columns, worst_lines};
 use crate::model::Model;
 
@@ -27,13 +27,36 @@ pub(crate) fn outside_bar(v: &Views, model: &Model) -> f64 {
     all.fold(f64::NEG_INFINITY, f64::max)
 }
 
-/// Compares from every angle. A region of another setup counts by its X only: its Y is that of one
-/// angle.
+/// The X between which the part is once the bar is sawn off (#208), and each cut that goes through the
+/// model: such a one counts for nothing. The model says on which side of a cut the part is. The last one
+/// is the further of two cuts on one side of the model, which counts for nothing either.
+pub(crate) fn kept(setup: &Setup, model: &Model, tol: f64) -> ([f64; 2], Vec<f64>, Option<f64>) {
+    let all = setup.cut_off.iter().copied();
+    let (above, rest): (Vec<f64>, Vec<f64>) = all.partition(|x| model.max[0] <= x + tol);
+    let (below, through): (Vec<f64>, Vec<f64>) =
+        (rest.into_iter()).partition(|x| model.min[0] >= x - tol);
+    let keep = [
+        below.iter().copied().fold(setup.ends[0], f64::max),
+        above.iter().copied().fold(setup.ends[1], f64::min),
+    ];
+    let idle = if above.len() > 1 {
+        above.into_iter().reduce(f64::max)
+    } else if below.len() > 1 {
+        below.into_iter().reduce(f64::min)
+    } else {
+        None
+    };
+    (keep, through, idle)
+}
+
+/// Compares from every angle, between the two X of `keep`. A region of another setup counts by its X
+/// only: its Y is that of one angle.
 pub(crate) fn compare(
     v: &Views,
     model: &Model,
     tol: f64,
     other_setup: &[Region],
+    keep: [f64; 2],
 ) -> Result<(Deviation, Vec<ViewReport>), String> {
     let mut angles: Vec<f64> = v.list.iter().map(|view| view.deg).collect();
     for quarter in [0.0, 90.0, 180.0, 270.0] {
@@ -59,10 +82,14 @@ pub(crate) fn compare(
     for deg in angles {
         let (dex, elsewhere) = v.seen(deg)?;
         let model = turned(v, model, deg)?;
-        let how = |k: usize| match (elsewhere[k], dex.line[k]) {
-            (false, _) => Column::Whole,
-            (true, 0) => Column::Skip,
-            (true, _) => Column::GoneOnly,
+        let how = |k: usize| {
+            let x = dex.centre(k % dex.nx, 0).0;
+            match (elsewhere[k], dex.line[k]) {
+                _ if x < keep[0] || x > keep[1] => Column::Skip,
+                (false, _) => Column::Whole,
+                (true, 0) => Column::Skip,
+                (true, _) => Column::GoneOnly,
+            }
         };
         let d = compare_columns(&dex, &model, tol, &regions, how)?;
         let back = |w: &Worst| Worst {
@@ -107,9 +134,10 @@ pub(crate) fn other_way_passes(
     model: &Model,
     tol: f64,
     other_setup: &[Region],
+    keep: [f64; 2],
 ) -> Result<bool, String> {
     v.sign = -v.sign;
-    let compared = compare(v, model, tol, other_setup);
+    let compared = compare(v, model, tol, other_setup, keep);
     v.sign = -v.sign;
     compared.map(|(d, _)| d.pass)
 }

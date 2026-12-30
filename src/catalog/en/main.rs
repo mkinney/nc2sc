@@ -15,7 +15,7 @@ pub const ENTRIES: Entries = &[
             [--fixture xmin,ymin,zmin,xmax,ymax,zmax]... [--lang <tag>]
             [--time] [--rapid <mm/min>|X,Y,Z] [--tool-change <s>]
             [--bar-x X,X] [--a90-top front|back] [--a-line Y,Z] [--chuck D,X] [--tailstock D,X]
-            [--spindle-nose <mm>] [--through <mm>]
+            [--spindle-nose <mm>] [--through <mm>] [--cut-off X]... [--before <program.nc>]...
   gcode-sim --version
 
 --stock: X,Y,Z (a size in mm, centred on X0 Y0, top at Z0), or xmin,ymin,zmin,xmax,ymax,zmax
@@ -29,10 +29,13 @@ round,<diameter> or square,<side> (mm). A model is then the part at A0. With it:
   --chuck, --tailstock: a cylinder about that line: its diameter and the X of its front face.
   --spindle-nose: the diameter of the spindle nose above the holder of the tools list.
   --through: how far a tool may come out below the bar (default 0).
+  --cut-off: the X where the part is sawn off the bar later: the bar past it is not compared with the
+  model. Two of them for a part between two saw cuts.
+  --before: a program that cuts the same bar before <program.nc>; give one for each, in order.
 --tools: one tool per line `<T> <flat|ball|bull|drill|chamfer|tap|threadmill> <diameter>
-[r=<corner>] [angle=<deg>] [pitch=<pitch>|tpi=<n>] [f=feed|pitch] [flute=<length>]
+[r=<corner>] [angle=<deg>] [tip=<diameter>] [pitch=<pitch>|tpi=<n>] [f=feed|pitch] [flute=<length>]
 [shank=<diameter>] [stickout=<length> holder=<diameter>x<length>,...]`, `units mm|inch` lines.
-f: what F is for a tap on Mazak in G94. flute, shank, stickout
+tip: the flat end of a chamfer tool. f: what F is for a tap on Mazak in G94. flute, shank, stickout
 and holder: report where they go into stock; tools not in the table come from CamCraft tool comments.
 --drill-angle, --spot-angle: the point angle to assume for a drill or a spot drill (its comment
 has the word `spot`) whose comment gives no angle, for example 118 and 90. Off unless given: such

@@ -39,6 +39,9 @@ pub(crate) struct Turner<'a> {
     known: bool,
     /// The error that it is not is said for this stretch.
     told: bool,
+    /// The program starts with the bar at A0, as far as is known: it is the first one on the bar, or
+    /// the one before it ended there (#208).
+    pub from_a0: bool,
     /// The first line that cuts before the program has given A an angle.
     unset: Option<usize>,
     hits: Hits,
@@ -65,6 +68,7 @@ impl<'a> Turner<'a> {
             angle: 0.0,
             known: true,
             told: false,
+            from_a0: true,
             unset: None,
             hits: BTreeMap::new(),
             past: BTreeMap::new(),
@@ -159,6 +163,11 @@ impl<'a> Turner<'a> {
                 .add("a-too-many-angles", Severity::Error, turn.line, e);
             (self.known, self.told) = (false, true);
         }
+    }
+
+    /// The program leaves the bar at A0.
+    pub fn ends_at_a0(&self) -> bool {
+        self.known && same(self.angle, 0.0) && (self.from_a0 || self.next > 0)
     }
 
     /// The angle before the turn at hand is known. The first A word can turn the bar from any.
@@ -268,8 +277,12 @@ impl<'a> Turner<'a> {
                 .add("past-far-side", Severity::Error, *line, text);
         }
         if let Some(line) = self.unset {
-            let text = t("rotary.turner.not_set").into();
-            self.issues.add("a-not-set", Severity::Warning, line, text);
+            let (severity, text) = if self.from_a0 {
+                (Severity::Warning, t("rotary.turner.not_set"))
+            } else {
+                (Severity::Error, t("rotary.turner.not_set_after"))
+            };
+            self.issues.add("a-not-set", severity, line, text.into());
         }
         (self.issues, self.views, count, self.rooms)
     }

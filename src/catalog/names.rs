@@ -49,7 +49,14 @@ pub fn shape(s: Shape) -> String {
         Shape::Ball => t("catalog.names.ball").into(),
         Shape::Bull(r) => tr!("catalog.names.bull", radius = size(r)),
         Shape::Drill(a) => tr!("catalog.names.drill_shape", angle = size(a)),
-        Shape::Chamfer(a) => tr!("catalog.names.chamfer", angle = size(a)),
+        Shape::Chamfer(a, 0.0) => tr!("catalog.names.chamfer", angle = size(a)),
+        Shape::Chamfer(a, tip) => {
+            tr!(
+                "catalog.names.chamfer_tip",
+                angle = size(a),
+                tip = size(tip)
+            )
+        }
         Shape::Tap(p) => tr!("catalog.names.tap", pitch = size(p)),
         Shape::ThreadMill(p) => tr!("catalog.names.thread_mill", pitch = size(p)),
     }

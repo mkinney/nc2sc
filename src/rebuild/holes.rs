@@ -83,7 +83,7 @@ pub fn find(prog: &Program, cfg: &Config, mill: &Dexel) -> Vec<Hole> {
             continue;
         };
         let from = start(m, mill.top);
-        let (Shape::Drill(angle) | Shape::Chamfer(angle)) = tool.shape else {
+        let (Shape::Drill(angle) | Shape::Chamfer(angle, _)) = tool.shape else {
             continue;
         };
         if !matches!(role(tool, from, m.to), Role::Hole) || m.to[2] >= mill.top {

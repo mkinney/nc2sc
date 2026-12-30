@@ -121,6 +121,8 @@ impl Findings {
     /// Adds `tail` to the text of each finding.
     pub(crate) fn mark(&mut self, tail: &str) {
         self.list.iter_mut().for_each(|i| i.text += tail);
+        let depths = std::mem::take(&mut self.depths).into_iter();
+        self.depths = depths.map(|((l, t), d)| ((l, t + tail), d)).collect();
     }
 
     /// Every finding of a severity, also those that are not kept.
@@ -319,6 +321,22 @@ mod tests {
                 assert_eq!(n, all.iter().filter(|i| i.rule == rule).count());
             }
         }
+    }
+
+    #[test]
+    fn a_marked_list_still_gives_the_deepest_ones() {
+        let mut f = Findings::default();
+        for (line, depth) in [(1, 0.5), (2, 3.0), (3, 1.0), (4, 2.0)] {
+            f.add_deep("a", Severity::Error, line, format!("cut {line}"), depth);
+        }
+        f.mark(" (in first.nc)");
+        assert!(f.is_by_depth("a"));
+        let mut all = Findings::default();
+        all.append(f);
+        let (first, more) = all.first(2);
+        let texts: Vec<&str> = first.iter().map(|i| i.text.as_str()).collect();
+        assert_eq!(texts, ["cut 2 (in first.nc)", "cut 4 (in first.nc)"]);
+        assert_eq!(more, [("a", 4)]);
     }
 
     #[test]

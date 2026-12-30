@@ -139,7 +139,10 @@ enum Role {
 fn role(tool: &Tool, from: [f64; 3], to: [f64; 3]) -> Role {
     match tool.shape {
         Shape::Flat | Shape::Bull(_) => Role::Mill,
-        Shape::Drill(_) | Shape::Chamfer(_) if (to[0] - from[0]).hypot(to[1] - from[1]) < NOISE => {
+        // Not with a flat tip: a hole of the rebuilt model ends in a point.
+        Shape::Drill(_) | Shape::Chamfer(_, 0.0)
+            if (to[0] - from[0]).hypot(to[1] - from[1]) < NOISE =>
+        {
             Role::Hole
         }
         _ => Role::Other,

@@ -44,6 +44,9 @@ pub struct Worst {
     pub at_mm: [f64; 3],
     /// The program line that last cut this column (0: never cut).
     pub line: u32,
+    /// The program of `line`, when it is an earlier one on the same bar (#208).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
     /// The true distance is at least `amount_mm` (no model surface within the search radius).
     pub at_least: bool,
 }
@@ -52,6 +55,9 @@ pub struct Worst {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct ByLine {
     pub line: u32,
+    /// As in [`Worst::program`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
     pub columns: usize,
     pub max_mm: f64,
 }
@@ -159,6 +165,7 @@ pub(crate) fn compare_columns(
                 amount_mm: d,
                 at_mm: p,
                 line,
+                program: None,
                 at_least,
             };
             if d > tol && line != 0 {

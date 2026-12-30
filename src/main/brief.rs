@@ -1,5 +1,7 @@
 //! What `--format brief` prints. Provenance: our own code.
 
+use std::fmt::Display;
+
 use gcode_sim::Report;
 use gcode_sim::catalog::{f3, f4, names, t, tr};
 use gcode_sim::cycle_time_text;
@@ -7,6 +9,7 @@ use gcode_sim::found::STOPS;
 use gcode_sim::issue::Issue;
 use gcode_sim::plunges::ToolPlunges;
 use gcode_sim::rotary::{BarReport, ViewReport};
+use gcode_sim::sim::RunSummary;
 
 /// The whole run passes: the simulation, and the rebuilt model when one was asked for.
 pub fn passes(r: &Report) -> bool {
@@ -52,11 +55,45 @@ fn with_turns(r: &Report, verdict: String) -> String {
     }
 }
 
+/// A line, with its program when that is an earlier one on the bar (#208).
+fn line_of(line: impl Display, program: &Option<String>) -> String {
+    match program {
+        Some(p) => tr!("main_brief.line_of", line = line, program = p),
+        None => line.to_string(),
+    }
+}
+
+/// The counts of each program on the bar before this one, and those of this one alone (#208).
+fn before(r: &Report) -> (String, usize, usize) {
+    let (mut out, mut errors, mut warnings) = (String::new(), r.errors, r.warnings);
+    for b in r.bar.iter().flat_map(|b| &b.before) {
+        out += &counts(&b.program, b.errors, b.warnings, &b.run);
+        errors -= b.errors;
+        warnings -= b.warnings;
+    }
+    (out, errors, warnings)
+}
+
+fn counts(program: &str, errors: usize, warnings: usize, run: &RunSummary) -> String {
+    tr!(
+        "main.counts",
+        program = program,
+        errors = errors,
+        warnings = warnings,
+        rapid_into_stock = run.rapid_into_stock,
+        feed_plunges = run.feed_plunges
+    ) + "\n"
+}
+
 /// The turns of A, and the least room at one.
 fn turns(b: &BarReport) -> String {
     let judged = b.turns - b.turns_not_judged;
     let room = match (b.least_turn_room_mm, b.least_turn_room_line) {
-        (Some(room), Some(line)) => tr!("main_brief.least_room", room = f3(room), line = line),
+        (Some(room), Some(line)) => tr!(
+            "main_brief.least_room",
+            room = f3(room),
+            line = line_of(line, &b.least_turn_room_program)
+        ),
         _ => String::new(),
     };
     tr!(
@@ -103,24 +140,17 @@ fn findings(r: &Report) -> Vec<Issue> {
 
 /// The counts, the deviation, the time when `time` asks for it, the first findings and the verdict.
 pub fn text(r: &Report, time: bool) -> String {
-    let mut out = tr!(
-        "main.counts",
-        program = r.program,
-        errors = r.errors,
-        warnings = r.warnings,
-        rapid_into_stock = r.run.rapid_into_stock,
-        feed_plunges = r.run.feed_plunges
-    );
-    out.push('\n');
+    let (mut out, errors, warnings) = before(r);
+    out += &counts(&r.program, errors, warnings, &r.run);
     if let Some(d) = &r.deviation {
         out += &tr!(
             "main.deviation_line",
             tolerance_mm = d.tolerance_mm,
             resolution_mm = d.resolution_mm,
             over = f4(d.max_overcut.amount_mm),
-            over_line = d.max_overcut.line,
+            over_line = line_of(d.max_overcut.line, &d.max_overcut.program),
             under = f4(d.max_undercut.amount_mm),
-            under_line = d.max_undercut.line,
+            under_line = line_of(d.max_undercut.line, &d.max_undercut.program),
             left = f4(d.max_stock_left_uncut.amount_mm),
             uncut_columns_over_tol = d.uncut_columns_over_tol,
             uncut_columns_excluded = d.uncut_columns_excluded,
@@ -145,11 +175,12 @@ pub fn text(r: &Report, time: bool) -> String {
     // An assumed angle is never cut (#54), nor is the error of a run that ended early: they come
     // first, then the first 20 other findings.
     // So do the way that A turns and a chuck that was not checked (#13).
-    const FIRST: [&str; 4] = [
+    const FIRST: [&str; 5] = [
         "assumed-angle",
         "a-direction",
         "a-direction-not-proven",
         "chuck-not-checked",
+        "cut-off",
     ];
     let always = |i: &&Issue| FIRST.contains(&i.rule) || STOPS.contains(&i.rule);
     let all = findings(r);

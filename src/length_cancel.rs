@@ -21,11 +21,12 @@ use crate::catalog::tr;
 use crate::dialect::Control;
 use crate::interp::Interp;
 use crate::issue::Severity;
+use crate::length_carry::line_of;
 use crate::length_offsets::plain;
 use crate::rotary::source::Change;
 
 /// The tool length offset, as far as the program states it.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) enum Length {
     /// None was taken so far.
     #[default]
@@ -40,7 +41,7 @@ pub(crate) enum Length {
 
 /// Why the offset of the tool may not be in force.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Why {
+pub(crate) enum Why {
     /// G49, or an H0 that cancels.
     Cancelled,
     /// Another tool came into the spindle, and no offset was taken for it.
@@ -51,13 +52,15 @@ enum Why {
     Zero,
     /// G43 with no H, and no fact says what it is.
     NoNumber,
+    /// Its program on the bar has ended, and no fact says if that cancels it (`length_carry.rs`).
+    Ended,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Off {
-    why: Why,
+    pub(crate) why: Why,
     /// The cancel, or the G43 that is not sure any more.
-    line: usize,
+    pub(crate) line: usize,
     /// The number of the tool that the offset was for, when it can still be in force.
     of: Option<f64>,
     /// Since this line Z has been at a machine position on FANUC, which clears the offset. That
@@ -70,7 +73,22 @@ pub(crate) struct Off {
     /// An H came since with G43 still on, and no fact says if it takes its offset.
     unsure: bool,
     /// The cut that was reported: a warning, an error.
-    said: [bool; 2],
+    pub(crate) said: [bool; 2],
+}
+
+impl Off {
+    pub(crate) fn new(why: Why, line: usize) -> Off {
+        Off {
+            why,
+            line,
+            of: None,
+            cleared: None,
+            tool: None,
+            z_given: false,
+            unsure: false,
+            said: [false; 2],
+        }
+    }
 }
 
 /// The cuts before the first length offset of the program.
@@ -79,7 +97,7 @@ pub(crate) struct Before {
     /// The first cut of each tool.
     cuts: BTreeMap<Option<u32>, usize>,
     /// This tool was given H0: it is meant to have no length, as a reference tool.
-    zero: Option<u32>,
+    pub(crate) zero: Option<u32>,
 }
 
 /// What a G43, or an H alone, takes.
@@ -134,6 +152,7 @@ impl Interp<'_> {
                 Length::Off(o) => o.why != Why::Cancelled || o.unsure,
             };
             if was_on {
+                self.lengths.program = None;
                 self.length_off(Why::Cancelled, b.line, None, None);
             } else if !has(&[off]) {
                 self.lengths.before.zero = self.st.tool;
@@ -190,7 +209,9 @@ impl Interp<'_> {
 
     /// The block takes an offset. `h`: the number in the block, for `rotary/source.rs`.
     fn take_length(&mut self, b: &Block, h: Option<f64>, taken: Taken) -> Change {
-        self.cuts_before(b.line);
+        self.cuts_before(&b.line.to_string());
+        self.lengths.program = None;
+        self.out.lengths.first.get_or_insert(b.line);
         let own = self.st.tool.map(f64::from);
         let (of, change) = match taken {
             Taken::Number(n) => (n.or(own), Change::Takes(n)),
@@ -213,14 +234,11 @@ impl Interp<'_> {
 
     fn length_off(&mut self, why: Why, line: usize, of: Option<f64>, cleared: Option<usize>) {
         self.lengths.now = Length::Off(Off {
-            why,
-            line,
             of,
             cleared,
-            tool: self.st.tool,
-            z_given: false,
-            unsure: false,
-            said: [false; 2],
+            // With no T so far on a bar: the tool that the program before left in the spindle.
+            tool: self.st.tool.or(self.lengths.tool),
+            ..Off::new(why, line)
         });
     }
 
@@ -269,7 +287,7 @@ impl Interp<'_> {
 
     /// The program takes its first offset: the tools that have cut without one can be at another
     /// height than shown, but for one that was given H0.
-    fn cuts_before(&mut self, from: usize) {
+    pub(crate) fn cuts_before(&mut self, from: &str) {
         for (_, line) in std::mem::take(&mut self.lengths.before.cuts) {
             let text = tr!("length_cancel.cut_before", from = from, code = self.takes());
             self.issue(line, Severity::Warning, "length-cancelled", text);
@@ -329,6 +347,10 @@ impl Interp<'_> {
             Why::Machine => o.cleared.unwrap_or(o.line),
             _ => o.line,
         };
+        let from = match &self.lengths.program {
+            Some(name) => line_of(from, name),
+            None => from.to_string(),
+        };
         let code = self.takes();
         let text = match (why, sure) {
             (Why::Cancelled, true) => tr!("length_cancel.cut_at_z", from = from),
@@ -343,6 +365,7 @@ impl Interp<'_> {
             (Why::Machine, _) => tr!("length_cancel.after_machine", from = from),
             (Why::Zero, _) => tr!("length_cancel.zero_unsure", from = from),
             (Why::NoNumber, _) => tr!("length_cancel.no_number", from = from),
+            (Why::Ended, _) => tr!("length_cancel.ended", from = from, code = code),
         };
         let severity = if sure {
             Severity::Error

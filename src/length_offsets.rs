@@ -31,6 +31,10 @@ pub(crate) struct LengthOffsets {
     /// The tool in the spindle at the last block.
     pub(crate) tool: Option<u32>,
     pub(crate) before: Before,
+    /// The program that the lines in `now` are of, when it is an earlier one on the bar.
+    pub(crate) program: Option<String>,
+    /// M2 or M30 was run.
+    pub(crate) ended: bool,
 }
 
 /// Codes that give an H of their block no other meaning than a length offset: the facts of FANUC,

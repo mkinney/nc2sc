@@ -8,6 +8,7 @@ pub const ENTRIES: Entries = &[
     ("convert.cut.drill_assumed", "drill {angle}° assumed"),
     ("convert.cut.drill", "drill {angle}°"),
     ("convert.cut.chamfer", "chamfer {angle}°"),
+    ("convert.cut.chamfer_tip", "chamfer {angle}° with a {tip} mm flat tip,"),
     ("convert.cut.tap_pitch", "tap pitch {pitch}"),
     ("convert.cut.thread_mill_pitch", "thread mill pitch {pitch}"),
     ("convert.cut.tool_name", "T{tool} {shape} {diameter} mm"),

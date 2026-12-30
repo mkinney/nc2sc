@@ -60,7 +60,13 @@ fn shape(u: Option<Units>, t: &Tool) -> String {
             format!("drill, {d}, {a:.0} degree point (assumed)")
         }
         Shape::Drill(a) => format!("drill, {d}, {a:.0} degree point"),
-        Shape::Chamfer(a) => format!("chamfer mill, {d}, {a:.0} degrees"),
+        Shape::Chamfer(a, 0.0) => format!("chamfer mill, {d}, {a:.0} degrees"),
+        Shape::Chamfer(a, tip) => {
+            format!(
+                "chamfer mill, {d}, {a:.0} degrees, flat tip {}",
+                len(u, tip)
+            )
+        }
         Shape::Tap(p) => format!("tap, {d}, pitch {}", len(u, p)),
         Shape::ThreadMill(p) => format!("thread mill, {d}, pitch {}", len(u, p)),
     }

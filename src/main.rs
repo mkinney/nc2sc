@@ -22,7 +22,7 @@ use gcode_sim::interp::Program;
 use gcode_sim::issue::Units;
 use gcode_sim::moves::Moves;
 use gcode_sim::outputs::Outputs;
-use gcode_sim::rotary::{Setup, run_indexed};
+use gcode_sim::rotary::{Setup, run_indexed_after};
 use gcode_sim::shown::{complain, print, shown};
 use gcode_sim::tools::AssumedAngles;
 use gcode_sim::travel::Travel;
@@ -33,6 +33,8 @@ const USAGE: &str = "main.usage";
 
 struct Args {
     program: PathBuf,
+    /// The programs that cut the bar before it, in order (#208).
+    before: Vec<PathBuf>,
     cfg: Config,
     tools: Option<PathBuf>,
     model: Option<PathBuf>,
@@ -104,6 +106,7 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
     let (mut travel, mut offsets, mut lengths) = (None, Vec::new(), Vec::new());
     let mut a = Args {
         program: PathBuf::new(),
+        before: Vec::new(),
         cfg: Config {
             control: String::new(),
             stock: StockSpec::Size([0.0; 3]),
@@ -201,6 +204,7 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
             // Taken before the options are read, so that their errors are in the language too.
             "--lang" => drop(val()?),
             "-h" | "--help" => return Err(String::new()),
+            "--before" => a.before.push(path(arg, it.next())?),
             s if bar::Given::knows(s) => bar.set(s, &val()?)?,
             s if s.starts_with("--") => return Err(tr!("main.unknown_option", given = s)),
             _ if program.is_none() => program = Some(PathBuf::from(given)),
@@ -216,6 +220,9 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
     ];
     a.setup = bar.setup(other.iter().find(|o| o.0).map(|o| o.1))?;
     if a.setup.is_none() {
+        if !a.before.is_empty() {
+            return Err(tr!("main_bar.needs_bar", arg = "--before"));
+        }
         a.cfg.stock = stock_spec.ok_or(t("main.stock_required"))?;
     }
     a.cfg.travel = Travel::parse(travel.as_deref(), &offsets, &lengths)?;
@@ -294,7 +301,8 @@ fn go(mut a: Args) -> Result<bool, String> {
     let name = shown(&file.to_string_lossy());
     let stem = Path::new(file).file_stem().unwrap_or(file);
     let inputs = [Some(&a.program), a.tools.as_ref(), a.model.as_ref()];
-    let inputs: Vec<&Path> = inputs.into_iter().flatten().map(PathBuf::as_path).collect();
+    let inputs = inputs.into_iter().flatten().chain(&a.before);
+    let inputs: Vec<&Path> = inputs.map(PathBuf::as_path).collect();
     let mut files = Outputs::begin(&a.out, stem, SUFFIXES, &inputs)?;
     let text = limits::read_text(&a.program, t("main.program"), limits::MAX_PROGRAM_BYTES)?;
     if let Some(p) = &a.tools {
@@ -303,7 +311,8 @@ fn go(mut a: Args) -> Result<bool, String> {
     }
     let model = load_model(&a)?;
     if let Some(setup) = &a.setup {
-        let out = run_indexed(&text, &name, model.as_ref(), &a.cfg, &a.fixtures, setup)?;
+        let (before, last) = (bar::read_before(&a.before)?, (&*text, &*name));
+        let out = run_indexed_after(&before, last, model.as_ref(), &a.cfg, &a.fixtures, setup)?;
         add_part(&mut files, &out.part())?;
         let moves = Moves::Kept(&out.program.moves);
         return finish(files, &a, &text, (&out.program, &moves), out.report, &[]);

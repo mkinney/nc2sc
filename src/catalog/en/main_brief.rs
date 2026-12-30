@@ -9,5 +9,6 @@ pub const ENTRIES: Entries = &[
     ("main_brief.not_cut", "not cut"),
     ("main_brief.turns_not_judged", "{verdict}, BUT the room at {count} of {turns} turns of A was not judged (a-turn-not-judged)"),
     ("main_brief.turns", "turns of A: {turns}, of which the room was judged at {judged}{room}"),
+    ("main_brief.line_of", "{line} of {program}"),
     ("main_brief.least_room", ", the least {room} mm (line {line})"),
 ];

@@ -80,7 +80,7 @@ impl<'a> Again<'a> {
             true
         };
         let hand: Hand = &mut pass;
-        let (prog, made) = read(text, dialect, options, max_moves, travel, false, Some(hand));
+        let (prog, made) = read(text, dialect, options, max_moves, travel, None, Some(hand));
         let again = Again {
             text,
             dialect: dialect.clone(),
@@ -114,7 +114,7 @@ impl<'a> Again<'a> {
         }
         let (d, o, travel) = (&self.dialect, &self.options, self.travel.as_ref());
         let hand: Hand = &mut give;
-        read(self.text, d, o, self.max_moves, travel, false, Some(hand));
+        read(self.text, d, o, self.max_moves, travel, None, Some(hand));
     }
 }
 
