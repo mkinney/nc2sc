@@ -145,8 +145,11 @@ impl<'a> Reader<'a> {
         }
         if next == Some('-') {
             self.take('-');
-            if !self.rules.minus || !matches!(self.peek(), Some('#' | '[')) {
+            if !self.rules.minus {
                 return Err(t("formula.minus_before_variable").into());
+            }
+            if !matches!(self.peek(), Some('#' | '[')) {
+                return Err(t("formula.minus_before_other").into());
             }
             return Ok(-self.value(depth)?);
         }

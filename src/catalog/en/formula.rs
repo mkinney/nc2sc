@@ -10,6 +10,7 @@ pub const ENTRIES: Entries = &[
     ("formula.no_number_after_sign", "no variable number after #"),
     ("formula.malformed_number", "a malformed number"),
     ("formula.minus_before_variable", "no page of this control gives a minus sign before a variable or a bracket: write [0-#1]"),
+    ("formula.minus_before_other", "a minus sign is read before a number, a variable or a bracket only: before a function write [0-SIN[#1]]"),
     ("formula.levels_of_brackets", "more than {depth} levels of brackets"),
     ("formula.brackets_around", "write brackets around a formula with {op}"),
     ("formula.order_not_known", "no page of this control says if * and / go before + and -: write brackets"),
