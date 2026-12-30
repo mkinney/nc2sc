@@ -6,12 +6,12 @@ What a user can do with each version of nc2sc. The part of a version is also the
 
 **Please update: 0.2.0 can pass these wrong programs**
 
-`gcode-sim` 0.2.0 and the plugin 0.2.0 give no message for the kinds 1 to 3 below, and only a warning for 4 to 6. `sheet-sim` 0.2.0 gives no message for 7 to 11. The web page did the same; it always has the newest version. If you checked such a program with 0.2.0, check it again.
+`gcode-sim` 0.2.0 and the plugin 0.2.0 give no message for the kinds 1 to 3 below, and only a warning for 4 to 6. `sheet-sim` 0.2.0 gives no message for 7 to 12. The web page did the same; it always has the newest version. If you checked such a program with 0.2.0, check it again.
 
 In `gcode-sim`, the plugin and the web page:
 
 1. A cut at a height that the tool length offset may not give, such as a tool that cuts with no G43 of its own after a tool change. An error or a warning, by the control and the case ([all cases](https://github.com/mkinney/nc2sc/blob/main/docs/usage.md#feed-and-tool-length), [#154](https://github.com/mkinney/nc2sc/issues/154), [#216](https://github.com/mkinney/nc2sc/issues/216)).
-2. Words after a `;` on FANUC and Haas, such as `G1 Z-1. F100. ; GOTO 10`: there a `;` starts no comment, but 0.2.0 left the words out. Now an error ([#204](https://github.com/mkinney/nc2sc/issues/204)).
+2. Words after a `;`, such as `G1 Z-1. F100. ; GOTO 10` or `X5. ; G0 Z5.`: 0.2.0 left them out. On FANUC and Haas, where a `;` starts no comment, this is now an error. On Mach3, Mach4, Mazak and Grbl, where we found no manual page that says it does, it is now the warning `second-block`, and the program still passes ([#204](https://github.com/mkinney/nc2sc/issues/204), [why](https://github.com/mkinney/nc2sc/blob/main/docs/decisions/204-second-block.md)).
 3. An S below zero in a line that cuts nothing: an error on LinuxCNC, PathPilot and Haas, a warning on the others ([#160](https://github.com/mkinney/nc2sc/issues/160)).
 4. A comment with no closing bracket on FANUC: the control skips the next lines up to a `)`, but 0.2.0 ran them, with a warning only. Now an error ([#204](https://github.com/mkinney/nc2sc/issues/204)).
 5. A variable that a call with `/` sets (`/M98 P50`), used later in a line without `/`: with the block delete switch on, it has another value. 0.2.0 gave only the warning that each block with `/` gets. Now an error ([#160](https://github.com/mkinney/nc2sc/issues/160)).
@@ -24,6 +24,7 @@ In `sheet-sim`, which you build yourself (it is not in the downloads, the web pa
 9. A plasma move with no F in G93. Now an error ([#156](https://github.com/mkinney/nc2sc/issues/156)).
 10. An outline with a forgotten side, and a missed part in a chain whose gap is wide for it. Now the warning `open-cut` ([#155](https://github.com/mkinney/nc2sc/issues/155)).
 11. A piece in a notch that is missed at the mouth, when one cut goes round the piece and the part. Now the warning `open-cut`, with its place ([#186](https://github.com/mkinney/nc2sc/issues/186), [#188](https://github.com/mkinney/nc2sc/issues/188), [#190](https://github.com/mkinney/nc2sc/issues/190), [#220](https://github.com/mkinney/nc2sc/issues/220)).
+12. Words after a `;` in a laser or waterjet program, such as `G1 X59.5 Y30 F300 ; G0 X9.`: they are not read. Now the warning `second-block` ([#204](https://github.com/mkinney/nc2sc/issues/204), [why](https://github.com/mkinney/nc2sc/blob/main/docs/decisions/204-second-block.md)).
 
 No simulator replaces the control's own graphics and an air cut.
 
@@ -40,9 +41,9 @@ Before, each of the first three was an error.
 - IF, WHILE and GOTO are followed, so a program that steps down in a loop can be checked. Only the lines that the run comes to are checked, and the report says so. A loop with no end is stopped with an error ([how](https://github.com/mkinney/nc2sc/blob/main/docs/usage.md#if-while-and-goto), [#202](https://github.com/mkinney/nc2sc/issues/202)).
 - Functions such as SIN, SQRT, ATAN and FIX are worked out. Each line with FIX or FUP of a whole number gets a warning, because the control can get another number there ([how](https://github.com/mkinney/nc2sc/blob/main/docs/usage.md#functions), [#205](https://github.com/mkinney/nc2sc/issues/205), [#229](https://github.com/mkinney/nc2sc/issues/229)).
 - A macro call with values (`G65 P9100 X1.5 Z-2.`) is run when the macro is in the same program, on Centroid too ([how](https://github.com/mkinney/nc2sc/blob/main/docs/usage.md#macro-calls-with-g65), [#10](https://github.com/mkinney/nc2sc/issues/10)).
-- `gcode-sim`: optional passes with `/` (`/M98 P50` three times) pass. A variable that a line with `/` sets is known in the other lines with `/`; `/#100=-5.`, an error before, is read so too ([#195](https://github.com/mkinney/nc2sc/issues/195)).
-- `gcode-sim`: right programs that were refused are read: the Haas variables #800 to #999 and #10000 to #10999 (without #10550 to #10599), a comment before `#100=2.`, and on FANUC, Haas and Centroid `O50 #1=-2.`. Where no manual page says that the control reads such a line, it is a warning ([#160](https://github.com/mkinney/nc2sc/issues/160)).
-- `gcode-sim`: on FANUC a comment with no closing bracket is an error also in a line that is not run, such as one that a GOTO goes past or one below the end ([#211](https://github.com/mkinney/nc2sc/issues/211)).
+- A variable that a line with `/` sets is known in the other lines with `/`. So `/#100=-5.`, an error before, is read now, and optional passes (`/M98 P50` three times) pass as before ([#195](https://github.com/mkinney/nc2sc/issues/195)).
+- Right programs that were refused are read: the Haas variables #800 to #999 and #10000 to #10999 (without #10550 to #10599), a comment before `#100=2.`, and on FANUC, Haas and Centroid `O50 #1=-2.`. Where no manual page says that the control reads such a line, it is a warning ([#160](https://github.com/mkinney/nc2sc/issues/160)).
+- On FANUC a comment with no closing bracket is an error also in a line that is not run, such as one that a GOTO goes past or one below the end ([#211](https://github.com/mkinney/nc2sc/issues/211)).
 
 **What is new: a bar in an A axis** (`gcode-sim --bar`, on the command line only; the web page and the plugin refuse the A word)
 
@@ -54,11 +55,10 @@ Before, each of the first three was an error.
 
 **What is new: other checks and reports**
 
-- `gcode-sim`: a chamfer tool with a flat tip can be given in the tools list, with `tip=` ([#208](https://github.com/mkinney/nc2sc/issues/208)).
-- `gcode-sim` and the web page: of more than 50 feed plunges the report lists the deepest, not the first. The brief output has a line for each tool, with the count and the deepest ([#208](https://github.com/mkinney/nc2sc/issues/208)).
+- A chamfer tool with a flat tip can be given in the tools list, with `tip=` ([#208](https://github.com/mkinney/nc2sc/issues/208)).
+- When there are more feed plunges than the report lists (50 in `gcode-sim`, 20 on the web page and in the plugin), it lists the deepest, not the first. The brief output of `gcode-sim` has a line for each tool, with the count and the deepest ([#208](https://github.com/mkinney/nc2sc/issues/208)).
 - The web page shows at the top, in three pictures, what it does. The long text under the drill angles is in a fold.
 - `gcode-sim --rebuild`: a cut in the last, partial cell at a side of the stock is named, also when it does not reach the side ([#155](https://github.com/mkinney/nc2sc/issues/155)).
-- `sheet-sim`: words after a `;` are a warning for a laser and a waterjet ([#204](https://github.com/mkinney/nc2sc/issues/204)).
 - Only for a `gcode-sim` that you build with the STEP reader: a STEP file from SolidCraft with blind drilled holes is read now. Before, it could be refused with "a boundary point is not on its surface" ([#140](https://github.com/mkinney/nc2sc/issues/140)).
 
 **What is new: `sheet-sim`**
@@ -89,9 +89,9 @@ A program with one of these can be right on your machine. It gets an error becau
 
 - A call with `/` is checked for the variables it sets. What else it changes with the switch on (the position, G91, the tool, a feed) is not; the warning for blocks with `/` stands for it ([#160](https://github.com/mkinney/nc2sc/issues/160)).
 - With IF, WHILE and GOTO one way through the program is checked: that of the values that the program sets ([#202](https://github.com/mkinney/nc2sc/issues/202)).
-- On FANUC and Haas a note after a `;` with no number in it is only a warning, and the control may stop there. On the controls with no page about a `;`, a lost move is only a warning ([#204](https://github.com/mkinney/nc2sc/issues/204)).
+- On FANUC and Haas a note after a `;` with no number in it is only a warning, and the control may stop there. On Mach3, Mach4, Mazak and Grbl, and in `sheet-sim` for a laser and a waterjet, a move lost after a `;` is only a warning ([#204](https://github.com/mkinney/nc2sc/issues/204)).
 - A rapid that is not straight is looked at with the same rate on each axis; a machine with other rates takes another way. The rapids of G28, G30 and G53 are looked at along the straight line only.
-- Okuma and SINUMERIK: a program with no M2 or M30 gives no message. On SINUMERIK a program with no G90 gives none either. On the other controls, a program that ends with `%` and has no M2 or M30 gives no message.
+- Okuma and SINUMERIK: a program with no M2 or M30 gives no message. On SINUMERIK a program with no G90 gives none either. On LinuxCNC, PathPilot, FANUC, Haas and Centroid, a program that ends with `%` and has no M2 or M30 gives no message.
 - After a scaling of Z ends, the height of the next moves can be unsure, and there is only a warning ([#117](https://github.com/mkinney/nc2sc/issues/117)).
 - `gcode-sim --bar`: what it does not look at is in [the docs](https://github.com/mkinney/nc2sc/blob/main/docs/usage.md#several-programs-on-one-bar) ("Not looked at").
 - `sheet-sim`: four kinds of missed piece in a notch have no message ([which](https://github.com/mkinney/nc2sc/blob/main/docs/sheet.md)). Wire EDM: what the first step leaves out, and what only a note says when the CAM moved the path ([#149](https://github.com/mkinney/nc2sc/issues/149)).

@@ -1,5 +1,7 @@
 ## #23 - The web page on GitHub Pages
 
+**Changed since** by [233-release-0.3.0.md](233-release-0.3.0.md): CI opens the demo's design in SolidCraft 0.77.0.
+
 **Decided.**
 - **Where.** A static page at https://mkinney.github.io/nc2sc/, built and deployed by `.github/workflows/pages.yml`. The owner chose GitHub Pages and asked for least permissions, a strict CSP and no third-party scripts ([the comment](https://github.com/mkinney/nc2sc/issues/23#issuecomment-7872311257)). Pull requests build and test the page. Only a push to `main` deploys it, in a job that runs no code of this repository.
 - **Private data.** The program is converted in the visitor's browser and is never sent anywhere. The WebAssembly module has no imports, so it cannot make a request. The policy lets the page connect only to its own site. The page stores nothing (no cookies, no local storage). A test in headless Chrome checks that every request is a GET of one of the page's own files.
