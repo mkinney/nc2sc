@@ -78,18 +78,17 @@ impl<'a> Checks<'a> {
         });
     }
 
-    /// Move `i` of the program, before it cuts. True when the tool is a tap or a thread mill, whose
+    /// Move `m`, number `i` of the program, before it cuts. True when the tool is a tap or a thread mill, whose
     /// move is then done; any other tool is left to the sweep.
     pub fn step(
         &mut self,
-        i: usize,
+        (i, m): (usize, &Move),
         path: [[f64; 3]; 2],
         tool: Option<&Tool>,
         dex: &mut Dexel,
         sum: &mut RunSummary,
     ) -> bool {
         let prog = self.prog;
-        let m = &prog.moves[i];
         self.leave_pass(m);
         while prog
             .tapped
@@ -110,7 +109,7 @@ impl<'a> Checks<'a> {
                 true
             }
             Some(t) if matches!(t.shape, Shape::ThreadMill(_)) => {
-                self.mill_move(i, path, t, dex, sum);
+                self.mill_move((i, m), path, t, dex, sum);
                 true
             }
             _ => false,

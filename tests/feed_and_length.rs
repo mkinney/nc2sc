@@ -212,7 +212,8 @@ fn h0_cancels_where_a_fact_says_so() {
     for control in SHARED {
         // On LinuxCNC H0 is the offset of the tool in the spindle; no fact for PathPilot and Mach4.
         let want: &[_] = match control {
-            "linuxcnc" | "tormach" | "mach4" => &[],
+            "linuxcnc" => &[],
+            "tormach" | "mach4" => &[(Warning, 7)],
             _ => &[(Error, 7)],
         };
         assert_eq!(found(&program(control, body), LENGTH), want, "{control}");

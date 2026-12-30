@@ -68,6 +68,7 @@ impl Interp<'_> {
             self.assign(b.line, text, &r).map(|()| Solved::Set)
         } else {
             let written = self.written(b, &r).map(Solved::Block);
+            self.warn_on_step(b.line);
             if written.is_err() && sets(&b.text) {
                 self.vars.unset_all();
             }
@@ -124,7 +125,7 @@ impl Interp<'_> {
 
     /// `#n=value`. A variable that could not be set has no value afterwards, not its old one.
     pub(crate) fn assign(&mut self, line: usize, text: &str, r: &Rules) -> Result<(), String> {
-        let mut t = Reader::new(text, r, &self.vars);
+        let mut t = Reader::statement(text, r, &self.vars);
         t.take('#');
         let n = match t.index(0) {
             Ok(n) => n,
@@ -133,6 +134,8 @@ impl Interp<'_> {
                 return Err(e);
             }
         };
+        // Only what comes after the `=` counts for the value.
+        self.vars.rough.set(false);
         let value = if t.take('=') {
             t.chain(0, false).and_then(|v| match t.peek() {
                 None | Some('(' | ';') if only_comments(t.rest()) => Ok(v),
@@ -157,7 +160,17 @@ impl Interp<'_> {
             Err(_) if text.matches('=').count() > 1 => self.vars.unset_all(),
             Err(_) => self.vars.unset(r, n),
         }
+        self.warn_on_step(line);
         value.map(|_| ())
+    }
+
+    /// A FIX or FUP was read of a whole number, which the control may have a little less or more. Each
+    /// such line is named, since the remedy is for the line, and once when it runs many times (#229).
+    pub(crate) fn warn_on_step(&mut self, line: usize) {
+        if self.vars.on_step.take() && self.said.insert(format!("macro-on-step:{line}")) {
+            let text = catalog::t("macro_line.on_step");
+            self.issue(line, Severity::Warning, "macro-rounding", text.into());
+        }
     }
 
     /// The block with the values written out, rounded as the control does.

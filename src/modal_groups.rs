@@ -383,7 +383,7 @@ impl Interp<'_> {
         let digits = |n: &str| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit());
         self.d.control == Control::Fanuc
             && self.st.units.is_none()
-            && self.out.moves.is_empty()
+            && self.made() == 0
             && shown.strip_prefix(':').is_some_and(digits)
     }
 }

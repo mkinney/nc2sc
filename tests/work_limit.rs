@@ -9,7 +9,8 @@ use gcode_sim::dialect::Dialect;
 use gcode_sim::found::Findings;
 use gcode_sim::interp::{Options, Program, interpret};
 use gcode_sim::issue::Severity;
-use gcode_sim::sim::{RunSummary, run_watched};
+use gcode_sim::moves::Moves;
+use gcode_sim::sim::{Met, RunSummary, run_moves, run_watched};
 use gcode_sim::tools::{self, Tool};
 use gcode_sim::work::{MAX_WORK, Watch};
 
@@ -71,6 +72,41 @@ fn the_caller_can_end_a_run_and_it_does_not_pass() {
     assert!(part.cutting_moves < 201);
     assert_eq!(found.count_of("stopped"), 1);
     assert_eq!(found.count(Severity::Error), 1);
+}
+
+/// A run that ends early still gives the moves that it did not cut, as air, so that the operations and
+/// the time are of the whole program (#221); a caller that needs no more of them ends that too.
+#[test]
+fn what_follows_the_cut_sees_every_move() {
+    let (p, table) = passes();
+    let work = {
+        let (_, _, dex) = run(MAX_WORK, &mut |_| true);
+        dex.work() / 2
+    };
+    for most in [usize::MAX, 150] {
+        let mut dex = Dexel::new(&STOCK, 0.25).unwrap();
+        let mut seen = Vec::new();
+        let mut after = |i: usize, _: &_, met: Met| {
+            assert_eq!(i, seen.len());
+            seen.push(met);
+            seen.len() < most
+        };
+        let (sum, found) = run_moves(
+            &p,
+            &Moves::Kept(&p.moves),
+            &table,
+            &[],
+            &mut dex,
+            Watch::new(work, &mut |_| true),
+            Some(&mut after),
+        );
+        assert_eq!(found.count_of("too-much-work"), 1);
+        assert_eq!(seen.len(), p.moves.len().min(most));
+        assert!(seen[..] == sum.met[..seen.len()]);
+        let cut = seen.iter().filter(|m| **m == Met::Stock).count();
+        assert!(cut == sum.cutting_moves && cut < 150, "{cut}");
+        assert!(seen[149] == Met::Air);
+    }
 }
 
 /// The margin of the limit: no program of this repository comes near it, also on a grid that is four

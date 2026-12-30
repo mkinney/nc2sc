@@ -5,26 +5,29 @@
 use std::collections::BTreeMap;
 
 use gcode_sim::catalog::{t, tr};
-use gcode_sim::cycle_time::cycle_time;
+use gcode_sim::cycle_time::Table;
 use gcode_sim::dexel::{Dexel, Stock};
 use gcode_sim::dialect::Dialect;
 use gcode_sim::found::STOPS;
-use gcode_sim::guess::guess_stock;
-use gcode_sim::interp::{Options, Program, interpret_up_to};
+use gcode_sim::guess::guess_stock_in;
+use gcode_sim::interp::Options;
 use gcode_sim::issue::Severity;
+use gcode_sim::limits::KEPT_MOVES;
 use gcode_sim::mesh;
+use gcode_sim::moves::{Again, Moves};
+use gcode_sim::operations::Splitter;
 use gcode_sim::tools::{self, Shape, Tool};
 use serde_json::{Value, json};
 
 use crate::design::{self, Parts, Written};
 use crate::json::Writer;
 use crate::limit_items::{limit_items, shown_details, shown_items};
-use crate::limits::{CHORD_MM, MAX_MOVES, MAX_PROGRAM_BYTES, QUANT_MM};
+use crate::limits::{CHORD_MM, MAX_MOVES, MAX_OPERATIONS, MAX_PROGRAM_BYTES, QUANT_MM};
 use crate::options::ImportOptions;
 use crate::part::simulate;
 use crate::report::{clip, issue_items};
-use crate::shown_path::ShownPath;
-use crate::toolpath::{Operation, operations};
+use crate::shown_path::{Pieces, ShownPath};
+use crate::toolpath::Operation;
 use crate::{Host, Refusal, budget, facts};
 
 /// The converter's version, in the design properties and the report.
@@ -39,7 +42,6 @@ const LISTED: usize = 100;
 #[derive(Debug)]
 pub struct Cut {
     pub file_name: String,
-    pub prog: Program,
     pub ops: Vec<Operation>,
     pub tool_names: BTreeMap<u32, String>,
     /// The part for the page's view and the STL.
@@ -63,7 +65,12 @@ pub fn tool_name(t: &Tool) -> String {
             tr!("convert.cut.drill_assumed", angle = round(a, 1))
         }
         Shape::Drill(a) => tr!("convert.cut.drill", angle = round(a, 1)),
-        Shape::Chamfer(a) => tr!("convert.cut.chamfer", angle = round(a, 1)),
+        Shape::Chamfer(a, 0.0) => tr!("convert.cut.chamfer", angle = round(a, 1)),
+        Shape::Chamfer(a, tip) => tr!(
+            "convert.cut.chamfer_tip",
+            angle = round(a, 1),
+            tip = round(tip, 3)
+        ),
         Shape::Tap(p) => tr!("convert.cut.tap_pitch", pitch = round(p, 4)),
         Shape::ThreadMill(p) => tr!("convert.cut.thread_mill_pitch", pitch = round(p, 4)),
     };
@@ -96,6 +103,17 @@ pub fn cut(
     opts: &ImportOptions,
     host: &mut dyn Host,
 ) -> Result<Cut, Refusal> {
+    cut_with_moves(text, file_name, opts, host).map(|done| done.0)
+}
+
+/// [`cut`], also with the program's moves, which are not in the [`Cut`]: a long program is read again
+/// for them (#221).
+pub fn cut_with_moves<'a>(
+    text: &'a str,
+    file_name: &str,
+    opts: &ImportOptions,
+    host: &mut dyn Host,
+) -> Result<(Cut, Again<'a>), Refusal> {
     if text.len() > MAX_PROGRAM_BYTES {
         return Err(Refusal::Unsupported(tr!(
             "convert.cut.program_larger_mib",
@@ -122,9 +140,9 @@ pub fn cut(
         assumed: opts.assumed,
         tools: opts.tools.clone(),
     };
-    let mut prog = interpret_up_to(text, &dialect, &o, MAX_MOVES);
-    let (ops, ops_merged) = operations(text, &prog);
-    if prog.moves.is_empty() {
+    let (mut prog, again) = Again::survey(text, &dialect, &o, MAX_MOVES, None, KEPT_MOVES);
+    let moves = Moves::Again(&again);
+    if moves.is_empty() {
         let why = tr!("convert.cut.no_tool_moves_converter", file_name = file_name);
         return Err(Refusal::Unsupported(why));
     }
@@ -137,12 +155,21 @@ pub fn cut(
     let no_guess = t("convert.cut.no_cut_known_tool");
     let stock = opts
         .stock
-        .or_else(|| guess_stock(&prog, &tools))
+        .or_else(|| guess_stock_in(&moves, &tools))
         .ok_or_else(|| Refusal::Unsupported(no_guess.into()))?;
-    let mut s = simulate(&prog, opts, &stock, host)?;
-    let path = ShownPath::new(&prog.moves, &ops, stock.max[2], budget::path(s.memory));
-
     let mut issues = std::mem::take(&mut prog.issues);
+    // One walk over the moves cuts the stock, and makes the operations, the time and the pieces.
+    let mut split = Splitter::new(text, &prog, MAX_OPERATIONS);
+    let mut time = Table::new(&prog, &moves, &opts.machine);
+    let mut pieces = Pieces::new(stock.max[2]);
+    let mut s = simulate((&prog, &moves), opts, &stock, host, &mut |i, m, met| {
+        split.see(i, m);
+        time.see(split.ops(), (i, m), met);
+        pieces.see(split.ops().len(), m);
+    })?;
+    let (ops, ops_merged) = split.finish();
+    let path = ShownPath::new(pieces, &moves, &ops, budget::path(s.memory));
+
     issues.append(std::mem::take(&mut s.issues));
     issues.sort();
     let count = |v: Severity| issues.count(v);
@@ -166,7 +193,7 @@ pub fn cut(
         .take(LISTED)
         .map(|op| json!({"name": op.name, "tool": op.tool, "first_line": op.first_line, "moves": op.moves.len()}))
         .collect();
-    let mut time = cycle_time(&prog, &s.run.met, &ops, &opts.machine, errors);
+    let mut time = time.finish(&ops, errors);
     let time_tools = time.by_tool.len();
     time.by_tool.truncate(LISTED);
     time.by_operation.truncate(LISTED);
@@ -211,7 +238,7 @@ pub fn cut(
         dialect = dialect.name,
         more = more,
         operations = ops.len(),
-        moves = prog.moves.len(),
+        moves = moves.len(),
         errors = errors,
         warnings = warnings,
         stock = size(&stock),
@@ -232,9 +259,8 @@ pub fn cut(
         }
     });
     let tool_names = tools.values().map(|t| (t.number, tool_name(t))).collect();
-    Ok(Cut {
+    let done = Cut {
         file_name: file_name.into(),
-        prog,
         ops,
         tool_names,
         dexel: s.dexel,
@@ -243,7 +269,8 @@ pub fn cut(
         stock,
         report,
         metadata,
-    })
+    };
+    Ok((done, again))
 }
 
 impl Cut {

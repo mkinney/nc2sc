@@ -5,8 +5,39 @@ on:
   pull_request:
 permissions:
   contents: read
+# The tests run in a build that is optimised a little: 193 programs in about 2 minutes, not 27. The debug
+# assertions and the overflow checks stay on, and the results are the same. docs/decisions/faster-ci.md
+env:
+  CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 jobs:
-  rust:
+  # Only text is changed? Then only `rules` runs. Every doubt runs everything.
+  changes:
+    uses: ./.github/workflows/changes.yml
+  # The quick checks. They always run.
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Files under 400 lines (AGENTS.md)
+        run: |
+          long=$(find src tests convert plugin sheet web \( -name '*.rs' -o -name '*.js' -o -name '*.mjs' \) -exec wc -l {} + | awk '$2 != "total" && $1 >= 400')
+          if [ -n "$long" ]; then
+            echo "files of 400 lines or more:" >&2
+            echo "$long" >&2
+            exit 1
+          fi
+      - name: Links between the files
+        run: python3 tools/ci/links.py
+      - name: Tests of the look at the changes and of the links
+        run: python3 tools/ci/test_ci.py
+
+  tests:
+    needs: changes
+    if: needs.changes.outputs.text_only != 'true'
     runs-on: ubuntu-latest
     steps:
       # The same pinned actions as CamCraftLabs' ci.yml (CamCraftLabs#377: every action pinned to a commit).
@@ -27,18 +58,31 @@ jobs:
         run: cargo test --locked --release --test part4_demo -- --ignored
       - name: SolidCraft makes the cut sheets, with the volume of our report
         run: sh sheet/tests/solidcraft.sh
-      - name: Files under 400 lines (AGENTS.md)
+
+  # The check that `main` requires, by this name. It is red when a job before it failed or did not run, also
+  # when somebody cancels the run: a skipped job would count as passed. When only text is changed, `tests` has
+  # to be skipped, and it is green.
+  rust:
+    if: ${{ always() }}
+    needs: [changes, rules, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Did everything before this pass?
+        env:
+          RESULTS: ${{ needs.changes.result }} ${{ needs.rules.result }} ${{ needs.tests.result }}
+          RIGHT: success success ${{ needs.changes.outputs.text_only == 'true' && 'skipped' || 'success' }}
         run: |
-          long=$(find src tests convert plugin sheet web \( -name '*.rs' -o -name '*.js' -o -name '*.mjs' \) -exec wc -l {} + | awk '$2 != "total" && $1 >= 400')
-          if [ -n "$long" ]; then
-            echo "files of 400 lines or more:" >&2
-            echo "$long" >&2
+          if [ "$RESULTS" != "$RIGHT" ]; then
+            echo "::error::changes, rules, tests: $RESULTS, not $RIGHT"
             exit 1
           fi
 
   # A fresh clone as a Windows user has it (#131): git's default autocrlf, and a space in the path
   # of the clone and of the temp folder, as with a user name of two words.
   windows:
+    needs: changes
+    if: needs.changes.outputs.text_only != 'true'
     runs-on: windows-latest
     defaults:
       run:

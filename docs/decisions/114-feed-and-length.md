@@ -33,8 +33,8 @@ The first part of #114 (the Okuma forms) is in [112-codes-in-one-block.md](112-c
 - An error for a missing F on every control: a feed set before the program can be right where no fact says otherwise.
 - An error for each cut after G49: a program that lifts the tool, cancels and goes on with a tool of no length can be right.
 - To simulate the change of Z at G49: the length in the control is not known.
-- H0 as a cancel on LinuxCNC, where it is the offset of the tool in the spindle (p.952), and on PathPilot, Mach4 and grblHAL, where no fact says it. There a G43 H0 gives no finding.
+- H0 as a cancel on LinuxCNC, where it is the offset of the tool in the spindle (p.952), and on PathPilot, Mach4 and grblHAL, where no fact says it. There a cut after G43 H0 is a warning since #154.
 
-**Not covered** (#154). No finding: for a tool without an offset when another tool has one and nothing cancels it between them; for `G43 H0` on PathPilot, Mach4 and grblHAL; for a `G43` with no H, which counts as an offset taken also where a fact says that the offset is zero (Mach3 p.127; Centroid after an H0, p.193); for a cut after G28, G30 or G53 on FANUC, which clear the offset of the axis they move (B-64694EN-2/01 p.119).
+**Left out here, and decided later** in [154-length-offset-unsure.md](154-length-offset-unsure.md): a tool without an offset when another tool has one; `G43 H0` on PathPilot, Mach4 and grblHAL; a `G43` with no H; a cut after G28, G30 or G53 on FANUC.
 
 **Cost to change.** A new fact moves a control from a warning to an error in `page` in `src/feed_unset.rs`, or adds it to `zero_cancels` in `src/length_cancel.rs`. The tests are in `tests/feed_and_length.rs`.

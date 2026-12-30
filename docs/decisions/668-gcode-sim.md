@@ -49,7 +49,7 @@ Two conventions too: the tool is taken to be above the stock at the start and af
 - *Errors, not warnings, for skipped blocks.* A warning does not change `pass`, so a skipped plunge could pass. An "incomplete" state beside pass and fail would be a third result for each caller to handle, for the same exit status.
 
 **Dependencies.** No new external crate.
-- `nc-lint`, `ncfacts` and `machinability-web` are crates of this workspace. `machinability-web` is only behind the optional `step` feature: it brings monstertruck-io and spade, decided in [97-step-reader.md](97-step-reader.md).
+- `nc-lint`, `ncfacts` and `machinability-web` are crates of this workspace. `machinability-web` is only behind the optional `step` feature: it brings monstertruck-io and spade, decided in [97-step-reader.md](https://github.com/mkinney/CamCraftLabs/blob/main/docs/decisions/97-step-reader.md).
 - `serde` and `serde_json` are workspace dependencies already.
 - The zip writer for 3MF is copied from `crates/plugin-release/src/zip.rs` (this repository, Apache-2.0), with the provenance in the file.
 

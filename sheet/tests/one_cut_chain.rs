@@ -279,14 +279,91 @@ fn the_box_is_no_wider_than_the_piece() {
     }
 }
 
+/// A right plate of 60 by 40 mm with no notch and a square loop of `side` mm at its corner X0 Y40, after a
+/// part of `size` mm. The link between the two goes `up` mm above the loop.
+fn corner_loop(size: f64, side: f64, up: f64) -> Path {
+    let (mid, high) = (-25.0 - 0.5 * size, 40.0 + side + up);
+    vec![
+        [mid, high],
+        [mid, 40.0],
+        [-25.0, 40.0],
+        [-25.0, 40.0 - size],
+        [-25.0 - size, 40.0 - size],
+        [-25.0 - size, 40.0],
+        [mid, 40.0],
+        [mid, high],
+        [30.0, high],
+        [30.0, 40.0],
+        [60.0, 40.0],
+        [60.0, 0.0],
+        [0.0, 0.0],
+        [0.0, 40.0 + side],
+        [-side, 40.0 + side],
+        [-side, 40.0],
+        [30.0, 40.0],
+        [30.0, high],
+    ]
+}
+
+/// The missed piece of [`plate`], cut from right to left with a lead-in from Y`lead`, and the next part on
+/// the right: the link at Y`high` crosses the lead-in.
+fn link_over_lead(lead: f64, high: f64) -> Path {
+    let mut path = plate(2.0);
+    path[0] = [35.0, lead];
+    path[9] = [27.0, high];
+    path.extend([
+        [110.0, high],
+        [110.0, 40.0],
+        [150.0, 40.0],
+        [150.0, -40.0],
+        [70.0, -40.0],
+        [70.0, 40.0],
+        [110.0, 40.0],
+        [110.0, 46.0],
+    ]);
+    path
+}
+
+#[test]
+fn a_loop_at_a_corner_close_under_the_link_gets_the_warning() {
+    // A known limit (#196): the plate has no notch, but the strip of the sheet between the loop and the
+    // link reads as metal in one. More than 5 kerfs above the loop, the link is no lip of a notch.
+    for (size, side) in [(40.0, 3.0), (80.0, 3.0), (80.0, 10.0)] {
+        for up in [1.5, 3.0, 5.0, 6.0] {
+            for path in ways(corner_loop(size, side, up)) {
+                let r = plain(&path);
+                let found = usize::from(up <= 5.0);
+                assert_eq!(
+                    rules(&r),
+                    vec!["open-cut"; found],
+                    "{side}, {up}: {:?}",
+                    r.issues
+                );
+                assert_eq!(named(&r, ""), found, "{side}, {up}: {:?}", r.issues);
+                assert!(r.pass, "{size}, {side}, {up}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_link_over_the_lead_in_does_not_hide_the_piece() {
+    // Before #220 only the slug between the leads had a warning, which does not name the piece. The last
+    // lead-in starts at the height of the link: a known limit, because a loop at the lip can end there too.
+    for (high, found) in [
+        (42.0, &["leads-cross", "open-cut"][..]),
+        (60.0, &["leads-cross", "open-cut"]),
+        (80.0, &["pierce-near-edge"]),
+    ] {
+        let r = plain(&link_over_lead(80.0, high));
+        assert_eq!(rules(&r), found, "{high}: {:?}", r.issues);
+        assert!(r.pass, "{high}");
+    }
+}
+
 #[test]
 fn a_piece_on_metal_that_is_cut_off_itself_has_no_message() {
-    // Known limits: the piece does not come out, but what it hangs on is no part of the sheet any more, or
-    // no metal is left on the other side of the mouth.
-    // The link to the next part goes back over the lead-in, 4 mm above the mouth, and cuts a slug off there.
-    let mut crossed = plate(2.0);
-    crossed[9] = [27.0, 44.0];
-    crossed.push([70.0, 44.0]);
+    // A known limit: the piece does not come out, but what it hangs on is no part of the sheet any more.
     // The larger part is 1 mm beside the plate, a kerf, and the link closes the skeleton above the plate.
     let mut beside = plate(2.0);
     beside[9] = [27.0, 57.0];
@@ -300,9 +377,7 @@ fn a_piece_on_metal_that_is_cut_off_itself_has_no_message() {
         [-41.0, 36.0],
         [-41.0, 42.0],
     ]);
-    for path in [crossed, beside] {
-        let r = plain(&path);
-        assert_eq!(named(&r, ""), 0, "{:?}", r.issues);
-        assert!(r.pass, "{:?}", r.issues);
-    }
+    let r = plain(&beside);
+    assert_eq!(named(&r, ""), 0, "{:?}", r.issues);
+    assert!(r.pass, "{:?}", r.issues);
 }

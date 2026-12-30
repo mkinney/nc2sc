@@ -71,7 +71,7 @@ fn profiles() {
     assert!((ball.profile(5.0).unwrap() - 5.0).abs() < 1e-12);
     assert_eq!(ball.profile(5.1), None);
     let v = Tool {
-        shape: Shape::Chamfer(90.0),
+        shape: Shape::Chamfer(90.0, 0.0),
         ..ball.clone()
     };
     assert!((v.profile(2.0).unwrap() - 2.0).abs() < 1e-9);
@@ -81,6 +81,34 @@ fn profiles() {
     };
     assert_eq!(bull.profile(3.9), Some(0.0));
     assert!((bull.profile(5.0).unwrap() - 1.0).abs() < 1e-12);
+}
+
+#[test]
+fn a_chamfer_tool_can_have_a_flat_tip() {
+    // #208: an engraver of 60 degrees with a tip of 0.1 mm. By hand: flat out to 0.05 mm, then up by
+    // 1 / tan(30 degrees) = 1.7320508 for each mm.
+    let table = "1 chamfer 3 angle=60 tip=0.1\n2 chamfer 3 angle=60\nunits inch\n\
+                 3 chamfer 0.125 tip=0.005 angle=30\n";
+    let t = parse_table(table).unwrap();
+    let up = |n: u32, d: f64| t[&n].profile(d).unwrap();
+    assert_eq!((up(1, 0.0), up(1, 0.05)), (0.0, 0.0));
+    assert!((up(1, 1.05) - 1.732_050_8).abs() < 1e-6);
+    assert!((up(2, 1.05) - 1.05 * 1.732_050_8).abs() < 1e-6);
+    let Shape::Chamfer(_, tip) = t[&3].shape else {
+        panic!("{:?}", t[&3]);
+    };
+    assert!((tip - 0.127).abs() < 1e-12);
+    for (bad, why) in [
+        ("1 chamfer 3 angle=60 tip=-0.1", "flat tip"),
+        ("1 chamfer 3 angle=60 tip=3", "flat tip"),
+        ("1 chamfer 3 angle=60 tip=nan", "flat tip"),
+        ("1 chamfer 3 tip=0.1", "angle=<deg>"),
+        ("1 flat 3 tip=0.1", "chamfer tool only"),
+        ("1 drill 3 angle=118 tip=0.1", "chamfer tool only"),
+    ] {
+        let said = parse_table(bad).unwrap_err();
+        assert!(said.contains(why), "{bad}: {said}");
+    }
 }
 
 #[test]
@@ -109,7 +137,7 @@ fn camcraft_comments() {
         &NONE,
     )
     .unwrap();
-    assert_eq!(c.shape, Shape::Chamfer(90.0));
+    assert_eq!(c.shape, Shape::Chamfer(90.0, 0.0));
     assert!(from_comment("(T7 T7 1/4in 118 drill - DRILL D0.25)", 1, 1.0, &NONE).is_none());
     assert!(from_comment("(OPERATION: 01 Face)", 1, 1.0, &NONE).is_none());
 }

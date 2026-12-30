@@ -39,7 +39,7 @@ struct Frame {
     /// The call has a `/`: the control may skip it (#160).
     skip: bool,
     /// The variables that a G65 sets, with their values (#10).
-    macro_call: Option<Vec<(u32, Option<f64>)>>,
+    macro_call: Option<Vec<crate::variables::Argument>>,
 }
 
 struct Runner<'t> {
@@ -77,6 +77,7 @@ impl Interp<'_> {
             self.sub_error(line, fault);
         }
         self.second_blocks(text);
+        self.open_comments(text);
         let mut r = Runner {
             text,
             at: Cursor::START,
@@ -114,9 +115,7 @@ impl Interp<'_> {
                 let text = tr!("subprogram.program_ends_inside_no", target = f.target);
                 self.issue(f.start.line, Severity::Error, "subprogram", text);
             }
-            self.out
-                .subs
-                .push((r.from.0..self.out.moves.len(), r.from.1));
+            self.out.subs.push((r.from.0..self.made(), r.from.1));
         }
     }
 
@@ -305,7 +304,7 @@ impl Interp<'_> {
         };
         self.comp_at_call(line, catalog::t("subprogram.subprogram_call"));
         if r.frames.is_empty() {
-            r.from = (self.out.moves.len(), line);
+            r.from = (self.made(), line);
         }
         let scope = match c.target {
             Target::Program(_) => start.line,
@@ -384,9 +383,7 @@ impl Interp<'_> {
             self.after_call(&f);
         }
         if r.frames.is_empty() {
-            self.out
-                .subs
-                .push((r.from.0..self.out.moves.len(), r.from.1));
+            self.out.subs.push((r.from.0..self.made(), r.from.1));
         }
     }
 }

@@ -181,8 +181,8 @@ impl Interp<'_> {
         if self.d.control != Control::Grbl {
             return;
         }
-        let first = self.out.moves.iter().find_map(|m| m.tool);
-        let tool = first.or(self.st.tool).unwrap_or(0);
+        let tool = self.first_tool.or(self.st.tool).unwrap_or(0);
+        self.first_tool = Some(tool);
         self.st.tool = self.st.tool.or(Some(tool));
         for m in self.out.moves.iter_mut().filter(|m| m.tool.is_none()) {
             m.tool = Some(tool);

@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use crate::interp::{MoveKind, Program};
+use crate::interp::{Move, MoveKind, Program};
 use crate::shown::shown;
 
 /// A run of moves with one tool, from a tool change or an operation comment to the next.
@@ -45,45 +45,84 @@ fn default_name(tool: Option<u32>) -> String {
 /// Splits the moves into operations. Returns them and whether more than `max`
 /// were found (the moves after the last one kept are in it).
 pub fn operations(text: &str, prog: &Program, max: usize) -> (Vec<Operation>, bool) {
-    let marks = marks(text);
-    let (mut ops, mut more) = (Vec::<Operation>::new(), false);
-    let (mut next, mut fed) = (0, false);
-    let mut subs = prog.subs.iter().peekable();
+    let mut split = Splitter::new(text, prog, max);
     for (k, m) in prog.moves.iter().enumerate() {
+        split.see(k, m);
+    }
+    split.finish()
+}
+
+/// [`operations`] for moves that come one at a time (#221): the last operation is the one of the last
+/// move seen. Its tool and its name can still change until it cuts.
+#[derive(Debug)]
+pub struct Splitter<'a> {
+    marks: Vec<(usize, String)>,
+    /// The calls of the program that are not over yet.
+    subs: &'a [(Range<usize>, usize)],
+    max: usize,
+    ops: Vec<Operation>,
+    more: bool,
+    next: usize,
+    fed: bool,
+}
+
+impl<'a> Splitter<'a> {
+    pub fn new(text: &str, prog: &'a Program, max: usize) -> Splitter<'a> {
+        Splitter {
+            marks: marks(text),
+            subs: &prog.subs,
+            max,
+            ops: Vec::new(),
+            more: false,
+            next: 0,
+            fed: false,
+        }
+    }
+
+    /// The operations so far.
+    pub fn ops(&self) -> &[Operation] {
+        &self.ops
+    }
+
+    /// Takes move `m`, number `k` of the program.
+    pub fn see(&mut self, k: usize, m: &Move) {
         // A move in a subprogram belongs where the main program calls it: its own line can be
         // below every operation comment.
-        while subs.next_if(|(moves, _)| moves.end <= k).is_some() {}
-        let at = match subs.peek() {
+        while let [(moves, _), rest @ ..] = self.subs
+            && moves.end <= k
+        {
+            self.subs = rest;
+        }
+        let at = match self.subs.first() {
             Some((moves, call)) if moves.contains(&k) => *call,
             _ => m.line,
         };
         let mut named = None;
-        while next < marks.len() && marks[next].0 <= at {
-            named = Some(marks[next].clone());
-            next += 1;
+        while let Some(mark) = self.marks.get(self.next).filter(|mark| mark.0 <= at) {
+            named = Some(mark.clone());
+            self.next += 1;
         }
         // A tool change starts an operation, unless the one open has not cut yet (a retract
         // after its comment, before its tool change): then the operation takes the new tool.
-        let new = ops
-            .last()
-            .is_none_or(|op| named.is_some() || (op.tool != m.tool && fed));
-        if !new && let Some(op) = ops.last_mut() {
+        let fed = self.fed;
+        let new = (self.ops.last()).is_none_or(|op| named.is_some() || (op.tool != m.tool && fed));
+        if !new && let Some(op) = self.ops.last_mut() {
             if op.tool != m.tool && op.name == default_name(op.tool) {
                 op.name = default_name(m.tool);
             }
             op.tool = m.tool;
         }
         if new {
-            fed = false;
+            self.fed = false;
         }
-        fed |= m.kind == MoveKind::Feed;
-        if new && ops.len() < max {
+        self.fed |= m.kind == MoveKind::Feed;
+        if new && self.ops.len() < self.max {
             let comment_line = named.as_ref().map(|n| n.0);
             let name = named
                 .map(|n| n.1)
                 .filter(|n| !n.is_empty())
                 .unwrap_or_else(|| default_name(m.tool));
-            ops.push(Operation {
+            self.ops.push(Operation {
                 name,
                 tool: m.tool,
                 first_line: m.line,
@@ -91,13 +130,17 @@ pub fn operations(text: &str, prog: &Program, max: usize) -> (Vec<Operation>, bo
                 moves: k..k,
             });
         } else if new {
-            more = true;
+            self.more = true;
         }
-        if let Some(op) = ops.last_mut() {
+        if let Some(op) = self.ops.last_mut() {
             op.moves.end = k + 1;
         }
     }
-    (ops, more)
+
+    /// The operations, and whether there were more than the most.
+    pub fn finish(self) -> (Vec<Operation>, bool) {
+        (self.ops, self.more)
+    }
 }
 
 #[cfg(test)]

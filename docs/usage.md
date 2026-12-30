@@ -20,7 +20,7 @@ cargo run --release --features step -- part.nc --control haas --stock model,2,0.
 - `--stock`: a size `X,Y,Z` in mm (centred on X0 Y0, top at Z0), a box `xmin,ymin,zmin,xmax,ymax,zmax`, or `model,XY,TOP` (the model's box grown by the margins).
   - **Canned cycle blocks** on LinuxCNC, PathPilot, FANUC, Centroid and Haas: a block with no X, Y or Z that names a cycle or gives it an R (`cycle-no-axis`) drills at the present XY on FANUC when it has an R, and is an error on the others. G28, G30 or G53 while a cycle is in force is an error or a warning (`machine-move`): write `G80` first. G0 to G3 end the cycle, also with no axis word, so the next cycle needs its own Z and R; on FANUC, G0 to G3 in the block of a cycle code is an error (`modal-group`). On every control but Okuma and SINUMERIK, which have their own readers, a word given twice in a block (G and M aside) is an error (`word-twice`, on Grbl and grblHAL `block-refused`). The reasons are in [98-cycle-blocks.md](decisions/98-cycle-blocks.md).
   - **One P for two codes, and numbers that are not whole** (the reasons are in [104-shared-p-and-numbers.md](decisions/104-shared-p-and-numbers.md)): a P that two codes of a block can take is an error when one of them is a work offset (`work-offset`) or the turns of an arc (`arc-turns`, but for P1). When it is only a time, an output or a tolerance, as in `G4 G82 ... P1`, it is a warning (`shared-word`), as is `G54.1 P2 G64` on PathPilot. Write the two codes in two blocks. An H beside G43 or G44 (`length-offset`), a P beside G30 (`machine-move`) and the turns of an arc (`arc-turns`) that are not whole numbers are errors. On FANUC and Mach4, G30 has P2 to P4 only.
-- `--tools`: one line a tool, `<T> <flat|ball|bull|drill|chamfer|tap|threadmill> <diameter> [r=<corner>] [angle=<deg>] [pitch=<pitch>|tpi=<threads per inch>] [f=feed|pitch] [comp=<diameter>] [wear=<radius>]` and the fields of the shank and holder below, and `units mm` or `units inch` lines. `comp=` and `wear=` are for cutter compensation only: G41/G42 with `D<T>` offset by half the diameter, by half of `comp=` (the diameter in the control's D register), or by half the diameter plus `wear=` (which may be negative); give one of them at most. The cut itself always has the tool's diameter. A tool that is not in the table is read from CamCraft's tool comment, for example `(T31 ... - BULL-NOSE D0.25 R0.003)`; a drill or chamfer comment gives its angle only as `<N>deg` in the name. A tap comment gives a tap only when it has the thread in full, and a thread mill that only a comment names has no shape: its moves are not simulated, an error; give it in the table (see Threads). A tool with no shape (no table entry and no usable comment) is an error that names it (`tool-unknown`), once per tool, when it moves, and also when it is only in a canned cycle or a tapping code that moves nothing, such as a `G84` with no axis word or a block with only R; a cycle with no tool loaded is the same error as the moves before the first tool change ([#63](https://github.com/mkinney/nc2sc/issues/63)).
+- `--tools`: one line a tool, `<T> <flat|ball|bull|drill|chamfer|tap|threadmill> <diameter> [r=<corner>] [angle=<deg>] [tip=<diameter>] [pitch=<pitch>|tpi=<threads per inch>] [f=feed|pitch] [comp=<diameter>] [wear=<radius>]` and the fields of the shank and holder below, and `units mm` or `units inch` lines. `tip=` is the flat at the point of a `chamfer` tool; without it the point is sharp ([#208](https://github.com/mkinney/nc2sc/issues/208)). `comp=` and `wear=` are for cutter compensation only: G41/G42 with `D<T>` offset by half the diameter, by half of `comp=` (the diameter in the control's D register), or by half the diameter plus `wear=` (which may be negative); give one of them at most. The cut itself always has the tool's diameter. A tool that is not in the table is read from CamCraft's tool comment, for example `(T31 ... - BULL-NOSE D0.25 R0.003)`; a drill or chamfer comment gives its angle only as `<N>deg` in the name. A tap comment gives a tap only when it has the thread in full, and a thread mill that only a comment names has no shape: its moves are not simulated, an error; give it in the table (see Threads). A tool with no shape (no table entry and no usable comment) is an error that names it (`tool-unknown`), once per tool, when it moves, and also when it is only in a canned cycle or a tapping code that moves nothing, such as a `G84` with no axis word or a block with only R; a cycle with no tool loaded is the same error as the moves before the first tool change ([#63](https://github.com/mkinney/nc2sc/issues/63)).
 - **Shank and holder** ([#17](https://github.com/mkinney/nc2sc/issues/17)): four more fields of a `--tools` line, in the unit of the line, measured from the tip: `flute=<cutting length>`, `shank=<diameter>` (the cutter's when it is not given), `stickout=<tip to the lower face of the holder>` and `holder=<diameter>x<length>[,<diameter>x<length>...]`, the holder's cylinders from its lower face up. Example: `T1 flat 6 flute=12 stickout=25 holder=30x20,50x40`.
   - `shank-into-stock` (error): material stands higher than the flutes where the tool goes. A shank that is thinner than the cutter does not help, because the flutes do not cut that material.
   - `holder-into-stock` (error): the holder goes into the stock that is left at that moment, or material stands higher than its lower face where the cutter goes.
@@ -41,7 +41,7 @@ cargo run --release --features step -- part.nc --control haas --stock model,2,0.
 - `--lang <tag>`: the language of the texts, for example `en`. Without it, the language of `LC_ALL`, `LC_MESSAGES` or `LANG`. English is the only catalog so far, and a language that has none is English. The keys, rule ids and coded values of the JSON report are the same in every language ([33-language-catalogs.md](decisions/33-language-catalogs.md)).
 - `gcode-sim --version`, alone: prints the version, for a problem report.
 
-**Files.** `--out` gets `<name>.part.stl`, `<name>.part.3mf` and `<name>.report.json`, with a model also `<name>.deviation.ply` and `<name>.deviation.3mf`, and with `--rebuild` also `<name>.solidcraft.json`. Those of an earlier run are removed before the program is read, so a run that fails leaves no report of another one. An output never replaces the program, the tool table or the model: such a run is refused. Give one program at a time, and programs of one name (`a/part.nc` and `b/part.nc`) each an `--out` of its own: a later run replaces the files of that name.
+**Files.** `--out` gets `<name>.part.stl`, `<name>.part.3mf` and `<name>.report.json`, with a model also `<name>.deviation.ply` and `<name>.deviation.3mf`, and with `--rebuild` also `<name>.solidcraft.json`. Those of an earlier run are removed before the program is read, so a run that fails leaves no report of another one. An output never replaces the program, the tool table or the model: such a run is refused. Give one program at a time (on a bar, [`--before`](#several-programs-on-one-bar) names the ones that ran before it), and programs of one name (`a/part.nc` and `b/part.nc`) each an `--out` of its own: a later run replaces the files of that name.
 
 Exit status 0: no error and the deviation within tolerance; 1: an error or out of tolerance, or a rebuilt model that is not the whole cut; 2: a usage or input error.
 
@@ -104,9 +104,17 @@ Each cut needs a turning spindle: M3 or M4, and an S above 0. Where the facts of
 
 - **No feed** (`feed-unset`): a feed move with no F in the program so far, with F0 or a negative F, or with no new F after G93, G94 or G95 changed the feed mode. An error where a fact says that the control stops (LinuxCNC and PathPilot for G1 to G3, FANUC for no F and F0), a warning on the others. Grbl and grblHAL refuse the block. The size of a feed is not judged.
 - **A cut after G49** or after an H0 that cancels (on Okuma after G53 or H0) (`length-cancelled`): an error when Z was given again in G90 with the same tool, because the tool is then lower than shown by its length, else a warning. A program that never takes a length offset gets no message.
+- **A cut whose length offset is not sure** (`length-cancelled` too), a warning but for the first case on LinuxCNC:
+  - with no G43 since another tool was loaded: the offset can still be that of the tool before it. On LinuxCNC it is, so there it is an error when Z was given again in G90;
+  - with a tool that took no offset, in a program that takes one later;
+  - after `G43 H0` on PathPilot, Mach4 and grblHAL;
+  - after a G43 with no H on FANUC, Haas, Mazak and Mach4, and on Centroid when no H came before it. On Mach3 a G43 with no H cancels the offset;
+  - on FANUC after G28, G30 or G53 moved Z, with no G43 or H since, also when another tool was loaded in between.
+
+  Each tool that cuts so gets its own message.
 - **An H that is not the tool number** (`T1` with `G43 H2`): a note (`length-offset-number`).
 
-The pages are in the [decision](decisions/114-feed-and-length.md).
+The pages are in the decisions [#114](decisions/114-feed-and-length.md) and [#154](decisions/154-length-offset-unsure.md).
 
 ## Rapids and machine positions
 
@@ -181,7 +189,7 @@ Okuma and SINUMERIK refuse each word that they do not read. The reasons are in t
 Four more things in the text of a program are not passed over (not on Okuma and SINUMERIK):
 
 - **words after a `;`** (`second-block`), such as `G0 X1. ; G0 X2.` or `G1 X5. ; GOTO 10`: they are not run. An error on FANUC and Haas, where a `;` starts no comment, and a warning on Mach3, Mach4, Mazak and Grbl, where no page was found that says it does. Write each block on its own line and a comment in round brackets. A note with a letter and a number, such as `; tool T8`, counts as words. Other text after a `;` is one warning on FANUC and Haas. A `;` at the end of a line is right, and on the other controls a `;` starts a comment. The pages are in the [decision](decisions/204-second-block.md).
-- **a comment with no closing bracket** (`comment-open`): the rest of the line is not run. An error on LinuxCNC, PathPilot and Mach3, and on FANUC, where the comment goes on over the next lines; a warning on the others.
+- **a comment with no closing bracket** (`comment-open`): the rest of the line is not run. An error on LinuxCNC, PathPilot and Mach3, and on FANUC, where the comment goes on over the next lines; a warning on the others. On FANUC every line of the file is looked at, also one that a jump goes past.
 - **an end-of-file mark** (Ctrl-Z) with program text after it (`end-of-file-mark`): a warning.
 - **no M2, M30 or closing `%`** (`no-program-end`): a warning, because the file may be cut off.
 
@@ -195,7 +203,7 @@ On LinuxCNC, PathPilot, FANUC, Haas and Centroid, a line may set a numbered vari
 | `[#1+#2*3]` | yes | yes | yes | write `[#1+[#2*3]]` | write `[#1+[#2*3]]` |
 | `[#1-#2-3]` | yes | yes | write `[[#1-#2]-3]` | write `[[#1-#2]-3]` | write `[[#1-#2]-3]` |
 | `X-#1` | write `X[0-#1]` | write `X[0-#1]` | write `X[0-#1]` | yes | write `X[0-#1]` |
-| `#1=#2+1` | write `#1=[#2+1]` | write `#1=[#2+1]` | yes, but `/` only in brackets | write `#1=[#2+1]` | write `#1=[#2+1]` |
+| `#1=#2+1` | write `#1=[#2+1]` | write `#1=[#2+1]` | yes, but `/` only in brackets and in [`ATAN[#1]/[#3]`](#functions) | write `#1=[#2+1]` | write `#1=[#2+1]` |
 | `#[#1+1]` | yes, and `##1` | yes, and `##1` | yes | yes | no |
 | Value in a length word | as it is | as it is | rounded to 0.001 mm or 0.0001 inch, with a warning (`macro-rounding`), because the step is a setting | rounded to 0.001 mm or 0.0001 inch | as it is |
 
@@ -209,10 +217,37 @@ On LinuxCNC, PathPilot, FANUC, Haas and Centroid, a line may set a numbered vari
 - `o100 call [1.5]` sets `#1` in the subroutine; the caller has its own `#1` to `#30` again afterwards. One that the call does not give has no value. A value in the call that is not known (`[#7]` with no value, `[#5221]`) is an error at the call, also when the subroutine does not use it. M98 and M97 leave the variables as they are, but on PathPilot `#1` to `#30` have no value in and after an M98, and again in each repeat of it (`L2`). The value of an `o100 endsub [#1]` or `return [#1]` must be known too, although nothing reads it yet.
 - **A block with `/`** that uses a variable is run, with the warning of [these blocks](#blocks-with-a-slash). So are a call with `/` (`/M98 P50`) and a line with `/` that sets a variable (`/#100=-5.`). The switch skips all of these lines or none, so the variable is known in the other lines and calls with `/`. In a line without one it has another value with the switch on: a use there is an error, until a line without `/` sets it again.
 - **IF, WHILE and GOTO** are run on [FANUC and Haas](#if-while-and-goto) and are errors on the other controls.
-- **Errors on every control:** functions (SQRT, SIN, ROUND), MOD, `**`, a comparison outside a condition, parameters with a name (`#<depth>`), system variables, `#0`, a setting with its `/` behind a comment (`(a) /#1=5.`) or on the line of an O number, and a division by zero.
+- **Functions** (SIN, SQRT, FIX) are read on [FANUC and Haas](#functions) and are errors on the other controls.
+- **Errors on every control:** MOD, `**`, a comparison outside a condition, parameters with a name (`#<depth>`), system variables, `#0`, a setting with its `/` behind a comment (`(a) /#1=5.`) or on the line of an O number, and a division by zero.
 - On Grbl, grblHAL, Mach3, Mach4 and Mazak every line with a variable is an error.
 
 The reasons are in the [decision](decisions/10-macro-variables.md).
+
+### Functions
+
+On FANUC and Haas a formula may use functions (#205), such as `#3=SQRT[[#1*#1]+[#2*#2]]` or `G0 X[10.*COS[#1*60.]]`. Angles are in degrees.
+
+| Function | FANUC | Haas |
+|---|---|---|
+| SIN, COS, TAN, SQRT, ABS | yes | yes |
+| ASIN | of 0 to 1 | of 0 to 1 |
+| ACOS | of -1 to 1 | of 0 to 1 |
+| `ATAN[#1]` | yes | of 0 and more |
+| `ATAN[#1]/[#2]`, the angle of two sides | when the first is not negative | no |
+| FIX (cuts off the decimals) | yes | yes |
+| ROUND (to the nearest whole number) | in a setting or a condition | in a setting or a condition |
+| FUP (to the next whole number, away from zero), LN, EXP | yes | no |
+| Short names | SQR, ATN, RND, RO, FI | no |
+
+- **An angle that depends on a setting** is an error: a FANUC gives `ASIN[-0.5]` as -30 or as 330 degrees. For Haas no page was found that gives the range.
+- **FIX and FUP of a whole number** are a warning (`macro-rounding`): a control may have 1.999999 where the computer has 2, and FIX then gives 1. Write `FIX[#1+0.001]`. Each such line has its own warning, and only one when a loop runs it many times. A value that is nearly whole, but not quite, is an error. So is ROUND of a half (`ROUND[2.5]`).
+- **A comparison of two equal values**, one of them from a function such as SQRT or ATAN, is a warning (`macro-rounding`): in `IF [SQRT[#1] EQ 2.]` the control may have 1.999999, and then goes the other way. This also holds when the value comes through a variable or a G65. Compare with a value between two steps (`[#1 GT 1.999]`), or write `[ABS[#1-2.] LT 0.001]` for EQ.
+- **ROUND in a word** (`X[ROUND[#1]]`) is an error: there it rounds to the step of the address. The value of a word is rounded to that step in any case, so leave the ROUND out.
+- In a word a function stands in brackets: `X[SIN[30.]]`, not `XSIN[30.]`.
+- A minus sign before a function (`-SIN[30.]`) is an error: write `[0-SIN[30.]]`.
+- **Errors:** `ATAN[#1,#2]`, a second form that FANUC gives and that is not read yet (write `ATAN[#1]/[#2]`), a function with no value there (`SQRT[-1.]`, `TAN[90.]`), EXP of more than 110, POW, ADP, BIN, BCD, and MOD, AND, OR and XOR between two values.
+
+The reasons are in the [decision](decisions/205-macro-functions.md).
 
 ### Macro calls with G65
 
@@ -239,9 +274,9 @@ On FANUC and Haas a program may choose its next line (#202). gcode-sim follows i
 
 - **A condition** is two values with EQ (equal), NE (not equal), GT (greater), GE (greater or equal), LT (less) or LE (less or equal) between them. A formula in it needs brackets of its own: `[[#1+1.] GT #2]`.
 - **Only the lines that this run comes to are checked.** The report says so with a note (`macro-path`). When you change a value at the top of the program, check it again.
-- **Two values that are almost the same** are an error, because the control may round otherwise. Ten steps of 0.1 do not give exactly 1 in a computer: write `[#1 LT 0.95]`, not `[#1 LT 1.]`.
+- **Two values that are almost the same** are an error, because the control may round otherwise. Ten steps of 0.1 do not give exactly 1 in a computer: write `[#1 LT 0.95]`, not `[#1 LT 1.]`. Two values that are exactly the same are a warning when one comes from [a function](#functions).
 - **A loop with no end** is stopped with an error (`too-large`, or `too-many-moves`), after a million jumps back, at the most moves, or when more than 4 million lines are run again. Its cut is ended early too (`too-much-work`).
-- **With [a bar in an A axis](#a-bar-in-an-a-axis-indexed)** each turn in a loop is made and checked in each run of it, so `G0 A[#1*60.]` in a loop cuts six sides. A turn that is jumped over is not made.
+- **With [a bar in an A axis](#a-bar-in-an-a-axis-indexed)** each turn in a loop is made and checked in each run of it, so `G0 A[#1*60.]` in a loop cuts six sides. A turn that is jumped over is not made. After a million turns of A the run ends with an error (`too-large`), also in a program with no loop.
 - **Errors** (`macro`): a condition with a variable that has no value; a block number that is missing, that two blocks of the program have, or that is not the first word of its line; a jump into a loop from outside; a DO and an END that do not pair; a line of these with a `/` or a comment before it; a number from a variable (`GOTO #1`); AND, OR and XOR; and after THEN anything but the setting of a variable. On Haas, text after a false condition is passed over. After a jump or loop that is not followed, the lines are run in the order in which they stand, and no later jump is run.
 - A jump while G41 or G42 is on ends the compensation with an error, as a subprogram call does.
 
@@ -416,6 +451,7 @@ Without this option nothing runs, because no manual page that we have settles it
 | `--tailstock 20,0` | The tailstock, in the same way, if there is one |
 | `--spindle-nose 60` | The diameter of the spindle nose. It is above the holder, so it needs the holder |
 | `--through 2` | How far a tool may come out below the bar, when a hole goes through |
+| `--cut-off -80` | The X where you saw the part off the bar later. Give it twice for a part between two saw cuts. It needs `--model` |
 
 **3. Give the holder and the flutes** of each tool in the tools list: `1 flat 6 flute=15 stickout=25 holder=30x40`. Without them, and without `--chuck` and `--spindle-nose`, those parts are not checked, and the report says so.
 
@@ -428,7 +464,7 @@ Without this option nothing runs, because no manual page that we have settles it
 | `past-far-side` | The tip comes out below the bar, where the chuck, a support or the table can be |
 | `axis-not-simulated` | An A word that is not a plain turn: in a feed move, an arc, a cycle or a call, with cutter compensation on, with no decimal point on Haas and FANUC, or negative on FANUC. All feed moves, arcs and cycles that turn A are one error, at the first one, with their count: nothing is cut or checked from such a block to the next `G0` with an angle. B, C, U, V and W are always errors |
 | `a-not-known` | The tool goes to the bar after an A word that was not read, or after a `G28` that moved A. Write `G0 A0.` first |
-| `a-work-offsets` | More than one work offset: the line of A is given for one only |
+| `a-work-offsets` | More than one work offset, or a cut before the program names one: the line of A is given for one only |
 
 **Read the last line too.** `PASS, BUT the room at 2 of 5 turns of A was not judged` is not a clean run: at those turns nothing says how high the tool is, and the bar can hit it. Each one is the warning `a-turn-not-judged`, with the reason and what to give or write. The line `turns of A` has the count, and every turn that is in no warning was judged.
 
@@ -445,7 +481,18 @@ These are warnings or notes: the program cuts before it gives A an angle (`a-not
 
 **A part that is the same both ways** (four equal flats, for example) passes with A turning either way. The report then has the note `a-direction-not-proven`: the PASS says nothing about `--a90-top`, so only the look at the machine in step 1 does.
 
-Model only the length that the program makes, or give the rest to another setup with `--other-setup` (its Y does not count here). The part is written as STL and 3MF; there is no colour map for a bar yet, and `--rebuild` and `--probe` do not work with `--bar`.
+**The rest of the bar.** When you saw the part off later, give the X of the saw cut with `--cut-off`: the bar past it is not compared with the model, so a slot may run on into it. The part itself is compared as before. An X with the model on both sides of it is the error `cut-off-in-part`, and two of them on one side of it are the warning `cut-off-one-side`: only the nearer one counts. Everything else (the chuck, the holder, the rapids) is still checked on the whole bar, and the written part shows all of it. You can also give the rest to another setup with `--other-setup` (its Y does not count here). The part is written as STL and 3MF; there is no colour map for a bar yet, and `--rebuild` and `--probe` do not work with `--bar`.
+
+### Several programs on one bar
+
+When one program cuts what another one left, name the earlier ones with `--before`, in the order in which they run:
+
+```sh
+gcode-sim finish.nc --before rough.nc --before drill.nc --control linuxcnc --tools tools.txt \
+    --a90-top front --bar round,28 --bar-x -110,0 --model part.step --out sim/ --format brief
+```
+
+All of them are checked, and an error in one fails the run: its text ends with the name, such as `(in rough.nc)`. The part, the comparison with the model and the names of the files are those after the last program, and so is the cycle time. The programs share the options, the tools list and one work offset, and the bar must stay where it is in the chuck. Name the work offset in each program: one that cuts and names none is the error `a-work-offsets` beside one that names `G54`. A T number whose comments say two tools in two programs is the error `tool-comments-disagree`: give that tool in `--tools`. When no program takes a tool length offset (G43), programs with one tool each are read as if you set Z again for each tool. When one takes one, a program that cuts with none is named as it is in one file (`length-cancelled`): a warning, because our manual pages do not settle if the offset is still on after M30, and an error after a G49 for the same tool when Z is given again in G90. On LinuxCNC it is an error too for another tool, after a program that ends with `%` and no M30. At most 15 can go before, each with a file name of its own. A program that cuts before it gives A an angle is an error when the one before it did not end at A0 (`a-not-set`). The reasons are in [208-bar-cutoff-and-sequence.md](decisions/208-bar-cutoff-and-sequence.md).
 
 **Not looked at:** a feed move that turns A (4 axes at once), the brake and the play of A, a bar that bends or runs out, a clamp that turns with the bar, and the time of the turns. A `--fixture` box stands still while the bar turns: it is checked against the tool, not against the bar. LinuxCNC, PathPilot, FANUC, Centroid, Haas, grblHAL, Mach3 and Mach4 are read; Grbl, Mazak, Okuma and SINUMERIK are refused with an A axis. How it works, with the measurements: [13-indexed-axis.md](decisions/13-indexed-axis.md).
 

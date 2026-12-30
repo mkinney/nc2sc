@@ -61,6 +61,24 @@ fn a_bar_is_simulated_and_the_way_a_turns_comes_first() {
 }
 
 #[test]
+fn a_program_before_is_read_named_and_not_replaced() {
+    let f = Folder::new("before");
+    // The first program goes down at rapid in the bar.
+    let bad = FLAT.replace("G0 X-10. Y-20.", "G0 X-10. Y0.");
+    std::fs::write(f.0.join("first.nc"), &bad).unwrap();
+    let all = "--control linuxcnc --bar round,28 --bar-x 0,-60 --a90-top back --before first.nc";
+    let o = f.run(&format!("{all} --format brief"));
+    let text = said(&o.stdout);
+    assert_eq!(o.status.code(), Some(1), "{text}{}", said(&o.stderr));
+    assert!(text.contains("(in first.nc)"), "{text}");
+    assert_eq!(std::fs::read_to_string(f.0.join("first.nc")).unwrap(), bad);
+    // One that is not there is refused.
+    let o = f.run(&all.replace("first.nc", "none.nc"));
+    assert_eq!(o.status.code(), Some(2));
+    assert!(said(&o.stderr).contains("none.nc"));
+}
+
+#[test]
 fn options_that_do_not_fit_are_refused() {
     let f = Folder::new("bad");
     for (args, want) in [
@@ -88,6 +106,16 @@ fn options_that_do_not_fit_are_refused() {
         (
             "--bar round,28 --bar-x 0,-60 --a90-top back --chuck 60,-30",
             "front face",
+        ),
+        ("--before first.nc --stock 20,20,20", "--before"),
+        ("--cut-off -20 --stock 20,20,20", "--cut-off"),
+        (
+            "--bar round,28 --bar-x 0,-60 --a90-top back --cut-off -20",
+            "--model",
+        ),
+        (
+            "--bar round,28 --bar-x 0,-60 --a90-top back --before flat.nc",
+            "flat.nc",
         ),
     ] {
         let o = f.run(&format!("--control linuxcnc {args}"));

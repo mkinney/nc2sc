@@ -213,7 +213,7 @@ fn a_feed_move_at_an_unknown_z_is_an_error() {
 fn a_rapid_or_a_cycle_after_a_tool_change_has_no_finding() {
     for control in ["linuxcnc", "fanuc", "haas", "centroid"] {
         clean(control, "T4 M6\nS1000 M3\nG0 X30. Y0.\nG0 Z45.", &[]);
-        let drill = "T4 M6\nS1000 M3\nG0 X30. Y0.\nG99 G81 X30. Z10. R25. F100.\nG80";
+        let drill = "T4 M6\nS1000 M3\nG0 G43 H4 X30. Y0.\nG99 G81 X30. Z10. R25. F100.\nG80";
         clean(control, drill, &[]);
     }
 }

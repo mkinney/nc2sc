@@ -6,4 +6,8 @@
 
 **Dropped.** To sweep each move as it is made and keep none: it needs no cap, but the interpreter and the sweep are two steps in the API and the demos read the moves. #19 (the plugin's memory and time limits) can choose that, or a lower cap.
 
-**Cost to change.** One number, `MAX_MOVES` in `src/interp.rs`, and the README line.
+**Since #19.** With more than 250,000 moves, a run of the command line hands each to the simulation and keeps none ([19-stream-moves.md](19-stream-moves.md)). The cap stays the same: it bounds the time, and the memory of the runs that still keep a list (`--rebuild`, a bar).
+
+**Since #221.** The page and the plugin have a cap of their own, 1,000,000 moves ([221-long-programs.md](221-long-programs.md)).
+
+**Cost to change.** One number, `MAX_MOVES` in `src/limits.rs`, and the README line.

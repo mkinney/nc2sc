@@ -316,7 +316,7 @@ impl Interp<'_> {
     }
 
     fn stop(&mut self, line: usize, tool: Option<u32>, what: Pause) {
-        let at = self.out.moves.len();
+        let at = self.made();
         let main_line = self.out.clock.called_at.unwrap_or(line);
         self.out.clock.stops.push(Stop {
             at,
@@ -361,6 +361,7 @@ impl Interp<'_> {
             self.d.control,
             Control::Fanuc | Control::Haas | Control::Grbl | Control::GrblHal
         );
+        let at = self.made();
         let clock = &mut self.out.clock;
         if pace != Pace::Unknown && words.small_unit(self.d.control) {
             clock.whole_feeds.at(line);
@@ -373,7 +374,7 @@ impl Interp<'_> {
             clock.unit_assumed.at(line);
         }
         if clock.paces.last().is_none_or(|(_, last)| *last != pace) {
-            clock.paces.push((self.out.moves.len(), pace));
+            clock.paces.push((at, pace));
         }
     }
 

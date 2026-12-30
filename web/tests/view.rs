@@ -1,17 +1,20 @@
 //! The geometry that the page draws: normals that point out of the part, and the order of the
 //! toolpath. Provenance: our own code and program.
 
-use nc2sc_convert::{Cut, MemoryHost, cut, options};
+use gcode_sim::moves::Moves;
+use nc2sc_convert::{Cut, MemoryHost, cut_with_moves, options};
 use nc2sc_web::view::{self, PART_VERTEX, PATH_VERTEX};
 use serde_json::json;
 
-/// A 4 mm slot, 2 mm deep, across a 20 x 10 x 5 mm block.
-fn slot() -> Cut {
+/// A 4 mm slot, 2 mm deep, across a 20 x 10 x 5 mm block, with its path.
+fn slot() -> (Cut, (Vec<u8>, usize)) {
     let text = "G21 G90\nT1 M6\nS1000 M3\nG0 X-15. Y0. Z5.\nG1 Z-2. F100.\nG1 X15.\nG0 Z5.\nM30\n";
     let params =
         json!({"control": "linuxcnc", "stock": "20,10,5", "tools": "1 flat 4", "cell_mm": 0.5});
     let opts = options::parse(&params).unwrap();
-    cut(text, "slot.nc", &opts, &mut MemoryHost::default()).unwrap()
+    let (cut, moves) = cut_with_moves(text, "slot.nc", &opts, &mut MemoryHost::default()).unwrap();
+    let path = view::path(&Moves::Again(&moves), cut.dexel.top);
+    (cut, path)
 }
 
 fn floats(bytes: &[u8]) -> [f32; 3] {
@@ -20,7 +23,7 @@ fn floats(bytes: &[u8]) -> [f32; 3] {
 
 #[test]
 fn the_part_is_closed_and_its_normals_point_out() {
-    let done = slot();
+    let done = slot().0;
     let part = view::part(&done);
     assert_eq!(part.len() % (3 * PART_VERTEX), 0);
     // The divergence theorem: the faces enclose the stock less what was removed, and only when
@@ -47,7 +50,7 @@ fn the_part_is_closed_and_its_normals_point_out() {
 
 #[test]
 fn the_path_has_the_feeds_first() {
-    let (path, feeds) = view::path(&slot());
+    let (path, feeds) = slot().1;
     assert_eq!(path.len() % (2 * PATH_VERTEX), 0);
     assert_eq!(feeds, 4, "two feed moves");
     assert_eq!(floats(&path[PATH_VERTEX..]), [-15.0, 0.0, -2.0]);

@@ -83,13 +83,12 @@ pub(crate) struct Mill {
 impl Checks<'_> {
     pub(crate) fn mill_move(
         &mut self,
-        i: usize,
+        (i, m): (usize, &Move),
         path: [[f64; 3]; 2],
         tool: &Tool,
         dex: &mut Dexel,
         sum: &mut RunSummary,
     ) {
-        let m = &self.prog.moves[i];
         let metal = meets(dex, tool, tool.radius(), path);
         let cuts = metal.depth > TOUCH_MM;
         if cuts {
@@ -97,7 +96,7 @@ impl Checks<'_> {
             if !self.rapid(m, tool, &metal, sum) {
                 self.check_spindle(m, tool, &metal, sum);
                 self.mill_core(m, path, tool, dex);
-                self.mill_entries(i, path, tool, dex);
+                self.mill_entries((i, m.line), path, tool, dex);
                 let [p, q] = path;
                 if p[0] == q[0] && p[1] == q[1] && p[2] != q[2] {
                     let text = tr!(
@@ -117,8 +116,14 @@ impl Checks<'_> {
     /// Opens the cut in progress at its first metal. A straight move, or an arc of a helix of less
     /// than a full turn, is looked at in short pieces, and with the tool standing at their ends: one
     /// that leaves the metal and goes into it again ends one cut and opens the next.
-    fn mill_entries(&mut self, i: usize, [p, q]: [[f64; 3]; 2], tool: &Tool, dex: &mut Dexel) {
-        let (prog, line) = (self.prog, self.prog.moves[i].line);
+    fn mill_entries(
+        &mut self,
+        (i, line): (usize, usize),
+        [p, q]: [[f64; 3]; 2],
+        tool: &Tool,
+        dex: &mut Dexel,
+    ) {
+        let prog = self.prog;
         let mut later = prog.helices.iter().skip(self.mill.next_helix);
         let helix = (later.find(|h| h.moves.end > i)).filter(|h| h.moves.contains(&i));
         // `full` is of this helix after its first move.

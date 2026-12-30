@@ -1,9 +1,11 @@
-//! The value of a number, a variable or a formula in brackets, with `+ - * /` (#10). Anything else
-//! (a function, MOD, a comparison, a name) is an error, and so is an order of the operators that
-//! no page of the control gives.
+//! The value of a number, a variable or a formula in brackets, with `+ - * /` (#10) and on FANUC and
+//! Haas the functions of `functions.rs` (#205). Anything else (MOD, a comparison, a name) is an
+//! error, and so is an order of the operators that no page of the control gives.
 //! Provenance: the rules of `variables.rs`, with their pages; our own code.
 
 use crate::catalog::{t, tr};
+use crate::comments::quote;
+use crate::functions::{Function, atan_of_two, find};
 use crate::variables::{Rules, Variables, check};
 
 /// How near to a whole number the number of a variable must be: float rounding, no more.
@@ -14,11 +16,28 @@ pub(crate) struct Reader<'a> {
     rest: &'a str,
     rules: &'a Rules,
     vars: &'a Variables,
+    /// It reads a setting or a condition, where ROUND gives a whole number.
+    statement: bool,
 }
 
 impl<'a> Reader<'a> {
     pub fn new(rest: &'a str, rules: &'a Rules, vars: &'a Variables) -> Self {
-        Reader { rest, rules, vars }
+        Reader {
+            rest,
+            rules,
+            vars,
+            statement: false,
+        }
+    }
+
+    /// The reader of a setting or a condition. In the word of a block ROUND goes to the step of the
+    /// address instead (B-63944EN/02 p.447, 96-8210 p.332). `vars.rough` starts again.
+    pub fn statement(rest: &'a str, rules: &'a Rules, vars: &'a Variables) -> Self {
+        vars.rough.set(false);
+        Reader {
+            statement: true,
+            ..Reader::new(rest, rules, vars)
+        }
     }
 
     /// The text that is not read yet.
@@ -88,7 +107,43 @@ impl<'a> Reader<'a> {
         Ok(n)
     }
 
-    /// A number, a variable or brackets, inside `depth` brackets.
+    /// A function with its value in brackets, which count as a level (B-63944EN/02 p.449).
+    fn function(&mut self, depth: usize) -> Result<f64, String> {
+        let names = self.rules.functions;
+        if names.is_empty() {
+            return Err(self.stop());
+        }
+        let word = self.letters();
+        let Some(f) = find(names, word).filter(|_| self.peek() == Some('[')) else {
+            return Err(tr!("formula.no_function", name = quote(word)));
+        };
+        if f == Function::Round && !self.statement {
+            return Err(t("formula.round_in_a_word").into());
+        }
+        let before = self.vars.rough.get();
+        let v = self.value(depth)?;
+        // On FANUC this is ATAN with two values (p.446, p.447); no page of Haas says what it is.
+        if f == Function::Atan && self.take('/') {
+            if !self.rules.angle_ranges || self.peek() != Some('[') {
+                return Err(t("formula.atan_divided").into());
+            }
+            let angle = atan_of_two(v, self.value(depth)?)?;
+            self.vars.rough.set(true);
+            return finite(angle);
+        }
+        let result = finite(f.of(v, self.rules.angle_ranges)?)?;
+        if f.whole() {
+            self.vars.rough.set(before);
+        } else if f != Function::Abs {
+            self.vars.rough.set(true);
+        }
+        if f.on_step(v) {
+            self.vars.on_step.set(true);
+        }
+        Ok(result)
+    }
+
+    /// A number, a variable, a function or brackets, inside `depth` brackets.
     pub fn value(&mut self, depth: usize) -> Result<f64, String> {
         let next = self.peek();
         if let Some(text) = self.number() {
@@ -99,10 +154,16 @@ impl<'a> Reader<'a> {
         }
         if next == Some('-') {
             self.take('-');
-            if !self.rules.minus || !matches!(self.peek(), Some('#' | '[')) {
+            if !self.rules.minus {
                 return Err(t("formula.minus_before_variable").into());
             }
+            if !matches!(self.peek(), Some('#' | '[')) {
+                return Err(t("formula.minus_before_other").into());
+            }
             return Ok(-self.value(depth)?);
+        }
+        if next.is_some_and(|c| c.is_ascii_alphabetic()) {
+            return self.function(depth);
         }
         let deep = depth >= self.rules.depth && (next == Some('[') || self.rules.double);
         if deep {
@@ -162,7 +223,12 @@ impl<'a> Reader<'a> {
     /// Why the text cannot be read on.
     pub fn stop(&mut self) -> String {
         match self.peek() {
-            Some(c) if c.is_ascii_alphabetic() => t("formula.only_operators").into(),
+            Some(c) if c.is_ascii_alphabetic() => if self.rules.functions.is_empty() {
+                t("formula.only_operators")
+            } else {
+                t("formula.not_an_operator")
+            }
+            .into(),
             Some('(') => t("formula.comment_inside").into(),
             Some(c) => tr!("formula.not_expected", sign = c),
             None => t("formula.line_ends_early").into(),

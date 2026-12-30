@@ -16,7 +16,15 @@ concurrency:
   group: pages-${{ github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: false
 jobs:
+  # A pull request that changes only text builds no page. A push to main always does: of the pushes that
+  # wait, GitHub keeps the newest, so a push of text can take the place of one of code.
+  changes:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/changes.yml
   build:
+    needs: changes
+    if: github.event_name == 'push' || needs.changes.outputs.text_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -55,6 +63,8 @@ jobs:
           env -u GH_TOKEN sh web/tests/solidcraft.sh target/demo $newest
       - name: Test the page in headless Chrome
         run: node web/tests/smoke.mjs target/web-page target/smoke
+      - name: Chrome and its profile go with the test, however it ends
+        run: node web/tests/ends.mjs
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
