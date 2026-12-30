@@ -323,18 +323,20 @@ mod tests {
         }
     }
 
-    /// The name of a program at the end of a text leaves the deepest finding first (#208).
     #[test]
-    fn a_marked_finding_keeps_its_depth() {
+    fn a_marked_list_still_gives_the_deepest_ones() {
         let mut f = Findings::default();
-        for (line, depth) in [(1, 0.5), (2, 3.0), (3, 1.0)] {
-            f.add_deep("deep", Severity::Warning, line, format!("{line}"), depth);
+        for (line, depth) in [(1, 0.5), (2, 3.0), (3, 1.0), (4, 2.0)] {
+            f.add_deep("a", Severity::Error, line, format!("cut {line}"), depth);
         }
-        f.mark(" (in a.nc)");
-        assert!(f.is_by_depth("deep"));
-        let (first, more) = f.first(1);
-        assert_eq!((first[0].line, &*first[0].text), (2, "2 (in a.nc)"));
-        assert_eq!((first.len(), more), (1, vec![("deep", 3)]));
+        f.mark(" (in first.nc)");
+        assert!(f.is_by_depth("a"));
+        let mut all = Findings::default();
+        all.append(f);
+        let (first, more) = all.first(2);
+        let texts: Vec<&str> = first.iter().map(|i| i.text.as_str()).collect();
+        assert_eq!(texts, ["cut 2 (in first.nc)", "cut 4 (in first.nc)"]);
+        assert_eq!(more, [("a", 4)]);
     }
 
     #[test]

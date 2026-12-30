@@ -7,10 +7,7 @@ use std::collections::BTreeMap;
 
 use super::views::{Views, same};
 use super::{Setup, ViewReport};
-use crate::catalog::tr;
 use crate::deviation::{ByLine, Column, Deviation, Region, Worst, compare_columns, worst_lines};
-use crate::found::Findings;
-use crate::issue::Severity;
 use crate::model::Model;
 
 /// The model turned to `deg` of A.
@@ -31,41 +28,25 @@ pub(crate) fn outside_bar(v: &Views, model: &Model) -> f64 {
 }
 
 /// The X between which the part is once the bar is sawn off (#208), and each cut that goes through the
-/// model: such a one counts for nothing. The model says on which side of a cut the part is.
-fn kept(setup: &Setup, model: &Model, tol: f64) -> ([f64; 2], Vec<f64>) {
-    let (mut keep, mut through) = (setup.ends, Vec::new());
-    for &x in &setup.cut_off {
-        if model.max[0] <= x + tol {
-            keep[1] = keep[1].min(x);
-        } else if model.min[0] >= x - tol {
-            keep[0] = keep[0].max(x);
-        } else {
-            through.push(x);
-        }
-    }
-    (keep, through)
-}
-
-/// [`kept`], with the findings of the X that count for nothing and of what is compared.
-pub(crate) fn keep(setup: &Setup, model: &Model, tol: f64, issues: &mut Findings) -> [f64; 2] {
-    let (keep, through) = kept(setup, model, tol);
-    for x in &through {
-        let text = tr!("rotary.run.cut_off_through", x = x);
-        issues.add("cut-off-in-part", Severity::Error, 0, text);
-    }
-    for x in setup
-        .cut_off
-        .iter()
-        .filter(|x| !keep.contains(x) && !through.contains(x))
-    {
-        let text = tr!("rotary.run.cut_off_unused", x = x);
-        issues.add("cut-off-not-used", Severity::Warning, 0, text);
-    }
-    if keep != setup.ends {
-        let text = tr!("rotary.run.compared", from = keep[0], to = keep[1]);
-        issues.add("cut-off", Severity::Note, 0, text);
-    }
-    keep
+/// model: such a one counts for nothing. The model says on which side of a cut the part is. The last one
+/// is the further of two cuts on one side of the model, which counts for nothing either.
+pub(crate) fn kept(setup: &Setup, model: &Model, tol: f64) -> ([f64; 2], Vec<f64>, Option<f64>) {
+    let all = setup.cut_off.iter().copied();
+    let (above, rest): (Vec<f64>, Vec<f64>) = all.partition(|x| model.max[0] <= x + tol);
+    let (below, through): (Vec<f64>, Vec<f64>) =
+        (rest.into_iter()).partition(|x| model.min[0] >= x - tol);
+    let keep = [
+        below.iter().copied().fold(setup.ends[0], f64::max),
+        above.iter().copied().fold(setup.ends[1], f64::min),
+    ];
+    let idle = if above.len() > 1 {
+        above.into_iter().reduce(f64::max)
+    } else if below.len() > 1 {
+        below.into_iter().reduce(f64::min)
+    } else {
+        None
+    };
+    (keep, through, idle)
 }
 
 /// Compares from every angle, between the two X of `keep`. A region of another setup counts by its X

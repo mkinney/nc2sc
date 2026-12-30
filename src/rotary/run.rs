@@ -239,8 +239,7 @@ pub fn run_indexed_after(
     for (k, (name, text)) in before.iter().enumerate() {
         others.later = later.pop().flatten();
         let (mut ran, back) = job.run((text, &others), views, &mut dexel, from_a0);
-        others.before = std::mem::take(&mut ran.prog.lengths.left);
-        others.before.program.get_or_insert_with(|| name.clone());
+        others.after(&mut ran.prog, name);
         views = back;
         before::mark_lines(&mut views, k);
         dexel = views.restart();
@@ -260,7 +259,6 @@ pub fn run_indexed_after(
         });
         issues.append(ran.issues);
     }
-    others.later = None;
     let (ran, mut views) = job.run((program, &others), views, &mut dexel, from_a0);
     add(&ran, name, true);
     let (prog, mut summary) = (ran.prog, ran.summary);
@@ -275,7 +273,20 @@ pub fn run_indexed_after(
             let text = tr!("rotary.run.model_outside", by = f3(by));
             issues.add("model-outside-stock", Severity::Error, 0, text);
         }
-        compare::keep(setup, m, cfg.tolerance, &mut issues)
+        let (keep, through, idle) = compare::kept(setup, m, cfg.tolerance);
+        if let Some(x) = idle {
+            let text = tr!("rotary.run.cut_off_idle", x = x);
+            issues.add("cut-off-one-side", Severity::Warning, 0, text);
+        }
+        for x in through {
+            let text = tr!("rotary.run.cut_off_through", x = x);
+            issues.add("cut-off-in-part", Severity::Error, 0, text);
+        }
+        if keep != setup.ends {
+            let text = tr!("rotary.run.compared", from = keep[0], to = keep[1]);
+            issues.add("cut-off", Severity::Note, 0, text);
+        }
+        keep
     });
     let (tol, regions) = (cfg.tolerance, &cfg.other_setup);
     let compared = model

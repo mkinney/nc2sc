@@ -13,7 +13,7 @@ pub const ENTRIES: Entries = &[
     ("length_cancel.after_machine", "a cut after line {from} moved Z to a machine position, which clears the tool length offset, and no G43 or H since: a parameter (P5001#6) decides if the offset comes back by itself, so the tool may be lower than shown by its length. Take the offset again with G43"),
     ("length_cancel.zero_unsure", "a cut after the G43 H0 of line {from}: our facts do not say if H0 cancels the tool length offset on this control, or takes that of the tool in the spindle, so the height of the tool may not be the one shown. Give the H of the tool, or G49"),
     ("length_cancel.no_number", "a cut after line {from} gave G43 with no H: our facts do not say which tool length offset this control takes then, so the height of the tool may not be the one shown. Give the H of the tool"),
-    ("length_cancel.ended", "a cut with no {code} in this program so far, and an earlier program on the bar takes a tool length offset (line {from}): it is not sure if that offset is still in force after the end of a program on this control, or is that of this tool, so the height of the tool may not be the one shown. Take the offset of this tool with {code} before it cuts"),
+    ("length_cancel.ended", "a cut with no tool length offset taken in this program, and line {from} takes one with {code} on the same bar: it is not sure if that offset is still in force after the end of its program on this control, nor that it is the one of this tool, so the height of the tool may not be the one shown. Take the offset of this tool before it cuts"),
     ("length_cancel.line_of", "{line} of {program}"),
     ("length_cancel.other_number","T{tool} takes the length offset H{h}: check that this offset holds the length of T{tool}"),
 ];

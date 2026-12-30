@@ -116,15 +116,30 @@ fn a_part_between_two_saw_cuts() {
 }
 
 #[test]
-fn a_second_cut_off_on_the_same_side_is_named() {
-    let unused = |o: &Indexed| {
+fn two_saw_cuts_on_one_side_of_the_part_are_told() {
+    let idle = |o: &Indexed| {
         let all = o.report.issues.iter();
-        all.filter(|i| i.rule == "cut-off-not-used").count()
+        all.filter(|i| i.rule == "cut-off-one-side").count()
     };
-    let o = cut(SLOT, &[-20.0, -40.0], &part(true));
-    assert!(text(&o, "cut-off-not-used").starts_with("X-40 "));
-    assert!(o.report.pass && unused(&o) == 1);
-    assert_eq!(unused(&cut(SLOT, &[-20.0], &part(true))), 0);
+    // Both are at the left end of the part, in either order: X-20 is the one that counts.
+    for cut_off in [[-20.0, -40.0], [-40.0, -20.0]] {
+        let o = cut(SLOT, &cut_off, &part(true));
+        assert!(text(&o, "cut-off-one-side").starts_with("X-40 "));
+        assert_eq!(idle(&o), 1);
+        let bar = o.report.bar.as_ref().unwrap();
+        assert_eq!(bar.compared_x_mm, Some([-20.0, 0.0]));
+        assert!(o.report.pass, "{:?}", o.report.issues);
+    }
+    // Both at the right end of a part from X-40 to X-20.
+    let mut model = part(true);
+    model.place(1.0, [-20.0, 0.0, 0.0]);
+    let o = cut(SLOT, &[-10.0, -20.0], &model);
+    assert!(text(&o, "cut-off-one-side").starts_with("X-10 "));
+    let bar = o.report.bar.as_ref().unwrap();
+    assert_eq!(bar.compared_x_mm, Some([-50.0, -20.0]));
+    // One at each end, and one alone.
+    assert_eq!(idle(&cut(SLOT, &[-20.0, -40.0], &model)), 0);
+    assert_eq!(idle(&cut(SLOT, &[-20.0], &part(true))), 0);
 }
 
 #[test]

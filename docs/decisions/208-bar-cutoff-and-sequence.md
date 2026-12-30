@@ -8,13 +8,13 @@ The three points of the issue that [208-bar-report.md](208-bar-report.md) left o
 |---|---|
 | Where the part is cut off | `--cut-off X`, at most two of them. Only the comparison with the model stops there. The side of the part is worked out from the model |
 | The model is on both sides of the X | The error `cut-off-in-part`, and that X is not used: else a wrong number would hide a part of the model |
+| Two X on one side of the model | The nearer one counts, and the other is the warning `cut-off-one-side`: it can be the sign of a wrong `--model-offset` |
 | `--cut-off` with no `--model` | Refused, because it would do nothing |
 | Several programs on one bar | `--before <program.nc>`, in order, at most 15, only with `--bar`. Each one cuts what the ones before it left. An error in any of them fails the run, and its text ends with the name of the program |
 | Two programs with one file name | Refused: a finding could not say which of them it means |
 | Work offsets | More than one over all the programs is the error `a-work-offsets`, as in one program. A program that cuts and names none counts as one more, also beside `G54`: it cuts in the offset that the control has at the start, and nothing in the program says which. When no program names one, all are in that one, and it is no error |
 | One T number, two tools | When the comments of two programs say two tools for one T that a program uses, the error `tool-comments-disagree`, as in one program. The tools list goes before the comments |
 | A program cuts with no tool length offset, and another one on the bar takes one | `length-cancelled`, with the severities of one file (below). A bar where no program takes one gets no message |
-| Two `--cut-off` on one side of the model | The warning `cut-off-not-used` for the one further away, which changes nothing |
 | A program that cuts before it gives A an angle | The error `a-not-set` when the program before it did not end at A0. Else the warning, as for a single program |
 | A flat tip | `tip=<diameter>` for `chamfer` only, from 0 to less than the diameter. The cone starts at the edge of the flat |
 
@@ -50,4 +50,4 @@ The three points of the issue that [208-bar-report.md](208-bar-report.md) left o
 
 **Dropped.** A list of programs in a file, and an own tools list for each program: the T numbers of one machine mean one tool.
 
-**Cost to change.** `src/rotary/before.rs`, `src/length_carry.rs`, `run_indexed_after` in `src/rotary/run.rs`, `keep` in `src/rotary/compare.rs`, and `Shape::Chamfer` in `src/tools.rs`. The tests are in `tests/indexed_before.rs`, `tests/indexed_lengths.rs`, `tests/indexed_cut_off.rs`, `tests/indexed_command.rs` and `src/tools_tests.rs`.
+**Cost to change.** `src/rotary/before.rs`, `src/length_carry.rs`, `run_indexed_after` in `src/rotary/run.rs`, `kept` in `src/rotary/compare.rs`, and `Shape::Chamfer` in `src/tools.rs`. The tests are in `tests/indexed_before.rs`, `tests/indexed_lengths.rs`, `tests/indexed_cut_off.rs`, `tests/indexed_command.rs` and `src/tools_tests.rs`.

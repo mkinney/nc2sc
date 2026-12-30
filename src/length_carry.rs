@@ -10,7 +10,7 @@
 
 use crate::catalog::tr;
 use crate::dialect::Control;
-use crate::interp::Interp;
+use crate::interp::{Interp, Program};
 use crate::length_cancel::{Length, Off, Why};
 use crate::rotary::source::Taken;
 
@@ -21,7 +21,7 @@ pub(crate) struct Carried {
     tool: Option<u32>,
     zero: Option<u32>,
     /// The program that the lines in `now` are of. `None`: the one that leaves this.
-    pub(crate) program: Option<String>,
+    program: Option<String>,
 }
 
 /// What a program on a bar must know of the others.
@@ -30,6 +30,15 @@ pub(crate) struct Others {
     pub before: Carried,
     /// The line, with its program, where a later one first takes a length offset.
     pub later: Option<String>,
+}
+
+impl Others {
+    /// For the program after `prog`, which has the name `name`. `later` is to be set again.
+    pub(crate) fn after(&mut self, prog: &mut Program, name: &str) {
+        self.before = std::mem::take(&mut prog.lengths.left);
+        self.before.program.get_or_insert_with(|| name.to_string());
+        self.later = None;
+    }
 }
 
 pub(crate) fn line_of(line: usize, program: &str) -> String {
