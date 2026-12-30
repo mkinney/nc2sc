@@ -30,6 +30,7 @@ What a user can do with each version of nc2sc. The part of a version is also the
 - Only for a `gcode-sim` that you build with the STEP reader: a STEP file from SolidCraft with blind drilled holes is read now. Before, it could be refused with "a boundary point is not on its surface" ([#140](https://github.com/mkinney/nc2sc/issues/140)).
 - `gcode-sim` needs less memory for a program of more than 250,000 moves: it keeps at most 250,000 of them (about 26 MB), where 4,000,000 took more than 400 MB. The report is the same. Such a program takes longer: about 1 second more for each 500,000 moves on our computer. Not with `--rebuild` or `--bar` ([#19](https://github.com/mkinney/nc2sc/issues/19), [#221](https://github.com/mkinney/nc2sc/issues/221)).
 - The web page and the plugin take programs of up to 1,000,000 moves. Before, a program was cut short after 250,000, with an error. The other limits are the same, 16 MiB of text among them ([#221](https://github.com/mkinney/nc2sc/issues/221)).
+- `gcode-sim`, the web page and the plugin: on Haas a G0 as the lead-in move of G41 or G42 is an error now, where it was a warning and the program could pass. Use G1. The Haas manuals do not agree that the control takes G0 there ([#108](https://github.com/mkinney/nc2sc/issues/108), [why](https://github.com/mkinney/nc2sc/blob/main/docs/decisions/108-haas-g0-lead-in.md)).
 
 ## 0.2.0
 

@@ -93,7 +93,7 @@ These are known limits of this version.
   - while it is on (the lead-in included): a move in Z only, a canned cycle (also a block that only selects one), a work offset (G54 to G59.3, also the one in force), G28, G30, G53, a tool change (on LinuxCNC and PathPilot also M61), or I, J or K on a straight move; also I, J or K with G40 or on the move after it;
   - an offset arc that needs more than 100,000 chords; with `--travel`, a move after the lead-in from a position of another work offset or tool;
   - on LinuxCNC and PathPilot: a lead-in shorter than the radius (on PathPilot also one equal to it, or a G0), a lead-out shorter than the tool diameter, or two G0 moves in a row while it is on;
-  - on Haas: a lead-in or a lead-out that is not longer than the radius, M0, M1, M2, M30 or G103 while it is on;
+  - on Haas: a lead-in with G0 (use G1), a lead-in or a lead-out that is not longer than the radius, M0, M1, M2, M30 or G103 while it is on;
   - on FANUC: a G41, G42 or G40 block with no move in X or Y (a G40 while no offset is on needs none), or M2 or M30 while it is on;
   - on Grbl and grblHAL: always. Grbl has no G41 or G42 (`not-on-control`, and the block is not run), and on grblHAL they need a plugin;
   - on Mach3 and Mach4: always. They can take the offset from a P word, and their rules are not simulated;
