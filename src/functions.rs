@@ -76,12 +76,13 @@ pub(crate) fn find(names: Names, word: &str) -> Option<Function> {
     all.find(|n| n.0.eq_ignore_ascii_case(word)).map(|n| n.1)
 }
 
-/// The text after the name of a function that it starts with, when a bracket comes next.
-pub(crate) fn after_name(text: &str) -> Option<&str> {
+/// The function whose name the text starts with, when a bracket comes next, and the text from there.
+pub(crate) fn after_name(text: &str) -> Option<(Function, &str)> {
     let end = text.find(|c: char| !c.is_ascii_alphabetic())?;
     let (word, rest) = text.split_at(end);
     let rest = rest.trim_start();
-    (find(FANUC, word).is_some() && rest.starts_with('[')).then_some(rest)
+    let f = find(FANUC, word)?;
+    rest.starts_with('[').then_some((f, rest))
 }
 
 impl Function {
@@ -139,6 +140,11 @@ impl Function {
     /// FIX gives one less, or FUP one more.
     pub fn on_step(self, v: f64) -> bool {
         matches!(self, Function::Fix | Function::Fup) && v.fract() == 0.0
+    }
+
+    /// The result is a whole number, also when the argument is a little less or more in the control.
+    pub fn whole(self) -> bool {
+        matches!(self, Function::Fix | Function::Fup | Function::Round)
     }
 }
 
@@ -238,7 +244,7 @@ mod tests {
 
     #[test]
     fn a_name_needs_its_bracket() {
-        assert_eq!(after_name("sin [#1]"), Some("[#1]"));
+        assert_eq!(after_name("sin [#1]"), Some((Function::Sin, "[#1]")));
         for no in ["SIN", "SIN 3", "SINE[3]", "[3]", "", "MOD[3]"] {
             assert_eq!(after_name(no), None, "{no}");
         }

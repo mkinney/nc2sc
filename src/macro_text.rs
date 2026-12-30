@@ -2,7 +2,7 @@
 //! setting itself (#10, #160).
 //! Provenance: our own code; what each control allows is in `macro_line.rs`, with its pages.
 
-use crate::functions::after_name;
+use crate::functions::{Function, after_name};
 
 /// The largest program number that is read, as in `calls.rs`.
 const MAX_NUMBER: u64 = 99_999_999;
@@ -77,10 +77,13 @@ pub(crate) fn is_setting(text: &str) -> bool {
         && is_formula(right, "+-*")
 }
 
-/// Values and functions with operators between them, only those of `bare` outside brackets.
+/// Values and functions with operators between them, only those of `bare` outside brackets, and the
+/// `/` of `ATAN[a]/[b]`.
 fn is_formula(text: &str, bare: &str) -> bool {
     let (mut rest, mut depth, mut value) = (text.trim_start(), 0_usize, true);
     let (mut before, mut signed) = (' ', false);
+    // The value that is read outside brackets is an ATAN with one bracket.
+    let mut atan = false;
     while let Some(c) = rest.chars().next() {
         let number = rest.find(|c: char| !c.is_ascii_digit() && c != '.');
         let (digits, after) = rest.split_at(number.unwrap_or(rest.len()));
@@ -90,9 +93,10 @@ fn is_formula(text: &str, bare: &str) -> bool {
         if value
             && !signed
             && before != '#'
-            && let Some(after) = after_name(rest)
+            && let Some((f, after)) = after_name(rest)
         {
             (rest, before) = (after, c);
+            atan |= depth == 0 && f == Function::Atan;
             continue;
         }
         let fits = match c {
@@ -117,7 +121,9 @@ fn is_formula(text: &str, bare: &str) -> bool {
             }
             '+' | '-' | '*' | '/' if !value => {
                 value = true;
-                depth > 0 || bare.contains(c)
+                let second = c == '/' && atan && rest[1..].trim_start().starts_with('[');
+                atan &= depth > 0;
+                depth > 0 || second || bare.contains(c)
             }
             _ => false,
         };
@@ -147,6 +153,9 @@ mod tests {
             "#2=SIN[3]",
             "#2=2.*fix [#1/3]+1 (n)",
             "#2=[ATAN[#1]/[#3]]",
+            "#2=ATAN[1.]/[1.]",
+            "#2=2.*atn [[#1-1]*2] / [#3]+1 (n)",
+            "#2=ATAN[#1]/[#3]-ATAN[#3]/[#1]",
         ] {
             assert!(is_setting(yes), "{yes}");
         }
@@ -175,6 +184,16 @@ mod tests {
             "#2=3 SIN[3]",
             "#2=SIN[]",
             "#2=SIN[3",
+            "#2=ATAN[1.]/2",
+            "#2=ATAN[1.]/#3",
+            "#2=ATAN[1.]/[2.]/[3.]",
+            "#2=ATAN[1.]*2/[3.]",
+            "#2=ATAN[1.]+[2.]/[3.]",
+            "#2=SIN[ATAN[1.]]/[2.]",
+            "#2=[ATAN[1.]]/[2.]",
+            "#2=TAN[1.]/[2.]",
+            "#2=ATAN[1.]/[]",
+            "#2=ATAN[1.]/",
             "#2=é",
             "#2;=3",
         ] {

@@ -31,8 +31,9 @@ impl<'a> Reader<'a> {
     }
 
     /// The reader of a setting or a condition. In the word of a block ROUND goes to the step of the
-    /// address instead (B-63944EN/02 p.447, 96-8210 p.332).
+    /// address instead (B-63944EN/02 p.447, 96-8210 p.332). `vars.rough` starts again.
     pub fn statement(rest: &'a str, rules: &'a Rules, vars: &'a Variables) -> Self {
+        vars.rough.set(false);
         Reader {
             statement: true,
             ..Reader::new(rest, rules, vars)
@@ -119,15 +120,23 @@ impl<'a> Reader<'a> {
         if f == Function::Round && !self.statement {
             return Err(t("formula.round_in_a_word").into());
         }
+        let before = self.vars.rough.get();
         let v = self.value(depth)?;
         // On FANUC this is ATAN with two values (p.446, p.447); no page of Haas says what it is.
         if f == Function::Atan && self.take('/') {
             if !self.rules.angle_ranges || self.peek() != Some('[') {
                 return Err(t("formula.atan_divided").into());
             }
-            return finite(atan_of_two(v, self.value(depth)?)?);
+            let angle = atan_of_two(v, self.value(depth)?)?;
+            self.vars.rough.set(true);
+            return finite(angle);
         }
         let result = finite(f.of(v, self.rules.angle_ranges)?)?;
+        if f.whole() {
+            self.vars.rough.set(before);
+        } else if f != Function::Abs {
+            self.vars.rough.set(true);
+        }
         if f.on_step(v) {
             self.vars.on_step.set(true);
         }
