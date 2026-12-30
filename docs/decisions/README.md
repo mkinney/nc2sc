@@ -26,7 +26,7 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 
 | Issue | Decision | File |
 |---|---|---|
-| #233 | Release 0.3.0: the changelog starts with the ten kinds of wrong program that 0.2.0 passes, each shown with both versions; the plugin asks for SolidCraft 0.77.0, the newest stable release, and CI pins it; the design format stays | [233-release-0.3.0.md](233-release-0.3.0.md) |
+| #233 | Release 0.3.0: the changelog starts with the eleven kinds of wrong program that 0.2.0 passes, each shown with both versions; the plugin asks for SolidCraft 0.77.0, the newest stable release, and CI pins it; the design format stays | [233-release-0.3.0.md](233-release-0.3.0.md) |
 | #208 | What a report of a bar says when the model fits both ways, of the plunges (the deepest, and a line for each tool), and of A in feed moves (one error with a count) | [208-bar-report.md](208-bar-report.md) |
 | #208 | A bar that is sawn off (only the comparison stops there), several programs in order on one bar, and a chamfer tool with a flat tip | [208-bar-cutoff-and-sequence.md](208-bar-cutoff-and-sequence.md) |
 | #207 | The height of the tool at each turn of A: worked out from the program or from the numbers of the machine, and a warning in the result line where it is not known | [207-a-turn-heights.md](207-a-turn-heights.md) |
@@ -70,6 +70,7 @@ One PR, one file. A review fix on the same PR edits that PR's file, never the fi
 | #113, #111, #115, #116 | A word that nothing uses and program text after M2 or M30 are errors; an uncalled subprogram and a block with `/` are warnings, a `/` before an end above other blocks an error | [113-silent-words.md](113-silent-words.md) |
 | #45 | Tormach: an arc's start and end radii may differ by 0.0002 in in an inch program, 0.002 mm in a metric one | [45-tormach-inch-arc.md](45-tormach-inch-arc.md) |
 | #51 | An arc whose radii differ by exactly the limit passes, except where long G91 chains far from zero carry more float rounding than the fixed allowance: the allowance is far below the limit, the limits unchanged | [51-arc-radius-rounding.md](51-arc-radius-rounding.md) |
+| #108 | Haas: a G0 as the lead-in of G41 or G42 is an error that says to use G1, because the page records of two Haas manuals disagree | [108-haas-g0-lead-in.md](108-haas-g0-lead-in.md) |
 | #101 | Words that were dropped or read as a move in silence (work offsets, G93 with no F, tool numbers, R beside I/J, axis words of G5.1, G43.1 and G50.1, repeat counts, M61): an error, or a warning where no cut depends on it | [101-silent-words.md](101-silent-words.md) |
 | #54 | Drill and spot drill angles assumed only when asked (the page asks for 118 and 90), only for a comment that matches the grammar of a plain drill in full, never for a tool that taps, and only when every comment of the tool agrees; one warning and a list that is never cut name every such tool | [54-drill-angles.md](54-drill-angles.md) |
 | #100, #102, #103 | Two codes of one modal group, a line with only text, a code with two decimals, a cycle code that the facts do not give and a Z or R kept across G90 and G91 (but for a Haas row of holes) are errors, and none is run as a guess | [100-block-codes.md](100-block-codes.md) |

@@ -195,7 +195,7 @@ test("a strict policy, and nothing loaded from another site", async () => {
   assert.deepEqual(script, ["script-src", "'self'", "'wasm-unsafe-eval'"]);
   assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)|\son\w+=|\sstyle=/, "no inline code or styles");
   const loads = [...html.matchAll(/<(?:script|link|img|iframe)[^>]*?(?:src|href)="(.*?)"/g)].map((m) => m[1]);
-  assert.deepEqual(loads.map((l) => l.replace(/\?v=[\w.-]+$/, "")).sort(), ["app.js", "icon.svg", "style.css"]);
+  assert.deepEqual(loads.map((l) => l.replace(/\?v=[\w.-]+$/, "")).sort(), ["app.js", "design.webp", "icon.svg", "part.webp", "program.svg", "style.css"]);
   const names = await readdir(dir);
   for (const name of names.filter((n) => /\.(js|css)$/.test(n) && n !== "config.js")) {
     const text = await readFile(join(dir, name), "utf8");
@@ -206,12 +206,25 @@ test("a strict policy, and nothing loaded from another site", async () => {
   }
 });
 
+test("the pictures at the top are small, keep their place, and show lines of the demo", async () => {
+  const html = await readFile(join(dir, "index.html"), "utf8");
+  const pictures = [...html.matchAll(/<img [^>]*>/g)].map((m) => m[0]);
+  assert.equal(pictures.length, 3);
+  for (const tag of pictures) assert.match(tag, / width="320" height="200" alt="[^"]{20,}"/);
+  const files = await Promise.all(["program.svg", "part.webp", "design.webp"].map((n) => readFile(join(dir, n))));
+  const bytes = files.reduce((sum, f) => sum + f.length, 0);
+  assert.ok(bytes < 150_000, `${bytes} bytes`);
+  const lines = [...files[0].toString().matchAll(/<text [^>]*>(.*?)<\/text>/g)].map((m) => m[1]);
+  const program = (await readFile(join(dir, "part4-cut.nc"), "utf8")).split(/\r?\n/);
+  assert.deepEqual(lines, program.slice(12, 20));
+});
+
 test("every file that the page loads has the version of its build, so that no old one is used", async () => {
   const names = await readdir(dir);
   const versions = new Set();
   for (const page of names.filter((n) => n === "index.html" || n.endsWith(".js"))) {
     const text = await readFile(join(dir, page), "utf8");
-    for (const [whole, , name, version] of text.matchAll(/(["'`])(?:\.\/)?([\w-]+\.(?:js|css|svg|wasm))(?:\?v=([\w.-]+))?\1/g)) {
+    for (const [whole, , name, version] of text.matchAll(/(["'`])(?:\.\/)?([\w-]+\.(?:js|css|svg|webp|wasm))(?:\?v=([\w.-]+))?\1/g)) {
       assert.ok(names.includes(name), `${page} loads ${name}`);
       assert.ok(version, `${page}: ${whole} has no version`);
       versions.add(version);

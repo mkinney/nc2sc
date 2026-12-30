@@ -6,23 +6,24 @@ What a user can do with each version of nc2sc. The part of a version is also the
 
 **Please update: 0.2.0 can pass these wrong programs**
 
-`gcode-sim` 0.2.0 and the plugin 0.2.0 give no message for the kinds 1 to 3 below, and only a warning for 4 and 5. `sheet-sim` 0.2.0 gives no message for 6 to 10. The web page did the same; it always has the newest version. If you checked such a program with 0.2.0, check it again.
+`gcode-sim` 0.2.0 and the plugin 0.2.0 give no message for the kinds 1 to 3 below, and only a warning for 4 to 6. `sheet-sim` 0.2.0 gives no message for 7 to 11. The web page did the same; it always has the newest version. If you checked such a program with 0.2.0, check it again.
 
 In `gcode-sim`, the plugin and the web page:
 
-1. A cut at a height that the tool length offset may not give, such as a tool that cuts with no G43 of its own after a tool change. An error or a warning, by the control and the case ([all cases](https://github.com/mkinney/nc2sc/blob/main/docs/usage.md#feed-and-tool-length) , [#154](https://github.com/mkinney/nc2sc/issues/154), [#216](https://github.com/mkinney/nc2sc/issues/216)).
+1. A cut at a height that the tool length offset may not give, such as a tool that cuts with no G43 of its own after a tool change. An error or a warning, by the control and the case ([all cases](https://github.com/mkinney/nc2sc/blob/main/docs/usage.md#feed-and-tool-length), [#154](https://github.com/mkinney/nc2sc/issues/154), [#216](https://github.com/mkinney/nc2sc/issues/216)).
 2. Words after a `;` on FANUC and Haas, such as `G1 Z-1. F100. ; GOTO 10`: there a `;` starts no comment, but 0.2.0 left the words out. Now an error ([#204](https://github.com/mkinney/nc2sc/issues/204)).
 3. An S below zero in a line that cuts nothing: an error on LinuxCNC, PathPilot and Haas, a warning on the others ([#160](https://github.com/mkinney/nc2sc/issues/160)).
 4. A comment with no closing bracket on FANUC: the control skips the next lines up to a `)`, but 0.2.0 ran them, with a warning only. Now an error ([#204](https://github.com/mkinney/nc2sc/issues/204)).
 5. A variable that a call with `/` sets (`/M98 P50`), used later in a line without `/`: with the block delete switch on, it has another value. 0.2.0 gave only the warning that each block with `/` gets. Now an error ([#160](https://github.com/mkinney/nc2sc/issues/160)).
+6. On Haas, a lead-in move of G41 or G42 with G0: one Haas manual takes G0 there, another names G1 only. 0.2.0 gave a warning and passed. Now an error: use G1 ([#108](https://github.com/mkinney/nc2sc/issues/108), [why](https://github.com/mkinney/nc2sc/blob/main/docs/decisions/108-haas-g0-lead-in.md)).
 
 In `sheet-sim`, which you build yourself (it is not in the downloads, the web page or the plugin):
 
-6. A stop in a plasma cut with the torch on (M0, M1, M6, M212 or M213 on `tormach-plasma`): no code turns the torch off, and the head stands in one place. Now a warning ([#156](https://github.com/mkinney/nc2sc/issues/156), [#27](https://github.com/mkinney/nc2sc/issues/27)).
-7. Program text after M2 or M30 in a plasma or waterjet program: it is never cut. Now an error ([#156](https://github.com/mkinney/nc2sc/issues/156)).
-8. A plasma move with no F in G93. Now an error ([#156](https://github.com/mkinney/nc2sc/issues/156)).
-9. An outline with a forgotten side, and a missed part in a chain whose gap is wide for it. Now the warning `open-cut` ([#155](https://github.com/mkinney/nc2sc/issues/155)).
-10. A piece in a notch that is missed at the mouth, when one cut goes round the piece and the part. Now the warning `open-cut`, with its place ([#186](https://github.com/mkinney/nc2sc/issues/186), [#188](https://github.com/mkinney/nc2sc/issues/188), [#190](https://github.com/mkinney/nc2sc/issues/190), [#220](https://github.com/mkinney/nc2sc/issues/220)).
+7. A stop in a plasma cut with the torch on (M0, M1, M6, M212 or M213 on `tormach-plasma`): no code turns the torch off, and the head stands in one place. Now a warning ([#156](https://github.com/mkinney/nc2sc/issues/156), [#27](https://github.com/mkinney/nc2sc/issues/27)).
+8. Program text after M2 or M30 in a plasma or waterjet program: it is never cut. Now an error ([#156](https://github.com/mkinney/nc2sc/issues/156)).
+9. A plasma move with no F in G93. Now an error ([#156](https://github.com/mkinney/nc2sc/issues/156)).
+10. An outline with a forgotten side, and a missed part in a chain whose gap is wide for it. Now the warning `open-cut` ([#155](https://github.com/mkinney/nc2sc/issues/155)).
+11. A piece in a notch that is missed at the mouth, when one cut goes round the piece and the part. Now the warning `open-cut`, with its place ([#186](https://github.com/mkinney/nc2sc/issues/186), [#188](https://github.com/mkinney/nc2sc/issues/188), [#190](https://github.com/mkinney/nc2sc/issues/190), [#220](https://github.com/mkinney/nc2sc/issues/220)).
 
 No simulator replaces the control's own graphics and an air cut.
 
@@ -55,6 +56,7 @@ Before, each of the first three was an error.
 
 - `gcode-sim`: a chamfer tool with a flat tip can be given in the tools list, with `tip=` ([#208](https://github.com/mkinney/nc2sc/issues/208)).
 - `gcode-sim` and the web page: of more than 50 feed plunges the report lists the deepest, not the first. The brief output has a line for each tool, with the count and the deepest ([#208](https://github.com/mkinney/nc2sc/issues/208)).
+- The web page shows at the top, in three pictures, what it does. The long text under the drill angles is in a fold.
 - `gcode-sim --rebuild`: a cut in the last, partial cell at a side of the stock is named, also when it does not reach the side ([#155](https://github.com/mkinney/nc2sc/issues/155)).
 - `sheet-sim`: words after a `;` are a warning for a laser and a waterjet ([#204](https://github.com/mkinney/nc2sc/issues/204)).
 - Only for a `gcode-sim` that you build with the STEP reader: a STEP file from SolidCraft with blind drilled holes is read now. Before, it could be refused with "a boundary point is not on its surface" ([#140](https://github.com/mkinney/nc2sc/issues/140)).

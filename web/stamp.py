@@ -13,7 +13,7 @@ out, version = pathlib.Path(sys.argv[1]), sys.argv[2]
 if not re.fullmatch(r"[0-9A-Za-z._-]+", version):
     sys.exit(f"not a version for an address: {version!r}")
 # Not the demo program: its address is also the name that the page shows and saves.
-files = sorted(p.name for p in out.iterdir() if p.suffix in {".js", ".css", ".svg", ".wasm"})
+files = sorted(p.name for p in out.iterdir() if p.suffix in {".js", ".css", ".svg", ".webp", ".wasm"})
 named = re.compile(r"""(["'`])((?:\./)?(?:%s))\1""" % "|".join(map(re.escape, files)))
 seen = set()
 for page in [out / "index.html", *sorted(out.glob("*.js"))]:

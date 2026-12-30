@@ -16,6 +16,11 @@ has an id for its translations (#33, text.js); the English is here. -->
 <main>
 <h1 data-text="page.heading">nc2sc: <small>Numerical Control to SolidCraft</small></h1>
 <p class="lead" data-text="page.lead"><strong>See what your G-code cuts.</strong> Drop in a 3-axis milling program (.nc) to view the part and its toolpaths in 3D. You can also save them as a SolidCraft design.</p>
+<ol class="steps">
+<li><img src="program.svg" width="320" height="200" alt="Eight lines of a G-code program, for example G1 X3.5 Y0 Z-0.015 F8.87." data-text-alt="page.step_program_alt"><span data-text="page.step_program">Your program</span></li>
+<li><img src="part.webp" width="320" height="200" alt="The part that the program cuts, in 3D: a plate with pockets, holes and two raised blocks. Blue lines show the path of the tool." data-text-alt="page.step_part_alt"><span data-text="page.step_part">What it cuts</span></li>
+<li><img src="design.webp" width="320" height="200" alt="The same part, drawn by SolidCraft from its design, without the toolpath." data-text-alt="page.step_design_alt"><span data-text="page.step_design">A model for SolidCraft</span></li>
+</ol>
 <p class="privacy" data-text="page.privacy"><strong>Your program stays on your computer.</strong> This page converts it in your browser. Nothing is uploaded, and there are no cookies and no tracking.</p>
 
 <section aria-label="Program" data-text-aria-label="page.program">
@@ -39,7 +44,10 @@ has an id for its translations (#33, text.js); the English is here. -->
 <p><label for="spot-angle" data-text="page.spot_angle">Spot drill angle (degrees)</label>
 <input id="spot-angle" type="text" inputmode="decimal" autocomplete="off" value="90" aria-describedby="angle-help"></p>
 </div>
+<details>
+<summary data-text="page.angle_when">When is this used?</summary>
 <p id="angle-help" class="help" data-text="page.angle_help">Used only for a plain drill: a tool comment <code>(T&lt;n&gt; &lt;name&gt; - DRILL D&lt;size&gt;)</code> whose name has nothing but its tool number, its size (the same as D, in the program's unit) and the words drill, spot, deep, stub, jobber, carbide, hss, cobalt, coated, mm, in or inch; any other word (a tap, a thread, an angle) assumes nothing, and neither does a tool that taps, or a tool whose number another comment holds, unless that comment is an operation header <code>(OPERATION: &lt;n&gt; &lt;name&gt; - DRILL - G54)</code> with the same words. A comment after <code>;</code> is never such a comment. A name with "spot" is a spot drill. The report lists each tool. 135 is usual for harder material. Empty: assume nothing, and such a tool is an error.</p>
+</details>
 <details>
 <summary data-text="page.more_settings">Tools, units and grid</summary>
 <p><label for="tools" data-text="page.tools">Tools that the program does not describe, one on each line</label>

@@ -259,7 +259,7 @@ impl Interp<'_> {
         }
         let mut act = act.clone();
         let step = self
-            .comp_move_fault(b, kind, arc.is_none(), to, act.held.is_none())
+            .comp_move_fault(b, arc.is_none(), to)
             .and_then(|()| self.comp_step(&mut act, b.line, kind, path, to[2]));
         match step {
             Ok(()) => {
