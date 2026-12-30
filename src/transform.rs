@@ -221,9 +221,6 @@ impl Interp<'_> {
         if cycle && t.loose[2] {
             return Err(catalog::t("transform.give_move_after_g51").into());
         }
-        if cycle && t.open[2] {
-            return Err(tr!("transform.axis_open", axis = 'Z'));
-        }
         if cycle && t.factors()[2] != 1.0 && self.d.control != Control::Haas {
             return Err(catalog::t("transform.cycle_scaled_g51_no").into());
         }
@@ -259,6 +256,15 @@ impl Interp<'_> {
             self.st.transform.loose[i] = false;
         }
         self.st.transform.first &= still;
+        Ok(())
+    }
+
+    /// The cycle `m` goes back to the Z that it starts from, so an open Z is an error (#117). A block
+    /// with a repeat count of 0 drills nothing: it does not need Z, and Z stays open for the next hole.
+    pub(crate) fn cycle_needs_z(&self, b: &Block, m: i64) -> Result<(), String> {
+        if self.st.transform.open[2] && self.repeat_count(b, m) != Ok(0) {
+            return Err(tr!("transform.axis_open", axis = 'Z'));
+        }
         Ok(())
     }
 

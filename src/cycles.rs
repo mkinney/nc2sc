@@ -66,6 +66,7 @@ impl Interp<'_> {
         let before = self.st.transform;
         let polar = match self
             .settle_loose(b, true, false)
+            .and_then(|()| self.cycle_needs_z(b, m))
             .and_then(|()| self.polar_xy(b, scale))
         {
             Ok(xy) => xy,

@@ -15,7 +15,7 @@ pub const EXTENSIONS: [&str; 3] = ["nc", "tap", "ngc"];
 /// The repository of its releases (the owner's answer on #22).
 pub const UPDATES_REPO: &str = "mkinney/solidcraft-nc2sc";
 /// The SolidCraft that it is built and tested against (wit/plugin.wit, CI).
-pub const MIN_HOST_VERSION: &str = "0.67.0";
+pub const MIN_HOST_VERSION: &str = "0.77.0";
 /// The point angles that the dialog starts with, those of the web page (#54). 0 assumes nothing.
 const DRILL_ANGLE: f64 = 118.0;
 const SPOT_ANGLE: f64 = 90.0;

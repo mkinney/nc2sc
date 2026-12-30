@@ -2,13 +2,13 @@
 # Opens the designs that page.mjs saved (the demo's, and that of a long program, #151) in SolidCraft's
 # own command line and exports their meshes, so that a design that SolidCraft does not read, or whose part is
 # no solid for it, fails CI (#23, #50). SolidCraft (MIT OR Apache-2.0) runs as a separate program; its release is checked against the SHA-256 that GitHub
-# lists (`gh release view v0.67.0 -R tangency-labs/solidcraft --json assets`). Linux x86_64 only.
+# lists (`gh release view v0.77.0 -R tangency-labs/solidcraft --json assets`). Linux x86_64 only.
 # Another release: its version and SHA-256 (plugin/ci/newest-solidcraft.sh prints the newest's).
 # Usage: web/tests/solidcraft.sh <folder with <name>.sc and <name>.stl, for part4-cut and surface> [<version> <sha256>]
 set -eu
 cd "$1"
-VERSION=0.67.0
-SHA256=076366be33fae472c6a4ab91b7b465c89a1896c7c0a6c92b2fffb9cc0ad1d022
+VERSION=0.77.0
+SHA256=a08192e8cc7cf81939b4c66b193b2ed805a3ddeda1e28fc08987d38a5ba4c0f8
 if [ $# -gt 1 ]; then
   VERSION=$2
   SHA256=${3:?a version needs its SHA-256}

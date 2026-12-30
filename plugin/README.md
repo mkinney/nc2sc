@@ -11,7 +11,7 @@ Opens a 3-axis milling program (`.nc`, `.tap`, `.ngc`) in SolidCraft as the part
 
 A render of the opened design, not SolidCraft's window. More: [a program as a part](docs/images/01-program-as-part.png), [a fault and its message](docs/images/03-fault-and-message.png).
 
-Its releases are in [mkinney/solidcraft-nc2sc](https://github.com/mkinney/solidcraft-nc2sc). It needs SolidCraft 0.67.0 or later and asks for no permission.
+Its releases are in [mkinney/solidcraft-nc2sc](https://github.com/mkinney/solidcraft-nc2sc). It needs SolidCraft 0.77.0 or later and asks for no permission. It is tested with that version, the newest stable release when this plugin version was made ([#233](https://github.com/mkinney/nc2sc/issues/233)). With an older SolidCraft, update SolidCraft first.
 
 **It is not a safety check.** A program without a finding can still be wrong. The report says so after every import.
 
@@ -42,7 +42,7 @@ solidcraft-cli plugin test target/plugin/nc2sc --require-cases
 cargo test -p nc2sc-plugin                                     # the same cases without SolidCraft
 ```
 
-[The cases](package-tests/README.md) are the repository's examples and eleven programs of our own; `package.sh` adds two at the limits, `ci/surface.sh` and `ci/pecks.sh`. `.github/workflows/plugin.yml` runs all of this, with SolidCraft 0.67.0 and with its newest release, and draws the pictures in `docs/`.
+[The cases](package-tests/README.md) are the repository's examples and eleven programs of our own; `package.sh` adds two at the limits, `ci/surface.sh` and `ci/pecks.sh`. `.github/workflows/plugin.yml` runs all of this, with SolidCraft 0.77.0 and with its newest release, and draws the pictures in `docs/`.
 
 ## Where the files come from
 

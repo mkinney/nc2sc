@@ -1,5 +1,7 @@
 ## #75 - The rebuild feature and the later converter fixes come from CamCraftLabs
 
+**Changed since** by [233-release-0.3.0.md](233-release-0.3.0.md): the lane uses SolidCraft 0.77.0, as the web page's test does.
+
 **Decided.** `gcode-sim --rebuild` (level 2 of CamCraftLabs#668) is here, with its tests, its SolidCraft check lane and the STEP reader fixes, so CamCraftLabs can remove its copy (CamCraftLabs PR #735).
 
 **What CamCraftLabs did after the split.** `git log 290a96c3..origin/main -- crates/gcode-sim` in CamCraftLabs, read at its `main` `990fa8c6`, gives six commits:

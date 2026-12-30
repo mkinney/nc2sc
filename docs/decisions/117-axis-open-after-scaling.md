@@ -6,9 +6,9 @@ This file adds to [11-transforms.md](11-transforms.md) and closes what [112-code
 
 How the rule is read, on each control that takes G51 (FANUC, Haas, Centroid):
 
-- **What is refused.** While an axis is open, each of these is an error: the axis in G91, also as a zero on the way to G28 or G30; an arc whose plane has the axis; a cycle, when the axis is Z, because the cycle goes back to that Z; and a G51 or G68 that takes its centre from the axis.
+- **What is refused.** While an axis is open, each of these is an error: the axis in G91, also as a zero on the way to G28 or G30; an arc whose plane has the axis; a cycle, when the axis is Z, because the cycle goes back to that Z (a block with a repeat count of 0 drills nothing, so it passes, and Z stays open for the next hole); and a G51 or G68 that takes its centre from the axis.
 - **What the message says.** That the control may go on from the scaled or from the programmed value, and the line that repairs it: a move in G90 that gives the axis.
-- **What makes the axis known.** A move in G90 that names it, also the way to a G28 or G30, and a G53 in G90 that names it. Nothing else does: no move of the other axes, no end of a subprogram, no tool change, no work offset, no second G51 and its end.
+- **What makes the axis known.** A move in G90 that names it, also the way to a G28 or G30, and a G53 in G90 that names it. Nothing else does: no move of the other axes, no end of a subprogram, no tool change, no work offset, no second G51 and its end, and no G28 or G30 without an axis. Such a G28 sends the axes home, but it does not give the program a value for them; the cost is that `G28` and then `G91 G28 Z0.` is an error, and the message gives the repair.
 - **What stays a warning.** The first move without the axis, as before, and once. A program that gives the axis in G90 first has no new message.
 - **Which axes the scaling moved.** Those whose scaled and programmed values differ when it ends. Centroid with I and J alone leaves Z as it is. Haas and FANUC scale Z by P too, but when Z is at the centre of the scaling at the end (`G0 Z5.`, `G51 X0. Y0. P2.` on Haas, back at Z5.), both values are the same, and Z is not open.
 

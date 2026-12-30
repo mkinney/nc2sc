@@ -78,6 +78,45 @@ fn a_cycle_does_not_make_z_known() {
     }
 }
 
+/// A cycle block with a repeat count of 0 only stores its words, so it does not need Z; the next hole
+/// does. Centroid refuses K0.
+#[test]
+fn a_cycle_block_that_drills_nothing_does_not_need_z() {
+    for (control, start, none) in [
+        ("haas", ALL_AXES[0].1, "L0"),
+        ("fanuc", ALL_AXES[1].1, "K0"),
+    ] {
+        let off = format!("{}G0 X2. Y3.\n", ended(start));
+        for at in ["", "X4. Y5. "] {
+            let stored = format!("{off}G98 G81 {at}Z-2. R1. {none} F100\n");
+            clean(control, &format!("{stored}G80\nG0 Z20.\nG91 G1 Z-1. F100"));
+            // Z stays open: for a hole of the same cycle, for a new one, and for a move in G91.
+            for next in [
+                "X6. Y7.\nG80",
+                "G80\nG81 X6. Y7. Z-2. R1. F100\nG80",
+                "G80\nG91 G1 Z-1. F100",
+            ] {
+                open(control, &format!("{stored}{next}"), 'Z');
+            }
+            let hole = "G0 Z20.\nG81 X6. Y7. Z-2. R1. F100\nG80";
+            clean(control, &format!("{stored}{hole}"));
+        }
+        // A count of 1 is a hole.
+        let one = none.replace('0', "1");
+        let hole = format!("{off}G98 G81 X4. Y5. Z-2. R1. {one} F100\nG80");
+        open(control, &hole, 'Z');
+    }
+}
+
+/// A G28 with no axis gives the program no value for Z.
+#[test]
+fn a_g28_with_no_axis_does_not_make_z_known() {
+    for (control, start) in ALL_AXES {
+        let body = format!("{}G0 X2. Y3.\nG28\nG91 G28 Z0.", ended(start));
+        open(control, &body, 'Z');
+    }
+}
+
 /// Centroid needs the subprogram before the call, the others after the main program.
 fn with_sub(control: &str, main: &str, sub: &str) -> String {
     match control {
