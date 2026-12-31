@@ -156,6 +156,59 @@ fn an_ignored_test_is_found_with_its_name_and_reason() {
     assert_eq!(names, [("a", "slow"), ("c", ""), ("d", "")]);
 }
 
+/// Each form is that of a test `a`, with the reasons that are found for it.
+#[test]
+fn an_attribute_is_read_to_its_end_in_each_form() {
+    let forms: [(&str, &[&str]); 17] = [
+        // As rustfmt breaks it.
+        (
+            "#[test]\n#[cfg_attr(\n    debug_assertions,\n    ignore = \"slow (--ignored)\"\n)]\n",
+            &["slow (--ignored)"],
+        ),
+        ("#[cfg_attr(\n    debug_assertions,\n    ignore\n)]\n", &[""]),
+        ("#[ignore =\n    \"slow\"]\n", &["slow"]),
+        ("#[ignore\n    = \"slow\"\n]\n", &["slow"]),
+        ("#[\n    ignore = \"slow\"\n]\n", &["slow"]),
+        ("#[ignore = \"by \\\n    hand: x\"]\n", &["by hand: x"]),
+        // More than one attribute, also in one line and in one `cfg_attr`.
+        ("#[ignore = \"slow\"]\n#[test]\n#[cfg(unix)]\n", &["slow"]),
+        ("#[test] #[ignore = \"slow\"]\n", &["slow"]),
+        (
+            "#[cfg_attr(feature = \"step\", should_panic, ignore = \"slow\")]\n",
+            &["slow"],
+        ),
+        // Each reason counts: one that is by hand does not hide the other one.
+        (
+            "#[cfg_attr(unix, ignore = \"by hand: x\")]\n#[cfg_attr(windows, ignore = \"slow\")]\n",
+            &["by hand: x", "slow"],
+        ),
+        // Comments, between the attributes and in one.
+        ("#[ignore = \"slow\"]\n// the fn b(\n#[test]\n", &["slow"]),
+        ("#[test]\n/* a fn b(\n */ #[ignore = \"slow\"]\n", &["slow"]),
+        ("/* why */ #[ignore = \"slow\"]\n#[test]\n", &["slow"]),
+        (
+            "#[cfg_attr(\n    // not \"ignore\" )]\n    unix, /* )] */\n    ignore = \"slow\"\n)]\n",
+            &["slow"],
+        ),
+        // The end of an attribute in its reason.
+        ("#[ignore = r#\"a \"b\" )] c\"#]\n", &["a \"b\" )] c"]),
+        // Not ignored.
+        ("#[cfg_attr(unix, doc = \"ignore\")]\n#[test]\n", &[]),
+        ("#[test]\n// #[ignore]\n/* #[ignore] */\n", &[]),
+    ];
+    let mut wrong = Vec::new();
+    for (form, reasons) in forms {
+        let code = format!("{form}fn a() {{}}\n#[test]\nfn z() {{}}\n");
+        let found = ignored(&code, "p", None);
+        let found: Vec<_> = found.iter().map(|t| (&t.name[..], &t.reason[..])).collect();
+        let right: Vec<_> = reasons.iter().map(|r| ("a", *r)).collect();
+        if found != right {
+            wrong.push(format!("{form}{found:?}, not {right:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
 #[test]
 fn a_command_runs_what_it_names() {
     let t = Ignored {
