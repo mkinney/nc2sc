@@ -16,19 +16,21 @@ fn ended(start: &str) -> String {
 }
 
 /// The one error of the program is that `axis` is not known, and it gives the line that repairs it.
-fn open(control: &str, body: &str, axis: char) {
+pub(super) fn open(control: &str, body: &str, axis: char) {
     let p = read(control, body);
     let errors = of(&p, Severity::Error);
     let [text] = errors[..] else {
         panic!("{control} {body}: {errors:?}");
     };
-    let what = format!("where {axis} is after the scaling (G51) is not known");
+    let what = format!(
+        "where {axis} is after a rotation, mirror or scaling started or ended is not known"
+    );
     assert!(text.contains(&what), "{control} {body}: {text}");
     let repair = format!("G90 G0 {axis}...");
     assert!(text.contains(&repair), "{control} {body}: {text}");
 }
 
-fn clean(control: &str, body: &str) {
+pub(super) fn clean(control: &str, body: &str) {
     let p = read(control, body);
     assert!(
         of(&p, Severity::Error).is_empty(),
@@ -124,7 +126,8 @@ fn a_centre_is_not_taken_from_an_open_axis() {
         ("G0 Y3. Z20.", "G0 X2.", "G68 R90.", 'X'),
         ("G0 X2. Z20.", "G0 Y3.", "G68 R90.", 'Y'),
     ] {
-        let part = format!("with no {axis}, after a scaling (G51) that moved {axis}");
+        let part =
+            format!("with no {axis}, whose place is not known since a rotation, mirror or scaling");
         refused("haas", &format!("{off}{other}\n{start}"), &part);
         clean("haas", &format!("{off}{other}\n{named}\n{start}"));
     }
@@ -251,25 +254,4 @@ fn an_axis_that_the_scaling_did_not_move_is_not_open() {
         "centroid",
         "G0 Y1. Z5.\nG51 X0. Z0. I2. K2.\nG0 X1. Z5.\nG50\nG0 X2. Z9.\nG91 G1 Y1. F100",
     );
-}
-
-/// Only a scaling: the first move after a rotation or a mirror is as before.
-#[test]
-fn a_rotation_and_a_mirror_are_as_before() {
-    for (control, start, end) in [
-        ("fanuc", "G68 X0. Y0. R90.", "G69"),
-        ("fanuc", "G51.1 X0.", "G50.1 X0."),
-        ("haas", "G101 X0.", "G100 X0."),
-    ] {
-        let p = read(
-            control,
-            &format!("{start}\nG0 X1. Y1. Z5.\n{end}\nG0 Y3.\nG91 G1 X1. F100"),
-        );
-        assert!(of(&p, Severity::Error).is_empty(), "{:?}", p.issues);
-        let warned = of(&p, Severity::Warning);
-        assert!(
-            warned.iter().any(|t| t.starts_with("X is not in")),
-            "{warned:?}"
-        );
-    }
 }

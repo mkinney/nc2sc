@@ -9,6 +9,8 @@ mod common;
 mod first_move;
 #[path = "transforms/one_block.rs"]
 mod one_block;
+#[path = "transforms/open_after_change.rs"]
+mod open_after_change;
 #[path = "transforms/refused.rs"]
 mod refused_uses;
 #[path = "transforms/with_main.rs"]
