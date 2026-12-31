@@ -13,10 +13,10 @@ You have programs from prior jobs, and the models are gone. With only the progra
 - **Get the part back.** Convert the program to a shape, open it in SolidCraft, and read the hole positions, diameters, pocket depths and outline, to draw the part again or to quote it. [lost-model](examples/lost-model/README.md)
 - **Find out which program made that bracket.** Turn a folder of programs into one page: a picture, the size, the stock, the tools and the warnings of each. [job-library](examples/job-library/README.md)
 - **Check it before you run it again.** Units, rapids into the stock, the stock that it needs, and what is different on another control. [before-you-rerun](examples/before-you-rerun/README.md)
-- **Compare two versions of a program.** Run both and compare the parts and the pages. (No demo yet.)
-- **Get the tool list before you load the machine.** Each page has it: shape, size, deepest cut, first line. (No demo yet.)
+- **Compare two versions of a program.** Run both and compare the parts and the pages. [caught-it](examples/caught-it/README.md)
+- **Get the tool list before you load the machine.** Each page has it: shape, size, deepest cut, first line. [Test part 4](examples/part4/out/part4-cut.md#tools-in-the-order-of-use)
 - **See where the time goes.** Cutting, air cutting, rapids, tool changes and dwells for each tool and operation, and the ten longest stretches with their lines: `--time`, or the web page. [How](docs/usage.md#cycle-time)
-- **See how much metal comes off, for a quote.** Each page has the stock, the chips and the part in cm3. (No demo yet.)
+- **See how much metal comes off, for a quote.** Each page has the stock, the chips and the part in cm3. [Test part 4](examples/part4/out/part4-cut.md)
 
 ## Gallery
 
@@ -32,7 +32,7 @@ You have programs from prior jobs, and the models are gone. With only the progra
 
 ### Coming: old program to editable design
 
-*From an old G-code file to a design you can change, in minutes.* The first step is here: `--rebuild` makes an editable model of a 2.5D part ([how](docs/usage.md#rebuild-an-editable-model)). The rest needs [#30](https://github.com/mkinney/nc2sc/issues/30) and Make Parametric (CamCraftLabs#742). The plan: take only the program, get a SolidCraft model with real holes and pockets, give its sizes names (`hole_dia`, `pocket_depth`, `plate_length`), change one, and make a new program from it in CamCraft.
+*From an old G-code file to a design you can change, in minutes.* The first step is here: `--rebuild` makes an editable model of a 2.5D part ([how](docs/usage.md#rebuild-an-editable-model)). The rest needs [#30](https://github.com/mkinney/nc2sc/issues/30). [Make Parametric](https://github.com/mkinney/solidcraft-make-parametric), a SolidCraft plugin that turns the numbers of a design into named parameters, is released. The plan: take only the program, get a SolidCraft model with real holes and pockets, give its sizes names (`hole_dia`, `pocket_depth`, `plate_length`), change one, and make a new program from it in CamCraft.
 
 ## What is here now
 

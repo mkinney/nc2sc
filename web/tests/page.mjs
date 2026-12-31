@@ -179,6 +179,19 @@ test("the plugin link comes from one value, on GitHub or SolidCraft's site", asy
   assert.ok(html.includes('id="plugin"') && !html.includes(PLUGIN_URL));
 });
 
+test("the page says that the plugin is there and how to install it, with no version (#241)", async () => {
+  const { PLUGIN_URL } = await import(pathToFileURL(join(dir, "config.js")));
+  const html = await readFile(join(dir, "index.html"), "utf8");
+  assert.doesNotMatch(html, /in\s+development/i);
+  const said = (id) => html.match(new RegExp(`data-text="${id}">(.*?)</p>`, "s"))[1];
+  const [plugin, install] = [said("page.plugin"), said("page.plugin_install")];
+  assert.match(plugin, /free plugin/);
+  assert.doesNotMatch(plugin + install, /will be|not yet|planned|coming|\d+\.\d+/i);
+  // The link is the newest release of the repository that the reader pastes.
+  const [, repository] = PLUGIN_URL.match(/^https:\/\/github\.com\/([\w-]+\/[\w-]+)\/releases\/latest$/) ?? [];
+  assert.ok(repository && install.includes(`<code>${repository}</code>`), PLUGIN_URL);
+});
+
 test("a strict policy, and nothing loaded from another site", async () => {
   const html = await readFile(join(dir, "index.html"), "utf8");
   const [, policy] = html.match(/Content-Security-Policy" content="(.*?)"/);
