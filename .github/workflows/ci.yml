@@ -54,27 +54,44 @@ jobs:
       - run: cargo test --locked --workspace
       - name: Tests with the optional STEP reader
         run: cargo test --locked --workspace --all-features
-      - name: Test part 4's demo page (16,700 lines, so a release build)
-        run: cargo test --locked --release --test part4_demo -- --ignored
       - name: SolidCraft makes the cut sheets, with the volume of our report
         run: sh sheet/tests/solidcraft.sh
 
+  # The tests that `cargo test` skips (`#[ignore]`), because they are too slow in the build of `tests`. In a
+  # release build and beside `tests`, so that a pull request does not wait longer for them.
+  # tests/ignored_tests.rs is red for an ignored test that no workflow runs (#240).
+  long:
+    needs: changes
+    if: needs.changes.outputs.text_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch, 2026-12-10
+      - name: Test part 4's demo page (16,700 lines)
+        run: cargo test --locked --release --test part4_demo -- --ignored
+      # They print their times and their memory.
+      - name: Test the long programs of the converter (240,000 and 1,000,000 moves)
+        run: cargo test --locked --release -p nc2sc-convert --test long_program --test design_size -- --ignored --nocapture
+
   # The check that `main` requires, by this name. It is red when a job before it failed or did not run, also
-  # when somebody cancels the run: a skipped job would count as passed. When only text is changed, `tests` has
-  # to be skipped, and it is green.
+  # when somebody cancels the run: a skipped job would count as passed. When only text is changed, `tests` and
+  # `long` have to be skipped, and it is green.
   rust:
     if: ${{ always() }}
-    needs: [changes, rules, tests]
+    needs: [changes, rules, tests, long]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Did everything before this pass?
         env:
-          RESULTS: ${{ needs.changes.result }} ${{ needs.rules.result }} ${{ needs.tests.result }}
-          RIGHT: success success ${{ needs.changes.outputs.text_only == 'true' && 'skipped' || 'success' }}
+          RESULTS: ${{ needs.changes.result }} ${{ needs.rules.result }} ${{ needs.tests.result }} ${{ needs.long.result }}
+          RIGHT: success success ${{ needs.changes.outputs.text_only == 'true' && 'skipped skipped' || 'success success' }}
         run: |
           if [ "$RESULTS" != "$RIGHT" ]; then
-            echo "::error::changes, rules, tests: $RESULTS, not $RIGHT"
+            echo "::error::changes, rules, tests, long: $RESULTS, not $RIGHT"
             exit 1
           fi
 

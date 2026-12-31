@@ -208,7 +208,7 @@ fn outcomes() -> Vec<String> {
 }
 
 #[test]
-#[ignore = "prints the outcomes of this build, to write the data from main's build"]
+#[ignore = "by hand: prints the outcomes of this build, to write the data from main's build"]
 fn print_outcomes() {
     for o in outcomes() {
         println!("    \"{o}\",");

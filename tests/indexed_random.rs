@@ -163,7 +163,7 @@ fn groove() -> String {
 }
 
 #[test]
-#[ignore = "a measurement, for docs/decisions/13-indexed-axis.md"]
+#[ignore = "by hand: a measurement, for docs/decisions/13-indexed-axis.md"]
 fn measure() {
     let given = gcode_sim::rotary::Setup::new(Bar::Round(28.0), [-110.0, 0.0]);
     for (name, program) in [("hexagon", hexagon()), ("groove", groove())] {
