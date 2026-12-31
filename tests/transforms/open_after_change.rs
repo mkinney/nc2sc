@@ -63,6 +63,26 @@ fn after_a_mirror_ends_its_axis_is_open() {
     }
 }
 
+/// A G90 move that leaves the axis out is run, and this warning is all that the user gets for it.
+#[test]
+fn an_axis_that_the_first_move_after_the_end_leaves_out_has_a_warning() {
+    let ends = ROTATIONS.into_iter().chain(MIRRORS).map(|c| (c, 'X', 0));
+    for (case, axis, i) in ends.chain(ROTATIONS.map(|c| (c, 'Y', 1))) {
+        let (control, off) = (case.0, ended(case));
+        let first = if axis == 'X' { "G0 Y7." } else { "G0 X7." };
+        let body = format!("{off}{first}\nG0 Z9.\n{first}");
+        clean(control, &body);
+        let p = read(control, &body);
+        let text = format!("{axis} is not in the first move after a rotation, mirror or scaling");
+        let warned = of(&p, Severity::Warning);
+        let count = warned.iter().filter(|w| w.starts_with(&text)).count();
+        assert_eq!(count, 1, "{control} {body}: {warned:?}");
+        // It stays where the transform put it.
+        let before = p.moves.iter().rev().nth(3).unwrap().to[i];
+        assert_eq!(p.moves.last().unwrap().to[i], before, "{control} {body}");
+    }
+}
+
 /// One of two mirrors ends: its axis is open, the other one is mirrored as before.
 #[test]
 fn the_end_of_one_of_two_mirrors_opens_its_axis_only() {

@@ -21,9 +21,19 @@ fn told(name: &str, v: &Value, bytes: usize, report: &Value) -> usize {
         mib(all),
         mib(mesh)
     );
+    if let Some(kib) = process_peak() {
+        println!("{name}: {} MiB at most in this process", kib / 1024);
+    }
     let said = report["details"]["design"]["update_mib"].as_f64().unwrap();
     assert!(said <= mib(all) + 0.1 && mib(all) <= said + 8.0, "{said}");
     all
+}
+
+/// The most memory that this process has had, in KiB, with the tests beside this one. Linux tells it.
+fn process_peak() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let line = status.lines().find_map(|l| l.strip_prefix("VmHWM:"))?;
+    line.split_whitespace().next()?.parse().ok()
 }
 
 /// The items of a rule, as text.

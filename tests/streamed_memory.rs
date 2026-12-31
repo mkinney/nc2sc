@@ -127,7 +127,7 @@ fn a_loop_of_one_line_does_not_keep_its_moves() {
 }
 
 #[test]
-#[ignore = "a measurement, for docs/decisions/19-stream-moves.md"]
+#[ignore = "by hand: a measurement, for docs/decisions/19-stream-moves.md"]
 fn measure() {
     let _one = ONE.lock().unwrap();
     for moves in [100_000, 250_000, 1_000_000] {
