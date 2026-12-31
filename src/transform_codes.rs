@@ -52,8 +52,9 @@ impl Interp<'_> {
     fn set_transform(&mut self, kind: Kind) {
         let old = self.st.transform;
         let new = Transform { kind, ..old };
-        self.st.transform.open = old.open_after(self.st.pos, kind);
-        self.st.pos = new.invert(old.apply(self.st.pos));
+        let now = new.invert(old.apply(self.st.pos));
+        self.st.transform.open = old.open_after(&new, self.st.pos, now);
+        self.st.pos = now;
         let (was, is) = (old.touches(), new.touches());
         self.st.transform.kind = kind;
         for i in 0..3 {

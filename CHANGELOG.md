@@ -2,6 +2,11 @@
 
 What a user can do with each version of nc2sc. The part of a version is also the text of its [release](https://github.com/mkinney/nc2sc/releases).
 
+## Not released yet
+
+- `gcode-sim`, the web page and the plugin: on FANUC, Haas and Centroid, the rule of 0.3.1 for the end of a scaling now holds for the end of a rotation (`G69`) and of a mirror (`G50.1`, Haas `G100`), and for the start of a mirror or a scaling. When the next moves leave out an axis whose value the change made unsure, that axis in G91, an arc in a plane with it, a drilling cycle (for Z) and a `G68` or `G51` that takes its centre from it are errors until a move in G90 names the axis. An example for FANUC: `G50.1 X0.`, `G0 Y3.`, `G91 G1 X1.` passed with a warning. A program that gives each axis in its first G90 move passes as before ([#238](https://github.com/mkinney/nc2sc/issues/238), [the rule](https://github.com/mkinney/nc2sc/blob/main/docs/decisions/238-axis-open-after-every-change.md)).
+- On Haas, a G0 as the first move after `G40` (the lead-out) is an error that says to use G1, as for the lead-in. It gave no message before ([#235](https://github.com/mkinney/nc2sc/issues/235), [why](https://github.com/mkinney/nc2sc/blob/main/docs/decisions/235-haas-g0-lead-out.md)).
+
 ## 0.3.1
 
 **Please update if your programs use G51 (scaling) on FANUC, Haas or Centroid**

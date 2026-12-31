@@ -228,7 +228,7 @@ impl Interp<'_> {
                 t(VECTOR)
             } else if length < 1e-9 {
                 t("comp_run.move_after_g40_no")
-            } else if let Some(why) = self.comp_lead_out_fault(length, r) {
+            } else if let Some(why) = self.comp_lead_out_fault(kind, length, r) {
                 why
             } else {
                 // The lead-out: from the tool centre to the programmed end.

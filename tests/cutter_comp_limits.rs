@@ -1,5 +1,5 @@
-//! Cutter compensation (#1): the coordinate limit on the programmed path, and a lead-in with G0 on
-//! Haas (#108).
+//! Cutter compensation (#1): the coordinate limit on the programmed path, and a lead-in or a
+//! lead-out with G0 on Haas (#108, #235).
 //! Provenance: our own programs, with results known by hand; the rules are in `src/comp_words.rs`.
 
 mod common;
@@ -39,7 +39,7 @@ fn a_g0_lead_in_on_haas_is_an_error() {
     }
 }
 
-/// With G1 there is nothing to say; a G0 later on, or as the lead-out, is no lead-in.
+/// With G1 there is nothing to say; a G0 later on is no lead-in.
 #[test]
 fn a_g1_lead_in_on_haas_is_followed() {
     for lead in [
@@ -57,7 +57,47 @@ fn a_g1_lead_in_on_haas_is_followed() {
 /// A 6 mm tool in air over X0 Y0; `lead` starts at line 5, with G0 in force.
 fn haas(lead: &str) -> Outcome {
     let text = format!(
-        "G21 G90 G17\nT1 M6\nM3 S1000\nG0 X0. Y0. Z5.\n{lead}\nG1 Y15. F100.\nG40 G0 X-10.\nM30\n"
+        "G21 G90 G17\nT1 M6\nM3 S1000\nG0 X0. Y0. Z5.\n{lead}\nG1 Y15. F100.\nG40 G1 X-10.\nM30\n"
+    );
+    run("haas", &text, None)
+}
+
+/// 96-8210 (p.256) asks for the same rules at the end as at the start, so for G1 (#235).
+#[test]
+fn a_g0_lead_out_on_haas_is_an_error() {
+    // The G0 in the block of G40, in the block after, and still in force from an earlier block.
+    for out in ["G40 G0 X-10.", "G40\nG0 X-10.", "G0 Y20.\nG40 X-10."] {
+        let line = 6 + out.lines().count();
+        let o = haas_out(out);
+        let told = o.report.issues.iter().filter(|i| i.rule == "cutter-comp");
+        let told: Vec<_> = told.collect();
+        assert_eq!(told.len(), 1, "{out}: {:?}", o.report.issues);
+        assert_eq!(told[0].line, line, "{out}");
+        assert_eq!(o.report.errors, 1, "{out}: {:?}", o.report.issues);
+        assert!(told[0].text.contains("use G1"), "{out}: {}", told[0].text);
+        assert!(!o.report.pass, "{out}");
+    }
+}
+
+/// A G0 after the lead-out, or in air with no offset, is no lead-out.
+#[test]
+fn a_g1_lead_out_on_haas_is_followed() {
+    for out in [
+        "G40 G1 X-10.",
+        "G40\nG1 X-10.",
+        "G40 G1 X-10.\nG0 X-20.\nG40 G0 X-30.",
+    ] {
+        let o = haas_out(out);
+        assert_eq!(o.report.errors, 0, "{out}: {:?}", o.report.issues);
+        let told = o.report.issues.iter().filter(|i| i.rule == "cutter-comp");
+        assert_eq!(told.count(), 0, "{out}: {:?}", o.report.issues);
+    }
+}
+
+/// As [`haas`], with a G1 lead-in; `out` starts at line 7, with G1 in force.
+fn haas_out(out: &str) -> Outcome {
+    let text = format!(
+        "G21 G90 G17\nT1 M6\nM3 S1000\nG0 X0. Y0. Z5.\nG41 D1 G1 X10. F100.\nY15.\n{out}\nM30\n"
     );
     run("haas", &text, None)
 }
