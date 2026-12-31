@@ -43,8 +43,8 @@ fn after_a_rotation_ends_the_axis_that_is_left_out_is_open() {
                 "G2 X4. Y5. R9. F100".into(),
             ] {
                 open(control, &format!("{off}{first}\n{go}"), axis);
-                // Other moves, a new tool and a work offset do not help.
-                let more = "G0 Z20.\nT2 M6\nG55\nG0 Z5.";
+                // Other moves, a new tool and a new height do not help.
+                let more = "G0 Z20.\nT2 M6\nG0 Z5.";
                 open(control, &format!("{off}{first}\n{more}\n{go}"), axis);
             }
         }

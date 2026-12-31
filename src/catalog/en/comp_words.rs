@@ -34,4 +34,5 @@ pub const ENTRIES: Entries = &[
     ("comp_words.straight_move_while_compensation", "I, J or K on a straight move while compensation is on"),
     ("comp_words.move_goes_more_mm", "a move goes more than {max_coord_mm} mm from zero"),
     ("comp_words.lead_move_g0_haas", "the lead-in move is G0: use G1, because one Haas manual takes G0 or G1 (Workbook p.73) and the other names G1 only (96-8210 p.256)"),
+    ("comp_words.lead_out_g0_haas", "the move after G40 (the lead-out) is G0: use G1, because one Haas manual takes G0 or G1 (Workbook p.73) and the other asks for the same rules as at the lead-in, so for G1 (96-8210 p.256)"),
 ];

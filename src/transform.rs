@@ -76,8 +76,9 @@ pub(crate) struct Transform {
     /// Axes that the last change of the transform touched and that no absolute word has set since:
     /// the facts do not say from which value the control goes on.
     pub loose: [bool; 3],
-    /// Axes that a scaling (G51) moved and that no move in G90 has given since it ended (#117). A
-    /// move that leaves the axis out does not make it known, as it does for `loose`.
+    /// Axes whose value the start or the end of a rotation, mirror or scaling changed, and that no
+    /// move in G90 has given since (#117, #238). A move that leaves the axis out does not make it
+    /// known, as it does for `loose`.
     pub open: [bool; 3],
     /// No move yet since a rotation, mirror or scaling started or ended.
     pub first: bool,
@@ -145,15 +146,15 @@ impl Transform {
         }
     }
 
-    /// The axes that are open when the transform changes to `kind` at the programmed point `at`: those
-    /// that were, and at the end of a scaling each axis whose scaled and programmed values differ. No
-    /// fact says from which of the two the control goes on. Where they are the same, it is no question.
-    pub fn open_after(&self, at: Point, kind: Kind) -> [bool; 3] {
-        let ends = matches!(self.kind, Kind::Scale { mirror: false, .. }) && kind == Kind::Off;
-        let (touched, placed) = (self.touches(), self.apply(at));
+    /// The axes that are open when this transform changes to `new`: those that were, and each axis that
+    /// one of the two touches and whose value `at` before the change is not the value `now` that gives
+    /// the same place after it (#117, #238). No fact says from which of the two the control goes on.
+    /// Where they are the same, it is no question.
+    pub fn open_after(&self, new: &Self, at: Point, now: Point) -> [bool; 3] {
+        let (was, is) = (self.touches(), new.touches());
         std::array::from_fn(|i| {
-            let same = matches!((at[i], placed[i]), (Some(a), Some(b)) if (a - b).abs() < 1e-6);
-            self.open[i] || (ends && touched[i] && !same)
+            let same = matches!((at[i], now[i]), (Some(a), Some(b)) if (a - b).abs() < 1e-6);
+            self.open[i] || ((was[i] || is[i]) && !same)
         })
     }
 

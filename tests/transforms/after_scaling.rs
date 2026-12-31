@@ -23,7 +23,7 @@ pub(super) fn open(control: &str, body: &str, axis: char) {
         panic!("{control} {body}: {errors:?}");
     };
     let what = format!(
-        "where {axis} is after a rotation, mirror or scaling started or ended is not known"
+        "after a rotation, mirror or scaling started or ended, it is not known where {axis} is"
     );
     assert!(text.contains(&what), "{control} {body}: {text}");
     let repair = format!("G90 G0 {axis}...");

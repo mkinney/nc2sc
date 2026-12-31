@@ -197,10 +197,19 @@ impl Interp<'_> {
         }
     }
 
-    /// Why a straight move of `length` after G40 is too short for the control: LinuxCNC p.950,
+    /// Why a straight move after G40 is no lead-out. Haas: 96-8210 (p.256) asks for the same rules as
+    /// at the start, so for G1, and the Workbook (p.73) takes G00 too. Refused, as for the lead-in
+    /// (#108, #235). Or its `length` is too short for the control: LinuxCNC p.950,
     /// PathPilot KB 1100MX p.12, and Haas p.364 (p.256 also takes one as long as the offset).
-    pub(crate) fn comp_lead_out_fault(&self, length: f64, r: f64) -> Option<&'static str> {
-        if self.d.linuxcnc_family() && length < 2.0 * r - 1e-9 {
+    pub(crate) fn comp_lead_out_fault(
+        &self,
+        kind: MoveKind,
+        length: f64,
+        r: f64,
+    ) -> Option<&'static str> {
+        if self.d.control == Control::Haas && kind == MoveKind::Rapid {
+            Some(t("comp_words.lead_out_g0_haas"))
+        } else if self.d.linuxcnc_family() && length < 2.0 * r - 1e-9 {
             Some(t("comp_words.move_after_g40_shorter"))
         } else if self.d.control == Control::Haas && length < r + 1e-9 {
             Some(t("comp_words.move_after_g40_not"))
