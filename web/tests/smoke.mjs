@@ -73,7 +73,7 @@ try {
   assert.ok((await run(`${id("limits")}.children.length`)) >= 8, "the limits are listed");
   assert.match(await run(`${id("version")}.textContent`), /^nc2sc \d+\.\d+\.\d+, commit [0-9a-f]{12}$/);
   assert.ok(await run(`!!document.querySelector('a[href$="docs/REPORTING.md"]')`));
-  assert.match(await run(`${id("plugin")}.href`), /^https:/);
+  assert.match(await run(`${id("plugin")}.href`), /^https:.*\/releases\/latest$/);
 
   // The pictures at the top: drawn, with their place kept before they load, and without scrolling,
   // both ways to start are in view on a laptop, and the first one on a phone with any system font.
@@ -88,6 +88,16 @@ try {
     assert.ok(end <= height, `${start} ends at ${end} px on a ${name}`);
     await picture(`top-${name}`);
   }
+  // The words about the plugin (#241), on a phone and on a wide screen.
+  for (const [width, height] of [[390, 844], [1280, 800]]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width === 390 });
+    await run(`${id("plugin")}.closest("section").scrollIntoView({ block: "center" })`);
+    await sleep(300);
+    const wide = await run("document.documentElement.scrollWidth");
+    assert.ok(wide <= width, `the page is ${wide} px wide at ${width} px`);
+    await picture(`plugin-${width}`);
+  }
+  await run("scrollTo(0, 0)");
   await send("Emulation.clearDeviceMetricsOverride");
 
   // The demo.
