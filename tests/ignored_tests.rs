@@ -26,23 +26,134 @@ fn text(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-/// The ignored tests of one file: the name is in the next line that has a `fn`.
-fn ignored(text: &str, package: &str, program: Option<&str>) -> Vec<Ignored> {
-    let mut found = Vec::new();
-    let mut lines = text.lines().map(str::trim_start);
-    while let Some(line) = lines.next() {
-        let sometimes = line.starts_with("#[cfg_attr(") && line.contains("ignore");
-        if !line.starts_with("#[ignore") && !sometimes {
-            continue;
+/// The first piece of Rust text: a comment, a string, a word or one other character. `None` at the end, and
+/// for a comment or a string without an end.
+fn piece(text: &str) -> Option<&str> {
+    let to = |from: usize, end: &str| Some(&text[..from + text[from..].find(end)? + end.len()]);
+    if text.starts_with("//") {
+        return to(2, "\n");
+    }
+    if text.starts_with("/*") {
+        // A comment can have others in it.
+        let (mut open, mut at) = (1, 2);
+        while open > 0 {
+            let rest = &text[at..];
+            at += match rest.get(..2) {
+                Some("/*") => {
+                    open += 1;
+                    2
+                }
+                Some("*/") => {
+                    open -= 1;
+                    2
+                }
+                _ => rest.chars().next()?.len_utf8(),
+            };
         }
-        let reason = line.split('"').nth(1).unwrap_or_default();
-        let function = lines.find_map(|l| l.split_once("fn ")).unwrap().1;
-        found.push(Ignored {
-            package: package.into(),
-            program: program.map(str::to_string),
-            name: function.split('(').next().unwrap().into(),
-            reason: reason.into(),
-        });
+        return Some(&text[..at]);
+    }
+    if let Some(raw) = text.strip_prefix('r') {
+        let hashes = raw.len() - raw.trim_start_matches('#').len();
+        if raw[hashes..].starts_with('"') {
+            return to(hashes + 2, &format!("\"{}", "#".repeat(hashes)));
+        }
+    }
+    if text.starts_with('"') {
+        let mut escaped = false;
+        for (i, c) in text.char_indices().skip(1) {
+            if c == '"' && !escaped {
+                return Some(&text[..=i]);
+            }
+            escaped = c == '\\' && !escaped;
+        }
+        return None;
+    }
+    let word = text.find(|c: char| !c.is_alphanumeric() && c != '_');
+    let word = word.unwrap_or(text.len());
+    Some(&text[..word.max(text.chars().next()?.len_utf8())])
+}
+
+/// `text` without the spaces, the line ends and the comments that it starts with.
+fn skip_comments(mut text: &str) -> &str {
+    loop {
+        text = text.trim_start();
+        match piece(text) {
+            Some(p) if p.starts_with("//") || p.starts_with("/*") => text = &text[p.len()..],
+            _ => return text,
+        }
+    }
+}
+
+/// The pieces of the attribute that `text` starts with, between its `#[` and its `]`, and the text after it.
+fn attribute(text: &str) -> Option<(Vec<&str>, &str)> {
+    let mut rest = text.strip_prefix("#[")?;
+    let (mut pieces, mut open) = (Vec::new(), 1);
+    loop {
+        rest = skip_comments(rest);
+        let p = piece(rest)?;
+        rest = &rest[p.len()..];
+        match p {
+            "[" | "(" | "{" => open += 1,
+            "]" | ")" | "}" => open -= 1,
+            _ => {}
+        }
+        if open == 0 {
+            return Some((pieces, rest));
+        }
+        pieces.push(p);
+    }
+}
+
+/// The text of a string literal. Its other escapes stay as they are written.
+fn literal(piece: &str) -> String {
+    if let Some(raw) = piece.strip_prefix('r') {
+        let raw = raw.trim_matches('#');
+        return raw[1..raw.len() - 1].into();
+    }
+    // A `\` at the end of a line leaves out the line end and the spaces after it.
+    let mut parts = piece[1..piece.len() - 1].split("\\\n");
+    let first = parts.next().unwrap_or_default().to_string();
+    parts.fold(first, |all, part| all + part.trim_start())
+}
+
+/// The reason of each `ignore` in an attribute, empty for one without a reason.
+fn reasons(attribute: &[&str]) -> Vec<String> {
+    if !matches!(attribute.first(), Some(&"ignore" | &"cfg_attr")) {
+        return Vec::new();
+    }
+    let ignores = (0..attribute.len()).filter(|i| attribute[*i] == "ignore");
+    let reason = |i: usize| match attribute[i + 1..] {
+        ["=", text, ..] if text.ends_with(['"', '#']) => literal(text),
+        _ => String::new(),
+    };
+    ignores.map(reason).collect()
+}
+
+/// The ignored tests of one file, one for each `ignore`: the name is after the next `fn` behind the
+/// attributes. Attributes are looked for at the start of a line only, or behind a comment there.
+fn ignored(text: &str, package: &str, program: Option<&str>) -> Vec<Ignored> {
+    let (mut found, mut text) = (Vec::new(), text);
+    while !text.is_empty() {
+        let mut start = text.trim_start();
+        while let Some(p) = piece(start).filter(|p| p.starts_with("/*") && !p.contains('\n')) {
+            start = start[p.len()..].trim_start();
+        }
+        let mut all = Vec::new();
+        while let Some((pieces, rest)) = attribute(start) {
+            all.extend(reasons(&pieces));
+            start = skip_comments(rest);
+            text = start;
+        }
+        for reason in all {
+            let function = text.split_once("fn ").unwrap().1;
+            found.push(Ignored {
+                package: package.into(),
+                program: program.map(str::to_string),
+                name: function.split('(').next().unwrap().into(),
+                reason,
+            });
+        }
+        text = text.trim_start().split_once('\n').map_or("", |(_, t)| t);
     }
     found
 }
@@ -165,7 +276,10 @@ fn an_attribute_is_read_to_its_end_in_each_form() {
             "#[test]\n#[cfg_attr(\n    debug_assertions,\n    ignore = \"slow (--ignored)\"\n)]\n",
             &["slow (--ignored)"],
         ),
-        ("#[cfg_attr(\n    debug_assertions,\n    ignore\n)]\n", &[""]),
+        (
+            "#[cfg_attr(\n    debug_assertions,\n    ignore\n)]\n",
+            &[""],
+        ),
         ("#[ignore =\n    \"slow\"]\n", &["slow"]),
         ("#[ignore\n    = \"slow\"\n]\n", &["slow"]),
         ("#[\n    ignore = \"slow\"\n]\n", &["slow"]),
